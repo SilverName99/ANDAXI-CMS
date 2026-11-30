@@ -16,7 +16,8 @@ use Throwable;
  *    membru aprobată (`membri.decizie`), cotizația plătită sau prelungită (`membri.cotizatie`), o donație plătită
  *    (`donatii.platita`), o lună neîncasată a unei donații lunare (`donatii.luna_esuata`), o donație lunară oprită
  *    (`donatii.abonament_oprit`);
- *  - din cron (Motor, cel mult o dată pe oră): cotizațiile care expiră curând și cele expirate, donatorii inactivi.
+ *  - din cron (Motor, cel mult o dată pe oră): cotizațiile care expiră curând și cele expirate, donatorii inactivi, conturile
+ *    cu adresa neconfirmată, clienții care nu s-au mai logat.
  *
  * Fiecare intrare cere și pluginul sursă pornit (o intrare într-un flux e „ceva nou”; cât pluginul se oprește nu mai intră
  * nimeni). O agățare nu aruncă niciodată: o greșeală aici nu are voie să oprească o decizie din admin sau un webhook Stripe
@@ -32,8 +33,11 @@ final class DeclansatoareServicii
     /** Fereastra donatorului inactiv: doar cine a trecut pragul în ultimele 30 de zile (ca la clienții inactivi). */
     public const ZILE_FEREASTRA_INACTIV = Declansatoare::ZILE_FEREASTRA_INACTIV;
 
+    /** Fereastra adresei neconfirmate: doar conturile făcute în ultimele 7 zile de după prag. */
+    public const ZILE_FEREASTRA_NECONFIRMAT = 7;
+
     /** Declanșatorii pe care îi caută cronul (scaneaza). */
-    public const DIN_CRON = ['cotizatie_expira', 'cotizatie_expirata', 'donator_inactiv'];
+    public const DIN_CRON = ['cotizatie_expira', 'cotizatie_expirata', 'donator_inactiv', 'adresa_neconfirmata', 'fara_logare'];
 
     private static function sigur(callable $fn): void
     {
@@ -277,6 +281,99 @@ final class DeclansatoareServicii
         if (self::sursaPornita('donatii')) {
             foreach ($active['donator_inactiv'] as $a) {
                 $intrate += self::scanDonatorInactiv($db, $a);
+            }
+        }
+        if (self::sursaPornita('conturi_clienti')) {
+            // Adresa neconfirmată: doar cât confirmarea e cerută la înregistrare (altfel nu există pagina de unde omul își cere
+            // un link nou fără să-și vadă comenzile fără cont).
+            if (self::confirmareCeruta($db)) {
+                foreach ($active['adresa_neconfirmata'] as $a) {
+                    $intrate += self::scanNeconfirmat($db, $a);
+                }
+            }
+            foreach ($active['fara_logare'] as $a) {
+                $intrate += self::scanFaraLogare($db, $a);
+            }
+        }
+        return $intrate;
+    }
+
+    /** Confirmarea adresei e cerută la înregistrare (`customer_email_confirmation_required`)? */
+    public static function confirmareCeruta(PDO $db): bool
+    {
+        return (string) (Settings::all($db)['customer_email_confirmation_required'] ?? '0') === '1';
+    }
+
+    /**
+     * Conturile noi care nu și-au confirmat adresa de X zile (dar de cel mult X + 7): cele cu un link de confirmare cerut la
+     * înregistrare sau, cu `membri` pornit, cu o cerere de membru care așteaptă confirmarea; o rulare pe cont.
+     */
+    private static function scanNeconfirmat(PDO $db, array $a, int $limita = 200): int
+    {
+        $acum = Ceas::acum();
+        $zile = (int) ($a['setari']['zile'] ?? 2);
+        $cheieSql = !empty($a['permite_reintrarea']) ? "SHA2(CONCAT(LOWER(u.email), '|neconfirmat:', u.id), 256)" : 'SHA2(LOWER(u.email), 256)';
+        $membri = Plugins::activ('membri')
+            ? " OR EXISTS (SELECT 1 FROM account_verifications v WHERE v.user_id = u.id AND v.status = 'awaiting_email')" : '';
+        $stmt = $db->prepare(
+            "SELECT u.id, u.email, u.first_name FROM users u
+             WHERE u.email_confirmed_at IS NULL AND u.created_at <= :prag AND u.created_at > :fereastra
+               AND u.email LIKE '%@%' AND u.email NOT LIKE '%@local.invalid'
+               AND (EXISTS (SELECT 1 FROM customer_email_confirmations c WHERE c.user_id = u.id AND c.scop = 'inregistrare'){$membri})
+               AND NOT EXISTS (SELECT 1 FROM automatizari_rulari r WHERE r.automatizare_id = :a AND r.cheie_unica = {$cheieSql})
+             ORDER BY u.created_at ASC
+             LIMIT {$limita}"
+        );
+        $stmt->execute([
+            'prag' => Ceas::sql($acum->modify('-' . $zile . ' days')),
+            'fereastra' => Ceas::sql($acum->modify('-' . ($zile + self::ZILE_FEREASTRA_NECONFIRMAT) . ' days')),
+            'a' => (int) $a['id'],
+        ]);
+        $intrate = 0;
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $u) {
+            $id = (int) $u['id'];
+            $context = ['prenume' => trim((string) ($u['first_name'] ?? '')), 'utilizator_id' => $id];
+            if (Rulari::intra($db, $a, (string) $u['email'], $context, 'neconfirmat:' . $id, $id) !== null) {
+                $intrate++;
+            }
+        }
+        return $intrate;
+    }
+
+    /**
+     * Clienții abonați care nu s-au mai logat de X zile (dar de cel mult X + 30; `users.last_login_at`, conturi_clienti/0084:
+     * NULL = nu s-au logat de la actualizare, deci nu intră). Ca la clienții inactivi: o rulare pe logare (cu reintrarea) sau pe
+     * adresă, și niciuna dacă adresa a intrat deja după ultima logare.
+     */
+    private static function scanFaraLogare(PDO $db, array $a, int $limita = 200): int
+    {
+        $acum = Ceas::acum();
+        $zile = (int) ($a['setari']['zile'] ?? 90);
+        $cheieSql = !empty($a['permite_reintrarea'])
+            ? "SHA2(CONCAT(LOWER(u.email), '|logare:', u.id, ':', DATE_FORMAT(u.last_login_at, '%Y-%m-%d %H:%i:%s')), 256)"
+            : 'SHA2(LOWER(u.email), 256)';
+        $stmt = $db->prepare(
+            "SELECT u.id, u.email, u.first_name, DATE_FORMAT(u.last_login_at, '%Y-%m-%d %H:%i:%s') AS ultima FROM users u
+             JOIN newsletter_subscribers s ON s.email = u.email AND s.status = 'active'
+             WHERE u.last_login_at IS NOT NULL AND u.last_login_at <= :prag AND u.last_login_at > :fereastra
+               AND NOT EXISTS (SELECT 1 FROM automatizari_rulari r WHERE r.automatizare_id = :a AND r.cheie_unica = {$cheieSql})
+               AND NOT EXISTS (SELECT 1 FROM automatizari_rulari r2 WHERE r2.automatizare_id = :a2 AND r2.email = u.email
+                   AND r2.intrata_la >= u.last_login_at)
+             ORDER BY u.last_login_at ASC
+             LIMIT {$limita}"
+        );
+        $stmt->execute([
+            'prag' => Ceas::sql($acum->modify('-' . $zile . ' days')),
+            'fereastra' => Ceas::sql($acum->modify('-' . ($zile + Declansatoare::ZILE_FEREASTRA_INACTIV) . ' days')),
+            'a' => (int) $a['id'],
+            'a2' => (int) $a['id'],
+        ]);
+        $intrate = 0;
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $u) {
+            $id = (int) $u['id'];
+            $context = ['prenume' => trim((string) ($u['first_name'] ?? '')), 'utilizator_id' => $id, 'ultima_logare' => (string) $u['ultima']];
+            if (Rulari::intra($db, $a, (string) $u['email'], $context, 'logare:' . $id . ':' . (string) $u['ultima'], $id) !== null) {
+                $intrate++;
             }
         }
         return $intrate;

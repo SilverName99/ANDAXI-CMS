@@ -237,6 +237,16 @@ final class Servicii
                     return 'a_platit';
                 }
                 return self::abonamentOprit($db, (string) ($context['abonament'] ?? '')) ? 'donatie_oprita' : null;
+            case 'adresa_neconfirmata':
+                $stmt = $db->prepare('SELECT email_confirmed_at FROM users WHERE id = :id LIMIT 1');
+                $stmt->execute(['id' => $utilizator]);
+                return ($stmt->fetchColumn() ?: null) !== null ? 'confirmat' : null;
+            case 'fara_logare':
+                $stmt = $db->prepare('SELECT last_login_at FROM users WHERE id = :id LIMIT 1');
+                $stmt->execute(['id' => $utilizator]);
+                $ultima = strtotime((string) ($stmt->fetchColumn() ?: ''));
+                $laIntrare = strtotime((string) ($context['ultima_logare'] ?? ''));
+                return $ultima !== false && $laIntrare !== false && $ultima > $laIntrare ? 's_a_logat' : null;
             case 'donator_inactiv':
                 $stmt = $db->prepare("SELECT 1 FROM donations WHERE LOWER(donor_email) = :e AND status = 'paid' AND id > :id LIMIT 1");
                 $stmt->execute(['e' => strtolower(trim((string) $rulare['email'])), 'id' => (int) ($context['donatie_id'] ?? 0)]);
@@ -345,6 +355,10 @@ final class Servicii
                 $factura = self::urlFacturaStripe((string) ($context['url_factura'] ?? ''));
                 $valori['link_plata_lunii'] = $factura !== '' ? $factura : $valori['link_donatii_cont'];
             }
+            if ($declansator === 'adresa_neconfirmata') {
+                // Pagina de intrare: cu adresa și parola, omul își cere acolo un link nou (niciun token în email).
+                $valori['link_confirmare'] = AppUrl::absolut('/login');
+            }
         } catch (Throwable) {
             // Un cod fără valoare iese gol; emailul pleacă oricum.
         }
@@ -388,6 +402,6 @@ final class Servicii
             'link_cotizatie' => AppUrl::absolut('/contul-meu?section=activare'), 'suma_donatiei' => '50,00 lei',
             'destinatia' => 'Unde e nevoie mai mult', 'link_doneaza' => AppUrl::absolut('/'),
             'link_donatii_cont' => AppUrl::absolut('/contul-meu?section=donations'),
-            'link_plata_lunii' => AppUrl::absolut('/contul-meu?section=donations')];
+            'link_plata_lunii' => AppUrl::absolut('/contul-meu?section=donations'), 'link_confirmare' => AppUrl::absolut('/login')];
     }
 }

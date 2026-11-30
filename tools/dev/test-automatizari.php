@@ -584,7 +584,8 @@ $r = $cerere('POST', '/register', $jarClient, ['first_name' => 'Elena', 'last_na
     'password' => 'Parola-Test-Automat-1', 'password_confirm' => 'Parola-Test-Automat-1', 'register_form_token' => $tok[1] ?? '',
     'register_form_rendered_at' => $randat[1] ?? '', 'register_hp_website' => '']);
 $rCont = $rulari($aCont);
-$verifica('cont nou (POST /register) cu adresa unui abonat: intră, cu id-ul contului și prenumele', $r['cod'] === 302 && count($rCont) === 1
+$verifica('cont nou (POST /register) cu adresa unui abonat: intră, cu id-ul contului și prenumele; înregistrarea notează și ziua logării', $r['cod'] === 302 && count($rCont) === 1
+    && $unu('SELECT last_login_at FROM users WHERE email = :e', ['e' => 'cont.nou.automat@exemplu.ro']) !== ''
     && (int) $rCont[0]['utilizator_id'] > 0 && (json_decode((string) $rCont[0]['context_json'], true)['prenume'] ?? '')
         === $unu('SELECT first_name FROM users WHERE id = :id', ['id' => (int) $rCont[0]['utilizator_id']]), $r['cod'] . ' ' . json_encode($rCont));
 Hooks::ruleaza('cont.creat', $db, 999999, 'neabonat.cont@exemplu.ro');

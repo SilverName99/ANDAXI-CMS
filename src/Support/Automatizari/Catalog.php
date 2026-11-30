@@ -53,6 +53,11 @@ final class Catalog
             'pluginuri' => ['donatii'], 'public' => 'serviciu', 'grup' => 'Donații'],
         'donator_inactiv' => ['eticheta' => 'Donator inactiv de X zile', 'lung' => 'Donator fără donație de X zile', 'pluginuri' => ['donatii'],
             'public' => 'abonati', 'grup' => 'Donații'],
+        // Conturile de clienți (30 nov 2026): adresa neconfirmată (serviciu), fără logare (marketing).
+        'adresa_neconfirmata' => ['eticheta' => 'Adresă neconfirmată', 'lung' => 'Contul nu are adresa confirmată după X zile',
+            'pluginuri' => ['conturi_clienti'], 'public' => 'serviciu', 'grup' => 'Conturi clienți'],
+        'fara_logare' => ['eticheta' => 'Fără logare de X zile', 'lung' => 'Clientul nu a mai intrat în cont de X zile', 'pluginuri' => ['conturi_clienti'],
+            'public' => 'abonati', 'grup' => 'Conturi clienți'],
     ];
 
     /** Ordinea grupurilor în lista declanșatorilor din editor. */
@@ -68,7 +73,7 @@ final class Catalog
 
     /** Declanșatorii veniți odată cu emailurile de serviciu (30 nov 2026): înaintea fiecărui pas, Servicii::motivIesire. */
     public const NOI = ['cerere_aprobata', 'cotizatie_expira', 'cotizatie_expirata', 'cotizatie_platita', 'donatie_noua', 'donatie_oprita',
-        'donatie_esuata', 'donator_inactiv'];
+        'donatie_esuata', 'donator_inactiv', 'adresa_neconfirmata', 'fara_logare'];
 
 
     /** Pașii, pe grupurile ferestrei „+” (macheta: Timp și condiții, Mesaje, Abonat). */
@@ -101,10 +106,12 @@ final class Catalog
         'membru_activ' => 'E membru cu cotizația la zi',
         'categorie_membru' => 'Categoria de membru este…',
         'a_donat' => 'A donat…',
+        'are_cont' => 'Are cont pe site',
     ];
 
     /** Condițiile care cer un plugin pe site: fără el nu se oferă, iar una rămasă într-un flux e „Nu” (și fluxul nu pornește). */
-    public const CONDITII_PLUGINURI = ['membru_activ' => ['membri'], 'categorie_membru' => ['membri'], 'a_donat' => ['donatii']];
+    public const CONDITII_PLUGINURI = ['membru_activ' => ['membri'], 'categorie_membru' => ['membri'], 'a_donat' => ['donatii'],
+        'are_cont' => ['conturi_clienti']];
 
 
     public const UNITATI = ['minute' => 60, 'ore' => 3600, 'zile' => 86400, 'saptamani' => 604800];
@@ -133,6 +140,7 @@ final class Catalog
         '{{link_doneaza}}' => 'prima pagină a site-ului (cu butonul de donație)',
         '{{link_donatii_cont}}' => 'donațiile din contul donatorului',
         '{{link_plata_lunii}}' => 'pagina Stripe unde se plătește luna neîncasată',
+        '{{link_confirmare}}' => 'pagina de intrare în cont, unde se cere un link nou de confirmare',
     ];
 
     /** Codurile pe feluri de fluxuri (coduriPentru). */
@@ -240,6 +248,9 @@ final class Catalog
         if ($plugin === 'donatii') {
             $coduri = array_merge($coduri, self::CODURI_DONATII, $declansator === 'donatie_esuata' ? ['{{link_plata_lunii}}'] : []);
         }
+        if ($declansator === 'adresa_neconfirmata') {
+            $coduri[] = '{{link_confirmare}}';
+        }
         return array_values(array_filter(array_keys(self::CODURI_EMAIL), static fn (string $c): bool => in_array($c, $coduri, true)));
     }
 
@@ -346,6 +357,9 @@ final class Catalog
             'donatie_oprita' => ['de_cine' => in_array($cfg['de_cine'] ?? '', ['oricine', 'cerere', 'plata'], true) ? (string) $cfg['de_cine'] : 'oricine'],
             'donatie_esuata' => [],
             'donator_inactiv' => ['zile' => self::intre($cfg['zile'] ?? 365, 30, 1095, 365)],
+            'adresa_neconfirmata' => ['zile' => self::intre($cfg['zile'] ?? 2, 1, 30, 2)],
+            // Cel puțin 30 de zile: o sesiune ține până la 30 de zile, deci ziua ultimei logări poate fi veche de atât.
+            'fara_logare' => ['zile' => self::intre($cfg['zile'] ?? 90, 30, 730, 90)],
             default => [],
         };
     }

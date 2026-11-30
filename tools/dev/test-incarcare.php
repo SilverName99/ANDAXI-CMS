@@ -283,7 +283,9 @@ $oracolFaraRanduri = ['admin_activity_log', 'bt_ipay_log', 'checkout_submit_logs
     'email_send_bodies',
     // Regulile Bioscem 27 (automatizari/0078, newsletter/0082): automatizările newsletterului și etichetele abonaților.
     'automatizari', 'automatizari_pasi', 'automatizari_emailuri', 'automatizari_rulari', 'automatizari_trimiteri', 'automatizari_jurnal',
-    'newsletter_etichete', 'newsletter_abonati_etichete'];
+    'newsletter_etichete', 'newsletter_abonati_etichete',
+    // Regulile Bioscem 28 (automatizari/0083): opririle emailurilor de serviciu (amprentele adreselor).
+    'automatizari_opriri'];
 $oracolPublice = ['_platforma_migrari', '_platforma_stare', 'pages', 'seo_pages', 'gallery_folders', 'gallery_images', 'mannequin_points',
     'mannequin_point_products', 'promotional_products', 'loyalty_points_rules', 'product_categories', 'products', 'product_category_links', 'product_extra_fields',
     'product_extra_field_values', 'product_templates', 'product_template_fields', 'product_warnings', 'blog_authors', 'blog_categories', 'blog_posts',

@@ -1010,6 +1010,12 @@ dispar, iar linkurile spre el se scot din pagini.
   (302) la `/cont/confirmare/{token}`; migrarea adoptivă `conturi_clienti/0053` aduce schema confirmării făcută de codul
   Biovitality la regula de aici (implicitul NULL al lui `users.email_confirmed_at`, linkurile BV legate de adresa lor), iar
   pasul `site/biovitality/0001_confirmare_email` păstrează bifa BV oprită (`customer_email_confirmation_enabled` = 0).
+- **Ziua ultimei logări** (30 nov 2026, migrarea `conturi_clienti/0084`, pentru automatizarea „Fără logare de X zile”):
+  `users.last_login_at` (`DATETIME NULL`) se scrie la fiecare intrare în cont, oricare ar fi calea (parola, înregistrarea,
+  Google, linkul de confirmare, linkul unei cereri de membru: toate trec prin `CustomerAuth::login`), pe orice site cu conturi,
+  cu sau fără automatizări. Doar în bază: nu se arată nicăieri și nu schimbă nicio pagină; o greșeală (sau o bază încă fără
+  coloană) nu oprește logarea. NULL = nu s-a logat de la actualizare. O citește doar scanarea automatizărilor. Pe copia de
+  verificare se golește (regulile Bioscem 29: activitatea unei persoane).
 - **Are nevoie de**: nimic.
 - **Se oprește**: ca pornit (clienții își văd contul și comenzile).
 - **Oprit**: fără conturi pe site (linkurile „Contul meu”/„Autentificare” se scot);
@@ -1231,7 +1237,8 @@ poarta `tools/dev/test-automatizari.php` (G-automatizari, și în testul de fum)
 **Bun venit membru** (prima cotizație plătită → o zi → bun venit cu codul de membru) și **Reamintire cotizație** (cu 14 zile
 înainte de expirare → amintire → 7 zile → încă una; iese dacă plătește), iar cu pluginul `donatii` **Mulțumire donație** (prima
 donație → 2 zile → un mulțumesc, pe lângă chitanță) și **Plata donației a eșuat** (o lună neîncasată → o zi → linkul de plată cu
-alt card; iese dacă plata trece). Un șablon e o ciornă: se citește,
+alt card; iese dacă plata trece), iar cu conturile de clienți **Confirmă adresa** (contul neconfirmat de 2 zile → linkul spre pagina
+de intrare, de unde se cere un link nou → 5 zile → „Ultima amintire”; iese la confirmare). Un șablon e o ciornă: se citește,
   se schimbă, apoi se pornește. Administratorul general și „Administrator email-uri” (ca la newslettere); ceilalți nu. Pasul
   „Cod de reducere” face cupoane adevărate, deci îl adaugă sau îi schimbă setările doar cine are acces la Cupoane (administratorul
   general): „Administrator email-uri” îl vede, îl poate muta sau șterge, dar o salvare cu un cod nou sau schimbat e refuzată (403).
@@ -1289,15 +1296,27 @@ alt card; iese dacă plata trece). Un șablon e o ciornă: se citește,
     (`a_platit`) sau abonamentul se oprește (`donatie_oprita`). Dacă și Stripe trimite emailurile lui despre plăți eșuate, omul
     le primește pe amândouă;
   - **Donator inactiv de X zile** (marketing: doar abonații activi) — ultima donație plătită a adresei a trecut de X zile (30–1095,
-    implicit 365), dar de cel mult X + 30; iese dacă donează din nou (`a_donat`).
+    implicit 365), dar de cel mult X + 30; iese dacă donează din nou (`a_donat`);
+  - **Adresă neconfirmată după X zile** (conturi clienți, serviciu) — conturile create de X zile (1–30, implicit 2), dar de cel mult
+    X + 7, a căror adresă nu e încă confirmată (`users.email_confirmed_at` gol) și care au un link de confirmare de la
+    înregistrare (`customer_email_confirmations`, `scop` = `inregistrare`) sau, cu `membri`, o cerere de membru care așteaptă
+    confirmarea pe email; nu adresele interne. **Doar cât confirmarea adresei la înregistrare e pornită**
+    (`customer_email_confirmation_required`): altfel scanarea nu ia pe nimeni, iar fluxul nu pornește („Confirmarea adresei la
+    înregistrare e oprită…”; în editor o casetă spune același lucru). Cât e pornită, un asemenea cont nu intră până nu confirmă,
+    iar pagina de intrare îi oferă un link nou: `{{link_confirmare}}` duce acolo (niciodată un jeton). Iese la confirmare
+    (`confirmat`);
+  - **Fără logare de X zile** (conturi clienți, marketing: doar abonații activi) — clienții a căror ultimă logare
+    (`users.last_login_at`, mai jos, „Conturi clienți”) a trecut de X zile (30–730, implicit 90; minimul e durata unei sesiuni),
+    dar de cel mult X + 30; o logare nouă după intrare îl scoate (`s_a_logat`). Ziua logării se notează de la actualizarea din 30
+    nov 2026: până atunci `last_login_at` e gol și nu intră nimeni, deci fluxul începe să aibă intrări abia după X zile.
   La cele trei ale cotizației și la cele trei de serviciu ale donațiilor fiecare eveniment pornește fluxul din nou (cheia rulării are mereu evenimentul: o cotizație sau o
   dată de expirare), deci „O singură dată pe persoană” nu se poate bifa (în editor o notă ține locul bifei). Categoria
   membrului e `users.profession_id`, altfel a ultimei cereri.
   Evenimentele vin din codul site-ului prin punctele `App\Support\Hooks` (`newsletter.abonare_confirmata`,
   `newsletter.eticheta_adaugata`, `cont.creat`, `comanda.plasata`, `comanda.status`, `membri.decizie`, `membri.cotizatie`;
   `donatii.platita`, `donatii.luna_esuata`, `donatii.abonament_oprit`; `config/hooks.php`, doar cu pluginul pornit, iar cele ale
-  membrilor și ale donațiilor și cu pluginul sursă pornit); coșurile, clienții inactivi, cotizațiile care expiră sau au expirat și
-  donatorii inactivi le caută cronul (cele noi cel mult o dată pe oră, setarea `automatizari_scanare_servicii`, și doar cât
+  membrilor și ale donațiilor și cu pluginul sursă pornit); coșurile, clienții inactivi, cotizațiile care expiră sau au expirat,
+  donatorii inactivi, conturile neconfirmate și clienții care nu s-au mai logat le caută cronul (cele noi cel mult o dată pe oră, setarea `automatizari_scanare_servicii`, și doar cât
   există un flux activ cu ele; cel mult 200 pe automatizare într-o trecere). De ce nu intră nimeni de două ori: evenimentele
   Stripe repetate primesc „duplicate”, punctele se cheamă doar la o schimbare reală de stare (rândul trecut acum în „paid”,
   factura nouă, abonamentul trecut acum în „oprit”: `DonationService::markSubscriptionCancelled` întoarce true doar atunci), iar
@@ -1309,8 +1328,8 @@ alt card; iese dacă plata trece). Un șablon e o ciornă: se citește,
   o comandă anulată nu contează —, totalul comenzii fluxului cel puțin X lei, are eticheta, e în lista; cu `membri`: **e membru cu
 cotizația la zi** — ultima cerere aprobată și cotizația plătită până acum — și **categoria de membru este…** — fără nicio
 categorie aleasă fluxul nu pornește; cu `donatii`: **a donat…** — o donație plătită a aceleiași adrese, oricând sau în ultimele N
-zile, fără donația care a pornit fluxul și fără cele rambursate; o condiție al cărei plugin e oprit e „Nu”, iar fluxul cu ea nu
-pornește), **Trimite email**
+zile, fără donația care a pornit fluxul și fără cele rambursate; cu `conturi_clienti`: **are cont pe site** — un cont cu aceeași
+adresă de email; o condiție al cărei plugin e oprit e „Nu”, iar fluxul cu ea nu pornește), **Trimite email**
   (conținutul în builderul newsletterului, varianta C: `/admin/emails/builder?type=automatizare&id=<email>`, același builder,
   aceleași blocuri, „← Înapoi” la pasul din editor; în panou previzualizarea izolată și „Trimite un test”), **Anunță-mă pe email**
   (administratorul: destinatarii pasului sau adresa de contact a site-ului, cu adresa abonatului și numărul comenzii),
@@ -1323,18 +1342,19 @@ pornește), **Trimite email**
   membrilor și `{{cod_membru}}`, `{{categoria}}`, `{{data_expirarii}}` (zi.lună.an), `{{zile_ramase}}` și `{{link_cotizatie}}`
   (pagina cotizației din cont), luate din cont la trimitere; la donații `{{suma_donatiei}}` („50,00 lei”), `{{destinatia}}`,
   `{{link_doneaza}}` (prima pagină, cu butonul de donație), `{{link_donatii_cont}}` și, doar la „Plata lunară a eșuat”,
-  `{{link_plata_lunii}}`; valorile se scapă în HTML. Builderul arată doar codurile
+  `{{link_plata_lunii}}`; la „Adresă neconfirmată” `{{link_confirmare}}` (pagina de intrare, unde se cere un link nou de
+  confirmare; nu conține niciun jeton); valorile se scapă în HTML. Builderul arată doar codurile
   declanșatorului (fără cele de reducere în fluxurile de serviciu, fără cele ale comenzii la declanșatorii noi). **Un cod necunoscut
   sau scris greșit iese gol** (din 30 nov 2026, în subiect, în text și în anunțul către administrator; înainte rămânea în email
   ca text). Blocul „Cod reducere” al builderului primește `{{cod_reducere}}` ca cod. Blocul „Produse” „Recomandate” se alege pentru
   fiecare abonat (ca la campanii).
 - **Cine intră și cine primește** (fix pe declanșator, scris în catalog: `public`):
-  - **marketing** (toți declanșatorii newsletterului, ai magazinului, „Cont nou creat” și „Donator inactiv”): doar **abonații activi** ai
+  - **marketing** (toți declanșatorii newsletterului, ai magazinului, „Cont nou creat”, „Donator inactiv” și „Fără logare”): doar **abonații activi** ai
     newsletterului (status `active`, nu pe lista „nu trimite”); o adresă care nu e abonată nu intră deloc (nici la comenzi, coșuri
     sau conturi). **La fiecare email** abonatul se verifică din nou: un dezabonat, respins (`bounced`) sau șters iese din flux
     (`neabonat`), fără email. Fiecare email are subsolul de dezabonare cu linkul semnat al abonatului (obligatoriu, ca la campanii)
     și antetele `List-Unsubscribe` / `List-Unsubscribe-Post`;
-  - **serviciu** (cei patru ai membrilor și trei ai donațiilor; 30 nov 2026): **toți cei în cauză**, abonați sau nu, chiar dezabonați de la newsletter
+  - **serviciu** (cei patru ai membrilor, trei ai donațiilor și „Adresă neconfirmată”; 30 nov 2026): **toți cei în cauză**, abonați sau nu, chiar dezabonați de la newsletter
     (lista „nu trimite” a newsletterului nu contează: e a marketingului). Și ei se verifică la intrare și **înaintea fiecărui
     email** (`Servicii::destinatar`), în ordine: există lista opririlor (`lista_oprire_lipsa`, altfel nu intră nimeni), adresa e
     validă și nu e internă `@local.invalid` (`adresa_invalida`), omul nu a oprit emailurile de acest fel (`oprit_de_destinatar`),
@@ -1392,8 +1412,9 @@ pornește), **Trimite email**
   `cont_sters`, `cont_schimbat` (emailurile de serviciu, mai sus), `a_platit` (cotizația a fost plătită sau prelungită după ce
   omul a intrat într-un flux „expiră” / „a expirat”), `rambursata` (cotizația fluxului „plătită” a fost rambursată),
   `a_donat` (a donat din nou), `reactivata` (donația lunară a pornit iar), `donatie_oprita` (abonamentul lunii neîncasate s-a
-  oprit), `plugin_oprit` (pluginul sursă al declanșatorului e oprit: nicio amintire spre pagini care nu mai există; cât „se
-  oprește”, rulările merg mai departe). Se verifică înaintea fiecărui pas al declanșatorilor membrilor și ai donațiilor.
+  oprit), `confirmat` (adresa contului a fost confirmată), `s_a_logat` (clientul s-a logat după intrare), `plugin_oprit`
+  (pluginul sursă al declanșatorului e oprit: nicio amintire spre pagini care nu mai există; cât „se oprește”, rulările merg mai
+  departe). Se verifică înaintea fiecărui pas al declanșatorilor membrilor, ai donațiilor și ai conturilor (cei noi).
 - **Emailurile existente rămân neschimbate**: confirmarea plății cotizației (`account_activation_paid`) și emailul deciziei
   (`account_verification_decision`) și chitanța de mulțumire a donației (`donation_thanks`) pleacă exact ca până acum, orice ar face
   automatizările; o automatizare e mereu ceva în plus,
@@ -1419,13 +1440,13 @@ pornește), **Trimite email**
   `automatizari/0083`: amprenta adresei, declanșatorul, sursa, data; fără adresa însăși). `automatizari_rulari.abonat_id` e NULL
   la cine nu e abonat (emailurile de serviciu); rulările păstrează adresa de email, iar ștergerea unui cont nu le șterge (la
   următorul pas ies cu `cont_sters`). Pe copia de verificare: doar structura (regulile Bioscem 27 și 28).
-- **Are nevoie de**: newsletter. Declanșatorii comenzilor, ai coșului și ai clienților inactivi cer și magazinul, „Cont nou” cere
-  conturile de clienți, cei ai membrilor (și condițiile lor) cer `membri`, cei ai donațiilor (și „A donat…”) cer `donatii`, codul de
+- **Are nevoie de**: newsletter. Declanșatorii comenzilor, ai coșului și ai clienților inactivi cer și magazinul, „Cont nou”,
+  „Adresă neconfirmată”, „Fără logare” și condiția „Are cont pe site” cer conturile de clienți, cei ai membrilor (și condițiile lor) cer `membri`, cei ai donațiilor (și „A donat…”) cer `donatii`, codul de
   reducere cere cupoanele (fără ele nu se oferă,
   iar un pas rămas e sărit).
 - **Se oprește**: nimeni nu mai intră (agățările și scanările cer „pornit”); fluxurile în curs se termină din cron; emailul
   clasic de coș abandonat ia din nou coșurile abonaților neluate. Adminul rămâne. La fel când se oprește pluginul sursă
-  (`membri`, `donatii`): nu mai intră nimeni în fluxurile lui, iar cele în curs merg mai departe; cu pluginul sursă oprit ies (`plugin_oprit`).
+  (`membri`, `donatii`, `conturi_clienti`): nu mai intră nimeni în fluxurile lui, iar cele în curs merg mai departe; cu pluginul sursă oprit ies (`plugin_oprit`).
 - **Oprit**: meniul dispare, adresele adminului dau „Modulul nu este inclus în abonament”, builderul cu `type=automatizare` la fel;
   motorul nu mișcă nimic, cronul newsletterului nu mai are rândul automatizărilor, coșurile abonaților se întorc la emailul
   clasic; pixelul și linkurile din emailurile trimise merg (fără să numere), la fel linkul „Nu mai vreau aceste emailuri” (oprirea

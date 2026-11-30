@@ -64,6 +64,8 @@
     decl_donatie_noua: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"></path>',
     decl_donatie_oprita: '<circle cx="12" cy="12" r="9"></circle><path d="M9 9v6"></path><path d="M15 9v6"></path>',
     decl_donatie_esuata: '<rect x="2" y="5" width="20" height="14" rx="2"></rect><path d="M2 10h20"></path><path d="M14 14l4 4"></path><path d="M18 14l-4 4"></path>',
+    decl_adresa_neconfirmata: '<rect x="2" y="4" width="20" height="16" rx="2"></rect><path d="M22 7l-10 6L2 7"></path><path d="M12 16v.01"></path>',
+    decl_fara_logare: '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path><path d="M10 17l5-5-5-5"></path><path d="M15 12H3"></path>',
     decl_donator_inactiv: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"></path><path d="M12 9v4l2 1"></path>',
     asteapta: '<circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path>',
     daca: '<path d="M12 3v6"></path><path d="M12 9L6 15v6"></path><path d="M12 9l6 6v6"></path>',
@@ -197,6 +199,8 @@
       case 'donatie_oprita': sub = { oricine: 'oricum s-a oprit', cerere: 'oprită la cerere', plata: 'oprită după plăți eșuate' }[s.de_cine || 'oricine']; break;
       case 'donatie_esuata': sub = 'plata unei luni nu trece'; break;
       case 'donator_inactiv': sub = durata(s.zile || 365, 'zile') + ' fără donație'; break;
+      case 'adresa_neconfirmata': sub = 'după ' + durata(s.zile || 2, 'zile'); break;
+      case 'fara_logare': sub = durata(s.zile || 90, 'zile') + ' fără logare'; break;
     }
     const mereu = (D.reintrare_mereu || []).includes(S.declansator);
     return [d.eticheta, sub + (S.permite_reintrarea && !mereu ? ' · cu reintrare' : '')];
@@ -216,6 +220,7 @@
         if (s.conditie === 'a_cumparat') t = 'A cumpărat ' + filtruProduse(s) + (s.de_la_intrare ? ' de la intrare' : '');
         if (s.conditie === 'categorie_membru') t = 'Categoria de membru este ' + ((s.categorii || []).length ? '„' + s.categorii.map(numeCategorieMembru).join('” sau „') + '”' : '…');
         if (s.conditie === 'a_donat') t = 'A donat' + (s.perioada === 'zile' ? ' în ultimele ' + durata(s.zile || 30, 'zile') : '');
+        if (s.conditie === 'are_cont') t = 'Are cont pe site';
         return ['Dacă', t + '?', '', ''];
       }
       case 'email': {
@@ -630,6 +635,17 @@
       case 'donatie_esuata':
         bucati.push(nota('Pornește când plata unei luni nu trece (de la a doua lună încolo). Stripe mai încearcă plata câteva zile; dacă trece, omul iese din flux. Pune o așteptare de o zi înainte de primul email. Linkul {{link_plata_lunii}} duce la pagina Stripe unde poate plăti luna cu alt card. Dacă în Stripe ai pornit și emailurile lui despre plăți eșuate, omul le primește pe amândouă.'));
         break;
+      case 'adresa_neconfirmata':
+        bucati.push(camp('După câte zile', numar(s.zile || 2, 1, 30, (v) => seteaza(s, 'zile', v))),
+          nota('Intră conturile noi care nu și-au confirmat adresa de atâtea zile. Emailul duce la pagina de intrare, unde omul își cere un link nou. Când își confirmă adresa, iese din flux.'));
+        if (!D.confirmare_ceruta) {
+          bucati.push(caseta('Confirmarea adresei la înregistrare e oprită (Clienți → Conturi clienți): fluxul nu ar porni pentru nimeni.', true));
+        }
+        break;
+      case 'fara_logare':
+        bucati.push(camp('Zile fără logare', numar(s.zile || 90, 30, 730, (v) => seteaza(s, 'zile', v))),
+          nota('Intră clienții abonați la newsletter care nu au mai intrat în cont de atâtea zile (doar cine a trecut pragul în ultimele 30 de zile). Ziua ultimei logări se notează de la această actualizare, deci în primele zile nu intră nimeni. Dacă se loghează, iese din flux.'));
+        break;
       case 'donator_inactiv':
         bucati.push(camp('Zile fără donație', numar(s.zile || 365, 30, 1095, (v) => seteaza(s, 'zile', v))),
           nota('Intră doar donatorii abonați la newsletter, a căror ultimă donație a trecut de atâtea zile (doar cine a trecut pragul în ultimele 30 de zile). Dacă donează din nou, iese din flux. Se verifică o dată pe oră.'));
@@ -710,6 +726,8 @@
           b.push(camp('Când', select(s.perioada || 'oricand', [['oricand', 'oricând'], ['zile', 'în ultimele … zile']], (v) => { seteaza(s, 'perioada', v); panou(); })));
           if (s.perioada === 'zile') b.push(camp('Zile', numar(s.zile || 30, 1, 3650, (v) => seteaza(s, 'zile', v))));
           b.push(nota('Nu se numără donația care a pornit fluxul și nici donațiile rambursate.'));
+        } else if (s.conditie === 'are_cont') {
+          b.push(nota('Caută un cont cu aceeași adresă de email.'));
         }
         if ((s.conditie === 'a_deschis' || s.conditie === 'a_dat_clic') && eServiciu()) {
           b.push(nota('Pentru cine nu e abonat la newsletter (sau a refuzat urmărirea) nu știm dacă a deschis emailul: condiția e „Nu”.'));

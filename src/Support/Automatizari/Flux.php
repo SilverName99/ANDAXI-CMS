@@ -242,6 +242,9 @@ final class Flux
         if ((string) $automatizare['declansator'] === 'eticheta_primita' && (int) ($automatizare['setari']['eticheta_id'] ?? 0) <= 0) {
             $probleme[] = 'Alege eticheta care pornește fluxul.';
         }
+        if ((string) $automatizare['declansator'] === 'adresa_neconfirmata' && !DeclansatoareServicii::confirmareCeruta($db)) {
+            $probleme[] = 'Confirmarea adresei la înregistrare e oprită (Clienți → Conturi clienți), deci fluxul nu ar porni pentru nimeni.';
+        }
         $serviciu = Catalog::eServiciu((string) $automatizare['declansator']);
         if ($pasi === []) {
             $probleme[] = 'Fluxul nu are niciun pas.';

@@ -10,8 +10,8 @@ declare(strict_types=1);
  *   A2 regulile, fără server; B2 declanșatorii membrilor prin căile lor adevărate (decizia din admin, webhook-ul Stripe și
  *   întoarcerea de la Stripe pe un server al testului cu un Stripe fals, prelungirea din admin, scanările); C2 emailurile de
  *   serviciu; D2 linkul de oprire; D3 publicul; E2 bugetul și căderea; F2 stările pluginurilor; B3 declanșatorii donațiilor
- *   (webhook-urile Stripe și reluările lor, ștergerea contului, donatorul inactiv, condiția „A donat…”); G2 adminul; K fără
- *   automatizări.
+ *   (webhook-urile Stripe și reluările lor, ștergerea contului, donatorul inactiv, condiția „A donat…”); B4 conturile (ziua
+ *   ultimei logări, adresa neconfirmată, fără logare, „Are cont pe site”); G2 adminul; K fără automatizări.
  *
  * Toate datele sunt inventate (adrese @exemplu.ro).
  */
@@ -771,13 +771,138 @@ foreach ([$aDon, $aDonLunar, $aDonUnica, $aDonDest, $aDonPrima, $aEsuata, $aEsua
 }
 $raspunsStripe([]);
 
+// ── B4. Conturile de clienți: ultima logare, adresa neconfirmată, fără logare ───────────────────────────────────
+$scrie('');
+$scrie('== B4. Conturile de clienți: ziua ultimei logări, „Adresă neconfirmată”, „Fără logare de X zile”');
+Ceas::fixeaza($acumS());
+$confirmareInainte = (string) (Settings::all($db)['customer_email_confirmation_required'] ?? '0');
+$cont = static function (string $email, string $prenume, ?string $creat = null, ?string $confirmat = null, ?string $logare = null) use ($db): int {
+    $db->prepare('INSERT INTO users (first_name, last_name, email, password_hash, created_at, email_confirmed_at, last_login_at)
+        VALUES (:f, \'Exemplu\', :e, :p, :c, :ec, :l)')->execute(['f' => $prenume, 'e' => $email,
+        'p' => password_hash('Parola-Logare-Test-1', PASSWORD_DEFAULT), 'c' => $creat ?? date('Y-m-d H:i:s'), 'ec' => $confirmat, 'l' => $logare]);
+    return (int) $db->lastInsertId();
+};
+$uLogare = $cont('logare.client@exemplu.ro', 'Lia', null, date('Y-m-d H:i:s'));
+$jarLogare = $dosarDev . '/test-aut-logare-' . getmypid() . '.txt';
+$rLog = $cerere('POST', '/login', $jarLogare, ['email' => 'logare.client@exemplu.ro', 'password' => 'Parola-Logare-Test-1']);
+@unlink($jarLogare);
+$ultimaLogare = (string) $unu('SELECT last_login_at FROM users WHERE id = :id', ['id' => $uLogare]);
+$verifica('logarea clientului (POST /login) notează users.last_login_at (acum)', in_array($rLog['cod'], [200, 302], true) && $ultimaLogare !== ''
+    && abs(strtotime($ultimaLogare) - time()) < 300, $rLog['cod'] . ' ' . $ultimaLogare);
+// O bază fără coloană (înainte de conturi_clienti/0084): logarea merge ca înainte, fără nicio eroare în jurnal.
+$db->exec('ALTER TABLE users DROP COLUMN last_login_at');
+try {
+    $jarFara = $dosarDev . '/test-aut-fara-coloana-' . getmypid() . '.txt';
+    $rFara = $cerere('POST', '/login', $jarFara, ['email' => 'logare.client@exemplu.ro', 'password' => 'Parola-Logare-Test-1']);
+    $contFara = $cerere('GET', '/contul-meu', $jarFara);
+    @unlink($jarFara);
+} finally {
+    $db->exec('ALTER TABLE users ADD COLUMN last_login_at DATETIME NULL');
+}
+$verifica('o bază fără coloana last_login_at: logarea merge (302, contul se deschide)', $rFara['cod'] === 302 && $contFara['cod'] === 200,
+    $rFara['cod'] . ' ' . $contFara['cod']);
+
+// Adresa neconfirmată (serviciu): doar cu confirmarea cerută la înregistrare.
+$tC = static fn (string $cu): string => Ceas::sql(Ceas::acum()->modify($cu));
+Settings::save($db, ['customer_email_confirmation_required' => '0']);
+$aNeconf = Flux::creeaza($db, 'Adresă neconfirmată (test)', 'adresa_neconfirmata', ['zile' => 2], [['cheie' => 'p1', 'tip' => 'email', 'setari' => ['email' => 'e1']],
+    ['cheie' => 'p2', 'tip' => 'asteapta', 'setari' => ['cat' => 5, 'unitate' => 'zile']], ['cheie' => 'p3', 'tip' => 'email', 'setari' => ['email' => 'e2']]],
+    null, ['e1' => ['nume' => 'e1', 'subiect' => 'Confirmă adresa, {{prenume}}', 'blocuri' => [['type' => 'text', 'content' => 'Cere un link nou: {{link_confirmare}}']]],
+        'e2' => ['nume' => 'e2', 'subiect' => 'Ultima amintire', 'blocuri' => [['type' => 'text', 'content' => 'Ultima amintire: {{link_confirmare}}']]]]);
+$verifica('„Adresă neconfirmată” cu confirmarea oprită la înregistrare: fluxul nu pornește, cu motivul', in_array(
+    'Confirmarea adresei la înregistrare e oprită (Clienți → Conturi clienți), deci fluxul nu ar porni pentru nimeni.', Flux::schimbaStarea($db, $aNeconf, 'activa'), true));
+Settings::save($db, ['customer_email_confirmation_required' => '1']);
+$verifica('cu confirmarea cerută, fluxul pornește', Flux::schimbaStarea($db, $aNeconf, 'activa') === []);
+// Linkul de înregistrare, ca ConfirmareEmail (hash-ul jetonului și al adresei); întoarce jetonul.
+$cuLink = static function (int $uid, string $email) use ($db): string {
+    $jeton = bin2hex(random_bytes(32));
+    $db->prepare("INSERT INTO customer_email_confirmations (user_id, token_hash, scop, created_at, email_hash) VALUES (:u, :t, 'inregistrare', NOW(), :h)")
+        ->execute(['u' => $uid, 't' => hash('sha256', $jeton), 'h' => hash('sha256', strtolower(trim($email)))]);
+    return $jeton;
+};
+$jetonNe = $cuLink($uNeInauntru = $cont('neconf.inauntru@exemplu.ro', 'Nina', $tC('-2 days -1 minute')), 'neconf.inauntru@exemplu.ro');
+$cuLink($cont('neconf.recent@exemplu.ro', 'Ovidiu', $tC('-2 days +1 minute')), 'neconf.recent@exemplu.ro');
+$cuLink($cont('neconf.vechi@exemplu.ro', 'Paul', $tC('-9 days -1 minute')), 'neconf.vechi@exemplu.ro');
+$cuLink($cont('neconf.confirmat@exemplu.ro', 'Raluca', $tC('-3 days'), $tC('-2 days')), 'neconf.confirmat@exemplu.ro');
+$cuLink($cont('neconf.intern@local.invalid', 'Sebi', $tC('-3 days')), 'neconf.intern@local.invalid');
+$cont('neconf.fara.link@exemplu.ro', 'Tania', $tC('-3 days'));
+$uNeMembru = $cont('neconf.membru@exemplu.ro', 'Ursu', $tC('-3 days'));
+$db->prepare("INSERT INTO account_verifications (user_id, profession_id, profession_name, status, gdpr_accepted) VALUES (:u, :c, 'Categorie test', 'awaiting_email', 1)")
+    ->execute(['u' => $uNeMembru, 'c' => $catA]);
+$db->exec("DELETE FROM settings WHERE `key` = 'automatizari_scanare_servicii'");
+$nN = DeclansatoareServicii::scaneaza($db, true);
+$emailuriN = array_column($rulari($aNeconf), 'email');
+sort($emailuriN);
+$verifica('„Adresă neconfirmată” (2 zile): intră contul cu linkul de înregistrare de 2 zile + 1 minut și cererea de membru care așteaptă confirmarea; nu cel mai nou, nu cel peste fereastra de 7 zile, nu cel confirmat, nu adresa internă, nu cel fără link',
+    $emailuriN === ['neconf.inauntru@exemplu.ro', 'neconf.membru@exemplu.ro'], $nN . ' ' . json_encode($emailuriN));
+$rNe = $rulareCu($aNeconf, 'neconf.inauntru@exemplu.ro');
+$verifica('e un flux de serviciu: rularea are contul, nu abonatul', (int) ($rNe['utilizator_id'] ?? 0) === $uNeInauntru && ($rNe['abonat_id'] ?? null) === null);
+Ceas::fixeaza($acumS('+2 seconds'));
+$mesajeNe = $emailuriNoi(static function () use ($tura): void {
+    $tura();
+});
+$mesajNe = '';
+foreach ($mesajeNe as $m) {
+    if (str_contains($m, 'neconf.inauntru@exemplu.ro')) {
+        $mesajNe = $m;
+    }
+}
+$verifica('emailul: linkul spre pagina de intrare (fără token), subsolul „ți-ai făcut cont pe”, linkul de oprire', str_contains($mesajNe, '/login')
+    && str_contains($mesajNe, 'cont pe') && str_contains($mesajNe, '/automatizari/oprire/adresa_neconfirmata/') && !str_contains($mesajNe, 'token='),
+    substr($mesajNe, 0, 300));
+$jarConf = $dosarDev . '/test-aut-confirmare-' . getmypid() . '.txt';
+$rConf = $cerere('POST', '/cont/confirmare/' . $jetonNe, $jarConf, ['password' => 'Parola-Logare-Test-1']);
+@unlink($jarConf);
+Ceas::avanseaza('+5 days +1 minute');
+$tura();
+$verifica('adresa confirmată între timp (POST /cont/confirmare/{token}, cu parola): rularea iese („confirmat”) înaintea celui de-al doilea email; intrarea prin link notează și ziua logării',
+    $rConf['cod'] === 302 && $unu('SELECT email_confirmed_at FROM users WHERE id = :id', ['id' => $uNeInauntru]) !== ''
+    && $unu('SELECT last_login_at FROM users WHERE id = :id', ['id' => $uNeInauntru]) !== ''
+    && ($rulareCu($aNeconf, 'neconf.inauntru@exemplu.ro')['motiv_iesire'] ?? '') === 'confirmat'
+    && $unu('SELECT COUNT(*) FROM automatizari_trimiteri WHERE rulare_id = :r', ['r' => (int) ($rNe['id'] ?? 0)]) === '1', (string) $rConf['cod']);
+Settings::save($db, ['customer_email_confirmation_required' => '0']);
+Ceas::fixeaza($acumS());
+$cuLink($cont('neconf.setare.oprita@exemplu.ro', 'Vasile', $tC('-2 days -5 minutes')), 'neconf.setare.oprita@exemplu.ro');
+$verifica('cu confirmarea oprită, scanarea nu mai ia pe nimeni pentru „Adresă neconfirmată”', DeclansatoareServicii::scaneaza($db, true) === 0
+    && $rulareCu($aNeconf, 'neconf.setare.oprita@exemplu.ro') === null);
+Settings::save($db, ['customer_email_confirmation_required' => '1']);
+Flux::schimbaStarea($db, $aNeconf, 'oprita');
+
+// Fără logare (marketing): doar abonații, fereastra de 30 de zile; iese dacă se loghează.
+$aFaraLogare = $automatizare('fara_logare', ['zile' => 90], [['cheie' => 'p1', 'tip' => 'asteapta', 'setari' => ['cat' => 1, 'unitate' => 'zile']],
+    ['cheie' => 'p2', 'tip' => 'email', 'setari' => ['email' => 'e1']]], ['e1' => ['Ne e dor de tine, {{prenume}}', 'Intră în cont']]);
+foreach (['logare.inauntru' => '-90 days -1 minute', 'logare.recenta' => '-90 days +1 minute', 'logare.veche' => '-120 days -1 minute',
+    'logare.neabonat' => '-91 days', 'logare.nula' => null] as $cine => $cand) {
+    $cont($cine . '@exemplu.ro', 'Xenia', $tC('-400 days'), $tC('-400 days'), $cand !== null ? $tC($cand) : null);
+    if ($cine !== 'logare.neabonat') {
+        $db->prepare("INSERT INTO newsletter_subscribers (email, name, status, confirmed_at) VALUES (:e, 'Xenia', 'active', NOW())")->execute(['e' => $cine . '@exemplu.ro']);
+    }
+}
+$nL = DeclansatoareServicii::scaneaza($db, true);
+$emailuriL = array_column($rulari($aFaraLogare), 'email');
+$verifica('„Fără logare de X zile” (90): intră abonatul cu ultima logare de 90 de zile + 1 minut; nu cel mai recent, nu cel peste fereastră, nu cel neabonat, nu cel fără logare notată',
+    $emailuriL === ['logare.inauntru@exemplu.ro'] && $nL === 1 && $rulari($aFaraLogare)[0]['abonat_id'] !== null, $nL . ' ' . json_encode($emailuriL));
+$verifica('o scanare din nou nu dublează', DeclansatoareServicii::scaneaza($db, true) === 0);
+$jarL = $dosarDev . '/test-aut-logare2-' . getmypid() . '.txt';
+$rL2 = $cerere('POST', '/login', $jarL, ['email' => 'logare.inauntru@exemplu.ro', 'password' => 'Parola-Logare-Test-1']);
+@unlink($jarL);
+Ceas::avanseaza('+1 day +1 minute');
+$tura();
+$verifica('clientul se loghează între timp (POST /login): iese („s_a_logat”) înaintea emailului', $rL2['cod'] === 302
+    && ($rulareCu($aFaraLogare, 'logare.inauntru@exemplu.ro')['motiv_iesire'] ?? '') === 's_a_logat' && $trimise($aFaraLogare) === 0, (string) $rL2['cod']);
+Flux::schimbaStarea($db, $aFaraLogare, 'oprita');
+$verifica('condiția „Are cont pe site”: da pentru adresa unui cont (și cu litere mari), nu pentru alta',
+    Conditii::adevarata($db, ['email' => 'Logare.Client@Exemplu.ro', 'id' => 0, 'context' => []], ['conditie' => 'are_cont'])
+    && !Conditii::adevarata($db, ['email' => 'fara.cont.deloc@exemplu.ro', 'id' => 0, 'context' => []], ['conditie' => 'are_cont']));
+Ceas::fixeaza($acumS());
+
 // ── G2. Adminul ───────────────────────────────────────────────────────────────────────────────────────────────────
 $scrie('');
 $scrie('== G2. Adminul: editorul, salvarea, builderul, șabloanele, lista');
 $lista2 = $cerere('GET', '/admin/automatizari', $jarAdmin);
 $csrf2 = $jeton($lista2['corp']);
 $sabloaneCreate = [];
-foreach (['bun_venit_membru', 'reamintire_cotizatie', 'multumire_donatie', 'plata_donatie_esuata'] as $sab) {
+foreach (['bun_venit_membru', 'reamintire_cotizatie', 'multumire_donatie', 'plata_donatie_esuata', 'confirma_adresa'] as $sab) {
     $r = $cerere('POST', '/admin/automatizari/noua', $jarAdmin, ['_csrf' => $csrf2, 'sablon' => $sab]);
     $idSab = (int) $unu('SELECT MAX(id) FROM automatizari');
     $a = Flux::citeste($db, $idSab);
@@ -787,13 +912,16 @@ foreach (['bun_venit_membru', 'reamintire_cotizatie', 'multumire_donatie', 'plat
 $idReamintire = (int) $unu("SELECT MAX(id) FROM automatizari WHERE sablon = 'reamintire_cotizatie'");
 $blocuriReamintire = (string) $unu('SELECT blocks_json FROM automatizari_emailuri WHERE automatizare_id = :a ORDER BY id LIMIT 1', ['a' => $idReamintire]);
 $blocuriEsuata = (string) $unu("SELECT e.blocks_json FROM automatizari_emailuri e JOIN automatizari a ON a.id = e.automatizare_id WHERE a.sablon = 'plata_donatie_esuata' ORDER BY e.id DESC LIMIT 1");
-$verifica('șabloanele „Bun venit membru”, „Reamintire cotizație”, „Mulțumire donație”, „Plata donației a eșuat”: ciorne complete, cu reintrarea, butoanele cu {{link_cotizatie}} / {{link_plata_lunii}}',
-    !in_array(false, $sabloaneCreate, true) && str_contains($blocuriReamintire, '{{link_cotizatie}}') && str_contains($blocuriEsuata, '{{link_plata_lunii}}'),
+$blocuriConfirma = (string) $unu("SELECT GROUP_CONCAT(e.blocks_json) FROM automatizari_emailuri e WHERE e.automatizare_id = (SELECT MAX(id) FROM automatizari WHERE sablon = 'confirma_adresa')");
+$verifica('șabloanele „Bun venit membru”, „Reamintire cotizație”, „Mulțumire donație”, „Plata donației a eșuat”, „Confirmă adresa”: ciorne complete, cu reintrarea, butoanele cu {{link_cotizatie}} / {{link_plata_lunii}} / {{link_confirmare}} (două emailuri)',
+    !in_array(false, $sabloaneCreate, true) && str_contains($blocuriReamintire, '{{link_cotizatie}}') && str_contains($blocuriEsuata, '{{link_plata_lunii}}')
+    && substr_count($blocuriConfirma, '{{link_confirmare}}') >= 2 && str_contains($blocuriConfirma, 'Ultima amintire'),
     json_encode($sabloaneCreate));
 $ed = $cerere('GET', '/admin/automatizari/' . $idReamintire, $jarAdmin);
-$verifica('editorul: declanșatorii pe grupuri, categoriile de membru, reintrarea forțată, avertismentul plății (0 zile)', $ed['cod'] === 200
+$verifica('editorul: declanșatorii pe grupuri, categoriile de membru, reintrarea forțată, avertismentul plății (0 zile), confirmarea cerută, condiția „Are cont pe site”', $ed['cod'] === 200
     && str_contains($ed['corp'], '"grup":"Membri"') && str_contains($ed['corp'], 'Membru titular test') && str_contains($ed['corp'], '"reintrare_mereu":["cotizatie_expira"')
-    && str_contains($ed['corp'], '"plata_inainte_zile":0') && str_contains($ed['corp'], '"public":"serviciu"'));
+    && str_contains($ed['corp'], '"plata_inainte_zile":0') && str_contains($ed['corp'], '"public":"serviciu"')
+    && str_contains($ed['corp'], '"confirmare_ceruta":true') && str_contains($ed['corp'], '"are_cont"'));
 $csrfEd2 = $jeton($ed['corp']);
 $fluxNou = ['nume' => 'Reamintire salvată', 'declansator' => 'cotizatie_expirata', 'setari' => ['zile' => 9999, 'categorii' => ['x', (string) $catA]],
     'permite_reintrarea' => false, 'pasi' => json_decode(json_encode(Flux::arbore(Flux::pasi($db, $idReamintire))), true)];
@@ -820,6 +948,7 @@ $verifica('editorul donațiilor: grupul „Donații”, destinațiile din setăr
     && (str_contains($edDon['corp'], '"grup":"Donații"') || str_contains($edDon['corp'], '"grup":"Dona\u021bii"'))
     && str_contains($edDon['corp'], '"destinatii_donatii":["') && $r['cod'] === 200
     && ($donSalvata['setari']['destinatii'] ?? null) === ['Cercetare'] && ($donSalvata['setari']['suma_minima'] ?? 0) === 20, $r['corp'] . ' ' . json_encode($donSalvata['setari'] ?? null));
+Settings::save($db, ['customer_email_confirmation_required' => $confirmareInainte]);
 $aConditie = Flux::creeaza($db, 'Condiție fără categorie', 'cotizatie_platita', [], [['cheie' => 'p1', 'tip' => 'daca', 'setari' => ['conditie' => 'categorie_membru'], 'da' => [], 'nu' => []]]);
 $verifica('„Dacă” cu „Categoria de membru este…” fără categorie: fluxul nu poate porni', in_array('Alege categoria în pasul „Dacă”.', Flux::schimbaStarea($db, $aConditie, 'activa'), true));
 
@@ -850,13 +979,18 @@ $subK = 'sub_aut_k_' . getmypid();
 $donatieRand('k.lunar@exemplu.ro', 'Kora', 40, 'monthly', 'paid', $subK, null, 'Cercetare', $acumS('-40 days'), 'in_aut_k0_' . getmypid());
 $rKf = $webhook('invoice.payment_failed', $factura('in_aut_k1_' . getmypid(), $subK, ['hosted_invoice_url' => 'https://invoice.stripe.com/i/k']));
 $rKs = $webhook('customer.subscription.deleted', ['id' => $subK, 'object' => 'subscription', 'status' => 'canceled']);
+$uK2 = $cont('k.logare@exemplu.ro', 'Kim', null, date('Y-m-d H:i:s'));
+$jarK = $dosarDev . '/test-aut-k-' . getmypid() . '.txt';
+$rKl = $cerere('POST', '/login', $jarK, ['email' => 'k.logare@exemplu.ro', 'password' => 'Parola-Logare-Test-1']);
+@unlink($jarK);
 $raportK = $tura();
 $licenta('toate');
 Plugins::folosesteStari($stariToate);
-$verifica('K: decizia, plata cotizației, prelungirea, donația plătită, luna eșuată, abonamentul oprit și cronul cu automatizările oprite: 0 rânduri noi în rulări, trimiteri, jurnal, opriri',
+$verifica('K: decizia, plata cotizației, prelungirea, donația plătită, luna eșuată, abonamentul oprit, logarea clientului (ziua ei se notează) și cronul cu automatizările oprite: 0 rânduri noi în rulări, trimiteri, jurnal, opriri',
     $rK['cod'] === 302 && $rKw['cod'] === 200 && $rKe['cod'] === 302 && $rKd['cod'] === 200 && $rKf['cod'] === 200 && $rKs['cod'] === 200
     && $unu('SELECT status FROM donations WHERE id = :id', ['id' => $dK]) === 'paid'
     && $unu('SELECT COUNT(*) FROM donations WHERE stripe_subscription_id = :s AND cancelled_at IS NULL', ['s' => $subK]) === '0'
+    && in_array($rKl['cod'], [200, 302], true) && $unu('SELECT last_login_at FROM users WHERE id = :id', ['id' => $uK2]) !== ''
     && $numaraK() === $inainteK && $raportK['rulari'] === 0
     && $unu('SELECT status FROM account_activations WHERE id = :id', ['id' => $acK]) === 'paid'
     && $unu("SELECT COUNT(*) FROM email_send_history WHERE email_type LIKE '%automatizare%'") === $tipuriInainteK, json_encode([$numaraK(), $inainteK, $raportK]));

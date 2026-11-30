@@ -52,6 +52,7 @@ final class Trimitere
             '{{link_doneaza}}' => (string) ($context['link_doneaza'] ?? ''),
             '{{link_donatii_cont}}' => (string) ($context['link_donatii_cont'] ?? ''),
             '{{link_plata_lunii}}' => (string) ($context['link_plata_lunii'] ?? ''),
+            '{{link_confirmare}}' => (string) ($context['link_confirmare'] ?? ''),
         ];
     }
 

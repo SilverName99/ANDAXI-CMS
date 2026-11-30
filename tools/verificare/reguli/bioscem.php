@@ -111,7 +111,9 @@ return [
     // abonați, fanionul refuzului urmăririi (`fara_urmarire`, o stare, nu o dată personală) păstrat.
     // 28 (automatizari/0083, 30 nov 2026): opririle emailurilor de serviciu ale automatizărilor (amprentele adreselor), doar
     // structura.
-    'versiune' => 28,
+    // 29 (conturi_clienti/0084, 30 nov 2026): momentul ultimei logări a unui cont (`users.last_login_at`, activitatea unei
+    // persoane) nu e în `pastreaza`: transformarea `nul` îl golește pe copie.
+    'versiune' => 29,
     'schema' => 'Nou-site-bioscem@c47f270 (tools/dev/migrari/vechi/bs.sql) + database/migrari/asteptat.json',
     // Pachetul de pluginuri pus pe copie (config/plugins.php → licente_dev) și pachetul site-ului (site-uri/<pachet>/).
     'licenta' => 'bioscem',
@@ -363,6 +365,8 @@ return [
                 'member_code' => ['nul'],
                 'avatar_url' => ['nul'],
                 'stripe_customer_id' => ['nul'],
+                // 29 (conturi_clienti/0084): momentul ultimei logări (activitatea unei persoane), golit pe copie.
+                'last_login_at' => ['nul'],
             ]],
         'user_addresses' => ['mod' => 'anonimizeaza', 'pastreaza' => ['id', 'user_id', 'city', 'county', 'is_default', 'created_at'],
             'transforma' => [

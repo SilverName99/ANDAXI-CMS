@@ -56,6 +56,11 @@ final class Conditii
                 $categorii = Catalog::iduri($cfg['categorii'] ?? []);
                 $membru = self::membru($db, $rulare);
                 return $categorii !== [] && $membru !== null && $membru['categorie'] !== null && in_array($membru['categorie'], $categorii, true);
+            case 'are_cont':
+                // Un cont cu aceeași adresă (comparația logării: colaționarea nu ține cont de litere mari).
+                $stmt = $db->prepare('SELECT 1 FROM users WHERE email = :e LIMIT 1');
+                $stmt->execute(['e' => trim((string) ($rulare['email'] ?? ''))]);
+                return (bool) $stmt->fetchColumn();
             case 'a_donat':
                 // O donație plătită a aceleiași adrese, alta decât cea care a pornit fluxul (o donație rambursată nu se numără).
                 $sql = "SELECT 1 FROM donations WHERE LOWER(donor_email) = :e AND status = 'paid' AND id <> :d";

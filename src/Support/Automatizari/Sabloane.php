@@ -40,6 +40,8 @@ final class Sabloane
                 'declansator' => 'donatie_noua'],
             'plata_donatie_esuata' => ['titlu' => 'Plata donației a eșuat',
                 'descriere' => 'Plata unei luni nu trece → după o zi, linkul de plată cu alt card (iese dacă plata trece).', 'declansator' => 'donatie_esuata'],
+            'confirma_adresa' => ['titlu' => 'Confirmă adresa', 'descriere' => 'Cont neconfirmat după 2 zile → amintire; după 5 zile, încă una (iese la confirmare).',
+                'declansator' => 'adresa_neconfirmata'],
         ];
         $disponibile = Catalog::declansatoareDisponibile();
         return array_filter($toate, static fn (array $s): bool => array_key_exists($s['declansator'], $disponibile));
@@ -145,6 +147,21 @@ final class Sabloane
                     'pasi' => [
                         ['cheie' => 'p1', 'tip' => 'asteapta', 'setari' => ['cat' => 1, 'unitate' => 'zile']],
                         ['cheie' => 'p2', 'tip' => 'email', 'setari' => ['email' => 'e1']],
+                    ],
+                ];
+            case 'confirma_adresa':
+                $textConfirmare = "Salut, {{prenume}}!\n\nȚi-ai făcut cont pe {{magazin}}, dar adresa de email nu e încă confirmată. Intră pe pagina de mai jos cu adresa și parola ta: acolo poți cere un link nou de confirmare.";
+                return [
+                    'nume' => 'Confirmă adresa', 'declansator' => 'adresa_neconfirmata', 'setari' => ['zile' => 2], 'permite_reintrarea' => true,
+                    'emailuri' => [
+                        'e1' => $email('Confirmă adresa', 'Confirmă adresa de email', 'Confirmă adresa ta', $textConfirmare, 'Cere un link nou', '{{link_confirmare}}'),
+                        'e2' => $email('Confirmă adresa — ultima amintire', 'Confirmă adresa de email', 'Confirmă adresa ta',
+                            'Ultima amintire: ' . $textConfirmare, 'Cere un link nou', '{{link_confirmare}}'),
+                    ],
+                    'pasi' => [
+                        ['cheie' => 'p1', 'tip' => 'email', 'setari' => ['email' => 'e1']],
+                        ['cheie' => 'p2', 'tip' => 'asteapta', 'setari' => ['cat' => 5, 'unitate' => 'zile']],
+                        ['cheie' => 'p3', 'tip' => 'email', 'setari' => ['email' => 'e2']],
                     ],
                 ];
             case 'gol':

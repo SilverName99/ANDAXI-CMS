@@ -9385,6 +9385,12 @@
                     "null": false,
                     "tip": "int unsigned"
                 },
+                "last_login_at": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "datetime"
+                },
                 "last_name": {
                     "extra": "",
                     "implicit": null,
