@@ -3,7 +3,12 @@
 Un site primește **nucleul** (pagini, meniu, galerie, SEO, emailuri, formular de
 contact, administratori) și **pluginurile** din contractul lui. Ce pluginuri are
 un site hotărăște doar CRM-ul, printr-o licență semnată; clientul nu poate porni
-nimic și nu vede nimic despre pluginurile pe care nu le are.
+nimic și nu vede nimic despre pluginurile pe care nu le are. **O singură excepție**
+(hotărârea proprietarului, 30 noiembrie 2026): pagina **„Pluginuri”** din admin
+(`/admin/pluginuri` și `/admin/pluginuri/{cheie}`, doar administratorul general), unde
+se văd toate pluginurile de vânzare, cu prețul și starea lor (mai jos, „Pagina
+Pluginuri”). Uneltele interne nu apar nici acolo. Meniul, Acasă, „Abonamentul tău”,
+căutarea (în afară de titlul paginii) și site-ul public rămân sub regula de mai sus.
 
 ## Unde stă fiecare lucru
 
@@ -12,6 +17,11 @@ nimic și nu vede nimic despre pluginurile pe care nu le are.
 | `config/plugins.php` | **Catalogul**: pentru fiecare plugin numele, descrierea, de ce are nevoie, rutele, paginile, intrările din meniu, cronurile, tabelele. Plus ordinea meniului adminului, rutele împărțite între pluginuri, pachetele de abonament și licențele de dezvoltare ale celor patru site-uri existente (`licente_dev`, doar pentru teste). |
 | `src/Support/Licenta.php` | Citirea și verificarea licenței (`storage/licenta/licenta.json`) și memoria „ultima bună”. |
 | `src/Support/LicentaSincronizare.php`, `scripts/licenta-sincronizare.php` | Preluarea automată a licenței de la CRM (cronul la 5 minute și „Verifică acum” din Admin → Abonamentul tău); mai jos, „Preluarea automată”. |
+| `src/Support/CrmClient.php` | Cererile spre CRM (licența, prețurile și abonamentul, cererea unui plugin): doar HTTPS, certificatul verificat, fără redirecționări, termene și mărime maximă, cheia ascunsă în mesaje. |
+| `src/Support/AbonamentCrm.php` | Prețurile pluginurilor și abonamentul site-ului de la CRM (`crm-abonament.json`), cererea unui plugin și cererile notate pe site (`cereri-pluginuri.json`); mai jos, „Pagina Pluginuri”. |
+| `src/Support/PaginaPluginuri.php`, `src/Http/Controllers/PluginuriController.php`, `views/admin/pluginuri.php`, `views/admin/pluginuri/`, `public/assets/js/admin/pluginuri.js` | Pagina „Pluginuri” din admin (`/admin/pluginuri`): ce arată (categoriile, starea, prețul, dependențele, pozele, regula R), detaliile, cererea. |
+| `config/pluginuri-imagini.json`, `public/assets/img/pluginuri/` | Pozele pluginurilor de pe pagina „Pluginuri” (capturi cu date inventate) și manifestul lor; [ui/pluginuri-imagini.md](ui/pluginuri-imagini.md). Fără ele pagina merge, fără poze. |
+| `tools/dev/test-pluginuri-pagina.php` | Testele paginii „Pluginuri”, cu un CRM simulat (poarta G-pluginuri). |
 | `src/Support/Plugins.php` | Întrebările pentru tot codul: `activ`, `permiteInceput`, `vizibil`, `stare`; regula dependențelor; proprietarul unei rute; meniul. |
 | `src/Http/rute.php` | Toate rutele site-ului (mutate din `public/index.php`). |
 | `src/Http/GardaPluginuri.php` | Garda routerului: o rută a unui plugin care nu e pe site nu ajunge la controller. |
@@ -168,6 +178,10 @@ curentă a site-ului; site-ul o preia în cel mult 5 minute (sau imediat, cu „
   același eșec cel mult o dată pe oră). Cheia nu se scrie nicăieri.
 - **Ieșirea cronului:** 0 licență nouă sau la zi, 1 un răspuns respins sau CRM-ul care nu răspunde, 2 preluarea
   neconfigurată.
+- **Prețurile și abonamentul** (pagina „Pluginuri”, mai jos): după licență, dacă preluarea e configurată și nu rulează alta,
+  cronul și „Verifică acum” cer și `GET …/api/site/abonament` (`AbonamentCrm::sincronizeaza`), separat de licență: un eșec
+  acolo se notează în jurnal (rândurile încep cu `abonament:`) și pe rândul `Prețuri și abonament: …` din ieșirea cronului,
+  dar nu schimbă nimic la licență, nici mesajul lui „Verifică acum”, nici codul de ieșire.
 
 **La fel ca un fișier urcat de mână.** Licența preluată trece prin aceleași reguli (1–4 de mai sus) și același cod.
 Un plugin pornit astfel:
@@ -555,6 +569,104 @@ citește clientul despre fiecare plugin, aceleași în CMS, în CRM (catalogul l
 
 Textele se scriu simplu, pentru omul care cumpără, nu tehnic („Clienții pun produse în coș și plasează singuri comanda.”),
 fără numele unui client.
+
+## Pagina „Pluginuri”
+
+Singura excepție de la regula „clientul nu vede nimic despre pluginurile pe care nu le are” (capul documentului): în
+**Admin → Pluginuri** (linkul din bara de jos a meniului, deasupra lui „Vezi site-ul”), administratorul general vede **toate
+pluginurile de vânzare**, cu prețul și starea lor, și poate cere unul. Celelalte roluri nu au linkul și nu ajung la pagină (nicio
+listă de roluri din `Auth` nu are `/admin/pluginuri`). Meniul, Acasă, „Abonamentul tău”, căutarea (unde apare doar titlul paginii,
+„Pluginuri”, tot doar pentru administratorul general) și site-ul public rămân sub regulă.
+
+- **Ce pluginuri apar:** toate din catalog, în afară de uneltele interne (`'intern' => true`, azi `migrare_wordpress`: niciodată, nici
+  numele lor) și de cele încă neportate (`'portat' => false`). Cele făcute pentru un client (`'client' => true`) apar ca oricare
+  altul, fără nicio insignă.
+- **Adresele** (ale nucleului): `GET /admin/pluginuri` (lista), `GET /admin/pluginuri/{cheie}` (detaliile: pagina întreagă, sau doar
+  corpul sertarului când îl cere `panou.js`, cu `X-Requested-With: XMLHttpRequest`, layout-ul `admin/fragment`; 404 pentru o cheie
+  necunoscută, internă sau neportată), `POST /admin/pluginuri/cere` (cererea). `App\Http\Controllers\PluginuriController`, datele din
+  `App\Support\PaginaPluginuri`.
+- **Lista:** cardul „Abonamentul tău” (mai jos), salturile la categorii, apoi fiecare categorie (`categorii`, în ordinea lor; „<n>
+  active din <m>”) cu cardurile pluginurilor, în ordinea catalogului: numele, „pe scurt”, prețul („<p> €/lună”, „Inclus” la 0, „Preț
+  la cerere” fără preț), starea („Activ”, „Se oprește pe <data>”, „Disponibil”, „Cerut”) și „Vezi detalii”, care deschide sertarul
+  (fără JavaScript, pagina detaliilor; `?plugin=<cheie>` îl deschide la încărcare). Pe card: `data-plugin`, `data-stare`
+  (`activ|se_opreste|disponibil|cerut`) și, cu preț, `data-pret`. Niciun total calculat al listei.
+- **Starea:** din `Plugins::stari()`: pornit = activ, se_opreste = se oprește (data: `Plugins::seOpresteDin`, momentul din care e
+  în „se oprește”), oprit = disponibil. „Cerut” dacă pe site e notată o cerere din ultimele 7 zile și pluginul nu e activ.
+- **Detaliile:** numele, categoria, starea; pozele (dacă sunt); „Pe scurt”; „Ce poți face”; „Are nevoie și de” (dependențele pe care
+  site-ul nu le are, cu ale lor: un plugin din `necesita` lipsă se adaugă; o listă „cel puțin unul dintre” fără niciunul pe site
+  adaugă pe cel mai ieftin, la egalitate sau fără prețuri primul din listă, arătată „una dintre: A, B sau C (de la <p> €/lună)”);
+  „Cât costă” (prețul lunar; cu plata la 6 luni sau anuală după abonamentul ales, amândouă fără abonament; „În total: +<suma>
+  €/lună” când s-au adăugat dependențe și toate au preț; fără preț: „Prețul îl afli de la noi.”); apoi, după stare: activ = doar
+  textul; disponibil = formularul „Vreau acest plugin” (un mesaj opțional de cel mult 1000 de caractere); se oprește = „Pluginul se
+  oprește pe <data>…” și „Vreau să-l păstrez”; cerut = „Ai cerut acest plugin pe <data>. Te contactăm în curând.”. Fără legătura
+  cu CRM-ul, în locul formularului: „Ca să ceri acest plugin, scrie-ne la <adresa>.” și „Scrie-ne un email” (`mailto:` cu
+  subiectul „Vreau pluginul <nume> pe <site>”).
+
+**De unde vin prețurile și abonamentul.** De la CRM, singurul loc unde stau prețurile (le schimbă proprietarul acolo, fără deploy):
+`GET <bază>/api/site/abonament`, cu aceeași adresă și aceeași cheie ca licența. Adresele se fac din `LICENTA_URL`: calea lui se
+termină în `/licenta` („/” final și parametrii nu contează), iar ultimul segment devine `abonament` sau `cerere-plugin`; altfel
+site-ul nu e configurat pentru ele (licența merge ca până acum). Cererea pleacă din cronul licenței și din „Verifică acum” (mai
+sus, „Preluarea automată”), cu `Authorization: Bearer <LICENTA_CHEIE>`, `Accept: application/json`, `User-Agent:
+andaxi-cms/abonament`. Răspunsul (`format`, `site`, `generat_la`, `preturi` cu `baza_lunar`, `reduceri`, `pluginuri`,
+`actualizat_la`; `abonament` cu denumirea, valoarea, perioada, lunile, echivalentul lunar, următoarea plată și starea, sau null;
+`contact_email`) trece prin `AbonamentCrm::valideaza` (câmpurile necunoscute se lasă deoparte; unul respins lasă datele de până
+acum și se notează în jurnal) și se scrie în `storage/licenta/crm-abonament.json`: `{"preluat_la": "…", "date": {…}}` (fișier
+temporar + rename, 0660). Același conținut (fără `generat_la`) = „la zi”, fișierul nu se rescrie; „Date de la ANDAXI, actualizate
+pe …” arată deci momentul ultimei schimbări. La citire datele se validează din nou. Rezultatele: `ok`, `la_zi`, `lipsa` (404: un CRM
+care nu are încă adresa), `respins`, `eroare` (rețea, 401, 429, 5xx), `neconfigurat`, `verificare` (copia de verificare nu cere
+nimic). Jurnalul (`storage/logs/licenta-sincronizare.log`, rândurile cu `abonament:`) se scrie doar la o schimbare de rezultat sau,
+pentru același eșec, cel mult o dată pe oră (starea în `storage/licenta/crm-abonament-stare.json`).
+
+**Cardul „Abonamentul tău”:** cu un abonament ales în CRM: denumirea, „Plătești: <valoare> pe lună / la 6 luni / pe an (fără TVA)”,
+la 6 luni și anual „Pe lună: <echivalent>” și reducerea perioadei, „Următoarea plată: <data>”, „Suspendat” sau „Încheiat” după
+stare; fără el (sau fără date de la CRM): „Detaliile abonamentului nu sunt încă aici. Pentru întrebări, scrie-ne la <adresa>.”.
+Apoi explicația (cu baza: „<baza> € pe lună pentru site, plus prețul fiecărui plugin activ”, și reducerile), câte pluginuri sunt
+active din câte și nota „Prețuri în euro pe lună, fără TVA.”. Adresa: `contact_email` de la CRM, altfel a agenției
+(`PaginaPluginuri::EMAIL_ANDAXI`, `contact@andaxi.ro`). Tot ce vine de la CRM se scapă la afișare.
+
+**Regula R** (aceeași în CMS, CRM și pe andaxi.ro; `PaginaPluginuri::sumaPerioada`): cu reducerea perioadei `r` (procent, pași de
+0,5), `b = round((100 − r) × 100)`, totalul perioadei în cenți `= round(lunar × luni × b / 100)` (în sus de la jumătate), echivalentul
+lunar `= round(total / luni)` cenți. Lunile: lunar 1, la 6 luni 6, anual 12. De exemplu 5 €/lună anual cu 10%: 54 € pe an (4,50
+€/lună). Banii: „1.425 €”, „237,50 €”, „5 €” (zecimalele doar când nu sunt zero); datele: „1 martie 2027”.
+
+**Cererea unui plugin.** Formularul trimite `POST /admin/pluginuri/cere` (jetonul formularului, `plugin`, `tip` = `activare` pentru un
+plugin disponibil sau `pastrare` pentru unul care se oprește, `mesaj`). Controllerul verifică garda, jetonul, pluginul (de vânzare)
+și tipul față de stare, curăță mesajul (fără caractere de control, rândurile păstrate, cel mult 1000), aplică limita de 5 cereri pe
+oră (`LimitaCereri`, `cerere_plugin`), iar o cerere notată pe site în ultimele 7 zile nu mai pleacă la CRM. Altfel `POST
+<bază>/api/site/cerere-plugin` cu `{"plugin", "tip", "mesaj", "cerut_de": {"nume": "", "email": <adminul>}}` (`User-Agent:
+andaxi-cms/cerere-plugin`). CRM-ul face o sarcină și anunță proprietarul; site-ul nu trimite niciun email. Răspunsurile și mesajele:
+
+| CRM | Mesajul din admin |
+|---|---|
+| 201 `trimisa` | „Am primit cererea pentru „<nume>”. Te contactăm în curând.” (notată pe site) |
+| 200 `deja_cerut` (sau notată pe site) | „Ai cerut deja „<nume>” pe <data>. Te contactăm în curând.” (notată pe site) |
+| 200 `deja_activ` | „„<nume>” e deja pornit pentru site-ul tău. Apare aici în cel mult 5 minute.” |
+| 429 (sau limita de pe site) | „Ai trimis mai multe cereri într-un timp scurt. Încearcă din nou peste o oră.” |
+| eroare, 404 (CRM vechi), alt cod | „Cererea nu a putut fi trimisă acum. Încearcă din nou mai târziu sau scrie-ne la <adresa>.” |
+| fără legătură cu CRM-ul | „Ca să ceri acest plugin, scrie-ne la <adresa>.” |
+| copia de verificare | „Pe copia de verificare cererile nu se trimit.” |
+
+Cererile notate stau în `storage/licenta/cereri-pluginuri.json` (`{"format": 1, "cereri": {"<cheie>": {"la": "…", "tip":
+"activare", "cerut_la": "AAAA-LL-ZZ"}}}`; `cerut_la` e ziua din răspunsul CRM-ului); cele mai vechi de 7 zile se scot la
+următoarea scriere. Fiecare cerere se notează în jurnalul activității adminilor (`cerere_plugin`: pluginul, tipul, rezultatul).
+Un POST la `/admin/pluginuri/cere` nu golește memoria paginilor.
+
+**Fără CRM sau cu unul vechi.** Fără `LICENTA_URL`/`LICENTA_CHEIE` (sau cu o adresă care nu se termină în `/licenta`): nicio cerere
+spre CRM; pagina arată pluginurile fără prețuri și fără abonament, iar în locul butonului, adresa de email. Un CRM fără
+`/api/site/abonament` (404): la fel, plus rândul din jurnal; o cerere trimisă primește mesajul de eroare cu adresa de email. Licența,
+versiunile și pornirea pluginurilor nu depind de nimic din toate acestea.
+
+**Pozele.** Din `config/pluginuri-imagini.json` (format 1; fiecare plugin: cel mult 4 intrări `{"fisier": "<cheie>-<1…4>.webp",
+"titlu": "…"}`), fișierele în `public/assets/img/pluginuri/`, cum se fac și regulile lor: [ui/pluginuri-imagini.md](ui/pluginuri-imagini.md).
+Pagina ia din manifest doar intrările bune (fișierul de forma cerută, titlul tăiat la 120 de caractere), cu
+`?v=<cifrele lui generat_la>`, fără să se uite pe disc la fiecare cerere; fără manifest sau cu unul stricat, nicio poză. În detalii:
+`<figure>` cu poza (1200×750, `loading="lazy"`, linkul spre poza întreagă) și titlul ei.
+
+**Testele:** `tools/dev/php.sh tools/dev/test-pluginuri-pagina.php` (poarta G-pluginuri; și cu PHP-ul minim): fără rețea (pluginurile de
+pe pagină, adresele, verificarea răspunsului, regula R, dependențele, manifestul pozelor și, când există, pozele adevărate), preluarea de
+la un CRM simulat (fiecare rezultat, antetele, fișierul, jurnalul, codul de ieșire al cronului), pagina pe un server al testului
+(licențele „toate”, „fara”, „bioscem”, prețurile, cardul abonamentului în fiecare variantă, detaliile, rolurile, căutarea) și cererea
+(fiecare răspuns, limita, a doua cerere, fără CRM, jurnalul activității).
 
 ## Pluginurile, unul câte unul
 

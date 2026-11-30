@@ -135,6 +135,12 @@ scrie. `docs/SEO.md` §2b.
 - **Setări**: Setări magazin (Setări site fără magazin) · Setări plăți · Setări livrare · ERP ANDAXI · Coș flotant · Manechin ·
   Emailuri de comandă · Setări trimitere · Trimite email test · Administratori · Abonamentul tău
 
+Sub meniu, în bara de jos (`.ax-bara-subsol`): **Pluginuri** (30 noiembrie 2026: toate pluginurile de vânzare, cu prețul și
+starea lor, și cererea unui plugin; doar administratorul general; [PLUGINURI.md](PLUGINURI.md), „Pagina Pluginuri”), apoi
+**Vezi site-ul** și adminul logat, cu „Ieșire”. „Pluginuri” nu e un grup al meniului și nu e în `meniu_admin`: e singura
+pagină unde clientul vede și pluginurile pe care nu le are (excepția hotărâtă de proprietar), deci stă separat de meniu, care
+arată doar ce are site-ul. În căutare apare doar titlul ei („Pluginuri”), pentru administratorul general.
+
 ## Inventarul de dinainte de WP-35 (cu meniul din WP-30)
 
 Site-uri: **B** = Bioscem, **BV** = Biovitality, **VT** = vertij, **GR** = grafoanaytis (după licențele lor de

@@ -302,3 +302,30 @@ Pluginul `automatizari` ([PLUGINURI.md](PLUGINURI.md), „Automatizări newslett
   și locul, fără date. Doar abonații activi intră, iar refuzul urmăririi (`fara_urmarire`) e respectat, și pentru emailurile trimise înainte de
   refuz (pixelul și clicurile lui nu se mai numără). Pe copia de verificare
   tabelele vin doar cu structura.
+
+## Pagina „Pluginuri”: prețurile, abonamentul și cererea unui plugin (30 noiembrie 2026)
+
+Pagina `/admin/pluginuri` ([PLUGINURI.md](PLUGINURI.md), „Pagina Pluginuri”) aduce două cereri noi ale site-ului spre CRM, cu
+aceeași adresă de bază și aceeași cheie ca licența (`LICENTA_URL`, `LICENTA_CHEIE`; nicio variabilă nouă):
+
+- **`GET …/api/site/abonament`** (prețurile pluginurilor și abonamentul site-ului): cronul licenței, imediat după licență, și
+  „Verifică acum” din Abonamentul tău. Răspunsul trece prin `AbonamentCrm::valideaza` înainte să fie scris (format, site =
+  `LICENTA_SITE` comparat în timp constant, numere în limite, stări și perioade din liste fixe, texte de cel mult 200 de
+  caractere, adresa de contact validată, câmpurile necunoscute lăsate deoparte) și din nou la citire; unul respins lasă datele de
+  până acum. Fișierul (`storage/licenta/crm-abonament.json`, 0660) se scrie prin fișier temporar + rename. Un eșec aici nu atinge
+  licența și nici codul de ieșire al cronului.
+- **`POST …/api/site/cerere-plugin`** (butonul „Vreau acest plugin” / „Vreau să-l păstrez”): doar administratorul general (garda
+  paginii; nicio listă de roluri din `Auth` nu are `/admin/pluginuri`), cu jetonul formularului (`AdminCsrf`, câmpul `_csrf`) și
+  garda originii (N2); pluginul trebuie să fie unul de vânzare (nu o unealtă internă), iar tipul să se potrivească cu starea lui;
+  mesajul e tăiat la 1000 de caractere, fără caractere de control. Limitele: 5 cereri pe oră de pe aceeași adresă
+  (`LimitaCereri`, scopul `cerere_plugin`), o singură cerere pe plugin în 7 zile (notată pe site, în
+  `storage/licenta/cereri-pluginuri.json`; a doua nu mai pleacă la CRM), iar CRM-ul are limitele lui (429). Fiecare cerere se
+  notează în jurnalul activității adminilor (`cerere_plugin`: pluginul, tipul, rezultatul; fără mesaj). Un POST la
+  `/admin/pluginuri/cere` nu golește memoria paginilor (`ResponseCache::schimbaContinut`): nu schimbă nimic pe site.
+
+Amândouă trec prin `App\Support\CrmClient`, aceleași reguli ca preluarea licenței: doar HTTPS (`http://` doar spre `127.0.0.1`,
+`localhost`, `::1`), certificatul și numele serverului verificate, fără redirecționări, conectarea în cel mult 5 secunde, cererea
+în cel mult 10, răspunsul de cel mult 64 KB. Cheia pleacă doar în antetul `Authorization: Bearer`; nu ajunge în pagini, în jurnale
+(orice mesaj trece prin `faraCheie`), în fișiere sau în browser. Pe copia de verificare (`Verificare::activ()`) nu pleacă nicio
+cerere spre CRM (prețuri sau cereri), iar pagina o spune. Textele venite de la CRM (denumirea abonamentului, adresa de contact)
+se scapă la afișare; adresa de contact intră într-un `mailto:` doar după `FILTER_VALIDATE_EMAIL`.

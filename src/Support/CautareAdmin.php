@@ -313,8 +313,8 @@ final class CautareAdmin
     // ------------------------------------------------------------------ paginile adminului și acțiunile
 
     /**
-     * Paginile din admin: intrările meniului (din catalog: doar ale pluginurilor site-ului, cu etichetele lor de pe site) și
-     * tab-urile paginilor de setări, fiecare doar cu pluginul ei și cu dreptul rolului pe adresa ei.
+     * Paginile din admin: intrările meniului (din catalog: doar ale pluginurilor site-ului, cu etichetele lor de pe site), pagina
+     * „Pluginuri” (doar titlul ei) și tab-urile paginilor de setări, fiecare doar cu pluginul ei și cu dreptul rolului pe adresa ei.
      *
      * @param list<string>|null $roluri
      * @return list<array{titlu: string, detaliu: string, url: string, cuvinte: string}>
@@ -331,6 +331,11 @@ final class CautareAdmin
                 $intrari[] = ['titlu' => (string) $intrare['eticheta'], 'detaliu' => $slot['tip'] === 'link' ? '' : (string) $slot['eticheta'],
                     'url' => (string) $intrare['href'], 'cuvinte' => ''];
             }
+        }
+        // Pagina „Pluginuri” (din bara de jos a meniului, doar administratorul general): doar titlul ei, fără numele vreunui plugin.
+        if (self::poate('/admin/pluginuri', $roluri)) {
+            $intrari[] = ['titlu' => 'Pluginuri', 'detaliu' => '', 'url' => '/admin/pluginuri',
+                'cuvinte' => 'pluginuri module functii abonament preturi cere plugin'];
         }
         $magazin = Plugins::vizibil('magazin');
         $setari = $magazin ? 'Setări magazin' : 'Setări site';

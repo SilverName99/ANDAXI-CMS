@@ -39,7 +39,11 @@ declare(strict_types=1);
  *    după JavaScript, textul vizibil (fără etichetele și explicațiile pluginurilor
  *    oprite; și în ferestrele comenzilor și ale produselor, în tab-urile setărilor
  *    și în contul clientului, cu un produs în coș), erorile JS noi față de „toate”
- *    și captura meniului adminului.
+ *    și captura meniului adminului. Regula „clientul nu vede nimic despre pluginurile pe
+ *    care nu le are” are o singură excepție, hotărâtă de proprietar: pagina „Pluginuri”
+ *    (/admin/pluginuri și /admin/pluginuri/{cheie}, doar administratorul general), cu
+ *    toate pluginurile de vânzare. Ea nu e în meniu (linkul stă în bara de jos), deci
+ *    trecerea de aici n-o deschide; o verifică tools/dev/test-pluginuri-pagina.php (G-pluginuri).
  * D. Magazinul „se oprește”: checkout închis, coșul refuză produse noi, o comandă
  *    existentă se editează în admin, notificarea Stripe (semnată cu un secret de
  *    test) o marchează plătită și emailul ei pleacă; ERP-ul „se oprește” ține
@@ -1270,7 +1274,9 @@ try {
                 'lungime ' . strlen($pagina) . ' → ' . strlen($filtrata));
         }
 
-        // Meniul adminului: fiecare pagină din el se deschide, fără linkuri spre pluginuri ascunse.
+        // Meniul adminului: fiecare pagină din el se deschide, fără linkuri spre pluginuri ascunse. Doar meniul (nav.ax-meniu):
+        // pagina „Pluginuri”, singura excepție de la regulă (toate pluginurile de vânzare), e în bara de jos și are poarta ei.
+        // Linkul ei, ca orice adresă a nucleului, e vizibil pe orice licență.
         $panou = $cerere('GET', '/admin', $jar);
         preg_match('#<nav class="ax-meniu"[^>]*>(.*?)</nav>#s', $panou['corp'], $nav);
         preg_match_all('#href="([^"]+)"#', $nav[1] ?? '', $hrefuriMeniu);

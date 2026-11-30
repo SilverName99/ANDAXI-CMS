@@ -115,6 +115,9 @@ return [
             '/admin/componente',
             // WP-32: „Abonamentul tău” (modulele din licență); „Verifică acum”, preluarea licenței de la CRM.
             '/admin/abonament', 'POST /admin/abonament/verifica',
+            // Pagina „Pluginuri” (doar administratorul general): toate pluginurile de vânzare, cu prețul și starea lor, detaliile
+            // unuia și cererea unui plugin (POST /admin/pluginuri/cere, trimisă la CRM).
+            '/admin/pluginuri', '/admin/pluginuri/*',
             // WP-36: căutarea în tot adminul (fiecare rol vede doar sursele lui; App\Support\CautareAdmin).
             '/admin/cauta',
             // WP-37, WP-38: SEO-ul nucleului (verificările panoului SEO; managerul redirecționărilor și jurnalul 404).

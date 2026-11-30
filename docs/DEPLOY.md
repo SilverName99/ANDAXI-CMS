@@ -179,6 +179,15 @@ singură dată pe site:
 Fără cele două rânduri din `.env`, totul merge ca înainte (licența se urcă de mână). Un plugin nou al unei versiuni noi
 de cod (cu o migrare nouă) cere tot actualizarea obișnuită (`deploy/actualizeaza.sh`).
 
+**Prețurile și abonamentul.** Aceleași `LICENTA_URL` și `LICENTA_CHEIE` aduc acum și prețurile pluginurilor și abonamentul
+site-ului, pentru pagina **Pluginuri** din admin ([PLUGINURI.md](PLUGINURI.md), „Pagina Pluginuri”): același cron, imediat după
+licență (rândul `Prețuri și abonament: ok|la_zi|…` din ieșirea lui; codul de ieșire rămâne doar al licenței), și cererea unui
+plugin de pe pagină. Adresele se fac din `LICENTA_URL` (`…/api/site/licenta` → `…/api/site/abonament`,
+`…/api/site/cerere-plugin`), deci nu e nicio variabilă nouă și `.env.example` nu se schimbă. Datele stau în
+`site/storage/licenta/crm-abonament.json` (și cererile în `cereri-pluginuri.json`), în același dosar scriibil ca licența. Un CRM
+care nu are încă `/api/site/abonament` (404) nu strică nimic: pagina arată pluginurile fără prețuri, iar „Vreau acest plugin”
+duce la adresa de email a agenției.
+
 ### Comenzile
 
 ```sh

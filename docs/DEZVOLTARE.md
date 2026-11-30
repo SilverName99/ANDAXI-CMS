@@ -522,7 +522,11 @@ aspectul, nu ce trimite adminul.
   `config/plugins.php` → `meniu_admin`; un grup cu o singură intrare vizibilă e un link), antetul (`.ax-antet`: butonul
   meniului, locul căutării, „Scurtături ?”), zona paginii (`<main class="admin-content ax-continut" id="continut">`), linkul
   „Sari la conținut” și dialogul scurtăturilor. Comportamentul: `public/assets/js/admin/cadru.js` (grupurile ținute minte
-  în `localStorage`, meniul peste pagină sub 900 px, `?` și Esc).
+  în `localStorage`, meniul peste pagină sub 900 px, `?` și Esc). În bara de jos a meniului (`.ax-bara-subsol`), deasupra lui
+  „Vezi site-ul”, linkul **Pluginuri** (`/admin/pluginuri`, din 30 noiembrie 2026; doar administratorul general, nu e în
+  `meniu_admin`): pagina cu toate pluginurile de vânzare ([PLUGINURI.md](PLUGINURI.md), „Pagina Pluginuri”; poarta
+  G-pluginuri, `tools/dev/test-pluginuri-pagina.php`; în G-admin declarația `pagina-pluginuri`, iar pagina e în plimbarea
+  cu tastatura).
 - **Aspectul.** `public/assets/css/admin.css`, încărcat doar în admin, după `app.css`: variabilele `--ax-…` (culori, fonturi,
   14 px, ținte de 44 px, inelul de focus), cadrul, aducerea paginilor nerefăcute la fontul și culorile noi (doar în
   `.ax-continut`) și, din WP-31, componentele. Fonturile IBM Plex Sans/Mono din `public/assets/vendor/fonturi/ibm-plex/`,

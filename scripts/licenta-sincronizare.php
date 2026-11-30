@@ -9,6 +9,10 @@ declare(strict_types=1);
  *
  * Ieșire: 0 licență nouă pusă sau la zi (și „ocupat”: o altă preluare rulează acum), 1 un răspuns respins sau CRM-ul care nu
  * răspunde (licența de acum rămâne), 2 preluarea neconfigurată (LICENTA_URL, LICENTA_CHEIE).
+ *
+ * După licență (dacă preluarea e configurată și nu rulează alta), aceeași cheie aduce și prețurile pluginurilor și
+ * abonamentul site-ului (App\Support\AbonamentCrm; pagina „Pluginuri” din admin). Un eșec acolo se notează în jurnal, dar
+ * nu schimbă nimic la licență și nici codul de ieșire, care rămâne doar al licenței.
  */
 
 // Cronul (hPanel → Advanced → Cron Jobs; docs/DEPLOY.md, „Cronurile”):
@@ -21,10 +25,18 @@ if (PHP_SAPI !== 'cli') {
 
 require_once __DIR__ . '/../bootstrap.php';
 
+use App\Support\AbonamentCrm;
 use App\Support\LicentaSincronizare;
 
 $rezultat = LicentaSincronizare::ruleaza('cron');
 $linie = 'Licența: ' . $rezultat['rezultat'] . ': ' . $rezultat['mesaj'];
+if (!in_array($rezultat['rezultat'], [LicentaSincronizare::NECONFIGURAT, LicentaSincronizare::OCUPAT], true)) {
+    try {
+        $linie .= "\nPrețuri și abonament: " . AbonamentCrm::sincronizeaza('cron');
+    } catch (Throwable) {
+        // Prețurile și abonamentul nu ating niciodată licența și nici codul de ieșire.
+    }
+}
 if (in_array($rezultat['rezultat'], [LicentaSincronizare::OK, LicentaSincronizare::LA_ZI, LicentaSincronizare::OCUPAT], true)) {
     echo $linie, "\n";
     exit(0);

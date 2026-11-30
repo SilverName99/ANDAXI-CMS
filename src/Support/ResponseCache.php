@@ -688,12 +688,15 @@ final class ResponseCache
         return self::normalizePathPattern($path);
     }
 
-    /** Un POST la această adresă poate schimba conținutul paginilor publice (orice POST din admin, afară de logare/ieșire)? */
+    /**
+     * Un POST la această adresă poate schimba conținutul paginilor publice (orice POST din admin, afară de logare/ieșire și
+     * de cererea unui plugin, care pleacă doar la CRM: `/admin/pluginuri/cere`)?
+     */
     public static function schimbaContinut(string $cale): bool
     {
         $cale = '/' . trim(strtolower($cale), '/');
         return ($cale === '/admin' || str_starts_with($cale, '/admin/'))
-            && !in_array($cale, ['/admin/login', '/admin/logout', '/admin/cauta'], true);
+            && !in_array($cale, ['/admin/login', '/admin/logout', '/admin/cauta', '/admin/pluginuri/cere'], true);
     }
 
     /**

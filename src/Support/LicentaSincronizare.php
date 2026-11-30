@@ -32,7 +32,12 @@ use Throwable;
  * nici în fișierul de stare, nici în mesaje.
  *
  * Doar HTTPS, cu certificatul verificat și fără redirecționări; singura excepție e o adresă de pe aceeași mașină
- * (`http://127.0.0.1…`, `http://localhost…`), care nu trece prin rețea (testele, cu un CRM simulat).
+ * (`http://127.0.0.1…`, `http://localhost…`), care nu trece prin rețea (testele, cu un CRM simulat). Cererea o face
+ * `CrmClient` (aceleași reguli pentru toate cererile spre CRM), cu termenul de 15 secunde și răspunsul de cel mult 256 KB.
+ *
+ * Aceeași adresă și aceeași cheie aduc și prețurile pluginurilor și abonamentul site-ului (`AbonamentCrm`, pagina
+ * „Pluginuri” din admin): cronul și „Verifică acum” le cer imediat după licență, separat de ea. Un eșec acolo nu schimbă
+ * nimic aici (nici rezultatul, nici codul de ieșire al cronului).
  */
 final class LicentaSincronizare
 {
@@ -73,6 +78,30 @@ final class LicentaSincronizare
     {
         $c = self::config();
         return $c['url'] !== '' && $c['cheie'] !== '';
+    }
+
+    /**
+     * Adresa licenței și cheia site-ului (din `.env` sau din `configureaza()`), pentru celelalte cereri spre CRM
+     * (`AbonamentCrm`: prețurile, abonamentul și cererea unui plugin folosesc aceeași adresă de bază și aceeași cheie).
+     * Cheia nu se scrie niciodată în pagini, jurnale sau mesaje.
+     *
+     * @return array{url: string, cheie: string}
+     */
+    public static function adresaSiCheie(): array
+    {
+        return self::config();
+    }
+
+    /** De ce nu se poate cere nimic de la CRM cu configurarea de acum (adresă, schemă, cheie), sau null dacă se poate. */
+    public static function problemaConfigurare(): ?string
+    {
+        return self::problemaConfig(self::config());
+    }
+
+    /** Un rând în jurnalul preluării (`storage/logs/licenta-sincronizare.log`), fără cheie (și pentru `AbonamentCrm`). */
+    public static function jurnalizeaza(string $mesaj): void
+    {
+        self::jurnal($mesaj);
     }
 
     /**
@@ -221,55 +250,22 @@ final class LicentaSincronizare
     }
 
     /**
-     * GET la CRM. Întoarce corpul sau un mesaj de eroare (fără cheie, fără antete).
+     * GET la CRM. Întoarce corpul sau un mesaj de eroare (fără cheie, fără antete). Cererea o face `CrmClient` (aceleași
+     * reguli ca înainte: doar HTTPS în afara mașinii, certificatul verificat, fără redirecționări), cu termenul și mărimea
+     * licenței (15 secunde, 256 KB).
      *
      * @param array{url: string, cheie: string} $config
      * @return array{corp: string, eroare: string}
      */
     private static function cere(array $config): array
     {
-        if (!function_exists('curl_init')) {
-            return ['corp' => '', 'eroare' => 'extensia PHP curl lipsește'];
+        $raspuns = (new CrmClient($config['cheie'], self::$timeout, self::MARIME_MAXIMA))->get($config['url'], 'andaxi-cms/licenta-sincronizare');
+        if ($raspuns['eroare'] !== '') {
+            return ['corp' => '', 'eroare' => $raspuns['eroare']];
         }
-        $local = self::esteLocal($config['url']);
-        $corp = '';
-        $preaMare = false;
-        $ch = curl_init($config['url']);
-        curl_setopt_array($ch, [
-            CURLOPT_HTTPGET => true,
-            CURLOPT_HTTPHEADER => [
-                'Authorization: Bearer ' . $config['cheie'],
-                'Accept: application/json',
-                'User-Agent: andaxi-cms/licenta-sincronizare',
-            ],
-            CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_PROTOCOLS => $local ? (CURLPROTO_HTTPS | CURLPROTO_HTTP) : CURLPROTO_HTTPS,
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_CONNECTTIMEOUT => min(5, self::$timeout),
-            CURLOPT_TIMEOUT => self::$timeout,
-            CURLOPT_WRITEFUNCTION => static function ($ch, string $bucata) use (&$corp, &$preaMare): int {
-                if (strlen($corp) + strlen($bucata) > self::MARIME_MAXIMA) {
-                    $preaMare = true;
-                    return 0; // oprește transferul
-                }
-                $corp .= $bucata;
-                return strlen($bucata);
-            },
-        ]);
-        $mers = curl_exec($ch);
-        $cod = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-        $eroare = curl_error($ch);
-        curl_close($ch);
-
-        $gazda = (string) parse_url($config['url'], PHP_URL_HOST);
-        if ($preaMare) {
-            return ['corp' => '', 'eroare' => 'CRM-ul (' . $gazda . ') a trimis mai mult de ' . self::MARIME_MAXIMA . ' de octeți'];
-        }
-        if ($mers === false) {
-            return ['corp' => '', 'eroare' => 'CRM-ul (' . $gazda . ') nu răspunde: ' . self::faraCheie($eroare !== '' ? $eroare : 'fără răspuns')];
-        }
+        $cod = $raspuns['cod'];
         if ($cod !== 200) {
+            $gazda = (string) parse_url($config['url'], PHP_URL_HOST);
             $motiv = match ($cod) {
                 401 => ' (cheia site-ului e greșită sau a fost schimbată în CRM: LICENTA_CHEIE)',
                 404 => ' (CRM-ul nu are încă o licență emisă pentru site, sau adresa LICENTA_URL e greșită)',
@@ -278,7 +274,7 @@ final class LicentaSincronizare
             };
             return ['corp' => '', 'eroare' => 'CRM-ul (' . $gazda . ') a răspuns cu HTTP ' . $cod . $motiv];
         }
-        return ['corp' => $corp, 'eroare' => ''];
+        return ['corp' => $raspuns['corp'], 'eroare' => ''];
     }
 
     /** @return array{url: string, cheie: string} */
@@ -322,8 +318,7 @@ final class LicentaSincronizare
     /** Adresă de pe aceeași mașină (nu trece prin rețea): doar ea poate fi http://. */
     private static function esteLocal(string $url): bool
     {
-        $gazda = strtolower(trim((string) parse_url($url, PHP_URL_HOST), '[]'));
-        return in_array($gazda, ['127.0.0.1', 'localhost', '::1'], true);
+        return CrmClient::esteLocal($url);
     }
 
     /**
