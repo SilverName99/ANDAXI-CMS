@@ -44,6 +44,8 @@ final class NewsletterVerificare
         'Un citat scurt',
         'TOAMNA20',
         'Numele produsului',
+        // Șabloanele din 30 nov 2026 (NewsletterSabloane și cele simple din builder).
+        'Titlul articolului',
     ];
 
     /**
@@ -142,6 +144,15 @@ final class NewsletterVerificare
         [$punctLinkuri, $punctPoze] = self::verificaLinkuriSiPoze($db, $html, $normalizate, $baseUrl, $verificaPeInternet);
         $puncte[] = $punctLinkuri;
         $puncte[] = $punctPoze;
+
+        // 6b. Pozele de exemplu ale șabloanelor, rămase neînlocuite (30 nov 2026): pleacă un desen neutru, dar e o scăpare.
+        $exemple = NewsletterSabloane::pozeDeExemplu($normalizate);
+        if ($exemple > 0) {
+            $puncte[] = self::punct('poze_exemplu', 'avertisment', 'Ai lăsat imagini de exemplu',
+                'Înlocuiește-le cu pozele tale: alege poza în email, apoi „Înlocuiește imaginea” (din calculator, din galerie sau cu adresa ei). '
+                . 'Dacă pleacă așa, abonații văd un desen neutru în locul pozei tale.',
+                [self::numar($exemple, 'imagine de exemplu', 'imagini de exemplu') . ' din șablon.']);
+        }
 
         // 7. Texte rămase din șablon
         $text = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');

@@ -1026,7 +1026,8 @@ dispar, iar linkurile spre el se scot din pagini.
   din mai multe categorii, câte 6), cu clasele `vtcs__`/`vtcg__`/`vter__` ale conținutului vertij; videoul postării și al evenimentului următor (`VideoEmbed`, din
   vertij `0fc2b2c`: YouTube, Vimeo sau un fișier video urcat în Galerie; playerul YouTube
   sau Vimeo se încarcă singur doar cu acordul pentru „Conținut extern” (bannerul de cookie-uri), altfel la apăsarea
-  casetei „Pornește videoclipul”; Vimeo cu `dnt=1`). Tabele: `blog_*`.
+  casetei „Pornește videoclipul”; Vimeo cu `dnt=1`). În builderul newsletterului (30 nov 2026, la Newsletter): blocul „Articole
+  blog” (ultimele articole, alese la trimitere, `App\Support\ArticoleEmail`) și grupul de șabloane Blog. Tabele: `blog_*`.
 - **Blogul avansat** (WP-22, din Biovitality `c078bd5` … `6ea2cb1`; migrarea `blog/0033`):
   etichetele (`blog_tags`, `blog_post_tags`), bibliografia (`blog_posts.references_html`), lățimea
   copertei (`featured_image_width`), id-ul din WordPress (`wp_post_id`). Comutatorul
@@ -1063,7 +1064,8 @@ dispar, iar linkurile spre el se scot din pagini.
   pe site, în pagini, în meniu sau în harta site-ului; titlul pus chiar înaintea
   codului (`<h2>Din blog</h2>`) pleacă odată cu el; rolul „Administrator Blog” nu
   se mai oferă (cine îl are îl păstrează); paginile de categorie, de etichetă și căutarea
-  (`/blog/...`, `/blog?q=`) dau 404 ca restul blogului.
+  (`/blog/...`, `/blog?q=`) dau 404 ca restul blogului; builderul newsletterului nu mai oferă blocul „Articole blog” și
+  șabloanele Blog, iar un bloc „Articole blog” dintr-un email salvat nu mai desenează nimic.
 
 ### Newsletter (`newsletter`)
 
@@ -1109,8 +1111,9 @@ dispar, iar linkurile spre el se scot din pagini.
   - **Așezarea.** Bara de sus: ← Înapoi, numele, starea (Ciornă…), starea salvării, Anulează / Refă, Editez / Desktop / Mobil,
     Salvează, Continuă la destinatari (pașii newsletterului rămân sub ea). Stânga, paleta de 260 px cu căutare și trei grupuri:
     Magazin (Logo, Meniu, Produse — cu catalogul pe site —, Cod reducere — cu magazinul), Conținut (Titlu, Text, Imagine, Buton,
-    Video, Citat), Așezare (2 coloane, 3 coloane, Separator, Spațiu) și „Mai mult” (coloanele 60/40, 40/60, 70/30, 30/70, Social
-    media). Un bloc se adaugă cu clic (după blocul ales; într-o coloană, dacă e ales un bloc din ea) sau trăgându-l în email ori într-o
+    Video, Citat, Articole blog — cu blogul pe site, nu în emailurile comenzilor —), Așezare (2 coloane, 3 coloane, Separator,
+    Spațiu) și „Mai mult” (coloanele 60/40, 40/60, 70/30, 30/70, Social media).
+    Un bloc se adaugă cu clic (după blocul ales; într-o coloană, dacă e ales un bloc din ea) sau trăgându-l în email ori într-o
     coloană. Mijloc: subiectul și emailul de 680 px (lățimea emailului pe calculator), desenat cu același HTML ca
     `NewsletterService::renderBlock` (varianta de calculator), blocurile lipite, fără benzi gri între ele (o linie albă de sus a unei
     poze se vede ca în inbox), subsolul automat dedesubt. Blocul ales are chenar, eticheta lui (și într-o coloană) și ⠿ (tragere)
@@ -1158,7 +1161,7 @@ dispar, iar linkurile spre el se scot din pagini.
     Alt+↑/↓ le mută, Esc iese din scris, tab-urile panoului cu săgețile). Blocurile noi (`logo`, `menu`, `products`, `coupon`) le
     normalizează și randează `NewsletterService` (un cod mai vechi le-ar face text). Șabloanele magazinului (`NewsletterSabloane`)
     încep cu blocul Logo, au blocul Produse („Aleg eu”, cu cele mai noi produse) și un Cod reducere, fără blocul de text de subsol
-    (subsolul e automat).
+    (subsolul e automat); cum arată din 30 nov 2026, mai jos („Șabloanele refăcute”).
   - **Mișcarea pe pânză** (26 nov 2026): un bloc mutat (↑ ↓, Alt+↑/↓, tras cu ⠿) alunecă la locul nou și vecinii după el; un bloc
     nou (din paletă, cu clic sau tras, și într-o coloană; o poză trasă pe pânză) sau duplicat apare (se mărește puțin și se luminează
     scurt); unul șters se stinge și se strânge în locul lui vechi, cât ceilalți urcă. FLIP cu Web Animations, 220 ms, fără bibliotecă:
@@ -1169,15 +1172,50 @@ dispar, iar linkurile spre el se scot din pagini.
     șablon are o miniatură adevărată, emailul lui randat de server (`POST /admin/emails/builder/preview`, aceeași cale ca Desktop /
     Mobil), micșorat, într-un cadru izolat fără scripturi (`sandbox=""`, fără clicuri, scos din Tab), cerut doar când cardul ajunge
     pe ecran (câte trei cereri odată; răspunsul e ținut minte cât e deschisă pagina și folosit și la pasul 2); numele și o descriere
-    scurtă; „Blank” are conturul unui email gol; grupurile Toate / Magazin / Simple și căutarea (fără diacritice). **Previzualizarea**:
-    clic (sau Enter) pe un card arată șablonul mare, Desktop / Mobil la 680 / 375 px, ca previzualizarea builderului (cadru izolat nou
+    scurtă; „Blank” are conturul unui email gol; grupurile Toate / Magazin / Blog (doar cu blogul pe site) / Simple și căutarea
+    (fără diacritice). **Previzualizarea**: clic (sau Enter) pe un card arată șablonul mare, Desktop / Mobil la 680 / 375 px, ca
+    previzualizarea builderului (cadru izolat nou
     la fiecare schimbare, cu înălțimea emailului; pe un ecran îngust pornește pe Mobil), cu „← Înapoi la șabloane” și „Folosește acest
     șablon”. Peste un email cu conținut (orice în afară de textul de exemplu al unui „Newsletter nou” neatins) întrebarea e în fereastră:
     „Șablonul înlocuiește conținutul de acum. Continui?” (Renunță / Da, înlocuiește). Alegerea intră în istoric: după ea, mesajul „Am
     pus șablonul …” are „Anulează”, iar Anulează / Ctrl+Z pune conținutul înapoi. Tastatura: un singur card în Tab, săgețile (și pe
     rânduri), Home / End, săgețile între grupuri, Tab ținut în fereastră, Esc închide (focusul revine unde era). Șabloanele și blocurile
-    pe care le pun sunt aceleași (cele simple: exact ca la `163cba7`, verificat de testul G18 din git; ale magazinului:
-    `NewsletterSabloane`); `ebApplyStarter(cheie)` pune un șablon direct, fără fereastră și fără întrebare.
+    pe care le pun sunt aceleași (cele simple: `EB_STARTERI` din `builder-script.php`, verificat de testul G18; ale magazinului și
+    ale blogului: `NewsletterSabloane`); `ebApplyStarter(cheie)` pune un șablon direct, fără fereastră și fără întrebare.
+  - **Șabloanele refăcute și cele de blog** (30 nov 2026): aceleași chei și aceleași blocuri ale builderului, doar așezate altfel:
+    logo-ul sus, o poză mare, eticheta mică deasupra titlului, titluri mari, butoane rotunjite, produsele pe carduri albe pe fundalul
+    deschis al temei, citate, separatoare și un final cu „Cu drag, Echipa <magazin>”, rândul de contact (`contact_email`,
+    `contact_phone`, altfel adresele `mailto:` / `tel:` din antetul, meniul sau subsolul site-ului) și profilurile sociale ale
+    site-ului (aceleași ca în JSON-LD, `JsonLd::profiluriSociale`; fără ele rândul lipsește, nu rămân linkuri goale). Magazinul
+    (cu logo-ul și culorile din tema pachetului): Noutăți și produse, Ofertă / reducere, Sfat / articol, Anunț scurt. **Blog** (doar
+    cu pluginul Blog pe site, nu în emailurile comenzilor): „Articol nou pe blog” (coperta, titlul, rezumatul și butonul spre
+    articol, apoi „Mai poți citi”: încă două articole alese la trimitere), „Articolele lunii” (ultimele 4 articole, ca listă cu poza
+    în stânga, cu data) și „Articol recomandat + alte lecturi” (un articol mare, ales de om, apoi alte trei alese la trimitere); cu
+    articole pe blog, cel mare pornește completat cu cel mai nou articol. Cele simple: Blank, Bun venit, Promoție, Newsletter și Simplu
+    refăcute la fel; „Email comandă” a rămas cum era. Emailurile salvate nu se schimbă (testul H1): ce aduc șabloanele nou e doar
+    în blocurile pe care le pun.
+    **Pozele de exemplu**: unde omul pune poza lui, șabloanele pun un desen neutru, făcut aici (cer, dealuri, soare și semnul
+    „poză”, fără fotografii, fără oameni, fără text, fără mărci; `public/assets/img/newsletter/exemplu-*.png`, PNG fiindcă Gmail nu
+    arată SVG, câțiva KB; refăcute de `tools/dev/poze-exemplu-newsletter.cjs`; în cele simple și locul logo-ului e un astfel de
+    desen, iar cele ale magazinului și ale blogului încep cu blocul Logo, deci cu logo-ul site-ului).
+    Pe pânză o poză de exemplu are eticheta „Imagine de exemplu · înlocuiește-o”, panoul ei spune același lucru și are butonul
+    **„Înlocuiește imaginea”** (fereastra „Alege imagine”: încărcare din calculator, Galerie sau adresă; se poate și trage o poză
+    peste ea). Lista de verificare dinaintea trimiterii are avertismentul **„Ai lăsat imagini de exemplu”** (câte; nu oprește
+    trimiterea). Una uitată pleacă așa cum e: un desen neutru, nu o poză stricată.
+    **Blocul „Articole blog”** (`App\Support\ArticoleEmail`, tipul `articole`): ultimele 1–6 articole publicate, opțional dintr-o
+    categorie (principală sau suplimentară), alese **la trimitere** (la fiecare lot, ca produsele „Automat”; previzualizarea și
+    pânza arată ce s-ar alege acum; pânza alege din cele mai noi 40 de articole, primite cu pagina, fără o rută nouă); 1 pe rând
+    (listă: poza în stânga, textul în dreapta) sau 2–3 pe rând (carduri; pe telefon unul sub altul, tabel pentru Outlook); poza,
+    data și rezumatul (`excerpt`, altfel începutul textului) se pot ascunde, textul linkului „Citește articolul →” se schimbă (gol =
+    fără). Intră doar articolele publicate, cu data publicării trecută, neșterse și **fără cele doar pentru membri** (newsletterul îl
+    primesc toți abonații); un articol spre care emailul are deja un link (`/blog/<slug>`, de exemplu cel recomandat deasupra) nu se
+    repetă. Fără articole, blocul nu apare; cu blogul oprit nu mai e în paletă și un bloc salvat nu desenează nimic (linkurile ar
+    duce la 404).
+    **Outlook** (cheia `outlook` a blocurilor Imagine și Buton, pusă de blocurile noi și de șabloane): poza primește și lățimea în
+    pixeli (`width="…"`, din lățimea emailului sau a coloanei și din procentul ei; Outlook pe Windows ignoră lățimea din stil), iar
+    butonul e desenat ca tabel cu `bgcolor` și `mso-padding-alt` (în Outlook butonul rămâne colorat, cu tot spațiul lui); emailul
+    care are măcar un astfel de bloc e pus pentru Outlook într-un tabel de 680 px (comentarii condiționale `<!--[if mso]>`, pe care
+    celelalte programe nu le văd). Un bloc fără cheie (orice email salvat înainte) iese octet cu octet ca înainte.
   Tabelele și coloanele noi:
   migrarea `newsletter/0040`. Statisticile unei campanii (20 nov 2026): „N comenzi” din cardul „Venituri atribuite” e o
   ancoră spre panoul „Comenzile atribuite”, exact comenzile numărate în card (aceeași condiție: `orders.nl_campaign_id`, fără

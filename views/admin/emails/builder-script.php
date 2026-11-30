@@ -34,6 +34,7 @@ const BLOCK_TYPES = {
   menu:           {label:'Meniu'},
   products:       {label:'Produse'},
   coupon:         {label:'Cod reducere'},
+  articole:       {label:'Articole blog'},
   header:         {label:'Titlu'},
   text:           {label:'Text'},
   image:          {label:'Imagine'},
@@ -80,15 +81,20 @@ function blockDefault(type) {
     coupon:    {type:'coupon', code:(D.cupoane && D.cupoane[0]) || 'COD10', content:'Folosește codul în coș și primești reducerea:', note:'',
                 align:'center', background:'#ffffff', text_color:C.text, font_size:24, border_color:C.principala, code_background:C.fundal_deschis,
                 code_color:C.inchisa, padding_top:18, padding_bottom:18},
+    // Ultimele articole ale blogului, alese la trimitere (ArticoleEmail); doar cu pluginul blog.
+    articole:  {type:'articole', numar:3, categorie_id:0, pe_rand:3, arata_imagine:1, arata_rezumat:1, arata_data:0, title:'Din blog',
+                title_color:C.inchisa, background:C.fundal_deschis, card_background:'#ffffff', text_color:C.inchisa, excerpt_color:C.text,
+                button_color:C.principala, button_label:'Citește articolul', padding_top:24, padding_bottom:12, padding_left:20, padding_right:20},
     header:    {type:'header',    content:'Titlul tău',            align:'center', font_size:32, font_size_mobile:24, background:'#2d7d5f', text_color:'#ffffff', padding_top:24, padding_bottom:24, padding_left:20, padding_right:20},
     text:      {type:'text',      content:'Scrie textul tău aici...', align:'left', font_size:16, font_size_mobile:14, background:'#ffffff', text_color:'#333333', padding_top:16, padding_bottom:16, padding_left:28, padding_right:28},
-    image:     {type:'image',     image_url:'',                    alt:'',         align:'center', background:'#ffffff', width:100, link_url:''},
+    // `outlook`: poza are și lățimea în pixeli, butonul stă într-un tabel (Outlook pe Windows); din 30 nov 2026.
+    image:     {type:'image',     image_url:'',                    alt:'',         align:'center', background:'#ffffff', width:100, link_url:'', outlook:1},
     // Clienții de email nu redau video, deci blocul e o copertă pe care se dă
     // clic plus un buton — nu un player.
     video:     {type:'video',     video_url:'', thumbnail_url:'', title:'', provider:'', label:'▶ Vezi videoclipul',
                 align:'center', background:'#ffffff', width:100, border_radius:10,
                 button_color:'#2d7d5f', text_color:'#ffffff', button_radius:6, title_color:'#1f2937', padding_top:16, padding_bottom:16},
-    button:    {type:'button',    label:'Apasă aici',              url:'',         align:'center', background:'#ffffff', button_color:'#2d7d5f', text_color:'#ffffff', border_radius:6, padding_top:12, padding_bottom:20},
+    button:    {type:'button',    label:'Apasă aici',              url:'',         align:'center', background:'#ffffff', button_color:'#2d7d5f', text_color:'#ffffff', border_radius:6, padding_top:12, padding_bottom:20, outlook:1},
     quote:     {type:'quote',     content:'Scrie citatul tău...',  author:'',      align:'left',   background:'#f0fdf4', text_color:'#166534', border_color:'#2d7d5f', font_size:16, padding_top:14, padding_bottom:14, padding_left:20, padding_right:24},
     social:    {type:'social',    links:[{platform:'facebook',url:''},{platform:'instagram',url:''}], align:'center', background:'#ffffff', icon_size:32, padding_top:12, padding_bottom:12},
     divider:   {type:'divider',   background:'#ffffff',            color:'#e5e7eb', width:80, thickness:1, padding_top:8, padding_bottom:8},
@@ -157,6 +163,15 @@ function ebFontStack(key) {
   return m[String(key||'').toLowerCase()] || '';
 }
 function adresaMedia(u) { return String(u||'').trim(); }
+// Pozele de exemplu ale șabloanelor (NewsletterSabloane::POZE_EXEMPLU): pe pânză au eticheta „Imagine de exemplu”.
+const POZE_EXEMPLU = '/assets/img/newsletter/exemplu-';
+function estePozaExemplu(u) {
+  let cale = String(u||'').trim();
+  try { cale = new URL(cale, window.location.origin).pathname; } catch (e) { return false; }
+  return cale.startsWith(POZE_EXEMPLU) && cale.endsWith('.png');
+}
+const LUNI = ['ianuarie','februarie','martie','aprilie','mai','iunie','iulie','august','septembrie','octombrie','noiembrie','decembrie'];
+function dataRo(d) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d||'')); return m && +m[2] >= 1 && +m[2] <= 12 ? `${+m[3]} ${LUNI[+m[2]-1]} ${m[1]}` : ''; }
 const lei = s => s.toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ' lei';
 
 /* ═══════════════════════════════════════════════════════════
@@ -489,8 +504,8 @@ function stilCadru(b) {
 }
 const ed = (cale) => ` data-edit="${cale}"`;
 
-/** Un bloc, ca în email. `cale` = „i” sau „i.ci.cbi” (pentru scrisul pe pânză). */
-function blockHtml(b, cale, inColoana) {
+/** Un bloc, ca în email. `cale` = „i” sau „i.ci.cbi” (pentru scrisul pe pânză); `latime` = lățimea cadrului (680 sau a coloanei). */
+function blockHtml(b, cale, inColoana, latime) {
   const s = stilCadru(b);
   const t = String(b.type || 'text');
   switch (t) {
@@ -506,11 +521,21 @@ function blockHtml(b, cale, inColoana) {
       const url = adresaMedia(b.image_url);
       if (!url) return `<div class="eb-bloc-gol">Imagine: trage o poză aici sau alege-o din dreapta</div>`;
       const w = Math.min(100, Math.max(10, num(b.width, 100)));
-      return `<div style="${s.vPad}${s.hPad}text-align:${esc(b.align||'center')};${fundal(b)}${s.bgImg}"><img src="${attr(url)}" alt="${attr(b.alt||'')}" style="width:${w}%;max-width:100%;height:auto;border-radius:${Math.max(0,num(b.border_radius,0))}px;border:none;display:inline-block;vertical-align:top;"></div>`;
+      const latOutlook = num(b.outlook, 0) ? ` width="${Math.max(1, Math.floor(Math.max(0, (latime || 680) - s.pl - s.pr) * w / 100))}"` : '';
+      const exemplu = estePozaExemplu(url) ? `<span class="eb-exemplu" aria-hidden="true">Imagine de exemplu · înlocuiește-o</span>` : '';
+      return `<div style="${s.vPad}${s.hPad}text-align:${esc(b.align||'center')};${fundal(b)}${s.bgImg}">${exemplu}<img src="${attr(url)}" alt="${attr(b.alt||'')}"${latOutlook} style="width:${w}%;max-width:100%;height:auto;border-radius:${Math.max(0,num(b.border_radius,0))}px;border:none;display:inline-block;vertical-align:top;"></div>`;
     }
     case 'button': {
       const fs = fontSize(b.font_size, 16);
       const pv = Math.min(40, Math.max(2, num(b.btn_pad_v, 11))), ph = Math.min(80, Math.max(4, num(b.btn_pad_h, 22)));
+      if (num(b.outlook, 0)) {
+        // Butonul „outlook”: același buton, într-un tabel (ca NewsletterService::renderBlock).
+        const cb = esc(hex(b.button_color, '#2d7d5f')), r = Math.max(0, num(b.border_radius ?? b.radius, 6));
+        return `<div style="${s.vPad}${s.hPad}${fundal(b)}${s.bgImg}"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="${esc(aliniere(b.align))}">`
+          + `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr><td bgcolor="${cb}" style="background:${cb};border-radius:${r}px;mso-padding-alt:${pv}px ${ph}px;">`
+          + `<a href="#" onclick="return false" style="display:inline-block;background:${cb};color:${esc(hex(b.text_color, '#ffffff'))};padding:${pv}px ${ph}px;border-radius:${r}px;text-decoration:none;font-weight:700;font-size:${fs}px;${s.font}">${esc(b.label ?? 'Buton')}</a>`
+          + `</td></tr></table></td></tr></table></div>`;
+      }
       return `<div style="text-align:${esc(b.align||'center')};${s.vPad}${s.hPad}${fundal(b)}${s.bgImg}"><a href="#" onclick="return false" style="display:inline-block;background:${esc(b.button_color||'#2d7d5f')};color:${esc(b.text_color||'#ffffff')};padding:${pv}px ${ph}px;border-radius:${Math.max(0,num(b.border_radius ?? b.radius,6))}px;text-decoration:none;font-weight:700;font-size:${fs}px;">${esc(b.label ?? 'Buton')}</a></div>`;
     }
     case 'divider':
@@ -567,6 +592,7 @@ function blockHtml(b, cale, inColoana) {
         + `</div>`;
     }
     case 'products': return produseHtml(b);
+    case 'articole': return articoleHtml(b);
     case 'spacer':
       return `<div style="height:${Math.max(4, num(b.height,24))}px;${s.hPad}${fundal(b)}${s.bgImg}"></div>`;
     default:
@@ -589,7 +615,7 @@ function coloaneHtml(b, cale) {
       const esteSel = sel && sel.ci === ci && sel.cbi === cbi && sel.i === +cale;
       return `<div class="eb-sub${esteSel ? ' is-sel' : ''}" data-sub="${c}" tabindex="0" role="listitem" aria-label="${attr(eticheta(sb.type))} în coloana ${ci+1}">`
         + (esteSel ? uneltele(eticheta(sb.type), true) : '')
-        + blockHtml(sb, c, true) + `</div>`;
+        + blockHtml(sb, c, true, maxW - 20) + `</div>`;
     }).join('');
     return `<div class="nl-col-div eb-col-cell" data-col-i="${cale}" data-col-ci="${ci}" style="display:inline-block;vertical-align:top;width:100%;max-width:${maxW}px;font-size:14px;text-align:left;">`
       + `<div style="${colBg}color:${colText};padding:10px;line-height:1.55;">${copii || '<span class="eb-col-gol">Trage aici un bloc</span>'}</div></div>`;
@@ -638,6 +664,64 @@ function produseHtml(b) {
   const titlu = String(b.title||'').trim();
   return `<div style="${fundal(b)}${s.hPad}${s.vPad}text-align:center;">`
     + (titlu ? `<div style="${s.font}font-size:18px;font-weight:700;line-height:1.3;color:${esc(hex(b.title_color,'#1f2937'))};padding:4px 12px 6px;">${esc(titlu)}</div>` : '')
+    + `<div style="font-size:0;text-align:center;">${celule}</div></div>`;
+}
+
+/* ── Articolele blogului: alese din cele mai noi articole publicate (D.articole), ca ArticoleEmail la trimitere ── */
+function articoleBloc(b) {
+  const numar = Math.max(1, Math.min(6, num(b.numar, 3))), cat = num(b.categorie_id, 0);
+  // Un articol spre care emailul are deja un link nu se repetă (ca la trimitere).
+  const fara = new Set();
+  const json = JSON.stringify(blocks);
+  for (const m of json.matchAll(/\/blog\/([^\/?#"'\s<>&)\\]+)/g)) {
+    let slug = m[1];
+    try { slug = decodeURIComponent(slug); } catch (e) { /* rămâne cum e */ }
+    if (slug && slug !== 'categorie' && slug !== 'eticheta') fara.add(slug);
+  }
+  return (D.articole || []).filter(a => (!cat || (a.categorii || []).includes(cat)) && !fara.has(a.slug)).slice(0, numar);
+}
+function articoleHtml(b) {
+  const lista = articoleBloc(b);
+  if (!lista.length) return `<div class="eb-bloc-gol">${(D.articole || []).length ? 'Niciun articol publicat în categoria aleasă (în email blocul nu apare până nu sunt).' : 'Blogul nu are încă articole publicate (în email blocul nu apare până nu sunt).'}</div>`;
+  const s = stilCadru(b);
+  const pe = [1,2,3].includes(num(b.pe_rand, 2)) ? num(b.pe_rand, 2) : 2;
+  const card = hex(b.card_background,'#ffffff'), ct = hex(b.text_color,'#1f2937'), cx = hex(b.excerpt_color,'#4b5563'), cl = hex(b.button_color,'#2d7d5f');
+  const et = String(b.button_label ?? 'Citește articolul').trim();
+  const font = 'font-family:Arial,Helvetica,sans-serif;';
+  const cuImg = num(b.arata_imagine,1) === 1, cuRez = num(b.arata_rezumat,1) === 1, cuData = num(b.arata_data,0) === 1;
+  const parti = (a, mic) => {
+    let h = '';
+    const d = cuData ? dataRo(a.date) : '';
+    if (d) h += `<div style="${font}font-size:12px;line-height:1.4;color:#6b7280;margin:0 0 6px;">${esc(d)}</div>`;
+    h += `<div style="${font}font-size:${mic ? 16 : 18}px;font-weight:700;line-height:1.35;margin:0;"><a href="#" onclick="return false" style="color:${ct};text-decoration:none;">${esc(a.title)}</a></div>`;
+    if (cuRez && String(a.excerpt||'').trim()) h += `<div style="${font}font-size:14px;line-height:1.55;color:${cx};margin:8px 0 0;">${esc(String(a.excerpt).trim())}</div>`;
+    if (et) h += `<div style="${font}font-size:14px;font-weight:700;line-height:1.4;margin:12px 0 0;"><a href="#" onclick="return false" style="color:${cl};text-decoration:none;">${esc(et)} &rarr;</a></div>`;
+    return h;
+  };
+  const poza = (a, lat, raza) => (cuImg && pozaBuna(a.image_url))
+    ? `<a href="#" onclick="return false" style="text-decoration:none;border:none;"><img src="${attr(a.image_url)}" alt="${attr(a.title)}" width="${lat}" style="display:block;width:100%;max-width:${lat}px;height:auto;border:0;border-radius:${raza}px;"></a>` : '';
+  let celule = '';
+  if (pe === 1) {
+    celule = lista.map((a, k) => {
+      const img = poza(a, 220, 8);
+      return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;background:${card};border-radius:10px;${k > 0 ? 'margin-top:12px;' : ''}"><tr><td style="padding:12px;font-size:0;text-align:left;">`
+        + (img ? `<div class="nl-col-div" style="display:inline-block;vertical-align:top;width:100%;max-width:236px;"><div style="padding:0 16px 8px 0;">${img}</div></div>` : '')
+        + `<div class="nl-col-div" style="display:inline-block;vertical-align:top;width:100%;max-width:${img ? 340 : 576}px;"><div style="padding:2px 4px 4px;text-align:left;">${parti(a, false)}</div></div>`
+        + `</td></tr></table>`;
+    }).join('');
+  } else {
+    const maxW = Math.floor(600 / pe);
+    celule = lista.map(a => {
+      const img = poza(a, maxW - 16, 10);
+      return `<div class="nl-col-div" style="display:inline-block;vertical-align:top;width:100%;max-width:${maxW}px;text-align:left;"><div style="padding:8px;">`
+        + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;background:${card};border-radius:10px;">`
+        + (img ? `<tr><td style="padding:0;">${img}</td></tr>` : '')
+        + `<tr><td style="padding:14px 16px 16px;text-align:left;">${parti(a, pe === 3)}</td></tr></table></div></div>`;
+    }).join('');
+  }
+  const titlu = String(b.title||'').trim();
+  return `<div style="${fundal(b)}${s.bgImg}${s.hPad}${s.vPad}text-align:center;">`
+    + (titlu ? `<div style="${s.font}font-size:20px;font-weight:700;line-height:1.3;color:${esc(hex(b.title_color,'#1f2937'))};padding:4px 12px 10px;">${esc(titlu)}</div>` : '')
     + `<div style="font-size:0;text-align:center;">${celule}</div></div>`;
 }
 
@@ -1113,6 +1197,10 @@ function campuri(b) {
       if (!inCol) asp.push(imagineFundal(b));
       break;
     case 'image':
+      if (estePozaExemplu(b.image_url)) {
+        cont.push(`<div class="eb-avert-mic">E o <b>imagine de exemplu</b> din șablon. Pune poza ta: trage-o mai jos, alege-o din galerie sau scrie adresa ei. Dacă rămâne, lista de verificare îți spune înainte de trimitere.</div>`);
+        cont.push(`<button type="button" class="eb-buton-lat" data-alege-galerie="image_url">Înlocuiește imaginea</button>`);
+      }
       cont.push(zonaPoza('image_url', b.image_url));
       cont.push(camp('Adresa pozei', intrare('image_url', b.image_url, 'https://… sau /uploads/…')));
       cont.push(camp('Text alternativ (pentru cine nu vede poza)', intrare('alt', b.alt, 'ce arată poza')));
@@ -1190,6 +1278,26 @@ function campuri(b) {
       asp.push(grupCamp('Culoarea numelui', culori('text_color', b.text_color, '#1f2937')));
       asp.push(grupCamp('Culoarea prețului', culori('price_color', b.price_color, '#1f2937')));
       asp.push(grupCamp('Culoarea titlului', culori('title_color', b.title_color, '#1f2937')));
+      break;
+    }
+    case 'articole': {
+      cont.push(`<div class="eb-info-mic">Cele mai noi articole publicate pe blog, alese când pleacă emailul. Un articol spre care emailul are deja un link (de exemplu cel de sus) nu se repetă; nici cele doar pentru membri.</div>`);
+      cont.push(camp('Câte articole', numar('numar', b.numar || 3, 1, 6)));
+      if ((D.categoriiBlog || []).length) {
+        cont.push(camp('Din categoria', `<select data-k="categorie_id"><option value="0">Toate categoriile</option>${(D.categoriiBlog||[]).map(c => `<option value="${c.id}" ${num(b.categorie_id,0)===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select>`));
+      }
+      cont.push(grupCamp('Așezare', segment('pe_rand', num(b.pe_rand,2), [[1,'Listă'],[2,'2 pe rând'],[3,'3 pe rând']]), 'Pe telefon trec unul sub altul.'));
+      cont.push(camp('Titlu deasupra (opțional)', intrare('title', b.title, 'ex. Din blog')));
+      cont.push(camp('Textul linkului', intrare('button_label', b.button_label, 'Citește articolul'), 'Gol = fără link sub rezumat (titlul rămâne link).'));
+      cont.push(bifa('arata_imagine', num(b.arata_imagine,1) === 1, 'Arată coperta'));
+      cont.push(bifa('arata_rezumat', num(b.arata_rezumat,1) === 1, 'Arată rezumatul'));
+      cont.push(bifa('arata_data', num(b.arata_data,0) === 1, 'Arată data'));
+      asp.push(grupCamp('Fundal', culori('background', b.background, C.fundal_deschis)));
+      asp.push(grupCamp('Fundalul cardurilor', culori('card_background', b.card_background, '#ffffff')));
+      asp.push(grupCamp('Culoarea titlurilor', culori('text_color', b.text_color, C.inchisa)));
+      asp.push(grupCamp('Culoarea rezumatului', culori('excerpt_color', b.excerpt_color, C.text)));
+      asp.push(grupCamp('Culoarea linkului', culori('button_color', b.button_color, C.principala)));
+      asp.push(grupCamp('Culoarea titlului de deasupra', culori('title_color', b.title_color, C.inchisa)));
       break;
     }
     case 'coupon':
@@ -1681,36 +1789,72 @@ function loadPreview(width) {
    „← Înapoi la șabloane” și „Folosește acest șablon”. Peste un email cu conținut, întrebarea „Continui?” e în fereastră;
    alegerea intră în istoric (Anulează / Ctrl+Z o scoate). Blocurile puse sunt exact cele de până acum.
 ═══════════════════════════════════════════════════════════ */
+// Șabloanele simple (30 nov 2026, refăcute): culorile lor (verde, nu ale magazinului), poze de exemplu de înlocuit
+// (POZE_EXEMPLU), poze cu lățimea în pixeli și butoane în tabel pentru Outlook (`outlook`). „Email comandă” e cel de dinainte.
 const EB_STARTERI = {
   blank: [
-    {type:'header', content:'Titlul email-ului', align:'center', font_size:30, font_size_mobile:22, background:'#2d7d5f', text_color:'#ffffff'},
+    {type:'header', content:'Titlul email-ului', align:'center', font_size:30, font_size_mobile:24, background:'#2d7d5f', text_color:'#ffffff', padding_top:32, padding_bottom:32, padding_left:24, padding_right:24},
   ],
   welcome: [
-    {type:'header', content:'Bun venit! 👋', align:'center', font_size:30, font_size_mobile:22, background:'#2d7d5f', text_color:'#ffffff'},
-    {type:'spacer', height:16, background:'#ffffff'},
-    {type:'text', content:'Îți mulțumim că te-ai abonat la newsletter-ul nostru. Suntem bucuroși să te avem alături!', align:'center', font_size:16, font_size_mobile:14, background:'#ffffff', text_color:'#333333'},
-    {type:'spacer', height:8, background:'#ffffff'},
-    {type:'button', label:'Descoperă produsele noastre', url:'', align:'center', background:'#ffffff', button_color:'#2d7d5f', text_color:'#ffffff', border_radius:6},
-    {type:'spacer', height:16, background:'#ffffff'},
+    {type:'image', image_url:'/assets/img/newsletter/exemplu-logo.png', alt:'Logo-ul tău', align:'center', background:'#ffffff', width:30, link_url:'/', outlook:1, padding_top:28, padding_bottom:20},
+    {type:'image', image_url:'/assets/img/newsletter/exemplu-banner.png', alt:'Bun venit', align:'center', background:'#ffffff', width:100, link_url:'/', outlook:1},
+    {type:'header', content:'Bun venit!', align:'center', font_size:32, font_size_mobile:26, background:'#ffffff', text_color:'#1f3b33', padding_top:32, padding_bottom:4, padding_left:32, padding_right:32},
+    {type:'text', content:'Îți mulțumim că te-ai abonat. De acum afli primul despre noutăți, oferte și sfaturi utile.\n\nScrie aici, pe scurt, ce primește un abonat de la tine și cât de des îi scrii.', align:'center', font_size:16, font_size_mobile:16, background:'#ffffff', text_color:'#1f2937', padding_top:8, padding_bottom:20, padding_left:40, padding_right:40},
+    {type:'columns_3', background:'#f2f7f5', padding_top:12, padding_bottom:12, padding_left:10, padding_right:10, columns:[
+      [{type:'image', image_url:'/assets/img/newsletter/exemplu-mic-1.png', alt:'Noutăți în avans', align:'center', background:'', width:100, link_url:'', border_radius:8, outlook:1},
+       {type:'header', content:'Noutăți în avans', align:'left', font_size:17, font_size_mobile:18, background:'', text_color:'#1f3b33', padding_top:12},
+       {type:'text', content:'Scrie aici un rând despre ce afli primul.', align:'left', font_size:14, font_size_mobile:15, background:'', text_color:'#1f2937', padding_top:4, padding_bottom:4}],
+      [{type:'image', image_url:'/assets/img/newsletter/exemplu-mic-2.png', alt:'Oferte pentru abonați', align:'center', background:'', width:100, link_url:'', border_radius:8, outlook:1},
+       {type:'header', content:'Oferte pentru abonați', align:'left', font_size:17, font_size_mobile:18, background:'', text_color:'#1f3b33', padding_top:12},
+       {type:'text', content:'Scrie aici un rând despre ofertele tale.', align:'left', font_size:14, font_size_mobile:15, background:'', text_color:'#1f2937', padding_top:4, padding_bottom:4}],
+      [{type:'image', image_url:'/assets/img/newsletter/exemplu-mic-3.png', alt:'Sfaturi utile', align:'center', background:'', width:100, link_url:'', border_radius:8, outlook:1},
+       {type:'header', content:'Sfaturi utile', align:'left', font_size:17, font_size_mobile:18, background:'', text_color:'#1f3b33', padding_top:12},
+       {type:'text', content:'Scrie aici un rând despre sfaturile tale.', align:'left', font_size:14, font_size_mobile:15, background:'', text_color:'#1f2937', padding_top:4, padding_bottom:4}],
+    ]},
+    {type:'button', label:'Descoperă produsele noastre', url:'/', align:'center', background:'#ffffff', button_color:'#2d7d5f', text_color:'#ffffff', border_radius:8, font_size:16, btn_pad_v:14, btn_pad_h:32, outlook:1, padding_top:28, padding_bottom:12},
+    {type:'text', content:'Pe curând,\n<b>echipa noastră</b>', align:'center', font_size:15, font_size_mobile:15, background:'#ffffff', text_color:'#6b7280', padding_top:12, padding_bottom:32, padding_left:40, padding_right:40},
   ],
   promo: [
-    {type:'header', content:'Ofertă specială 🎁', align:'center', font_size:34, font_size_mobile:24, background:'#2d7d5f', text_color:'#ffffff'},
-    {type:'image', image_url:'', alt:'Banner promoție', align:'center', background:'#ffffff', width:100},
-    {type:'spacer', height:12, background:'#ffffff'},
-    {type:'text', content:'Nu rata această ofertă exclusivă! Comandă acum și beneficiezi de reducere.', align:'center', font_size:16, font_size_mobile:14, background:'#ffffff', text_color:'#333333'},
-    {type:'spacer', height:8, background:'#ffffff'},
-    {type:'button', label:'Cumpără acum', url:'', align:'center', background:'#ffffff', button_color:'#dc2626', text_color:'#ffffff', border_radius:6},
-    {type:'spacer', height:16, background:'#ffffff'},
+    {type:'text', content:'<b>OFERTĂ SPECIALĂ</b>', align:'center', font_size:13, font_size_mobile:12, background:'#1f3b33', text_color:'#fcd34d', padding_top:32, padding_bottom:0, padding_left:32, padding_right:32},
+    {type:'header', content:'Reduceri de până la 30%', align:'center', font_size:36, font_size_mobile:28, background:'#1f3b33', text_color:'#ffffff', padding_top:6, padding_bottom:6, padding_left:32, padding_right:32},
+    {type:'text', content:'Doar câteva zile. Scrie aici perioada ofertei.', align:'center', font_size:17, font_size_mobile:16, background:'#1f3b33', text_color:'#d1fae5', padding_top:0, padding_bottom:32, padding_left:32, padding_right:32},
+    {type:'image', image_url:'/assets/img/newsletter/exemplu-banner.png', alt:'Banner promoție', align:'center', background:'#ffffff', width:100, link_url:'/', outlook:1},
+    {type:'text', content:'Nu rata această ofertă! Scrie aici, pe scurt, ce intră în promoție și de ce merită.', align:'center', font_size:16, font_size_mobile:16, background:'#ffffff', text_color:'#1f2937', padding_top:28, padding_bottom:12, padding_left:40, padding_right:40},
+    {type:'columns_2', background:'#ffffff', padding_top:4, padding_bottom:8, padding_left:30, padding_right:30, columns:[
+      [{type:'image', image_url:'/assets/img/newsletter/exemplu-produs.png', alt:'Numele produsului', align:'center', background:'', width:100, link_url:'/', border_radius:10, outlook:1},
+       {type:'header', content:'Numele produsului', align:'center', font_size:18, font_size_mobile:18, background:'', text_color:'#1f2937', padding_top:12},
+       {type:'text', content:'<s>199,00 lei</s>  <b><span style="color:#dc2626">149,00 lei</span></b>', align:'center', font_size:16, font_size_mobile:16, background:'', text_color:'#6b7280', padding_top:4, padding_bottom:4},
+       {type:'button', label:'Vezi oferta', url:'/', align:'center', background:'', button_color:'#1f3b33', text_color:'#ffffff', border_radius:8, font_size:14, btn_pad_v:10, btn_pad_h:20, outlook:1, padding_top:6, padding_bottom:8}],
+      [{type:'image', image_url:'/assets/img/newsletter/exemplu-produs-2.png', alt:'Numele produsului', align:'center', background:'', width:100, link_url:'/', border_radius:10, outlook:1},
+       {type:'header', content:'Numele produsului', align:'center', font_size:18, font_size_mobile:18, background:'', text_color:'#1f2937', padding_top:12},
+       {type:'text', content:'<s>89,00 lei</s>  <b><span style="color:#dc2626">69,00 lei</span></b>', align:'center', font_size:16, font_size_mobile:16, background:'', text_color:'#6b7280', padding_top:4, padding_bottom:4},
+       {type:'button', label:'Vezi oferta', url:'/', align:'center', background:'', button_color:'#1f3b33', text_color:'#ffffff', border_radius:8, font_size:14, btn_pad_v:10, btn_pad_h:20, outlook:1, padding_top:6, padding_bottom:8}],
+    ]},
+    {type:'button', label:'Cumpără acum', url:'/', align:'center', background:'#ffffff', button_color:'#dc2626', text_color:'#ffffff', border_radius:8, font_size:17, btn_pad_v:15, btn_pad_h:36, outlook:1, padding_top:16, padding_bottom:20},
+    {type:'text', content:'Oferta e valabilă în limita stocului. Scrie aici condițiile ofertei.', align:'center', font_size:13, font_size_mobile:13, background:'#ffffff', text_color:'#6b7280', padding_top:0, padding_bottom:32, padding_left:40, padding_right:40},
   ],
   newsletter: [
-    {type:'header', content:'Newsletter lunar', align:'center', font_size:28, font_size_mobile:22, background:'#2d7d5f', text_color:'#ffffff'},
-    {type:'spacer', height:16, background:'#ffffff'},
-    {type:'text', content:'Salutare!\n\nIată cele mai importante noutăți ale lunii...', align:'left', font_size:16, font_size_mobile:14, background:'#ffffff', text_color:'#333333'},
-    {type:'divider', background:'#ffffff', color:'#e5e7eb', width:80, thickness:1},
-    {type:'text', content:'Titlu articol\n\nDescriere scurtă a articolului sau produsului. Click pentru a afla mai multe.', align:'left', font_size:15, font_size_mobile:13, background:'#f9fafb', text_color:'#374151'},
-    {type:'button', label:'Citește mai mult', url:'', align:'left', background:'#f9fafb', button_color:'#2d7d5f', text_color:'#ffffff', border_radius:5},
-    {type:'divider', background:'#ffffff', color:'#e5e7eb', width:80, thickness:1},
-    {type:'spacer', height:16, background:'#ffffff'},
+    {type:'image', image_url:'/assets/img/newsletter/exemplu-logo.png', alt:'Logo-ul tău', align:'center', background:'#ffffff', width:26, link_url:'/', outlook:1, padding_top:28, padding_bottom:8},
+    {type:'text', content:'<b>EDIȚIA LUNII</b>', align:'center', font_size:13, font_size_mobile:12, background:'#ffffff', text_color:'#2d7d5f', padding_top:16, padding_bottom:0, padding_left:40, padding_right:40},
+    {type:'header', content:'Newsletter lunar', align:'center', font_size:32, font_size_mobile:26, background:'#ffffff', text_color:'#1f3b33', padding_top:4, padding_bottom:6, padding_left:32, padding_right:32},
+    {type:'text', content:'Salutare!\n\nScrie aici, pe scurt, ce găsește cititorul în ediția de luna aceasta.', align:'center', font_size:16, font_size_mobile:16, background:'#ffffff', text_color:'#1f2937', padding_top:6, padding_bottom:20, padding_left:40, padding_right:40},
+    {type:'image', image_url:'/assets/img/newsletter/exemplu-articol.png', alt:'Coperta articolului', align:'center', background:'#ffffff', width:100, link_url:'/', border_radius:12, outlook:1, padding_left:32, padding_right:32},
+    {type:'header', content:'Titlul articolului', align:'left', font_size:24, font_size_mobile:21, background:'#ffffff', text_color:'#1f3b33', padding_top:20, padding_bottom:0, padding_left:32, padding_right:32},
+    {type:'text', content:'Scrie aici o descriere scurtă a articolului sau a produsului: 2–3 fraze care fac cititorul curios.', align:'left', font_size:16, font_size_mobile:16, background:'#ffffff', text_color:'#1f2937', padding_top:8, padding_bottom:4, padding_left:32, padding_right:32},
+    {type:'button', label:'Citește mai mult', url:'/', align:'left', background:'#ffffff', button_color:'#2d7d5f', text_color:'#ffffff', border_radius:8, font_size:15, btn_pad_v:12, btn_pad_h:24, outlook:1, padding_top:12, padding_bottom:28, padding_left:32, padding_right:32},
+    {type:'divider', background:'#ffffff', color:'#e5e7eb', width:100, thickness:1, padding_left:32, padding_right:32},
+    {type:'columns_2', background:'#ffffff', padding_top:16, padding_bottom:12, padding_left:30, padding_right:30, columns:[
+      [{type:'image', image_url:'/assets/img/newsletter/exemplu-mic-2.png', alt:'Coperta articolului', align:'center', background:'', width:100, link_url:'/', border_radius:8, outlook:1},
+       {type:'header', content:'Titlul articolului', align:'left', font_size:18, font_size_mobile:19, background:'', text_color:'#1f3b33', padding_top:12},
+       {type:'text', content:'Scrie aici o descriere scurtă.', align:'left', font_size:14, font_size_mobile:15, background:'', text_color:'#1f2937', padding_top:4, padding_bottom:2},
+       {type:'button', label:'Citește', url:'/', align:'left', background:'', button_color:'#2d7d5f', text_color:'#ffffff', border_radius:8, font_size:14, btn_pad_v:9, btn_pad_h:18, outlook:1, padding_top:8, padding_bottom:6}],
+      [{type:'image', image_url:'/assets/img/newsletter/exemplu-mic-3.png', alt:'Coperta articolului', align:'center', background:'', width:100, link_url:'/', border_radius:8, outlook:1},
+       {type:'header', content:'Titlul articolului', align:'left', font_size:18, font_size_mobile:19, background:'', text_color:'#1f3b33', padding_top:12},
+       {type:'text', content:'Scrie aici o descriere scurtă.', align:'left', font_size:14, font_size_mobile:15, background:'', text_color:'#1f2937', padding_top:4, padding_bottom:2},
+       {type:'button', label:'Citește', url:'/', align:'left', background:'', button_color:'#2d7d5f', text_color:'#ffffff', border_radius:8, font_size:14, btn_pad_v:9, btn_pad_h:18, outlook:1, padding_top:8, padding_bottom:6}],
+    ]},
+    {type:'quote', content:'Un citat scurt sau părerea unui client.', author:'Numele clientului', align:'left', background:'#f2f7f5', text_color:'#1f3b33', border_color:'#2d7d5f', font_size:17, padding_top:18, padding_bottom:18, padding_left:28, padding_right:28},
+    {type:'text', content:'Pe curând,\n<b>echipa noastră</b>', align:'center', font_size:15, font_size_mobile:15, background:'#ffffff', text_color:'#6b7280', padding_top:24, padding_bottom:32, padding_left:40, padding_right:40},
   ],
   order: [
     {type:'header', content:'Confirmare comandă', align:'center', font_size:28, font_size_mobile:22, background:'#2d7d5f', text_color:'#ffffff'},
@@ -1725,18 +1869,19 @@ const EB_STARTERI = {
     {type:'spacer', height:16, background:'#ffffff'},
   ],
   simple: [
-    {type:'header', content:'Titlu email', align:'center', font_size:30, font_size_mobile:22, background:'#2d7d5f', text_color:'#ffffff'},
-    {type:'spacer', height:16, background:'#ffffff'},
-    {type:'text', content:'Scrie conținutul tău principal aici.', align:'left', font_size:16, font_size_mobile:14, background:'#ffffff', text_color:'#333333'},
-    {type:'divider', background:'#ffffff', color:'#e5e7eb', width:80, thickness:1},
-    {type:'text', content:'Informații suplimentare sau footer text.', align:'center', font_size:13, font_size_mobile:12, background:'#f9fafb', text_color:'#6b7280'},
-    {type:'spacer', height:16, background:'#f9fafb'},
+    {type:'image', image_url:'/assets/img/newsletter/exemplu-logo.png', alt:'Logo-ul tău', align:'left', background:'#ffffff', width:26, link_url:'/', outlook:1, padding_top:32, padding_bottom:8, padding_left:40, padding_right:40},
+    {type:'header', content:'Titlu email', align:'left', font_size:28, font_size_mobile:24, background:'#ffffff', text_color:'#1f2937', padding_top:20, padding_bottom:4, padding_left:40, padding_right:40},
+    {type:'text', content:'Scrie conținutul tău principal aici. Un email simplu, ca o scrisoare: câteva paragrafe scurte și un singur îndemn.', align:'left', font_size:16, font_size_mobile:16, background:'#ffffff', text_color:'#333333', padding_top:12, padding_bottom:8, padding_left:40, padding_right:40},
+    {type:'button', label:'Află mai multe', url:'/', align:'left', background:'#ffffff', button_color:'#2d7d5f', text_color:'#ffffff', border_radius:8, font_size:15, btn_pad_v:12, btn_pad_h:24, outlook:1, padding_top:12, padding_bottom:28, padding_left:40, padding_right:40},
+    {type:'divider', background:'#ffffff', color:'#e5e7eb', width:100, thickness:1, padding_left:40, padding_right:40},
+    {type:'text', content:'Informații suplimentare sau footer text: programul, un telefon, o precizare.', align:'center', font_size:13, font_size_mobile:13, background:'#f9fafb', text_color:'#6b7280', padding_top:20, padding_bottom:20, padding_left:40, padding_right:40},
   ],
 };
-// Șabloanele magazinului vin de la server (NewsletterSabloane), cu produse reale.
+// Șabloanele magazinului și ale blogului vin de la server (NewsletterSabloane), cu produsele și articolele de acum.
 function blocuriSablon(cheie) {
   cheie = String(cheie || '');
-  const tpl = cheie.startsWith('magazin:') ? (D.sabloane || {})[cheie.slice(8)] : EB_STARTERI[cheie];
+  const m = /^(magazin|blog):(.+)$/.exec(cheie);
+  const tpl = m ? (D.sabloane || {})[m[2]] : EB_STARTERI[cheie];
   return Array.isArray(tpl) ? tpl : null;
 }
 /** Pune șablonul în locul conținutului, prin istoric (Anulează îl scoate). Fără întrebare: o pune fereastra. */
@@ -2287,6 +2432,8 @@ document.getElementById('eb-back-link')?.addEventListener('click', e => {
 window.ebBuilder = {
   // Textul scris pe pânză e deja în blocuri (fiecare literă îl scrie), deci nu trebuie oprit scrisul.
   blocuri: () => JSON.parse(JSON.stringify(blocks)),
+  // Blocurile pe care le pune un șablon din „Alege un șablon” (cheia unui card), pentru teste.
+  sablon: (cheie) => { const t = blocuriSablon(cheie); return t ? JSON.parse(JSON.stringify(t)) : null; },
   sincronizeaza: () => sync(),
   esteModificat: () => dirty,
   marcheazaSalvat: () => clearDirty(),

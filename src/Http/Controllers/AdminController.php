@@ -14630,7 +14630,12 @@ final class AdminController
             }
         }
         NewsletterService::uitaDateSubsol();
+        // Blocul „Articole blog” (30 nov 2026): cele mai noi articole publicate și categoriile blogului, pentru pânză.
+        $cuBlog = $type !== 'ecommerce' && \App\Support\Plugins::vizibil('blog');
         return [
+            'cu_blog' => $cuBlog,
+            'articole_blog' => $cuBlog ? \App\Support\ArticoleEmail::recente($db, \App\Support\ArticoleEmail::RECENTE_BUILDER) : [],
+            'categorii_blog' => $cuBlog ? \App\Support\ArticoleEmail::categorii($db) : [],
             'logo_site' => NewsletterService::logoSite(),
             'culori_site' => \App\Support\Tema::newsletter()['culori'],
             'categorii' => $categorii,
