@@ -8,13 +8,15 @@ use PDO;
 
 /**
  * Bugetul de trimiteri al unei treceri a cronului newsletterului (scripts/newsletter-campaigns.php): câte emailuri de
- * newsletter pot pleca, cel mult, într-o rulare, și până când. Campaniile trimit întâi (ca până acum, cu limita lor pe
- * campanie); ce au trimis se scade, iar automatizările (App\Support\Automatizari\Motor) primesc doar ce a rămas. Așa un
- * flux nu poate trece peste limita pe care furnizorul de email o are deja pentru campanii.
+ * newsletter pot pleca, cel mult, într-o rulare, și până când. Automatizările (App\Support\Automatizari\Motor) trimit
+ * întâi, fiindcă țin de un moment (bun venit, după comandă, coșul abandonat); ce au folosit se scade, iar campaniile primesc
+ * doar ce a rămas (ca limită pe campanie). Așa trecerea nu trece peste limita pe care furnizorul de email o are deja pentru
+ * campanii.
  *
  * Peste el, limita zilnică a SMTP-ului (App\Support\LimitaSmtp): `rezerva` ia un loc din bugetul trecerii și locurile din
- * ziua de azi, deodată; când ziua s-a terminat, bugetul rămâne „epuizat” pentru tot restul trecerii, iar ce n-a plecat
- * așteaptă ziua de mâine.
+ * ziua de azi, deodată; când ziua s-a terminat, bugetul rămâne „epuizat” pentru emailurile în masă din tot restul trecerii,
+ * iar ce n-a plecat așteaptă ziua de mâine. Un anunț către administrator („Anunță-mă”) ține doar de bugetul trecerii
+ * (`trecereTerminata`), nu și de ziua plină.
  */
 final class BugetTrimitere
 {
@@ -55,10 +57,16 @@ final class BugetTrimitere
         return $this->termen !== null && time() >= $this->termen;
     }
 
-    /** Nu mai poate pleca nimic în trecerea asta (bugetul folosit, timpul terminat sau limita zilnică a SMTP-ului atinsă). */
+    /** Bugetul sau timpul trecerii s-au terminat: nu mai pleacă nimic, nici un anunț către administrator. */
+    public function trecereTerminata(): bool
+    {
+        return $this->ramase() <= 0 || $this->timpExpirat();
+    }
+
+    /** Nu mai poate pleca niciun email în masă în trecerea asta (bugetul folosit, timpul terminat sau limita zilnică atinsă). */
     public function epuizat(): bool
     {
-        return $this->ramase() <= 0 || $this->timpExpirat() || $this->limitaZilnicaAtinsa;
+        return $this->trecereTerminata() || $this->limitaZilnicaAtinsa;
     }
 
     /** O rezervare a trecerii a găsit ziua plină (LimitaSmtp): ce a rămas pleacă mâine. */
@@ -68,10 +76,10 @@ final class BugetTrimitere
     }
 
     /**
-     * Locul unei trimiteri în masă (un email al unei automatizări): o unitate din bugetul trecerii (ca `consuma`) și
-     * `$emailuri` locuri în limita zilnică a SMTP-ului (un anunț către mai mulți administratori: câte unul pe destinatar).
-     * False = nu pleacă acum (bugetul, timpul sau ziua s-au terminat); nimic consumat. După true, emailul pleacă cu
-     * LimitaSmtp::REZERVAT în $historyMeta, iar unul care nu mai pleacă își dă locul înapoi cu `elibereaza`.
+     * Locul unei trimiteri în masă (emailul unui pas al unei automatizări): o unitate din bugetul trecerii (ca `consuma`) și
+     * `$emailuri` locuri în limita zilnică a SMTP-ului. False = nu pleacă acum (bugetul, timpul sau ziua s-au terminat); nimic
+     * consumat. După true, emailul pleacă cu LimitaSmtp::REZERVAT în $historyMeta, iar unul care nu mai pleacă își dă locul
+     * înapoi cu `elibereaza`.
      */
     public function rezerva(PDO $db, array $setari, int $emailuri = 1): bool
     {

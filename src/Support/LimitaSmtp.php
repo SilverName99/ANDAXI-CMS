@@ -18,14 +18,15 @@ use Throwable;
  *
  * - **Se numără toate** emailurile care pleacă prin SMTP: OrderMailer e singurul drum, iar sendHtmlEmail cheamă `numara`
  *   chiar înaintea serverului (fiecare încercare, și cea respinsă).
- * - **Se opresc la limită doar emailurile în masă**: campaniile (NewsletterService::sendCampaignNow), automatizările
- *   (Automatizari\Motor, prin BugetTrimitere::rezerva) și emailul clasic de coș abandonat
- *   (EmailAutomation::sendDueAbandonedCartEmails). Fiecare își rezervă locul înainte (`rezerva`: un singur UPDATE condiționat,
- *   deci cronul și o cerere web nu pot trece amândouă de ultimul loc) și dă mai departe cheia `REZERVAT` în $historyMeta, ca
- *   emailul să nu fie numărat a doua oară. Fără loc, se opresc curat și continuă a doua zi de unde au rămas: nimic pierdut,
- *   nimic trimis de două ori, nimic „eșuat” din cauza limitei.
+ * - **Se opresc la limită doar emailurile în masă**: campaniile (NewsletterService::sendCampaignNow), emailurile pașilor
+ *   automatizărilor (Automatizari\Motor, prin BugetTrimitere::rezerva; în cronul newsletterului ele trec înaintea campaniilor)
+ *   și emailul clasic de coș abandonat (EmailAutomation::sendDueAbandonedCartEmails, cel mult 3 încercări pe coș). Fiecare
+ *   își rezervă locul înainte (`rezerva`: un singur UPDATE condiționat, deci cronul și o cerere web nu pot trece amândouă de
+ *   ultimul loc) și dă mai departe cheia `REZERVAT` în $historyMeta, ca emailul să nu fie numărat a doua oară. Fără loc, se
+ *   opresc curat și continuă a doua zi de unde au rămas: nimic pierdut, nimic trimis de două ori, nimic „eșuat” din cauza
+ *   limitei.
  * - **Restul pleacă mereu**, și peste limită (comenzile, conturile, parolele, formularul de contact, chitanțele donațiilor și
- *   ale membrilor, anunțurile către administrator, testele): doar se numără.
+ *   ale membrilor, anunțurile către administrator, inclusiv pasul „Anunță-mă” al automatizărilor, testele): doar se numără.
  *
  * Numărătoarea: un rând pe zi în `email_trimise_zilnic` (migrarea nucleu/0083), mărit atomic; rândurile mai vechi de
  * ZILE_PASTRARE zile se șterg la primul email al unei zile noi. Fără tabel sau la o eroare a bazei nimic nu se oprește:
@@ -150,8 +151,8 @@ final class LimitaSmtp
                 self::curataVechi($db, $zi);
             }
             // Un singur UPDATE condiționat: două procese (cronul și „Trimite acum”) nu pot lua amândouă ultimul loc. Un grup mai
-            // mare decât limita întreagă (un anunț către 5 adrese, cu o limită de 3) pleacă doar într-o zi încă goală, ca să nu
-            // aștepte la nesfârșit.
+            // mare decât limita întreagă (emailul unui coș abandonat trimis și la 5 administratori, cu o limită de 3) pleacă doar
+            // într-o zi încă goală, ca să nu aștepte la nesfârșit.
             $limita = self::limita();
             $stmt = $db->prepare(
                 'UPDATE ' . self::TABEL . ' SET trimise = trimise + :cate, actualizat_la = :acum

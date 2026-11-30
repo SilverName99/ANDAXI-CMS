@@ -4,17 +4,19 @@ declare(strict_types=1);
 
 /**
  * Cron pentru newsletter. Rulează des (din 5 în 5 minute e suficient) și face
- * două lucruri, în ordinea asta:
+ * trei lucruri, în ordinea asta:
  *
- *  1. continuă campaniile rămase în curs — o listă de zeci de mii de abonați nu
+ *  1. cu pluginul „Automatizări newsletter” pe site, duce mai departe fluxurile automate (App\Support\Automatizari\Motor;
+ *     docs/PLUGINURI.md, „Automatizări newsletter”). Întâi ele, fiindcă țin de un moment (bun venit, după comandă,
+ *     amintirea coșului);
+ *  2. continuă campaniile rămase în curs — o listă de zeci de mii de abonați nu
  *     pleacă dintr-o singură execuție PHP, așa că trimiterea merge pe bucăți și
  *     fiecare rulare o duce mai departe de unde a rămas;
- *  2. pornește campaniile programate care au ajuns la scadență;
- *  3. cu pluginul „Automatizări newsletter” pe site, duce mai departe fluxurile automate, cu ce a rămas din bugetul
- *     rulării (App\Support\Automatizari\Motor; docs/PLUGINURI.md, „Automatizări newsletter”).
+ *  3. pornește campaniile programate care au ajuns la scadență.
  *
- * Cu trimiterea prin SMTP, toate trei se opresc la limita zilnică (App\Support\LimitaSmtp, implicit 110 emailuri pe zi, ora
- * României): campaniile rămân „în curs”, fluxurile la pasul lor, iar a doua zi cronul continuă de unde au rămas.
+ * Campaniile primesc ce au lăsat automatizările: din bugetul rulării (`--per-run`) și, cu trimiterea prin SMTP, din locurile
+ * zilei. Cu trimiterea prin SMTP, toate trei se opresc la limita zilnică (App\Support\LimitaSmtp, implicit 110 emailuri pe zi,
+ * ora României): fluxurile la pasul lor, campaniile „în curs”, iar a doua zi cronul continuă de unde au rămas.
  *
  * Campaniile oprite („Oprit”: serverul de email a refuzat mesaje la rând sau
  * lista a dispărut) NU se reiau singure; le repornește un om din admin, cu
@@ -105,26 +107,28 @@ try {
 } catch (Throwable) {
 }
 
-$continuate = NewsletterService::continueRunningCampaigns($db, $settings, $perRun, $deadline);
-// Cât pluginul „Newsletter” se oprește, campaniile pornite se termină, dar
-// cele programate nu mai pornesc (rămân programate, pentru o eventuală repornire).
-$programate = \App\Support\Plugins::permiteInceput('newsletter')
-    ? NewsletterService::sendDueScheduledCampaigns($db, $settings, $limit, $deadline, $perRun)
-    : [];
-
-// Automatizările newsletterului (pluginul `automatizari`, 26 nov 2026): după campanii, sub același lacăt, cu ce a rămas din
-// același buget de trimiteri al rulării (--per-run) și până la același termen. Fără plugin pe site nu rulează nimic de aici.
+// Automatizările newsletterului (pluginul `automatizari`, 26 nov 2026): întâi, fiindcă țin de un moment (bun venit, după
+// comandă, amintirea coșului), sub același lacăt, cu bugetul de trimiteri al rulării (--per-run) și până la același termen.
+// Cu trimiterea prin SMTP își iau primele locurile zilei (App\Support\LimitaSmtp). Fără plugin pe site nu rulează nimic de aici.
+$buget = new \App\Support\BugetTrimitere($perRun, $deadline);
 $automatizari = null;
 if (\App\Support\Plugins::vizibil('automatizari')) {
-    $buget = new \App\Support\BugetTrimitere($perRun, $deadline);
-    $buget->consuma((int) ($continuate['sent'] ?? 0) + (int) ($programate['sent'] ?? 0)
-        + (int) ($continuate['failed'] ?? 0) + (int) ($programate['failed'] ?? 0));
     try {
         $automatizari = \App\Support\Automatizari\Motor::ruleaza($db, $settings, $buget);
     } catch (Throwable $e) {
         fwrite(STDERR, 'Automatizari: trecerea a eșuat (' . get_class($e) . ").\n");
     }
 }
+
+// Campaniile, cu ce au lăsat automatizările din bugetul rulării (limita pe campanie) și din locurile zilei; până la același
+// termen. Când automatizările au folosit tot bugetul, campaniile continuă la trecerea următoare.
+$perCampanie = $buget->ramase();
+$continuate = $perCampanie > 0 ? NewsletterService::continueRunningCampaigns($db, $settings, $perCampanie, $deadline) : [];
+// Cât pluginul „Newsletter” se oprește, campaniile pornite se termină, dar
+// cele programate nu mai pornesc (rămân programate, pentru o eventuală repornire).
+$programate = $perCampanie > 0 && \App\Support\Plugins::permiteInceput('newsletter')
+    ? NewsletterService::sendDueScheduledCampaigns($db, $settings, $limit, $deadline, $perCampanie)
+    : [];
 
 // Ora ultimei rulări încheiate: lista de verificare din builder avertizează
 // dacă cronul s-a oprit (fără el, programările nu pleacă).

@@ -146,24 +146,18 @@ final class Trimitere
         ]);
     }
 
-    /** Destinatarii pasului „Anunță-mă”: cei scriși în pas, altfel adresa de contact a site-ului (sau niciunul). */
-    public static function destinatariAnunt(PDO $db, array $setariPas, array $setari): array
+    /**
+     * „Anunță-mă pe email”: un email scurt către administrator (destinatarii pasului sau adresa de contact a site-ului).
+     * Ca orice anunț către administrator, pleacă și peste limita zilnică a SMTP-ului (App\Support\LimitaSmtp): fără loc
+     * rezervat, OrderMailer îl numără la plecare, câte unul pe destinatar.
+     */
+    public static function anuntaAdmin(PDO $db, array $automatizare, array $rulare, array $setariPas, array $setari): void
     {
         $destinatari = array_values(array_filter(array_map('trim', explode(',', (string) ($setariPas['destinatari'] ?? '')))));
         if ($destinatari === []) {
             $contact = Brand::emailContact($db, $setari);
             $destinatari = $contact !== '' ? [$contact] : [];
         }
-        return $destinatari;
-    }
-
-    /**
-     * „Anunță-mă pe email”: un email scurt către administrator (destinatarii pasului sau adresa de contact a site-ului).
-     * `$rezervat`: locurile din limita zilnică a SMTP-ului sunt deja luate (unul pe destinatar), ca la `trimite`.
-     */
-    public static function anuntaAdmin(PDO $db, array $automatizare, array $rulare, array $setariPas, array $setari, bool $rezervat = false): void
-    {
-        $destinatari = self::destinatariAnunt($db, $setariPas, $setari);
         if ($destinatari === []) {
             throw new RuntimeException('Nu există o adresă a administratorului (Setări site → contact).');
         }
@@ -187,7 +181,6 @@ final class Trimitere
                 'email_type' => 'automatizare_anunt',
                 'source' => 'automatizare',
                 'meta' => ['automatizare_id' => (int) $automatizare['id']],
-                LimitaSmtp::REZERVAT => $rezervat,
             ]);
         }
     }

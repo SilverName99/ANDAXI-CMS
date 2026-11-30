@@ -820,13 +820,13 @@ foreach (['buget1', 'buget2', 'buget3'] as $b) {
     Hooks::ruleaza('comanda.plasata', $db, $comanda($b . '@exemplu.ro'));
 }
 $bugetMic = new BugetTrimitere(10, null);
-$bugetMic->consuma(8); // campaniile au trimis 8 din 10 în trecerea asta
+$bugetMic->consuma(8); // 8 din 10 deja folosite în trecerea asta
 $tura($bugetMic);
-$verifica('bugetul comun: după 8 trimiteri ale campaniilor din 10, automatizările trimit 2, a treia rămâne scadentă', $trimise($aBuget) === 2
+$verifica('bugetul comun: cu 8 din 10 deja folosite, automatizările trimit 2, a treia rămâne scadentă', $trimise($aBuget) === 2
     && $unu("SELECT COUNT(*) FROM automatizari_rulari WHERE automatizare_id = {$aBuget} AND stare = 'activa' AND pas_curent = 'p1'") === '1');
 $tura(new BugetTrimitere(10, null));
 $verifica('trecerea următoare trimite restul', $trimise($aBuget) === 3);
-// Cronul adevărat: o campanie care folosește tot bugetul rulării (--per-run), apoi automatizările.
+// Cronul adevărat: automatizările întâi (țin de un moment), apoi o campanie, doar cu ce a rămas din bugetul rulării (--per-run).
 $abonat('buget4@exemplu.ro');
 Hooks::ruleaza('comanda.plasata', $db, $comanda('buget4@exemplu.ro'));
 $db->exec("UPDATE automatizari_rulari SET urmatoarea_la = NOW() - INTERVAL 1 MINUTE WHERE automatizare_id = {$aBuget} AND stare = 'activa'");
@@ -836,12 +836,18 @@ $campanieBuget = (int) $db->lastInsertId();
 $activiA = (int) $unu("SELECT COUNT(*) FROM newsletter_list_subscribers ls JOIN newsletter_subscribers s ON s.id = ls.subscriber_id AND s.status = 'active' WHERE ls.list_id = :l", ['l' => $listaA]);
 exec(escapeshellarg($radacina . '/tools/dev/php.sh') . ' ' . escapeshellarg($radacina . '/scripts/newsletter-campaigns.php') . ' --per-run=' . $activiA . ' 2>&1', $iesireCron, $codCron);
 $iesireCron = implode("\n", $iesireCron);
-$verifica('cronul (--per-run=' . $activiA . '): campania trimite ' . $activiA . ', automatizările 0 (bugetul rulării e comun)', $codCron === 0
-    && str_contains($iesireCron, 'trimise=' . $activiA) && str_contains($iesireCron, 'Automatizari: rulari=') && str_contains($iesireCron, 'trimise=0,') && $trimise($aBuget) === 3, $iesireCron);
+$trimiseCron = static function (string $iesire, string $rand): int {
+    return preg_match('/^' . $rand . ':.*\btrimise=(\d+)/m', $iesire, $m) === 1 ? (int) $m[1] : -1;
+};
+$cronAut = $trimiseCron($iesireCron, 'Automatizari');
+$cronNl = $trimiseCron($iesireCron, 'Newsletter cron');
+$verifica('cronul (--per-run=' . $activiA . '): automatizarea trimite întâi, campania doar ce a rămas din bugetul rulării (comun)', $codCron === 0
+    && $trimise($aBuget) === 4 && $cronAut >= 1 && $cronNl === $activiA - $cronAut, $iesireCron);
 $iesireCron = [];
 exec(escapeshellarg($radacina . '/tools/dev/php.sh') . ' ' . escapeshellarg($radacina . '/scripts/newsletter-campaigns.php') . ' --per-run=' . $activiA . ' 2>&1', $iesireCron, $codCron);
 $iesireCron = implode("\n", $iesireCron);
-$verifica('rularea următoare a cronului (campania terminată): automatizarea trimite', $codCron === 0 && $trimise($aBuget) === 4, $iesireCron);
+$verifica('rularea următoare a cronului: campania trimite restul și se termină, automatizarea nu mai trimite nimic', $codCron === 0 && $trimise($aBuget) === 4
+    && $trimiseCron($iesireCron, 'Newsletter cron') === $cronAut && $unu("SELECT status FROM newsletter_campaigns WHERE id = {$campanieBuget}") === 'sent', $iesireCron);
 Flux::schimbaStarea($db, $aBuget, 'oprita');
 
 // Căderea la jumătate și reluarea.

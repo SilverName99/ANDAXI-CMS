@@ -19,8 +19,11 @@ declare(strict_types=1);
  *    campania rămâne „în curs” (nu „Oprit”), nimic „eșuat” sau „pending”; emailurile obișnuite pleacă și peste limită (și se
  *    numără); cronul din aceeași zi nu trimite nimic; adminul: „Azi: N din 110 emailuri (limita zilnică pentru SMTP)”,
  *    „continuă mâine” în listă, estimarea din pasul „Trimite”, „Trimite acum” cu limita atinsă; a doua zi, două curse
- *    ale cronului adevărat (`--seconds=240`) în același timp: restul pleacă o singură dată fiecăruia; automatizările
- *    (emailul și „Anunță-mă”, un loc pe destinatar) și emailul clasic de coș abandonat se opresc și continuă la fel.
+ *    ale cronului adevărat (`--seconds=240`) în același timp: restul pleacă o singură dată fiecăruia; emailurile
+ *    automatizărilor și emailul clasic de coș abandonat se opresc și continuă la fel. „Anunță-mă” pleacă și cu ziua plină și se
+ *    numără, fără loc rezervat; o rulare oprită la un email nu oprește trecerea (rămâne neatinsă, și cu lotul plin de ele).
+ *    Un coș al cărui email eșuează: cel mult 3 încercări (3 locuri), apoi nu se mai ia. În cronul newsletterului
+ *    automatizările trec înaintea campaniilor: își iau primele locurile zilei și bugetul rulării (`--per-run`).
  * C. Fără efect în rest: rezerva mail() (SMTP fără server), SMTP_LIMITA_ZILNICA=0 și SendGrid trimit ca înainte, fără
  *    numărătoare; adminul fără rândul limitei.
  * D. Curățenia: toată baza pusă la loc (CHECKSUM TABLE), serverul SMTP fals oprit (după PID), fișierele lui și emailurile
@@ -576,18 +579,52 @@ $verifica('B8 a doua zi: ceilalți 20 primesc emailul; fiecare din cei 30, o sin
     ($rap2['trimise'] ?? -1) === 20 && count($peAut) === 30 && max($peAut) === 1 && $azi() === 20
     && (int) $unu("SELECT COUNT(*) FROM automatizari_rulari WHERE automatizare_id = :a AND stare = 'activa'", ['a' => $aut]) === 0, json_encode($rap2));
 Flux::schimbaStarea($db, $aut, 'oprita');
+// „Anunță-mă” e un anunț către administrator, ca celelalte: pleacă și peste limită, fără loc rezervat, și se numără (câte unul
+// pe destinatar). O rulare oprită la un email (ziua plină) nu mai oprește trecerea: rămâne neatinsă, iar celelalte merg.
 $anunt = Flux::creeaza($db, 'Limita SMTP: anunț', 'abonat_confirmat', ['lista_id' => 0],
     [['cheie' => 'p1', 'tip' => 'anunta', 'setari' => ['destinatari' => 'echipa1@exemplu.ro, echipa2@exemplu.ro, echipa3@exemplu.ro']]]);
 Flux::schimbaStarea($db, $anunt, 'activa');
-Rulari::intra($db, (array) Flux::citeste($db, $anunt), 'limita.aut001@exemplu.ro', [], 'confirmare');
-$puneAzi(108);
+$rAnunt = (int) Rulari::intra($db, (array) Flux::citeste($db, $anunt), 'limita.aut001@exemplu.ro', [], 'confirmare');
+$puneAzi(110);
+$rapAnunt = Motor::ruleaza($db, $smtp, new BugetTrimitere(2000, null));
+$verifica('B8 „Anunță-mă” către 3 adrese cu ziua plină (110 din 110): pleacă la toți trei, ca un anunț către administrator, și se numără (113)',
+    count($pePersoana('echipa')) === 3 && max($pePersoana('echipa')) === 1 && $azi() === 113
+    && $unu('SELECT stare FROM automatizari_trimiteri WHERE rulare_id = :r', ['r' => $rAnunt]) === 'sent'
+    && $unu('SELECT stare FROM automatizari_rulari WHERE id = :r', ['r' => $rAnunt]) === 'terminata', json_encode([$rapAnunt, $azi()]));
+$listaAnunt = $lista('Limita SMTP: email și anunț', 'limita.anunt', 3);
+$autEmail = Flux::creeaza($db, 'Limita SMTP: email înaintea anunțului', 'abonat_confirmat', ['lista_id' => 0],
+    [['cheie' => 'p1', 'tip' => 'email', 'setari' => ['email' => 'e1']]], null,
+    ['e1' => ['nume' => 'Salut', 'subiect' => 'Salut', 'blocuri' => [['type' => 'text', 'content' => 'Mulțumim.']]]]);
+Flux::schimbaStarea($db, $autEmail, 'activa');
+$rE1 = (int) Rulari::intra($db, (array) Flux::citeste($db, $autEmail), 'limita.anunt001@exemplu.ro', [], 'confirmare');
+$rE2 = (int) Rulari::intra($db, (array) Flux::citeste($db, $autEmail), 'limita.anunt002@exemplu.ro', [], 'confirmare');
+$rA2 = (int) Rulari::intra($db, (array) Flux::citeste($db, $anunt), 'limita.anunt003@exemplu.ro', [], 'confirmare');
+// Ordinea scadențelor: cele două emailuri întâi, anunțul la urmă.
+$db->exec("UPDATE automatizari_rulari SET urmatoarea_la = NOW() - INTERVAL 12 MINUTE WHERE id = {$rE1}");
+$db->exec("UPDATE automatizari_rulari SET urmatoarea_la = NOW() - INTERVAL 11 MINUTE WHERE id = {$rE2}");
+$db->exec("UPDATE automatizari_rulari SET urmatoarea_la = NOW() - INTERVAL 5 MINUTE WHERE id = {$rA2}");
+$scadentaE2 = $unu('SELECT urmatoarea_la FROM automatizari_rulari WHERE id = :r', ['r' => $rE2]);
+$puneAzi(109);
+$rapMijloc = Motor::ruleaza($db, $smtp, new BugetTrimitere(2000, null));
+$verifica('B8 ziua se umple în trecere (109 + 1): a doua rulare de la un email așteaptă neatinsă (fără trimitere, aceeași scadență), dar trecerea merge mai departe și „Anunță-mă” al altei rulări pleacă (113)',
+    count($pePersoana('limita.anunt')) === 1 && count($pePersoana('echipa')) === 3 && max($pePersoana('echipa')) === 2 && $azi() === 113
+    && $unu('SELECT COUNT(*) FROM automatizari_trimiteri WHERE rulare_id = :r', ['r' => $rE2]) === '0'
+    && $unu("SELECT CONCAT(stare, ' ', pas_curent, ' ', urmatoarea_la) FROM automatizari_rulari WHERE id = :r", ['r' => $rE2]) === 'activa p1 ' . $scadentaE2
+    && $unu('SELECT stare FROM automatizari_trimiteri WHERE rulare_id = :r', ['r' => $rA2]) === 'sent', json_encode([$rapMijloc, $azi(), $pePersoana('echipa')]));
+// Ziua plină de la începutul trecerii, cu un lot de o singură rulare: cea de la email (cea mai veche) nu se mai ia, lotul
+// ajunge la „Anunță-mă”; a doua zi emailul pleacă.
+$rA3 = (int) Rulari::intra($db, (array) Flux::citeste($db, $anunt), 'limita.anunt002@exemplu.ro', [], 'confirmare');
+$rapLot = Motor::ruleaza($db, $smtp, new BugetTrimitere(2000, null), ['lot' => 1]);
+$anuntLot = $unu('SELECT stare FROM automatizari_trimiteri WHERE rulare_id = :r', ['r' => $rA3]);
+$echipaLot = $pePersoana('echipa');
+$aziLot = $azi();
+$treceZiua();
 Motor::ruleaza($db, $smtp, new BugetTrimitere(2000, null));
-$anuntInainte = count($pePersoana('echipa'));
-$puneAzi(107);
-Motor::ruleaza($db, $smtp, new BugetTrimitere(2000, null));
-$verifica('B8 „Anunță-mă” către 3 adrese: cu 2 locuri libere nu pleacă (nimic numărat), cu 3 pleacă la toți trei (110)',
-    $anuntInainte === 0 && count($pePersoana('echipa')) === 3 && $azi() === 110);
+$verifica('B8 ziua plină de la început, lotul 1: rularea de la email nu se mai ia, lotul ajunge la „Anunță-mă” (116); a doua zi emailul ei pleacă, o singură dată',
+    $anuntLot === 'sent' && count($echipaLot) === 3 && max($echipaLot) === 3 && $aziLot === 116 && $azi() === 1 && count($pePersoana('limita.anunt')) === 2 && max($pePersoana('limita.anunt')) === 1
+    && $unu('SELECT stare FROM automatizari_trimiteri WHERE rulare_id = :r', ['r' => $rE2]) === 'sent', json_encode([$rapLot, $anuntLot, $echipaLot, $aziLot]));
 Flux::schimbaStarea($db, $anunt, 'oprita');
+Flux::schimbaStarea($db, $autEmail, 'oprita');
 
 // Emailul clasic de coș abandonat (cronul magazinului), pentru adrese care nu sunt abonate.
 $cosuri = $smtp + [];
@@ -611,6 +648,81 @@ $rCos2 = EmailAutomation::sendDueAbandonedCartEmails($db, $cosuri, 100);
 $peCos = $pePersoana('cos.limita');
 $verifica('B9 a doua zi: ceilalți 7; fiecare coș o singură dată', ($rCos2['sent'] ?? -1) === 7 && empty($rCos2['limita_zilnica'])
     && count($peCos) === 12 && max($peCos) === 1 && $azi() === 7, json_encode($rCos2));
+
+// Un coș al cărui email eșuează (serverul îl refuză): cel mult 3 încercări în total, ca la campanii și automatizări, apoi nu se
+// mai ia (nu mai ia un loc din zi la fiecare rulare a cronului).
+$liberCos = stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
+$portInchis = (int) substr((string) strrchr((string) stream_socket_get_name($liberCos, false), ':'), 1);
+fclose($liberCos);
+$cosuriRele = array_merge($cosuri, ['smtp_port' => (string) $portInchis]);
+$cosNou = static function (string $sesiune, string $adresa) use ($db): void {
+    $db->prepare('INSERT INTO cart_abandonments (session_id, email, customer_name, cart_snapshot, last_seen_at, created_at)
+        VALUES (:s, :e, \'Client Exemplu\', \'Ceai demo x 1\', NOW() - INTERVAL 3 HOUR, NOW() - INTERVAL 4 HOUR)')->execute(['s' => $sesiune, 'e' => $adresa]);
+};
+$cuIncercari = $unu("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'cart_abandonments'
+    AND COLUMN_NAME = 'abandoned_email_attempts'") === '1';
+$incercariCos = static fn (string $sesiune): int => $cuIncercari
+    ? (int) $unu('SELECT abandoned_email_attempts FROM cart_abandonments WHERE session_id = :s', ['s' => $sesiune]) : -1;
+$cosNou('sess-limita-smtp-esec', 'cos.esec@exemplu.ro');
+$inainteEsec = $azi();
+$rEsec = [];
+for ($i = 0; $i < 4; $i++) {
+    $rEsec[] = EmailAutomation::sendDueAbandonedCartEmails($db, $cosuriRele, 100);
+}
+$randEsec = (array) $db->query("SELECT abandoned_email_sent_at, abandoned_email_error FROM cart_abandonments WHERE session_id = 'sess-limita-smtp-esec'")
+    ->fetch(PDO::FETCH_ASSOC);
+$istoricEsec = (int) $unu("SELECT COUNT(*) FROM email_send_history WHERE source = 'abandoned_cart_automation' AND status = 'failed'
+    AND recipient = 'cos.esec@exemplu.ro'");
+$verifica('B10 coșul abandonat al cărui email eșuează (serverul refuză): 3 încercări în 4 rulări, câte un loc fiecare (3), apoi nu se mai ia; rămâne netrimis, cu eroarea și 3 încercări',
+    array_map(static fn (array $r): int => (int) ($r['failed'] ?? -1), $rEsec) === [1, 1, 1, 0] && $azi() - $inainteEsec === 3 && $istoricEsec === 3
+    && array_key_exists('abandoned_email_sent_at', $randEsec) && $randEsec['abandoned_email_sent_at'] === null
+    && trim((string) ($randEsec['abandoned_email_error'] ?? '')) !== ''
+    && $incercariCos('sess-limita-smtp-esec') === 3, json_encode([$rEsec, $azi() - $inainteEsec, $istoricEsec, $randEsec, $incercariCos('sess-limita-smtp-esec')]));
+$cosNou('sess-limita-smtp-esec2', 'cos.esec2@exemplu.ro');
+EmailAutomation::sendDueAbandonedCartEmails($db, $cosuriRele, 100);
+EmailAutomation::sendDueAbandonedCartEmails($db, $cosuriRele, 100);
+$rRevenit = EmailAutomation::sendDueAbandonedCartEmails($db, $cosuri, 100);
+$rDupa = EmailAutomation::sendDueAbandonedCartEmails($db, $cosuri, 100);
+$verifica('B10 cu serverul înapoi: coșul oprit după 3 încercări rămâne neatins; unul cu 2 eșecuri pleacă la a treia încercare, o singură dată',
+    ($rRevenit['sent'] ?? -1) === 1 && ($rRevenit['total'] ?? -1) === 1 && ($rDupa['total'] ?? -1) === 0 && $pePersoana('cos.esec') === ['cos.esec2@exemplu.ro' => 1]
+    && $unu("SELECT abandoned_email_sent_at IS NULL FROM cart_abandonments WHERE session_id = 'sess-limita-smtp-esec'") === '1',
+    json_encode([$rRevenit, $rDupa, $pePersoana('cos.esec')]));
+
+// Cronul newsletterului: automatizările trec înaintea campaniilor (țin de un moment), deci își iau primele locurile zilei și
+// bugetul rulării; campaniile primesc ce rămâne.
+$listaOrdNl = $lista('Limita SMTP: campania de după automatizări', 'limita.ordnl', 10);
+$listaOrdAut = $lista('Limita SMTP: automatizarea dinaintea campaniei', 'limita.ordaut', 4);
+$c5 = $campanie('Limita SMTP: după automatizări', $listaOrdNl);
+$puneAzi(110);
+NewsletterService::sendCampaignNow($db, $c5, $smtp, 2000, null, 'admin');
+$autOrd = Flux::creeaza($db, 'Limita SMTP: înaintea campaniilor', 'abonat_confirmat', ['lista_id' => 0],
+    [['cheie' => 'p1', 'tip' => 'email', 'setari' => ['email' => 'e1']]], null,
+    ['e1' => ['nume' => 'Bun venit', 'subiect' => 'Bun venit', 'blocuri' => [['type' => 'text', 'content' => 'Mulțumim că te-ai abonat.']]]]);
+Flux::schimbaStarea($db, $autOrd, 'activa');
+foreach ([1, 2] as $i) {
+    Rulari::intra($db, (array) Flux::citeste($db, $autOrd), sprintf('limita.ordaut%03d@exemplu.ro', $i), [], 'confirmare');
+}
+$cronUnu = static function (string ...$argumente) use ($radacina): string {
+    $iesire = [];
+    exec(implode(' ', array_map('escapeshellarg', array_merge([$radacina . '/tools/dev/php.sh', $radacina . '/scripts/newsletter-campaigns.php'],
+        $argumente))) . ' 2>&1', $iesire);
+    return implode("\n", $iesire);
+};
+$treceZiua();
+$puneAzi(105);
+$iesireOrd = $cronUnu('--seconds=240');
+$verifica('B11 cronul newsletterului cu 5 locuri libere: automatizarea (2 emailuri) trece înaintea campaniei, campania ia restul (3); ziua 110, campania „în curs”',
+    count($pePersoana('limita.ordaut')) === 2 && count($pePersoana('limita.ordnl')) === 3 && $azi() === 110 && ($stareCampanie($c5)['status'] ?? '') === 'sending'
+    && $trimiteri($c5) === ['sent' => 3], $iesireOrd);
+foreach ([3, 4] as $i) {
+    Rulari::intra($db, (array) Flux::citeste($db, $autOrd), sprintf('limita.ordaut%03d@exemplu.ro', $i), [], 'confirmare');
+}
+$treceZiua();
+$iesirePerRun = $cronUnu('--seconds=240', '--per-run=4');
+$verifica('B11 bugetul rulării (--per-run=4) a doua zi: automatizarea își ia întâi 2, campania primește restul de 2',
+    count($pePersoana('limita.ordaut')) === 4 && max($pePersoana('limita.ordaut')) === 1 && count($pePersoana('limita.ordnl')) === 5 && $azi() === 4
+    && $trimiteri($c5) === ['sent' => 5], $iesirePerRun);
+Flux::schimbaStarea($db, $autOrd, 'oprita');
 
 // ── C. Fără efect în rest ────────────────────────────────────────────────────────────────────────────────────────────
 $scrie('');

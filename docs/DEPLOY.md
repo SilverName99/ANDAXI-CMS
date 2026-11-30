@@ -194,7 +194,8 @@ SMTP_LIMITA_ZILNICA=300
 `0` = fără limită (ca înainte); o valoare care nu e un număr întreg = 110. Se aplică de la următorul email, și în cronuri,
 fără nimic altceva de făcut. SendGrid și copia de verificare nu sunt atinse. Ce s-a trimis azi: rândul `Limita SMTP:
 azi=N/110` din ieșirea cronului newsletterului, sau `SELECT * FROM email_trimise_zilnic ORDER BY zi DESC LIMIT 7` pe baza
-site-ului. Tabelul îl face migrarea `nucleu/0083` (cu actualizarea obișnuită).
+site-ului. Tabelul îl face migrarea `nucleu/0083`, iar încercările emailului de coș abandonat (cel mult 3 pe coș) migrarea
+`magazin/0084`, amândouă cu actualizarea obișnuită.
 
 ### Comenzile
 

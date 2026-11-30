@@ -2471,6 +2471,12 @@
         "cart_abandonments": {
             "colatie": "utf8mb4_unicode_ci",
             "coloane": {
+                "abandoned_email_attempts": {
+                    "extra": "",
+                    "implicit": "0",
+                    "null": false,
+                    "tip": "tinyint unsigned"
+                },
                 "abandoned_email_error": {
                     "extra": "",
                     "implicit": null,

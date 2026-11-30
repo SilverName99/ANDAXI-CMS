@@ -206,7 +206,7 @@ declare -A PORTI=(
     # Bioscem neschimbat (G-cmp: pluginul nu e în licența lui), adminul (G-admin), copia de verificare (G-verif: regulile 27),
     # poarta lui (G-automatizari) și testul de fum, unde rulează și ea.
     [AUT]="G-rute G-mig G-cmp G-plug G-admin G-verif G-automatizari G-smoke G-php"
-    # Limita zilnică a SMTP-ului (30 nov 2026): migrarea nucleu/0083 (G-mig), rutele neschimbate (G-rute), Bioscem neschimbat
+    # Limita zilnică a SMTP-ului (30 nov 2026): migrările nucleu/0083 și magazin/0084 (G-mig), rutele neschimbate (G-rute), Bioscem neschimbat
     # (G-cmp: emailurile capturate trec prin mail(), unde limita nu se aplică), copia de verificare (G-verif: regulile 28),
     # newsletterul și automatizările (G-automatizari), poarta ei și testul de fum, unde rulează și ea.
     [SMTP]="G-rute G-mig G-cmp G-plug G-verif G-automatizari G-limita-smtp G-smoke G-php"

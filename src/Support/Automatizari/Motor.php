@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support\Automatizari;
 
 use App\Support\BugetTrimitere;
+use App\Support\LimitaSmtp;
 use App\Support\NewsletterEtichete;
 use App\Support\NewsletterService;
 use App\Support\Plugins;
@@ -13,8 +14,8 @@ use PDO;
 use Throwable;
 
 /**
- * Motorul automatizărilor: o trecere a cronului newsletterului (scripts/newsletter-campaigns.php, după campanii, sub același
- * lacăt și cu ce a rămas din același buget de trimiteri).
+ * Motorul automatizărilor: o trecere a cronului newsletterului (scripts/newsletter-campaigns.php, înaintea campaniilor, sub
+ * același lacăt și cu același buget de trimiteri; campaniile primesc ce rămâne).
  *
  *  1. rulările revendicate de un proces mort (peste 15 minute) se eliberează;
  *  2. cu pluginul pornit, intră coșurile abandonate și clienții inactivi (declanșatoarele din cron);
@@ -24,7 +25,9 @@ use Throwable;
  * Fiecare pas e idempotent: un email se rezervă („pending”, unic pe rulare și pas) înaintea trimiterii, deci o rulare reluată
  * după o cădere nu-l mai trimite (un „pending” rămas e tratat ca „unknown”: poate a plecat, nu se retrimite, ca la campanii);
  * codul de reducere e același la a doua încercare (din semnătura rulării); etichetele și listele sunt operații care se pot
- * repeta. Cu bugetul terminat, rularea rămâne la pasul ei, scadentă, pentru trecerea următoare.
+ * repeta. Cu bugetul terminat, rularea rămâne la pasul ei, scadentă, pentru trecerea următoare. Cu limita zilnică a SMTP-ului
+ * atinsă (App\Support\LimitaSmtp), doar rulările ajunse la un email așteaptă ziua de mâine (neatinse, în ordinea lor);
+ * celelalte merg mai departe, iar „Anunță-mă” pleacă oricum (un anunț către administrator).
  *
  * O automatizare oprită (sau ciornă) nu-și mișcă rulările: ele stau unde sunt până la repornire. Cât pluginul „se oprește”,
  * rulările în curs merg mai departe, dar nu mai intră nimeni.
@@ -73,16 +76,25 @@ final class Motor
         }
 
         $lot = max(1, min(1000, (int) ($optiuni['lot'] ?? self::LOT)));
+        // Limita zilnică a SMTP-ului atinsă: rulările ajunse la un email (care ar aștepta oricum ziua de mâine) nu se mai iau
+        // deloc, ca lotul să ajungă la celelalte: pașii fără email și „Anunță-mă”, care pleacă și peste limită.
+        $ziPlina = LimitaSmtp::atinsa($db, $setari);
         $scadente = $db->prepare(
-            "SELECT r.id FROM automatizari_rulari r JOIN automatizari a ON a.id = r.automatizare_id AND a.stare = 'activa'
-             WHERE r.stare = 'activa' AND r.urmatoarea_la <= :acum
+            "SELECT r.id, p.tip FROM automatizari_rulari r JOIN automatizari a ON a.id = r.automatizare_id AND a.stare = 'activa'
+             LEFT JOIN automatizari_pasi p ON p.automatizare_id = r.automatizare_id AND p.cheie = r.pas_curent
+             WHERE r.stare = 'activa' AND r.urmatoarea_la <= :acum" . ($ziPlina ? " AND (p.tip IS NULL OR p.tip <> 'email')" : '') . "
              ORDER BY r.urmatoarea_la ASC, r.id ASC LIMIT {$lot}"
         );
         $scadente->execute(['acum' => Ceas::sql()]);
-        foreach (array_map('intval', $scadente->fetchAll(PDO::FETCH_COLUMN) ?: []) as $id) {
+        foreach ($scadente->fetchAll(PDO::FETCH_ASSOC) ?: [] as $scadenta) {
             if (self::$opreste || $buget->timpExpirat()) {
                 break;
             }
+            // Ziua s-a umplut chiar în trecerea asta: la fel, rulările de la un email rămân neatinse până mâine.
+            if ($buget->limitaZilnicaAtinsa() && (string) ($scadenta['tip'] ?? '') === 'email') {
+                continue;
+            }
+            $id = (int) $scadenta['id'];
             $jeton = Rulari::revendica($db, $id);
             if ($jeton === null) {
                 continue;
@@ -180,7 +192,13 @@ final class Motor
                     Rulari::lasaPana($db, $rulare, (string) $rezultat[1], $jeton, true);
                     return;
                 case 'buget':
-                    // Bugetul trecerii s-a terminat: rularea rămâne scadentă, pentru trecerea următoare.
+                    if (!$buget->trecereTerminata()) {
+                        // Doar ziua e plină (limita zilnică a SMTP-ului): emailul rulării așteaptă ziua de mâine, cu scadența
+                        // lui de acum (ordinea rămâne), iar trecerea merge mai departe cu celelalte rulări.
+                        Rulari::lasaPana($db, $rulare, (string) $rulare['urmatoarea_la'], $jeton);
+                        return;
+                    }
+                    // Bugetul sau timpul trecerii s-au terminat: rularea rămâne scadentă, pentru trecerea următoare.
                     Rulari::lasaPana($db, $rulare, Ceas::sql(), $jeton);
                     self::$opreste = true;
                     return;
@@ -416,14 +434,12 @@ final class Motor
     private static function pasAnunt(PDO $db, array $automatizare, array $rulare, array $pas, array $setari, BugetTrimitere $buget,
         array &$raport): array
     {
-        // Un loc în bugetul trecerii; în limita zilnică a SMTP-ului, câte unul pe destinatar (anunțul face parte din flux).
-        if (!$buget->rezerva($db, $setari, count(Trimitere::destinatariAnunt($db, $pas['setari'], $setari)))) {
+        // Un anunț către administrator, ca celelalte: pleacă și peste limita zilnică a SMTP-ului, fără loc rezervat (OrderMailer
+        // îl numără la plecare, câte unul pe destinatar). Îl opresc doar bugetul și timpul trecerii.
+        if ($buget->trecereTerminata()) {
             return ['buget'];
         }
         $rezervare = self::rezerva($db, $rulare, $pas['cheie'], null, null);
-        if ($rezervare[0] !== 'trimite') {
-            $buget->elibereaza($db);
-        }
         if ($rezervare[0] === 'iese') {
             // Anunțul administratorului nu oprește fluxul abonatului.
             Rulari::jurnal($db, $rulare['automatizare_id'], $rulare['id'], $pas['cheie'], 'sarit', 'anunt_esuat');
@@ -432,8 +448,9 @@ final class Motor
         if ($rezervare[0] === 'gata') {
             return ['urmator', $pas['urmator']];
         }
+        $buget->consuma();
         try {
-            Trimitere::anuntaAdmin($db, $automatizare, $rulare, $pas['setari'], $setari, true);
+            Trimitere::anuntaAdmin($db, $automatizare, $rulare, $pas['setari'], $setari);
         } catch (Throwable $e) {
             $dupa = self::dupaEsec($db, (int) $rezervare[1], $e, $raport);
             return $dupa[0] === 'gata' ? ['urmator', $pas['urmator']] : $dupa;
