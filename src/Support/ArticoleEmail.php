@@ -25,8 +25,11 @@ use Throwable;
  */
 final class ArticoleEmail
 {
-    /** Câte articole recente primește builderul pentru pânză (alegerea și filtrarea pe categorie se fac acolo). */
+    /** Câte articole recente primește builderul pentru pânză (alegerea se face acolo, ca aici). */
     public const RECENTE_BUILDER = 40;
+
+    /** Și câte din fiecare categorie (cel mult 6 în bloc, plus cele spre care emailul are deja un link). */
+    public const RECENTE_PE_CATEGORIE = 12;
 
     /**
      * Setările blocului, curățate (aceleași reguli la salvare și la trimitere).
@@ -47,19 +50,26 @@ final class ArticoleEmail
     }
 
     /**
-     * Slug-urile articolelor spre care duce o adresă (`/blog/<slug>`, completă sau relativă) din textul dat.
+     * Slug-urile articolelor de pe site spre care duce o adresă din textul dat: `/blog/<slug>` relativă (la începutul
+     * adresei, nu în mijlocul altei căi, ca `/uploads/blog/…`) sau completă, cu gazda site-ului (`$gazdaSite`, fără `www.`
+     * și fără port). Un link spre blogul altui site nu contează.
      *
      * @return list<string>
      */
-    public static function sluguriDinText(string $text): array
+    public static function sluguriDinText(string $text, string $gazdaSite = ''): array
     {
         if (!str_contains($text, '/blog/')) {
             return [];
         }
-        preg_match_all('#/blog/([^/?\#"\'\s<>&)\\\\]+)#u', $text, $m);
+        $gazda = static fn (string $g): string => (string) preg_replace('/^www\./', '', strtolower((string) preg_replace('/:\d+$/', '', $g)));
+        $gazdaSite = $gazda($gazdaSite);
+        preg_match_all('#(?:(?:https?:)?//([^/\s"\'<>\\\\]+)|(?<![A-Za-z0-9._~%:/\-]))/blog/([^/?\#"\'\s<>&)\\\\]+)#iu', $text, $m, PREG_SET_ORDER);
         $sluguri = [];
-        foreach ($m[1] as $slug) {
-            $slug = rawurldecode($slug);
+        foreach ($m as $potrivire) {
+            if (($potrivire[1] ?? '') !== '' && ($gazdaSite === '' || $gazda($potrivire[1]) !== $gazdaSite)) {
+                continue;
+            }
+            $slug = rawurldecode($potrivire[2]);
             if ($slug !== '' && !in_array($slug, ['categorie', 'eticheta'], true) && !in_array($slug, $sluguri, true)) {
                 $sluguri[] = $slug;
             }
@@ -104,7 +114,7 @@ final class ArticoleEmail
     {
         $cate = max(1, min(self::RECENTE_BUILDER, $cate));
         try {
-            $unde = 'p.deleted_at IS NULL AND p.is_published = 1 AND p.published_at <= NOW()' . AccesMembri::conditieSql($db, 'p', 'blog_posts', true);
+            $unde = "p.deleted_at IS NULL AND p.is_published = 1 AND p.published_at <= NOW() AND TRIM(p.title) <> '' AND TRIM(p.slug) <> ''" . AccesMembri::conditieSql($db, 'p', 'blog_posts', true);
             $param = [];
             if ($categorie > 0) {
                 $unde .= ' AND (p.category_id = :cat OR EXISTS (SELECT 1 FROM blog_post_categories bpc WHERE bpc.post_id = p.id AND bpc.category_id = :cat2))';
@@ -155,6 +165,25 @@ final class ArticoleEmail
         return $articole;
     }
 
+    /**
+     * Pentru pânza builderului: cele mai noi articole din fiecare categorie dată (cheia `c<id>`), ca o categorie cu articole
+     * mai vechi decât cele mai noi 40 ale blogului să arate pe pânză ce pleacă.
+     *
+     * @param list<array{id: int, name: string}> $categorii
+     * @return array<string, list<array<string, mixed>>>
+     */
+    public static function recentePeCategorie(PDO $db, array $categorii): array
+    {
+        $rezultat = [];
+        foreach (array_slice($categorii, 0, 60) as $categorie) {
+            $id = (int) ($categorie['id'] ?? 0);
+            if ($id > 0) {
+                $rezultat['c' . $id] = self::recente($db, self::RECENTE_PE_CATEGORIE, $id);
+            }
+        }
+        return $rezultat;
+    }
+
     /** @return list<array{id: int, name: string}> categoriile active ale blogului, pentru panoul blocului */
     public static function categorii(PDO $db): array
     {
@@ -170,7 +199,12 @@ final class ArticoleEmail
     /** Rezumatul scris al articolului, altfel începutul textului (fără etichete), cel mult 160 de caractere, tăiat la cuvânt. */
     public static function rezumat(string $rezumat, string $continut): string
     {
-        $text = trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($rezumat !== '' ? $rezumat : $continut), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+        $curat = static fn (string $html): string => trim((string) preg_replace('/[\s\x{00A0}]+/u', ' ', html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+        // Un rezumat doar cu etichete sau spații (`<p>&nbsp;</p>`, din importuri) e gol: atunci începutul textului.
+        $text = $curat($rezumat);
+        if ($text === '') {
+            $text = $curat($continut);
+        }
         if (mb_strlen($text) <= 160) {
             return $text;
         }
@@ -215,7 +249,13 @@ final class ArticoleEmail
             if ($url === '' || preg_match('#^https?://#i', $url) === 1) {
                 return $url;
             }
-            return $url[0] === '/' && $bazaUrl !== '' ? $bazaUrl . $url : $url;
+            if (str_starts_with($url, '//')) {
+                return 'https:' . $url;
+            }
+            if ($bazaUrl === '') {
+                return $url;
+            }
+            return rtrim($bazaUrl, '/') . '/' . ltrim($url, '/');
         };
         $fundalCard = $culoare($bloc['card_background'] ?? '', '#ffffff');
         $culoareTitlu = $culoare($bloc['text_color'] ?? '', '#1f2937');

@@ -670,15 +670,21 @@ function produseHtml(b) {
 /* ── Articolele blogului: alese din cele mai noi articole publicate (D.articole), ca ArticoleEmail la trimitere ── */
 function articoleBloc(b) {
   const numar = Math.max(1, Math.min(6, num(b.numar, 3))), cat = num(b.categorie_id, 0);
-  // Un articol spre care emailul are deja un link nu se repetă (ca la trimitere).
+  // Un articol spre care emailul are deja un link nu se repetă (ca la trimitere, ArticoleEmail::sluguriDinText): o adresă
+  // /blog/<slug> relativă sau cu gazda site-ului; un link spre blogul altui site nu contează.
+  const gazda = g => String(g || '').toLowerCase().replace(/:\d+$/, '').replace(/^www\./, '');
+  const gazdaSite = gazda(window.location.host);
   const fara = new Set();
   const json = JSON.stringify(blocks);
-  for (const m of json.matchAll(/\/blog\/([^\/?#"'\s<>&)\\]+)/g)) {
-    let slug = m[1];
+  for (const m of json.matchAll(/(?:(?:https?:)?\/\/([^\/\s"'<>\\]+)|(?<![A-Za-z0-9._~%:\/\-]))\/blog\/([^\/?#"'\s<>&)\\]+)/gi)) {
+    if (m[1] && gazda(m[1]) !== gazdaSite) continue;
+    let slug = m[2];
     try { slug = decodeURIComponent(slug); } catch (e) { /* rămâne cum e */ }
     if (slug && slug !== 'categorie' && slug !== 'eticheta') fara.add(slug);
   }
-  return (D.articole || []).filter(a => (!cat || (a.categorii || []).includes(cat)) && !fara.has(a.slug)).slice(0, numar);
+  // Cu o categorie aleasă: cele mai noi din ea (primite separat, nu doar din cele mai noi 40 ale blogului).
+  const sursa = cat ? ((D.articolePeCategorie || {})['c' + cat] || []) : (D.articole || []);
+  return sursa.filter(a => !fara.has(a.slug)).slice(0, numar);
 }
 function articoleHtml(b) {
   const lista = articoleBloc(b);

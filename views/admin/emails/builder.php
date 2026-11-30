@@ -782,6 +782,8 @@ $ebDate = [
     'cuBlog' => $bCuBlog,
     'articole' => $bCuBlog ? ($builder['articole_blog'] ?? []) : [],
     'categoriiBlog' => $bCuBlog ? ($builder['categorii_blog'] ?? []) : [],
+    // Și cele mai noi din fiecare categorie (cheia „c<id>”), ca o categorie cu articole mai vechi să arate pe pânză ce pleacă.
+    'articolePeCategorie' => $bCuBlog ? (object) ($builder['articole_blog_categorii'] ?? []) : new \stdClass(),
     'subsol' => (string) ($builder['subsol_html'] ?? ''),
     'firma' => $bDateSubsol,
     'poateSetari' => \App\Support\Auth::canAccessPath('/admin/settings/store'),

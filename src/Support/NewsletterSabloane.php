@@ -376,11 +376,17 @@ final class NewsletterSabloane
         ];
     }
 
-    /** Meniul de sub logo: primele patru categorii ale catalogului (fără categorii, niciun bloc). */
+    /**
+     * Meniul de sub logo: cele patru categorii ale catalogului cu cele mai multe produse vizibile (active, neșterse, neascunse
+     * din catalog; categoria principală sau una suplimentară), fără categoriile goale. Fără astfel de categorii, niciun bloc.
+     */
     private static function meniu(PDO $db): array
     {
         try {
-            $randuri = $db->query('SELECT id, name, slug FROM product_categories ORDER BY name ASC LIMIT 40')->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            $randuri = $db->query('SELECT c.id, c.name, c.slug, COUNT(DISTINCT p.id) AS n FROM product_categories c
+                JOIN products p ON p.is_active = 1 AND p.deleted_at IS NULL AND COALESCE(p.hidden_in_catalog, 0) = 0
+                    AND (p.category_id = c.id OR EXISTS (SELECT 1 FROM product_category_links l WHERE l.product_id = p.id AND l.category_id = c.id))
+                GROUP BY c.id, c.name, c.slug ORDER BY n DESC, c.name ASC LIMIT 40')->fetchAll(PDO::FETCH_ASSOC) ?: [];
         } catch (Throwable) {
             return [];
         }

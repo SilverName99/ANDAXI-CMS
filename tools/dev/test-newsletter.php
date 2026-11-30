@@ -1073,6 +1073,15 @@ $verifica('S5 poza „outlook” are lățimea în pixeli (680; 300 = 50% din 68
     && !str_contains((string) json_encode($ns::normalizeBlocks([['type' => 'image', 'image_url' => '/x.png'], ['type' => 'button']])), 'outlook')
     && str_contains((string) json_encode($ns::normalizeBlocks([['type' => 'image', 'image_url' => '/x.png', 'outlook' => 1]])), '"outlook":1'),
     mb_substr($htmlOutlook, 0, 1500));
+// Subsolul automat (dezabonarea) intră în tabelul de 680 px pentru Outlook, înaintea închiderii lui; fără tabel, ca înainte.
+$cuSubsol = $ns::withNewsletterFooter($htmlOutlook, $baza . '/newsletter/unsubscribe/test', true);
+$faraSubsolMso = $ns::withNewsletterFooter($htmlFaraOutlook, $baza . '/newsletter/unsubscribe/test', true);
+$mso = '<!--[if mso]></td></tr></table><![endif]-->';
+$verifica('S5 subsolul automat stă în tabelul pentru Outlook (înaintea închiderii lui, chiar înainte de </body>); un email fără blocuri '
+    . '„outlook” îl primește ca înainte, chiar înainte de </body>', substr_count($cuSubsol, $mso) === 1
+    && strpos($cuSubsol, '<!-- newsletter-unsubscribe-footer:start -->') < strpos($cuSubsol, $mso)
+    && str_contains($cuSubsol, '<!-- newsletter-unsubscribe-footer:end -->' . $mso . '</body></html>') && !str_contains($faraSubsolMso, $mso)
+    && preg_match('#newsletter-unsubscribe-footer:end -->\s*</body>#', $faraSubsolMso) === 1, mb_substr($cuSubsol, -900));
 // Blocul „Articole blog”: cele mai noi articole publicate, alese la randare.
 $publicate = static fn (string $unde = '1 = 1', int $cate = 3): array => array_map('intval', $db->query("SELECT p.id FROM blog_posts p
     WHERE p.deleted_at IS NULL AND p.is_published = 1 AND p.published_at <= NOW() AND p.requires_active_account = 0 AND " . $unde
@@ -1116,6 +1125,25 @@ $verifica('S6 blocul „Articole blog”: cele mai noi 3 articole publicate (ord
     && array_map(static fn (array $a): int => $a['id'], $dinCategorie) === $asteptateCategorie
     && preg_match('/\d{1,2} (ianuarie|februarie|martie|aprilie|mai|iunie|iulie|august|septembrie|octombrie|noiembrie|decembrie) \d{4}/u', $lista) === 1,
     json_encode(['asteptate' => $asteptate, 'categorie' => [$categorie, $asteptateCategorie, array_column($dinCategorie, 'id')], 'inainte' => $inainteArticole]));
+// Ce leagă deja emailul: doar /blog/<slug> relativ (nu în mijlocul altei căi) sau cu gazda site-ului; rezumatul gol după etichete ia
+// începutul textului; o copertă //cdn… primește https:, una relativă adresa site-ului; un articol fără titlu nu ia locul altuia.
+$ae = \App\Support\ArticoleEmail::class;
+$gazdaTest = (string) parse_url($baza, PHP_URL_HOST);
+$db->exec("INSERT INTO blog_posts (title, slug, excerpt, content, published_at, is_published) VALUES ('', 'fara-titlu-test', '', 'x', NOW(), 1)");
+$faraTitlu = array_column($ae::rezolva($db, ['numar' => 3]), 'id');
+$db->exec("DELETE FROM blog_posts WHERE slug = 'fara-titlu-test'");
+$cardCdn = $ae::html(['numar' => 2, 'pe_rand' => 2], [['title' => 'A', 'url' => '/blog/a', 'image_url' => '//cdn.exemplu.ro/a.jpg', 'excerpt' => '', 'date' => ''],
+    ['title' => 'B', 'url' => '/blog/b', 'image_url' => 'uploads/b.jpg', 'excerpt' => '', 'date' => '']], 'https://site.exemplu.ro');
+$verifica('S6 ce leagă deja emailul: /blog/<slug> relativ sau cu gazda site-ului (și www.), nu blogul altui site, nu /uploads/blog/…; '
+    . 'rezumatul „<p>&nbsp;</p>” ia începutul textului; coperta //cdn… cu https:, cea relativă cu adresa site-ului; un articol fără titlu '
+    . 'nu micșorează blocul', $ae::sluguriDinText('{"url":"/blog/unu","c":"<a href=\\"https://www.' . $gazdaTest . '/blog/doi\\">x</a> '
+    . 'https://alt-site.ro/blog/trei //alt-site.ro/blog/patru /uploads/blog/cinci.jpg /x/blog/sase /blog/categorie/ceaiuri"}', $gazdaTest) === ['unu', 'doi']
+    && $ae::sluguriDinText('https://' . $gazdaTest . '/blog/unu', '') === []
+    && $ae::rezumat('<p>&nbsp;</p>', '<p>Textul articolului, pe larg.</p>') === 'Textul articolului, pe larg.'
+    && $ae::rezumat('Rezumatul scris', 'Altceva') === 'Rezumatul scris'
+    && str_contains($cardCdn, 'src="https://cdn.exemplu.ro/a.jpg"') && str_contains($cardCdn, 'src="https://site.exemplu.ro/uploads/b.jpg"')
+    && $faraTitlu === array_slice($publicate("TRIM(p.title) <> ''", 3), 0, 3), json_encode(['faraTitlu' => $faraTitlu, 'gazda' => $gazdaTest,
+    'sluguri' => $ae::sluguriDinText('/blog/unu https://alt-site.ro/blog/trei /uploads/blog/cinci.jpg', $gazdaTest)]));
 $db->exec("DELETE FROM blog_posts WHERE slug IN ('articol-din-viitor-test', 'articol-sters-test', 'articol-membri-test', 'ciorna-test')");
 // Grupul „Blog” din „Alege un șablon” și blocul din paletă: doar cu pluginul blog; nu în emailurile comenzilor.
 $cuBlog = $cerere('GET', '/admin/emails/builder?type=campaign&id=' . $cH, $jarAdmin)['corp'];
@@ -1125,10 +1153,10 @@ $faraBlog = $cerere('GET', '/admin/emails/builder?type=campaign&id=' . $cH, $jar
 $previzFaraBlog = json_decode($cerere('POST', '/admin/emails/builder/preview', $jarAdmin, ['blocks_json' => json_encode([['type' => 'text', 'content' => 'Sus'], $bloc]), 'subject' => 'x'])['corp'], true);
 $licenta('toate');
 $verifica('S7 cu pluginul blog: tabul „Blog 3”, cele trei carduri ale blogului, „Toate 13”, blocul „Articole blog” în paletă, articolele recente '
-    . 'în datele pânzei (fără ciorne); fără pluginul blog: nici tabul, nici cardurile, nici blocul, iar blocul dintr-un email nu mai arată nimic; '
+    . 'în datele pânzei (fără ciorne), și cele mai noi din fiecare categorie; fără pluginul blog: nici tabul, nici cardurile, nici blocul, iar blocul dintr-un email nu mai arată nimic; '
     . 'emailurile comenzilor fără bloc', str_contains($cuBlog, 'data-sab-grup="blog"') && str_contains($cuBlog, 'Blog <span>3</span>')
     && str_contains($cuBlog, 'Toate <span>13</span>') && substr_count($cuBlog, 'data-sablon="blog:') === 3 && str_contains($cuBlog, 'data-block-type="articole"')
-    && str_contains($cuBlog, '"articole":[{"id":') && !str_contains($cuBlog, 'articol-in-lucru-ciorna')
+    && str_contains($cuBlog, '"articole":[{"id":') && !str_contains($cuBlog, 'articol-in-lucru-ciorna') && str_contains($cuBlog, '"articolePeCategorie":{"c')
     && !str_contains($faraBlog, 'data-sab-grup="blog"') && !str_contains($faraBlog, 'data-sablon="blog:') && !str_contains($faraBlog, 'data-block-type="articole"')
     && str_contains($faraBlog, 'Toate <span>10</span>') && is_array($previzFaraBlog) && ($previzFaraBlog['ok'] ?? false) === true
     && !str_contains((string) $previzFaraBlog['html'], '/blog/') && $comanda !== '' && !str_contains($comanda, 'data-block-type="articole"'),

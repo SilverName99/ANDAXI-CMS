@@ -29,6 +29,9 @@ final class NewsletterService
      */
     private static int $latimeCadru = 680;
 
+    /** Sfârșitul tabelului de 680 px pentru Outlook (emailurile cu blocuri „outlook”); subsolul automat intră înaintea lui. */
+    private const MSO_SFARSIT = '<!--[if mso]></td></tr></table><![endif]-->';
+
     /** @var list<string> articolele de blog spre care emailul randat acum are deja un link (blocul „Articole blog” nu le repetă) */
     private static array $articoleInEmail = [];
 
@@ -748,7 +751,8 @@ final class NewsletterService
         self::$cuSemnePeAbonat = $semnePeAbonat;
         // Blocul „Articole blog” nu repetă un articol spre care emailul are deja un link (de exemplu cel recomandat sus).
         self::$articoleInEmail = self::areTip($normalized, 'articole')
-            ? ArticoleEmail::sluguriDinText((string) json_encode($normalized, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES))
+            ? ArticoleEmail::sluguriDinText((string) json_encode($normalized, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                (string) parse_url(self::appBaseUrl(), PHP_URL_HOST))
             : [];
         try {
             foreach ($normalized as $block) {
@@ -790,7 +794,7 @@ final class NewsletterService
             . '<div class="nl-card" style="max-width:680px;margin:0 auto;background:#ffffff;">'
             . implode('', $parts)
             . '</div>'
-            . ($outlook ? '<!--[if mso]></td></tr></table><![endif]-->' : '')
+            . ($outlook ? self::MSO_SFARSIT : '')
             . '</body></html>';
 
         return $cuFooterDezabonare ? self::withNewsletterFooter($html) : $html;
@@ -827,6 +831,10 @@ final class NewsletterService
 
         $closingBodyPos = strripos($html, '</body>');
         if ($closingBodyPos !== false) {
+            // Un email cu tabelul pentru Outlook (blocuri „outlook”): subsolul stă în tabel, la aceeași lățime ca emailul.
+            if (str_ends_with(substr($html, 0, $closingBodyPos), self::MSO_SFARSIT)) {
+                $closingBodyPos -= strlen(self::MSO_SFARSIT);
+            }
             return substr($html, 0, $closingBodyPos) . $footer . substr($html, $closingBodyPos);
         }
 

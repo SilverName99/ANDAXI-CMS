@@ -1187,7 +1187,8 @@ dispar, iar linkurile spre el se scot din pagini.
     deschis al temei, citate, separatoare și un final cu „Cu drag, Echipa <magazin>”, rândul de contact (`contact_email`,
     `contact_phone`, altfel adresele `mailto:` / `tel:` din antetul, meniul sau subsolul site-ului) și profilurile sociale ale
     site-ului (aceleași ca în JSON-LD, `JsonLd::profiluriSociale`; fără ele rândul lipsește, nu rămân linkuri goale). Magazinul
-    (cu logo-ul și culorile din tema pachetului): Noutăți și produse, Ofertă / reducere, Sfat / articol, Anunț scurt. **Blog** (doar
+    (cu logo-ul și culorile din tema pachetului): Noutăți și produse (sub logo meniul cu cele 4 categorii cu cele mai multe produse
+    vizibile, fără categoriile goale), Ofertă / reducere, Sfat / articol, Anunț scurt. **Blog** (doar
     cu pluginul Blog pe site, nu în emailurile comenzilor): „Articol nou pe blog” (coperta, titlul, rezumatul și butonul spre
     articol, apoi „Mai poți citi”: încă două articole alese la trimitere), „Articolele lunii” (ultimele 4 articole, ca listă cu poza
     în stânga, cu data) și „Articol recomandat + alte lecturi” (un articol mare, ales de om, apoi alte trei alese la trimitere); cu
@@ -1204,18 +1205,20 @@ dispar, iar linkurile spre el se scot din pagini.
     trimiterea). Una uitată pleacă așa cum e: un desen neutru, nu o poză stricată.
     **Blocul „Articole blog”** (`App\Support\ArticoleEmail`, tipul `articole`): ultimele 1–6 articole publicate, opțional dintr-o
     categorie (principală sau suplimentară), alese **la trimitere** (la fiecare lot, ca produsele „Automat”; previzualizarea și
-    pânza arată ce s-ar alege acum; pânza alege din cele mai noi 40 de articole, primite cu pagina, fără o rută nouă); 1 pe rând
+    pânza arată ce s-ar alege acum; pânza alege din cele mai noi 40 de articole și din cele mai noi 12 ale fiecărei categorii,
+    primite cu pagina, fără o rută nouă); 1 pe rând
     (listă: poza în stânga, textul în dreapta) sau 2–3 pe rând (carduri; pe telefon unul sub altul, tabel pentru Outlook); poza,
     data și rezumatul (`excerpt`, altfel începutul textului) se pot ascunde, textul linkului „Citește articolul →” se schimbă (gol =
     fără). Intră doar articolele publicate, cu data publicării trecută, neșterse și **fără cele doar pentru membri** (newsletterul îl
-    primesc toți abonații); un articol spre care emailul are deja un link (`/blog/<slug>`, de exemplu cel recomandat deasupra) nu se
-    repetă. Fără articole, blocul nu apare; cu blogul oprit nu mai e în paletă și un bloc salvat nu desenează nimic (linkurile ar
+    primesc toți abonații) și fără articolele fără titlu; un articol spre care emailul are deja un link (`/blog/<slug>` relativ sau
+    cu gazda site-ului, de exemplu cel recomandat deasupra; un link spre blogul altui site nu contează) nu se repetă. Rezumatul gol
+    după etichete (`<p>&nbsp;</p>` din importuri) ia începutul textului; coperta `//…` primește `https:`, una relativă adresa site-ului. Fără articole, blocul nu apare; cu blogul oprit nu mai e în paletă și un bloc salvat nu desenează nimic (linkurile ar
     duce la 404).
     **Outlook** (cheia `outlook` a blocurilor Imagine și Buton, pusă de blocurile noi și de șabloane): poza primește și lățimea în
     pixeli (`width="…"`, din lățimea emailului sau a coloanei și din procentul ei; Outlook pe Windows ignoră lățimea din stil), iar
     butonul e desenat ca tabel cu `bgcolor` și `mso-padding-alt` (în Outlook butonul rămâne colorat, cu tot spațiul lui); emailul
     care are măcar un astfel de bloc e pus pentru Outlook într-un tabel de 680 px (comentarii condiționale `<!--[if mso]>`, pe care
-    celelalte programe nu le văd). Un bloc fără cheie (orice email salvat înainte) iese octet cu octet ca înainte.
+    celelalte programe nu le văd), cu subsolul automat înăuntru. Un bloc fără cheie (orice email salvat înainte) iese octet cu octet ca înainte.
   Tabelele și coloanele noi:
   migrarea `newsletter/0040`. Statisticile unei campanii (20 nov 2026): „N comenzi” din cardul „Venituri atribuite” e o
   ancoră spre panoul „Comenzile atribuite”, exact comenzile numărate în card (aceeași condiție: `orders.nl_campaign_id`, fără
