@@ -966,6 +966,7 @@ final class EmailAutomation
 
         $sent = 0;
         $failed = 0;
+        $limitaZilnica = false;
         foreach ($rows as $row) {
             $id = (int) ($row['id'] ?? 0);
             $to = trim((string) ($row['email'] ?? ''));
@@ -976,6 +977,12 @@ final class EmailAutomation
             $recipients = OrderMailer::resolveTemplateRecipients('abandoned_cart', $settings, $to);
             if ($recipients === []) {
                 continue;
+            }
+            // Limita zilnică a SMTP-ului (App\Support\LimitaSmtp): un email în masă, deci locurile tuturor destinatarilor se
+            // rezervă înainte. Fără ele, coșul acesta și cele de după rămân neatinse și pleacă a doua zi (nimic marcat).
+            if (LimitaSmtp::rezerva($db, $settings, count($recipients)) === false) {
+                $limitaZilnica = true;
+                break;
             }
 
             $sentAtLeastOne = false;
@@ -1000,6 +1007,7 @@ final class EmailAutomation
                             'session_id' => (string) ($row['session_id'] ?? ''),
                             'recipient_mode' => OrderMailer::templateRecipientMode('abandoned_cart', $settings),
                         ],
+                        LimitaSmtp::REZERVAT => true,
                     ]);
                     $lastSubject = (string) ($mail['subject'] ?? '');
                     $sentAtLeastOne = true;
@@ -1047,7 +1055,7 @@ final class EmailAutomation
             $failed++;
         }
 
-        return ['sent' => $sent, 'failed' => $failed, 'total' => count($rows)];
+        return ['sent' => $sent, 'failed' => $failed, 'total' => count($rows), 'limita_zilnica' => $limitaZilnica];
     }
 
     private static function isOrderTemplateAlreadySent(PDO $db, int $orderId, string $templateType): bool

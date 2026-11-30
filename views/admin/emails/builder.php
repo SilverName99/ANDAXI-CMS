@@ -582,6 +582,7 @@ $ebMaiMult = [
   $nlTotaluri = is_array($builder['totaluri'] ?? null) ? $builder['totaluri'] : [];
   $nlRamase = (int) ($builder['ramase'] ?? 0);
   $nlTotalDestinatari = (int) ($builder['total_recipients'] ?? 0);
+  $nlLimitaSmtp = is_array($builder['limita_smtp'] ?? null) ? $builder['limita_smtp'] : null;
   include __DIR__ . '/newsletter/pas-destinatari.php';
   include __DIR__ . '/newsletter/pas-verificare.php';
   include __DIR__ . '/newsletter/pas-trimitere.php';

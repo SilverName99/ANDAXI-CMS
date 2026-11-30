@@ -14560,6 +14560,8 @@ final class AdminController
                 'totaluri'          => NewsletterService::totaluriTrimiteri($db, $id),
                 'ramase'            => NewsletterService::remainingCount($db, $id, NewsletterService::campaignListIds($row)),
                 'poate_modifica'    => NewsletterService::poateFiModificata($db, $id),
+                // Limita zilnică a SMTP-ului (App\Support\LimitaSmtp; null fără SMTP), pentru pasul „Trimite”.
+                'limita_smtp'       => \App\Support\LimitaSmtp::stare($db, $settings),
                 'email_test'        => $this->emailAdminCurent($db),
                 'nou'               => (string) ($_GET['nou'] ?? '') === '1',
             ];
@@ -15543,6 +15545,8 @@ final class AdminController
             'statsAttributedOrdersVisible' => $statsAttributedOrdersVisible ?? false,
             'statsAttributedOrdersPage' => $statsAttributedOrdersPage ?? 1,
             'statsAttributedOrdersPages' => $statsAttributedOrdersPages ?? 1,
+            // Limita zilnică a SMTP-ului (App\Support\LimitaSmtp): în Setări trimitere și în lista newsletterelor; null fără SMTP.
+            'limitaSmtp' => in_array($section, ['sender', 'newsletters'], true) ? \App\Support\LimitaSmtp::stare($db, $settings) : null,
         ], 'admin/layout');
     }
 
@@ -16253,6 +16257,13 @@ final class AdminController
                 } elseif (!empty($result['paused'])) {
                     Flash::set('error', 'Trimiterea s-a oprit: ' . (string) ($result['error'] ?? '')
                         . ' Verifică setările de trimitere (Email-uri → Setări trimitere), apoi apasă din nou „Reia trimiterea”.');
+                } elseif (!empty($result['limita_zilnica'])) {
+                    // Limita zilnică a SMTP-ului (App\Support\LimitaSmtp): restul pleacă singur, din ziua următoare.
+                    $plecate = (int) ($result['sent'] ?? 0);
+                    Flash::set('success', 'Trimitere pornită' . ($plecate > 0 ? ': ' . ($plecate === 1 ? 'a plecat acum 1 email' : 'au plecat acum '
+                        . \App\Support\LimitaSmtp::numar($plecate, 'email', 'emailuri')) : '') . '. Limita zilnică de '
+                        . \App\Support\LimitaSmtp::numar(\App\Support\LimitaSmtp::limita(), 'email', 'emailuri') . ' prin SMTP e atinsă azi, așa că '
+                        . ($plecate > 0 ? 'ceilalți abonați' : 'abonații') . ' (' . $ramase . ') îl primesc de mâine, automat. Nu trebuie să apeși nimic.');
                 } else {
                     Flash::set(
                         'success',

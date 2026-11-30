@@ -387,23 +387,22 @@ final class Motor
             Rulari::jurnal($db, $rulare['automatizare_id'], $rulare['id'], $pas['cheie'], 'sarit', 'email_lipsa');
             return ['urmator', $pas['urmator']];
         }
-        if ($buget->epuizat()) {
+        // Locul în bugetul trecerii și în limita zilnică a SMTP-ului (App\Support\LimitaSmtp), înaintea rezervării emailului:
+        // fără loc, rularea rămâne la pasul ei, scadentă, iar o trecere de mai târziu (de mâine, la limita zilnică) o ia de aici.
+        if (!$buget->rezerva($db, $setari)) {
             return ['buget'];
         }
         $rezervare = self::rezerva($db, $rulare, $pas['cheie'], (int) $email['id'], $abonat['id']);
-        if ($rezervare[0] === 'iese') {
-            return $rezervare;
-        }
-        if ($rezervare[0] === 'gata') {
-            return ['urmator', $pas['urmator']];
+        if ($rezervare[0] !== 'trimite') {
+            $buget->elibereaza($db);
+            return $rezervare[0] === 'iese' ? $rezervare : ['urmator', $pas['urmator']];
         }
         $trimitereId = (int) $rezervare[1];
         if (!empty($optiuni['cad_dupa_rezervare'])) {
             throw new CadereSimulata('cădere simulată după rezervare');
         }
-        $buget->consuma();
         try {
-            Trimitere::trimite($db, $email, $abonat, $rulare, $pas['cheie'], $trimitereId, $setari);
+            Trimitere::trimite($db, $email, $abonat, $rulare, $pas['cheie'], $trimitereId, $setari, true);
         } catch (Throwable $e) {
             $dupa = self::dupaEsec($db, $trimitereId, $e, $raport);
             return $dupa[0] === 'gata' ? ['urmator', $pas['urmator']] : $dupa;
@@ -417,10 +416,14 @@ final class Motor
     private static function pasAnunt(PDO $db, array $automatizare, array $rulare, array $pas, array $setari, BugetTrimitere $buget,
         array &$raport): array
     {
-        if ($buget->epuizat()) {
+        // Un loc în bugetul trecerii; în limita zilnică a SMTP-ului, câte unul pe destinatar (anunțul face parte din flux).
+        if (!$buget->rezerva($db, $setari, count(Trimitere::destinatariAnunt($db, $pas['setari'], $setari)))) {
             return ['buget'];
         }
         $rezervare = self::rezerva($db, $rulare, $pas['cheie'], null, null);
+        if ($rezervare[0] !== 'trimite') {
+            $buget->elibereaza($db);
+        }
         if ($rezervare[0] === 'iese') {
             // Anunțul administratorului nu oprește fluxul abonatului.
             Rulari::jurnal($db, $rulare['automatizare_id'], $rulare['id'], $pas['cheie'], 'sarit', 'anunt_esuat');
@@ -429,9 +432,8 @@ final class Motor
         if ($rezervare[0] === 'gata') {
             return ['urmator', $pas['urmator']];
         }
-        $buget->consuma();
         try {
-            Trimitere::anuntaAdmin($db, $automatizare, $rulare, $pas['setari'], $setari);
+            Trimitere::anuntaAdmin($db, $automatizare, $rulare, $pas['setari'], $setari, true);
         } catch (Throwable $e) {
             $dupa = self::dupaEsec($db, (int) $rezervare[1], $e, $raport);
             return $dupa[0] === 'gata' ? ['urmator', $pas['urmator']] : $dupa;

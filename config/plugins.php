@@ -148,7 +148,9 @@ return [
             // nu al blogului (migrarea nucleu/0034).
             'blog_posts.requires_active_account',
             // WP-38 (B2): redirecționările site-ului și jurnalul 404 (nucleu/0046, nucleu/0047; docs/SEO.md §2).
-            'seo_redirects', 'seo_404_log'],
+            'seo_redirects', 'seo_404_log',
+            // Limita zilnică a SMTP-ului (nucleu/0083, App\Support\LimitaSmtp): câte emailuri au plecat în fiecare zi.
+            'email_trimise_zilnic'],
     ],
 
     'pluginuri' => [

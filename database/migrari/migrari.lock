@@ -63,7 +63,8 @@
         "campanii/0066_campanii_produs_ascuns": "436ebbdab4ccfdeaca195beaad8ca6461d31a560602c45083f1c64788e407419",
         "nucleu/0067_continut_emailuri": "94b1091eda7fa853ae07f5f7c2be1118a8d65bf605202650817c089a63b856fd",
         "automatizari/0078_automatizari": "8df9003b7e4f6c178cb42ebff11740c96894b570ff9ae8bcc0e75629bbd07268",
-        "newsletter/0082_etichete_abonati": "ad1306313ac5592bb4aabd787648b9cf5a1b18378bb8f7dd26d5ade95de55e9c"
+        "newsletter/0082_etichete_abonati": "ad1306313ac5592bb4aabd787648b9cf5a1b18378bb8f7dd26d5ade95de55e9c",
+        "nucleu/0083_limita_smtp": "eda23f8a7ef0897d249b8dff3c84e2334847811642d3f418faba28ddea02d86c"
     },
     "retrase": {}
 }

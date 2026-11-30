@@ -18,6 +18,8 @@ $emailDeliveryMethod = strtolower((string) ($settings['email_delivery_method'] ?
 if (!in_array($emailDeliveryMethod, ['smtp', 'sendgrid'], true)) {
     $emailDeliveryMethod = 'smtp';
 }
+// Limita zilnică a SMTP-ului (App\Support\LimitaSmtp::stare): null fără SMTP (SendGrid, fără server); altfel ziua de azi.
+$limitaSmtp = is_array($limitaSmtp ?? null) ? $limitaSmtp : null;
 
 $newsletterTemplates = is_array($newsletterTemplates ?? null) ? $newsletterTemplates : [];
 $selectedNewsletter = is_array($selectedNewsletter ?? null) ? $selectedNewsletter : null;
@@ -178,6 +180,12 @@ if (count($taburiEmail) > 1) {
                     <label>SMTP Password</label>
                     <input type="password" name="smtp_password" value="<?= htmlspecialchars((string) ($settings['smtp_password'] ?? ''), ENT_QUOTES) ?>">
                 </div>
+                <?php if ($limitaSmtp !== null): ?>
+                    <div class="field" style="grid-column:1/-1;" id="limita-smtp-azi">
+                        <p style="margin:0;"><strong>Azi: <?= (int) $limitaSmtp['trimise'] ?> din <?= (int) $limitaSmtp['limita'] ?> emailuri</strong> (limita zilnică pentru SMTP)<?= $limitaSmtp['atinsa'] ? '. Limita de azi e atinsă.' : '' ?></p>
+                        <p style="margin:4px 0 0;color:var(--ax-text-3);font-size:13px;line-height:1.5;">Newsletterele, automatizările și emailurile de coș abandonat se opresc la limită și continuă singure a doua zi, de unde au rămas. Emailurile comenzilor, ale conturilor, formularul de contact și anunțurile către tine pleacă oricum (se numără și ele). Ziua începe la miezul nopții, ora României. Limita o poate schimba doar programatorul, pe server.</p>
+                    </div>
+                <?php endif; ?>
             </div>
 
             <div class="email-delivery-fields sendgrid-fields" style="grid-column:1/-1;">
@@ -486,6 +494,10 @@ if (\App\Support\Plugins::activ('automatizari')):
                             if ($cardStatus === 'sending') {
                                 $statusLabel .= ' ' . (int) ($campaign['total_sent'] ?? 0)
                                     . '/' . (int) ($campaign['total_recipients'] ?? 0);
+                                // Oprită azi de limita zilnică a SMTP-ului: cronul o continuă mâine, singur.
+                                if ($limitaSmtp !== null && $limitaSmtp['atinsa']) {
+                                    $statusLabel .= ' · continuă mâine';
+                                }
                             }
                             ?>
                             <article class="newsletter-campaign-card <?= ((int) ($selectedCampaign['id'] ?? 0) === $campaignId) ? 'selected' : '' ?>">
@@ -497,6 +509,9 @@ if (\App\Support\Plugins::activ('automatizari')):
                                     <?php endif; ?>
                                     <?php if ($cardStatus === 'paused' && trim((string) ($campaign['last_error'] ?? '')) !== ''): ?>
                                         <p style="color:var(--ax-eroare);"><small>Oprit: <?= htmlspecialchars((string) $campaign['last_error'], ENT_QUOTES) ?> Deschide-l și apasă „Reia trimiterea”.</small></p>
+                                    <?php endif; ?>
+                                    <?php if ($cardStatus === 'sending' && $limitaSmtp !== null && $limitaSmtp['atinsa']): ?>
+                                        <p><small>Limita zilnică de <?= htmlspecialchars(\App\Support\LimitaSmtp::numar((int) $limitaSmtp['limita'], 'email', 'emailuri'), ENT_QUOTES) ?> prin SMTP e atinsă azi: continuă mâine, singur, de unde a rămas.</small></p>
                                     <?php endif; ?>
                                 </div>
                                 <div class="newsletter-campaign-meta">

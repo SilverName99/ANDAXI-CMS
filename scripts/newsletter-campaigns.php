@@ -13,6 +13,9 @@ declare(strict_types=1);
  *  3. cu pluginul „Automatizări newsletter” pe site, duce mai departe fluxurile automate, cu ce a rămas din bugetul
  *     rulării (App\Support\Automatizari\Motor; docs/PLUGINURI.md, „Automatizări newsletter”).
  *
+ * Cu trimiterea prin SMTP, toate trei se opresc la limita zilnică (App\Support\LimitaSmtp, implicit 110 emailuri pe zi, ora
+ * României): campaniile rămân „în curs”, fluxurile la pasul lor, iar a doua zi cronul continuă de unde au rămas.
+ *
  * Campaniile oprite („Oprit”: serverul de email a refuzat mesaje la rând sau
  * lista a dispărut) NU se reiau singure; le repornește un om din admin, cu
  * „Reia trimiterea”, după ce vede motivul.
@@ -143,4 +146,10 @@ if (is_array($automatizari)) {
     echo 'Automatizari: rulari=' . (int) $automatizari['rulari'] . ', trimise=' . (int) $automatizari['trimise']
         . ', esuate=' . (int) $automatizari['esuate'] . ', intrate_cos=' . (int) $automatizari['cosuri']
         . ', intrate_inactivi=' . (int) $automatizari['inactivi'] . "\n";
+}
+// Doar cu trimiterea prin SMTP (limita zilnică se aplică): câte au plecat azi din cât.
+$limitaSmtp = \App\Support\LimitaSmtp::stare($db, $settings);
+if ($limitaSmtp !== null) {
+    echo 'Limita SMTP: azi=' . $limitaSmtp['trimise'] . '/' . $limitaSmtp['limita']
+        . ($limitaSmtp['atinsa'] ? ', atinsa (restul pleaca maine)' : '') . "\n";
 }

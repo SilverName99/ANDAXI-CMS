@@ -51,4 +51,6 @@ $result = EmailAutomation::sendDueAbandonedCartEmails($db, $settings, $limit);
 echo 'Abandoned cart email sync: ';
 echo 'total=' . (int) ($result['total'] ?? 0) . ', ';
 echo 'sent=' . (int) ($result['sent'] ?? 0) . ', ';
-echo 'failed=' . (int) ($result['failed'] ?? 0) . "\n";
+echo 'failed=' . (int) ($result['failed'] ?? 0);
+// Limita zilnică a SMTP-ului atinsă (App\Support\LimitaSmtp): coșurile rămase primesc emailul mâine.
+echo !empty($result['limita_zilnica']) ? ", limita_zilnica_smtp=atinsa\n" : "\n";

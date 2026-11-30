@@ -49,7 +49,7 @@ final class NewsletterVerificare
     /**
      * @param array $blocks Blocurile din builder (nesalvate încă, exact ce se vede).
      * @param int[] $listIds Listele alese la pasul „Destinatari”.
-     * @return array{puncte: list<array{cheie:string,stare:string,titlu:string,text:string,detalii:list<string>}>, destinatari:int, blocheaza:bool, erori:int, avertismente:int}
+     * @return array{puncte: list<array{cheie:string,stare:string,titlu:string,text:string,detalii:list<string>}>, destinatari:int, blocheaza:bool, erori:int, avertismente:int, estimare_smtp:string}
      */
     public static function verifica(
         PDO $db,
@@ -177,6 +177,8 @@ final class NewsletterVerificare
             'blocheaza' => $erori > 0,
             'erori' => $erori,
             'avertismente' => $avertismente,
+            // Pasul „Trimite”: în câte zile pleacă la limita zilnică a SMTP-ului (App\Support\LimitaSmtp); '' fără SMTP.
+            'estimare_smtp' => LimitaSmtp::estimare($db, $settings, $destinatari),
         ];
     }
 

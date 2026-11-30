@@ -3588,6 +3588,39 @@
             },
             "motor": "InnoDB"
         },
+        "email_trimise_zilnic": {
+            "colatie": "utf8mb4_unicode_ci",
+            "coloane": {
+                "actualizat_la": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "datetime"
+                },
+                "trimise": {
+                    "extra": "",
+                    "implicit": "0",
+                    "null": false,
+                    "tip": "int unsigned"
+                },
+                "zi": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "date"
+                }
+            },
+            "fk": [],
+            "indecsi": {
+                "PRIMARY": {
+                    "coloane": [
+                        "zi"
+                    ],
+                    "unic": true
+                }
+            },
+            "motor": "InnoDB"
+        },
         "fan_localities": {
             "colatie": "utf8mb4_unicode_ci",
             "coloane": {

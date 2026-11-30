@@ -197,6 +197,12 @@
     $$('[data-nlp-trimite]').forEach((b) => { b.disabled = blocat; });
     const banner = $('#nlp-blocat');
     if (banner) banner.hidden = !blocat || pasCurent !== 4 || !poateModifica;
+    // Limita zilnică a SMTP-ului: estimarea din pasul „Trimite” (textul vine gata de la server; gol fără SMTP).
+    const estimare = $('#nlp-estimare-smtp');
+    if (estimare) {
+      estimare.textContent = rezultat.estimare_smtp || '';
+      estimare.hidden = !rezultat.estimare_smtp;
+    }
   }
 
   async function verifica(peInternet) {
