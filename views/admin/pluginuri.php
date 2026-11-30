@@ -50,7 +50,7 @@ admin_componenta('antet-pagina', [
             <li>Plătești: <strong><?= adm_e(PaginaPluginuri::euro($abonament['valoare']) . ' ' . ($etichetaPerioada[$abonament['perioada']] ?? '')) ?></strong> (fără TVA)</li>
             <?php if ((int) $abonament['luni'] > 1): ?>
                 <li>Pe lună: <strong><?= adm_e(PaginaPluginuri::euro($abonament['echivalent_lunar'])) ?></strong></li>
-                <?php if ($reduceri !== null && ($reduceri[$abonament['perioada']] ?? null) !== null): ?>
+                <?php if ($reduceri !== null && ($reduceri[$abonament['perioada']] ?? 0) > 0): ?>
                     <li>Reducere: <?= adm_e(PaginaPluginuri::procent($reduceri[$abonament['perioada']]) . ' ' . ($etichetaReducere[$abonament['perioada']] ?? '')) ?></li>
                 <?php endif; ?>
             <?php endif; ?>
@@ -62,7 +62,7 @@ admin_componenta('antet-pagina', [
         <p class="adm-pluginuri-abonament__text">Detaliile abonamentului nu sunt încă aici. Pentru întrebări, scrie-ne la <a href="<?= adm_e($mailto) ?>"><?= adm_e($email) ?></a>.</p>
     <?php endif; ?>
     <?php if (is_int($preturi['baza_lunar'] ?? null)): ?>
-        <p class="adm-pluginuri-abonament__text">Abonamentul acoperă găzduirea și mentenanța site-ului: <?= adm_e(PaginaPluginuri::bani($preturi['baza_lunar'] * 100)) ?> pe lună pentru site, plus prețul fiecărui plugin activ.<?php if ($reduceri !== null && ($reduceri['sase_luni'] ?? null) !== null && ($reduceri['anual'] ?? null) !== null): ?> Plătind la 6 luni ai <?= adm_e(PaginaPluginuri::procent($reduceri['sase_luni'])) ?> reducere, iar plătind anual ai <?= adm_e(PaginaPluginuri::procent($reduceri['anual'])) ?> reducere.<?php endif; ?></p>
+        <p class="adm-pluginuri-abonament__text">Abonamentul acoperă găzduirea și mentenanța site-ului: <?= adm_e(PaginaPluginuri::bani($preturi['baza_lunar'] * 100)) ?> pe lună pentru site, plus prețul fiecărui plugin activ.<?php if (($fraza = PaginaPluginuri::frazaReduceri($reduceri)) !== ''): ?> <?= adm_e($fraza) ?><?php endif; ?></p>
     <?php else: ?>
         <p class="adm-pluginuri-abonament__text">Abonamentul acoperă găzduirea și mentenanța site-ului. Fiecare plugin activ adaugă prețul lui pe lună.</p>
     <?php endif; ?>

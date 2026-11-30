@@ -14,10 +14,10 @@ use Throwable;
  * pentru aceste cereri (licența merge mai departe ca până acum).
  *
  *  - `sincronizeaza()`: `GET …/abonament` (cronul licenței, imediat după licență, și „Verifică acum”). Răspunsul trece prin
- *    `valideaza()` (câmpurile necunoscute se lasă deoparte); unul bun se scrie în `crm-abonament.json`, în dosarul licenței
- *    (fișier temporar + rename, 0660): `{"preluat_la": "…", "date": {…}}`. Unul respins, un CRM căzut sau unul vechi (404)
- *    lasă fișierul de până acum. Rândurile din `storage/logs/licenta-sincronizare.log` încep cu „abonament:” și se scriu
- *    doar când rezultatul se schimbă sau, pentru același eșec, cel mult o dată pe oră (`crm-abonament-stare.json`).
+ *    `valideaza()` (doar `format` 1; câmpurile necunoscute se lasă deoparte); unul bun se scrie în `crm-abonament.json`, în
+ *    dosarul licenței (fișier temporar + rename, 0660): `{"preluat_la": "…", "date": {…}}`. Unul respins, un CRM căzut sau unul
+ *    vechi (404) lasă fișierul de până acum. Rândurile din `storage/logs/licenta-sincronizare.log` încep cu „abonament:” și se
+ *    scriu doar când rezultatul se schimbă sau, pentru același eșec, cel mult o dată pe oră (`crm-abonament-stare.json`).
  *  - `date()`: ce e în fișier, validat din nou la citire (o dată pe cerere).
  *  - `trimiteCerere()`: `POST …/cerere-plugin` (butonul „Vreau acest plugin”). O cerere primită (sau una deja deschisă în
  *    CRM) se notează în `cereri-pluginuri.json` (dosarul licenței): 7 zile pluginul apare „Cerut” și nu se mai trimite nimic.
@@ -166,8 +166,10 @@ final class AbonamentCrm
         if (!is_array($date)) {
             return $respins('răspunsul nu e un obiect JSON');
         }
-        if (!is_int($date['format'] ?? null) || $date['format'] < 1) {
-            return $respins('„format” lipsește sau nu e un număr întreg ≥ 1');
+        // Doar formatul 1, ca andaxi.ro și manifestul pozelor: un format nou poate schimba înțelesul câmpurilor (de exemplu
+        // prețuri în cenți), deci se respinge și rămân datele de până acum, până la o versiune a site-ului care îl știe.
+        if (($date['format'] ?? null) !== 1) {
+            return $respins('„format” lipsește sau nu e 1');
         }
         $site = Licenta::site();
         if (!is_string($date['site'] ?? null) || $site === '' || !hash_equals($site, $date['site'])) {

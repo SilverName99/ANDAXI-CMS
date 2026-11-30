@@ -605,26 +605,29 @@ listă de roluri din `Auth` nu are `/admin/pluginuri`). Meniul, Acasă, „Abona
   subiectul „Vreau pluginul <nume> pe <site>”); pentru unul care se oprește, „Ca să-l păstrezi, scrie-ne la <adresa>.” și
   subiectul „Vreau să păstrez pluginul <nume> pe <site>”.
 
-**De unde vin prețurile și abonamentul.** De la CRM, singurul loc unde stau prețurile (le schimbă proprietarul acolo, fără deploy):
-`GET <bază>/api/site/abonament`, cu aceeași adresă și aceeași cheie ca licența. Adresele se fac din `LICENTA_URL`: calea lui se
-termină în `/licenta` („/” final și parametrii nu contează), iar ultimul segment devine `abonament` sau `cerere-plugin`; altfel
-site-ul nu e configurat pentru ele (licența merge ca până acum). Cererea pleacă din cronul licenței și din „Verifică acum” (mai
-sus, „Preluarea automată”), cu `Authorization: Bearer <LICENTA_CHEIE>`, `Accept: application/json`, `User-Agent:
+**De unde vin prețurile și abonamentul.** De la CRM, singurul loc unde stau prețurile (le schimbă proprietarul acolo, fără
+deploy): `GET <bază>/api/site/abonament`, cu aceeași adresă și aceeași cheie ca licența. Adresele se fac din `LICENTA_URL`: calea
+lui se termină în `/licenta` („/” final și parametrii nu contează), iar ultimul segment devine `abonament` sau `cerere-plugin`;
+altfel site-ul nu e configurat pentru ele (licența merge ca până acum). Cererea pleacă din cronul licenței și din „Verifică acum”
+(mai sus, „Preluarea automată”), cu `Authorization: Bearer <LICENTA_CHEIE>`, `Accept: application/json`, `User-Agent:
 andaxi-cms/abonament`. Răspunsul (`format`, `site`, `generat_la`, `preturi` cu `baza_lunar`, `reduceri`, `pluginuri`,
 `actualizat_la`; `abonament` cu denumirea, valoarea, perioada, lunile, echivalentul lunar, următoarea plată și starea, sau null;
-`contact_email`) trece prin `AbonamentCrm::valideaza` (câmpurile necunoscute se lasă deoparte; unul respins lasă datele de până
-acum și se notează în jurnal) și se scrie în `storage/licenta/crm-abonament.json`: `{"preluat_la": "…", "date": {…}}` (fișier
-temporar + rename, 0660). Același conținut (fără `generat_la`) = „la zi”, fișierul nu se rescrie; „Date de la ANDAXI, actualizate
-pe …” arată deci momentul ultimei schimbări. La citire datele se validează din nou. Rezultatele: `ok`, `la_zi`, `lipsa` (404: un CRM
-care nu are încă adresa), `respins`, `eroare` (rețea, 401, 429, 5xx), `neconfigurat`, `verificare` (copia de verificare nu cere
-nimic). Jurnalul (`storage/logs/licenta-sincronizare.log`, rândurile cu `abonament:`) se scrie doar la o schimbare de rezultat sau,
-pentru același eșec, cel mult o dată pe oră (starea în `storage/licenta/crm-abonament-stare.json`).
+`contact_email`) trece prin `AbonamentCrm::valideaza` (doar `format` 1, ca pe andaxi.ro: un format nou poate schimba înțelesul
+câmpurilor, deci se respinge până la o versiune a site-ului care îl știe; câmpurile necunoscute se lasă deoparte; unul respins
+lasă datele de până acum și se notează în jurnal) și se scrie în `storage/licenta/crm-abonament.json`: `{"preluat_la": "…",
+"date": {…}}` (fișier temporar + rename, 0660). Același conținut (fără `generat_la`) = „la zi”, fișierul nu se rescrie; „Date de
+la ANDAXI, actualizate pe …” arată deci momentul ultimei schimbări. La citire datele se validează din nou. Rezultatele: `ok`,
+`la_zi`, `lipsa` (404: un CRM care nu are încă adresa), `respins`, `eroare` (rețea, 401, 429, 5xx), `neconfigurat`, `verificare`
+(copia de verificare nu cere nimic). Jurnalul (`storage/logs/licenta-sincronizare.log`, rândurile cu `abonament:`) se scrie doar
+la o schimbare de rezultat sau, pentru același eșec, cel mult o dată pe oră (starea în
+`storage/licenta/crm-abonament-stare.json`).
 
-**Cardul „Abonamentul tău”:** cu un abonament ales în CRM: denumirea, „Plătești: <valoare> pe lună / la 6 luni / pe an (fără TVA)”,
-la 6 luni și anual „Pe lună: <echivalent>” și reducerea perioadei, „Următoarea plată: <data>”, „Suspendat” sau „Încheiat” după
-stare; fără el (sau fără date de la CRM): „Detaliile abonamentului nu sunt încă aici. Pentru întrebări, scrie-ne la <adresa>.”.
-Apoi explicația (cu baza: „<baza> € pe lună pentru site, plus prețul fiecărui plugin activ”, și reducerile), câte pluginuri sunt
-active din câte și nota „Prețuri în euro pe lună, fără TVA.”. Adresa: `contact_email` de la CRM, altfel a agenției
+**Cardul „Abonamentul tău”:** cu un abonament ales în CRM: denumirea, „Plătești: <valoare> pe lună / la 6 luni / pe an (fără
+TVA)”, la 6 luni și anual „Pe lună: <echivalent>” și reducerea perioadei, „Următoarea plată: <data>”, „Suspendat” sau „Încheiat”
+după stare; fără el (sau fără date de la CRM): „Detaliile abonamentului nu sunt încă aici. Pentru întrebări, scrie-ne la
+<adresa>.”. Apoi explicația (cu baza: „<baza> € pe lună pentru site, plus prețul fiecărui plugin activ”, și reducerile, din
+`PaginaPluginuri::frazaReduceri`: o reducere de 0% nu se pomenește, nici în rândul „Reducere:” al abonamentului), câte pluginuri
+sunt active din câte și nota „Prețuri în euro pe lună, fără TVA.”. Adresa: `contact_email` de la CRM, altfel a agenției
 (`PaginaPluginuri::EMAIL_ANDAXI`, `contact@andaxi.ro`). Tot ce vine de la CRM se scapă la afișare.
 
 **Regula R** (aceeași în CMS, CRM și pe andaxi.ro; `PaginaPluginuri::sumaPerioada`): cu reducerea perioadei `r` (procent, pași de

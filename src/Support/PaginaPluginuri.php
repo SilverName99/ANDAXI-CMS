@@ -252,6 +252,27 @@ final class PaginaPluginuri
         return $text . '%';
     }
 
+    /**
+     * Reducerile, într-o propoziție: „Plătind la 6 luni ai 5% reducere, iar plătind anual ai 10% reducere.” O reducere de 0% (sau
+     * lipsă) nu se pomenește; fără nicio reducere, textul e gol (ca `frazaReduceri` de pe andaxi.ro).
+     *
+     * @param array<string, int|float|null>|null $reduceri
+     */
+    public static function frazaReduceri(?array $reduceri): string
+    {
+        $sase = $reduceri['sase_luni'] ?? null;
+        $an = $reduceri['anual'] ?? null;
+        $sase = (is_int($sase) || is_float($sase)) && $sase > 0 ? self::procent($sase) : null;
+        $an = (is_int($an) || is_float($an)) && $an > 0 ? self::procent($an) : null;
+        if ($sase !== null && $an !== null) {
+            return 'Plătind la 6 luni ai ' . $sase . ' reducere, iar plătind anual ai ' . $an . ' reducere.';
+        }
+        if ($sase !== null) {
+            return 'Plătind la 6 luni ai ' . $sase . ' reducere.';
+        }
+        return $an !== null ? 'Plătind anual ai ' . $an . ' reducere.' : '';
+    }
+
     /** O zi: „1 martie 2027”. */
     public static function data(int $moment): string
     {

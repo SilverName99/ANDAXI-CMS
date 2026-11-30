@@ -272,6 +272,7 @@ $verifica('un răspuns bun trece; câmpurile necunoscute se lasă deoparte', is_
     && $validat['preturi']['pluginuri'] === $preturiTest && $validat['abonament']['valoare'] === 1404, (string) $motiv);
 $variante = [
     'format 0' => ['format' => 0],
+    'format 2 (alt înțeles al câmpurilor)' => ['format' => 2],
     'format text' => ['format' => '1'],
     'alt site' => ['site' => 'alt-site'],
     'baza_lunar negativ' => ['preturi' => ['baza_lunar' => -1]],
@@ -310,6 +311,17 @@ $verifica('regula R: 130 la 6 luni (5%) = 741 € / 123,50 €, anual (10%) = 1.
     $r(130, 6, 5) === '741 € / 123,50 €' && $r(130, 12, 10) === '1.404 € / 117 €' && $r(5, 6, 5) === '28,50 € / 4,75 €' && $r(5, 12, 10) === '54 € / 4,50 €',
     $r(130, 6, 5) . ' | ' . $r(130, 12, 10) . ' | ' . $r(5, 6, 5) . ' | ' . $r(5, 12, 10));
 $verifica('regula R cu jumătăți de procent și rotunjirea în sus: 15 la 6 luni (2,5%) = 87,75 € / 14,63 €', $r(15, 6, 2.5) === '87,75 € / 14,63 €', $r(15, 6, 2.5));
+$fraze = [
+    PaginaPluginuri::frazaReduceri(['lunar' => 0, 'sase_luni' => 5, 'anual' => 10]),
+    PaginaPluginuri::frazaReduceri(['lunar' => 0, 'sase_luni' => 0, 'anual' => 12.25]),
+    PaginaPluginuri::frazaReduceri(['lunar' => 0, 'sase_luni' => 2.5, 'anual' => null]),
+    PaginaPluginuri::frazaReduceri(['lunar' => 0, 'sase_luni' => 0, 'anual' => 0]),
+    PaginaPluginuri::frazaReduceri(null),
+];
+$verifica('fraza reducerilor: amândouă, doar una (12,25%, 2,5%), niciuna (0% sau lipsă: text gol, nu „ai 0% reducere”)', $fraze === [
+    'Plătind la 6 luni ai 5% reducere, iar plătind anual ai 10% reducere.', 'Plătind anual ai 12,25% reducere.',
+    'Plătind la 6 luni ai 2,5% reducere.', '', '',
+], implode(' | ', $fraze));
 $verifica('banii și datele în română: „1.404 €”, „123,50 €”, „5 €”, „1 martie 2027”', PaginaPluginuri::bani(140400) === '1.404 €'
     && PaginaPluginuri::bani(12350) === '123,50 €' && PaginaPluginuri::bani(500) === '5 €' && PaginaPluginuri::euro(123.5) === '123,50 €'
     && PaginaPluginuri::data(mktime(12, 0, 0, 3, 1, 2027)) === '1 martie 2027' && PaginaPluginuri::procent(2.5) === '2,5%');
@@ -750,6 +762,14 @@ $puneCache($raspunsAbonament($abonamentDe([])));
 $card = $cardAbonament();
 $verifica('anual: „1.404 € pe an”, „Pe lună: 117 €”, „Reducere: 10% pentru plata anuală”', str_contains($card, 'Plătești: 1.404 € pe an (fără TVA)')
     && str_contains($card, 'Pe lună: 117 €') && str_contains($card, 'Reducere: 10% pentru plata anuală') && !str_contains($card, 'Suspendat'), $card);
+$puneCache(array_replace_recursive($raspunsAbonament($abonamentDe([])), ['preturi' => ['reduceri' => ['sase_luni' => 0, 'anual' => 0]]]));
+$card = $cardAbonament();
+$verifica('reduceri de 0%: niciun „0% reducere” și niciun rând „Reducere:”', str_contains($card, 'plus prețul fiecărui plugin activ.')
+    && !str_contains($card, '0% reducere') && !str_contains($card, 'Reducere:') && str_contains($card, 'Pe lună: 117 €'), $card);
+$puneCache(array_replace_recursive($raspunsAbonament(), ['preturi' => ['reduceri' => ['sase_luni' => 0, 'anual' => 10]]]));
+$card = $cardAbonament();
+$verifica('doar reducerea anuală: „Plătind anual ai 10% reducere.”', str_contains($card, 'plus prețul fiecărui plugin activ. Plătind anual ai 10% reducere.')
+    && !str_contains($card, 'Plătind la 6 luni'), $card);
 $puneCache($raspunsAbonament($abonamentDe(['stare' => 'suspendat'])));
 $verifica('suspendat: pastila „Suspendat”', str_contains($cardAbonament(), 'Suspendat'));
 $puneCache($raspunsAbonament($abonamentDe(['stare' => 'anulat'])));
