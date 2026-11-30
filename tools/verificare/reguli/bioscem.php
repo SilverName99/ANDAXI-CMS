@@ -109,7 +109,9 @@ return [
     // 27 (automatizari/0078, newsletter/0082, 26 nov 2026): automatizările newsletterului (fluxurile, emailurile lor, rulările
     // cu adresele abonaților, trimiterile, jurnalul) și etichetele abonaților, doar structura (o copie nu trimite fluxuri); pe
     // abonați, fanionul refuzului urmăririi (`fara_urmarire`, o stare, nu o dată personală) păstrat.
-    'versiune' => 27,
+    // 28 (nucleu/0083, 30 nov 2026): numărătoarea pe zi a emailurilor trimise prin SMTP (limita zilnică), doar structura (o copie
+    // nu trimite prin SMTP-ul site-ului și are limita ei de emailuri).
+    'versiune' => 28,
     'schema' => 'Nou-site-bioscem@c47f270 (tools/dev/migrari/vechi/bs.sql) + database/migrari/asteptat.json',
     // Pachetul de pluginuri pus pe copie (config/plugins.php → licente_dev) și pachetul site-ului (site-uri/<pachet>/).
     'licenta' => 'bioscem',
@@ -155,6 +157,8 @@ return [
         'checkout_submit_logs' => ['mod' => 'doar_structura', 'motiv' => 'IP-uri și browsere'],
         // 26: conținutul emailurilor trimise (nucleu/0067), doar structura.
         'email_send_bodies' => ['mod' => 'doar_structura', 'motiv' => 'conținutul emailurilor trimise: numele, adresele și comenzile destinatarilor'],
+        // 28 (nucleu/0083): câte emailuri au plecat prin SMTP în fiecare zi; pe copie nu folosesc (are limita ei).
+        'email_trimise_zilnic' => ['mod' => 'doar_structura', 'motiv' => 'numărătoarea zilnică a emailurilor trimise prin SMTP-ul site-ului'],
         'register_submit_logs' => ['mod' => 'doar_structura', 'motiv' => 'IP-uri și browsere'],
         'customer_password_resets' => ['mod' => 'doar_structura', 'motiv' => 'emailuri și jetoane de resetare a parolei'],
         'cart_abandonments' => ['mod' => 'doar_structura', 'motiv' => 'emailul, numele și conținutul coșului vizitatorilor'],

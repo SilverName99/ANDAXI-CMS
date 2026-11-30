@@ -179,6 +179,24 @@ singură dată pe site:
 Fără cele două rânduri din `.env`, totul merge ca înainte (licența se urcă de mână). Un plugin nou al unei versiuni noi
 de cod (cu o migrare nouă) cere tot actualizarea obișnuită (`deploy/actualizeaza.sh`).
 
+### Limita zilnică a SMTP-ului
+
+Un site care trimite prin „Folosire SMTP” (Email-uri → Setări trimitere, cu serverul completat) trimite cel mult **110
+emailuri pe zi** (ziua din ora României): newsletterele, automatizările și emailul clasic de coș abandonat se opresc la
+limită și continuă a doua zi, emailurile comenzilor și ale conturilor pleacă oricum ([PLUGINURI.md](PLUGINURI.md), „Limita
+zilnică a SMTP-ului”). Clientul vede în admin cât a trimis azi, dar nu poate schimba limita. Alt număr pentru un site anume
+(de exemplu o căsuță cu mai multe trimiteri pe zi) se pune doar pe server, în `~/domains/<domeniu>/site/.env`:
+
+```
+SMTP_LIMITA_ZILNICA=300
+```
+
+`0` = fără limită (ca înainte); o valoare care nu e un număr întreg = 110. Se aplică de la următorul email, și în cronuri,
+fără nimic altceva de făcut. SendGrid și copia de verificare nu sunt atinse. Ce s-a trimis azi: rândul `Limita SMTP:
+azi=N/110` din ieșirea cronului newsletterului, sau `SELECT * FROM email_trimise_zilnic ORDER BY zi DESC LIMIT 7` pe baza
+site-ului. Tabelul îl face migrarea `nucleu/0083`, iar încercările emailului de coș abandonat (cel mult 3 pe coș) migrarea
+`magazin/0084`, amândouă cu actualizarea obișnuită.
+
 ### Comenzile
 
 ```sh

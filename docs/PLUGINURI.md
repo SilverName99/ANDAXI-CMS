@@ -474,6 +474,73 @@ din datele de azi. Codul: `App\Support\EmailContinut`, `App\Http\Controllers\Ist
   sertarul), între marcajele `em:istoric-vezi` (`$marcajePort` din `tools/dev/compara-cu-baza.php`): rândurile tabelului rămân
   octet cu octet cele din bază. Rândul din `site-uri/*/ce-se-schimba.md`.
 
+## Limita zilnică a SMTP-ului (nucleu)
+
+Cerută de proprietar pe 30 noiembrie 2026 (varianta recomandată): o căsuță de email de la găzduire trimite doar un număr mic
+de emailuri pe zi, iar peste el refuză tot, deci și confirmarea unei comenzi. Când site-ul trimite prin **„Folosire SMTP”**
+(Email-uri → Setări trimitere, cu serverul completat), pleacă cel mult **110 emailuri pe zi calendaristică**, ziua din ora
+României (miezul nopții la București, oricare ar fi `APP_TIMEZONE` sau fusul serverului). Codul: `App\Support\LimitaSmtp`,
+apelat din `OrderMailer` (singurul drum al emailurilor), `NewsletterService::sendCampaignNow`, `App\Support\BugetTrimitere`
+(automatizările) și `EmailAutomation::sendDueAbandonedCartEmails`; migrările `nucleu/0083` și `magazin/0084`; poarta
+`tools/dev/test-limita-smtp.php` (G-limita-smtp, și în testul de fum).
+
+- **Se numără toate** emailurile care pleacă prin SMTP: comenzile și statusurile lor, resetarea parolei, confirmarea adresei,
+  contul nou, formularul de contact, cererile de ofertă, chitanțele donațiilor și ale membrilor, anunțurile către
+  administrator (BT iPay, cererile noi, pasul „Anunță-mă” al automatizărilor), testele, newsletterele, automatizările, coșul
+  abandonat. Fiecare încercare se numără chiar înaintea serverului (și una respinsă: o căsuță o poate număra și ea).
+- **Emailurile în masă se opresc la limită și continuă a doua zi, de unde au rămas**: campaniile newsletterului
+  (cronul și „Trimite acum”), emailurile pașilor automatizărilor și emailul clasic de coș abandonat
+  (`scripts/abandoned-cart-emails.php`). Fiecare își rezervă locul **înainte** să atingă destinatarul; fără loc, lotul se
+  oprește curat: campania rămâne „Se trimite” (nu „Oprit”, fără motiv de oprire), rularea automatizării rămâne la pasul ei,
+  scadentă, coșul rămâne nemarcat. Nimic nu se pierde, nimic nu pleacă de două ori (un destinatar e atins doar cu locul luat),
+  nimic nu ajunge „eșuat” din cauza limitei. A doua zi cronul (la 5 minute, `--seconds=240`) le ia de unde au rămas, în
+  ordinea de dinainte.
+- **Automatizările înaintea campaniilor**: în cronul newsletterului (`scripts/newsletter-campaigns.php`) automatizările trec
+  primele, fiindcă țin de un moment (bun venit, după comandă, amintirea coșului), deci își iau primele locurile zilei;
+  campaniile primesc ce rămâne. Cu ziua plină, doar rulările ajunse la un email așteaptă ziua de mâine (neatinse, cu scadența
+  lor, deci în aceeași ordine); celelalte merg mai departe în aceeași trecere (așteptările, condițiile, etichetele, listele,
+  codurile de reducere și „Anunță-mă”). Ordinea e doar într-o trecere: ce au luat campaniile în trecerile de mai devreme ale
+  zilei rămâne luat (nu există locuri ținute deoparte pentru automatizări). Emailul clasic de coș abandonat are cronul lui
+  (al magazinului), cu rezervarea lui atomică pe coș: nu intră în ordinea asta. O singură rulare a lui lucrează odată (lacăt
+  `GET_LOCK` pe bază, ca la campanii): una pornită cât cea de dinainte încă trimite (un server de email lent) iese fără să atingă
+  nimic și scrie `ruleaza_deja=da` în ieșire; altfel două rulări citeau aceleași coșuri, iar clientul primea emailul de două ori
+  (două locuri din zi).
+- **Un email de coș abandonat care eșuează** (serverul îl refuză, adresa e greșită) se reîncearcă la rulările următoare ale
+  cronului de cel mult **3 ori în total**, ca trimiterile campaniilor și ale automatizărilor; fiecare încercare ia un loc din
+  zi. Apoi coșul nu se mai ia: rămâne netrimis, cu ultima eroare în `cart_abandonments.abandoned_email_error` și
+  `abandoned_email_attempts` = 3 (`EmailAutomation::INCERCARI_COS_ABANDONAT`, migrarea `magazin/0084`). Adminul vede
+  fiecare încercare eșuată în Emailuri trimise (tipul `abandoned_cart`, statusul `failed`, cu eroarea); un ecran care să arate
+  starea emailului pe coș nu există. Fără coloană (migrarea nerulată) cronul trimite ca înainte, fără plafon. Plafonul ține și
+  cu rulări suprapuse ale cronului (lacătul de mai sus): un coș nu ajunge la 4 încercări.
+- **Emailurile obișnuite pleacă mereu**, și peste limită (se numără și ele): un client nu rămâne fără confirmarea comenzii,
+  fără linkul de resetare sau fără confirmarea adresei. La fel anunțurile către administrator, și pasul „Anunță-mă” al
+  automatizărilor: pleacă și cu ziua plină, fără loc rezervat (`OrderMailer` îl numără la plecare, câte unul pe destinatar);
+  îl opresc doar bugetul și timpul trecerii.
+- **Adminul**: în Setări trimitere, sub câmpurile SMTP, „Azi: 37 din 110 emailuri (limita zilnică pentru SMTP)” (și „Limita
+  de azi e atinsă.”), cu ce se oprește și ce nu; în lista newsletterelor, o campanie oprită de limită are „în curs 103/150 ·
+  continuă mâine”; în builderul newsletterului, pasul „Trimite” arată estimarea pentru listele alese („La 110 emailuri pe zi
+  (limita zilnică pentru SMTP), cei 480 de abonați primesc newsletterul în aproximativ 5 zile: azi pleacă 73, restul singur, în
+  zilele următoare.”; câmpul `estimare_smtp` din `POST /admin/emails/builder/verificare`), iar o campanie în curs, „Limita
+  zilnică pentru SMTP (110 emailuri) e atinsă azi, așa că restul pleacă mâine”; „Trimite acum” cu limita atinsă spune că
+  abonații îl primesc de mâine, automat. Ieșirea cronului newsletterului are rândul `Limita SMTP: azi=N/110`, iar a cronului
+  de coș abandonat `limita_zilnica_smtp=atinsa` când s-a oprit la limită.
+- **Cine o schimbă**: doar agenția, pe server: `SMTP_LIMITA_ZILNICA=<număr>` în `.env`-ul site-ului (`0` = fără limită; altă
+  valoare decât un număr = 110; [DEPLOY.md](DEPLOY.md), „Limita zilnică a SMTP-ului”). Nu e o setare în admin.
+- **Unde nu se aplică**: SendGrid; SMTP ales, dar fără server (emailurile pleacă prin `mail()`-ul găzduirii, nu prin căsuță;
+  lista de verificare a newsletterului avertizează deja); copia de verificare (are limita ei de 100 pe zi). Acolo nimic nu se
+  numără și nimic nu se oprește, ca înainte.
+- **Numărătoarea**: tabelul `email_trimise_zilnic` (`zi` cheia, `trimise`, `actualizat_la`), un rând pe zi. Un email obișnuit:
+  `INSERT … ON DUPLICATE KEY UPDATE trimise = trimise + 1`; o rezervare în masă: un singur `UPDATE … SET trimise = trimise + n
+  WHERE zi = azi AND trimise + n <= limita`, deci cronul și o cerere web („Trimite acum”) nu pot lua amândouă ultimul loc; un
+  loc rezervat și nefolosit (destinatarul nu mai trebuia servit) se dă înapoi. Emailul în masă pleacă cu
+  `LimitaSmtp::REZERVAT` în `$historyMeta`, ca `OrderMailer` să nu-l numere a doua oară. Primul email al unei zile noi șterge
+  rândurile mai vechi de 60 de zile. Fără tabel (migrarea nerulată) sau la o eroare a bazei, nimic nu se oprește și nimic nu
+  aruncă: emailurile pleacă nenumărate. Pe copia de verificare tabelul vine doar cu structura (regulile Bioscem 28).
+- **Bugetul trecerii** (`BugetTrimitere`, al cronului newsletterului): automatizările îl folosesc primele, campaniile primesc
+  ce a rămas (ca limită pe campanie; când nu rămâne nimic, continuă la trecerea următoare); termenul (`--seconds`) e același
+  pentru toate. `rezerva` ia deodată o unitate din el și locurile din zi, iar o zi plină îl face „epuizat” pentru emailurile
+  în masă din tot restul trecerii (`trecereTerminata` = doar bugetul sau timpul, pentru „Anunță-mă”).
+
 ## Bannerul de cookie-uri (nucleu)
 
 Pe fiecare site, din 26 noiembrie 2026: acordul pentru cookie-uri **pe categorii** (GDPR/ePrivacy). Codul:
@@ -612,7 +679,9 @@ dispar, iar linkurile spre el se scot din pagini.
   ordinul de plată din Setări plăți; coșul, checkout-ul, `/checkout/succes/…`,
   coșul flotant, numărul din coș, prețurile și butoanele „Adaugă în coș”;
   emailurile de comandă (comandă nouă, schimbările de status, datele de plată
-  OP); cronul `scripts/abandoned-cart-emails.php`; numerotarea comenzilor și
+  OP); cronul `scripts/abandoned-cart-emails.php` (un email care eșuează se reîncearcă de cel mult 3 ori pe coș:
+  `cart_abandonments.abandoned_email_attempts`, migrarea `magazin/0084`; o singură rulare odată, lacăt `GET_LOCK`, iar una
+  pornită peste ea iese cu `ruleaza_deja=da`); numerotarea comenzilor și
   cantitățile din Setări magazin; dashboard: „Comenzi” și „Comenzi recente”;
   codurile `{{cart_form}}`, `{{checkout_form}}`, `{{checkout_success_order_info}}`,
   `{{cart_count}}`; bulina cu reducerea (procent sau lei, ca pe cardul din listă) lângă prețul de pe pagina produsului, și
@@ -1186,6 +1255,10 @@ dispar, iar linkurile spre el se scot din pagini.
   starea și plata, cu etichetele listei comenzilor. Panoul și citirea lui sunt doar pentru cine vede Admin → Comenzi (rolul,
   pluginul magazin; un admin cu rolul emailuri vede doar numărul), iar fără comenzi atribuite pagina rămâne cum era.
   Testele: `tools/dev/test-newsletter.php`.
+  **Limita zilnică a SMTP-ului** (30 nov 2026; mai sus, „Limita zilnică a SMTP-ului”): cu trimiterea prin SMTP, o campanie
+  se oprește la 110 emailuri pe zi (împreună cu toate celelalte emailuri ale site-ului) și continuă a doua zi, rămânând „Se
+  trimite”; în listă, „continuă mâine”; pasul „Trimite” arată în câte zile pleacă. În cron, automatizările trec înaintea
+  campaniilor: campaniile primesc ce rămâne din bugetul rulării și din locurile zilei.
   **Etichetele abonaților și refuzul urmăririi** (26 nov 2026, migrarea `newsletter/0082`, `App\Support\NewsletterEtichete`):
   `newsletter_etichete` (numele, unic) și `newsletter_abonati_etichete` (ce etichete are fiecare abonat, de când); le pun și le
   scot pașii automatizărilor, iar o etichetă nouă pe un abonat cheamă punctul `newsletter.eticheta_adaugata` („Primește o
@@ -1287,12 +1360,17 @@ poarta `tools/dev/test-automatizari.php` (G-automatizari, și în testul de fum)
   urmăririi**: un abonat cu `newsletter_subscribers.fara_urmarire` = 1 primește emailurile automatizărilor fără pixel și fără
   linkuri rescrise, iar condițiile „a deschis / a apăsat” sunt „Nu” pentru el; dacă refuză după ce un email a plecat (cu pixel și
   linkuri), de atunci pixelul și clicurile lui nu se mai numără (linkul duce tot unde trebuie). Testul nu e urmărit niciodată.
-- **Cronul și bugetul comun**: motorul (`Motor::ruleaza`) rulează în `scripts/newsletter-campaigns.php`, după campanii, sub
-  același lacăt și cu ce a rămas din același buget al rulării (`--per-run`, `App\Support\BugetTrimitere`; și anunțurile către
-  administrator se numără): campaniile trimit întâi ca până acum, automatizările doar cu restul, iar ce nu încape pleacă la
-  trecerea următoare (rularea rămâne scadentă, la pasul ei). Cel mult 200 de rulări și 30 de pași pe rulare într-o trecere; până la
-  același termen (`--seconds`). Un rând în plus în ieșirea cronului: `Automatizari: rulari=…, trimise=…, esuate=…,
-  intrate_cos=…, intrate_inactivi=…`. Lista avertizează când cronul nu a rulat în ultima oră.
+- **Cronul și bugetul comun**: motorul (`Motor::ruleaza`) rulează în `scripts/newsletter-campaigns.php`, **înaintea
+  campaniilor** (din 30 nov 2026: fluxurile țin de un moment, campaniile pot aștepta), sub același lacăt și cu același buget al
+  rulării (`--per-run`, `App\Support\BugetTrimitere`; și anunțurile către administrator se numără): automatizările îl folosesc
+  primele, campaniile primesc ce a rămas (ca limită pe campanie), iar ce nu încape pleacă la trecerea următoare (rularea
+  rămâne scadentă, la pasul ei; campania „Se trimite”). Cel mult 200 de rulări și 30 de pași pe rulare într-o trecere; până la
+  același termen (`--seconds`), pentru toate. Peste buget, cu trimiterea prin SMTP, limita zilnică (mai sus, „Limita zilnică a
+  SMTP-ului”): emailul unui pas își rezervă locul din zi înaintea rezervării trimiterii (`BugetTrimitere::rezerva`); fără loc,
+  rularea rămâne la pasul ei, cu scadența ei, și pleacă a doua zi, iar trecerea merge mai departe cu celelalte rulări (cu ziua
+  plină, cele ajunse la un email nici nu se mai iau). „Anunță-mă” e un anunț către administrator: pleacă și cu ziua plină, fără
+  loc rezervat, și se numără (câte unul pe destinatar). Un rând în plus în ieșirea cronului: `Automatizari: rulari=…, trimise=…,
+  esuate=…, intrate_cos=…, intrate_inactivi=…`. Lista avertizează când cronul nu a rulat în ultima oră.
 - **Fără trimiteri duble, și după o cădere**: o rulare scadentă e revendicată (`automatizari_rulari.revendicata_*`, un jeton);
   fiecare email e rezervat („pending”, unic pe rulare și pas) **înaintea** trimiterii. Un proces oprit la jumătate lasă rularea
   revendicată: după 15 minute o trecere o reia, iar un „pending” rămas devine „unknown” (poate a plecat) și **nu se retrimite**,

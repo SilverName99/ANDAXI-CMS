@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support\Automatizari;
 
 use App\Support\Brand;
+use App\Support\LimitaSmtp;
 use App\Support\NewsletterService;
 use App\Support\OrderMailer;
 use App\Support\Settings;
@@ -103,8 +104,12 @@ final class Trimitere
         return $poz !== false ? substr($html, 0, $poz) . $pixel . substr($html, $poz) : $html . $pixel;
     }
 
-    /** Trimite emailul unui pas către abonat (aruncă la eșec, ca OrderMailer). */
-    public static function trimite(PDO $db, array $email, array $abonat, array $rulare, string $pas, int $trimitereId, array $setari): void
+    /**
+     * Trimite emailul unui pas către abonat (aruncă la eșec, ca OrderMailer). `$rezervat`: locul din limita zilnică a
+     * SMTP-ului e deja luat (Motor, BugetTrimitere::rezerva), deci emailul nu se mai numără o dată.
+     */
+    public static function trimite(PDO $db, array $email, array $abonat, array $rulare, string $pas, int $trimitereId, array $setari,
+        bool $rezervat = false): void
     {
         if (NewsletterService::appBaseUrl() === '') {
             // Fără adresa site-ului linkul de dezabonare ar fi mort: nu pleacă nimic (ca la campanii).
@@ -117,6 +122,7 @@ final class Trimitere
             'source' => 'automatizare',
             'meta' => ['automatizare_id' => (int) $rulare['automatizare_id'], 'pas' => $pas, 'email_id' => (int) $email['id']],
             'headers' => NewsletterService::anteteListaDezabonare($compus['dezabonare']),
+            LimitaSmtp::REZERVAT => $rezervat,
         ]);
     }
 
@@ -140,7 +146,11 @@ final class Trimitere
         ]);
     }
 
-    /** „Anunță-mă pe email”: un email scurt către administrator (destinatarii pasului sau adresa de contact a site-ului). */
+    /**
+     * „Anunță-mă pe email”: un email scurt către administrator (destinatarii pasului sau adresa de contact a site-ului).
+     * Ca orice anunț către administrator, pleacă și peste limita zilnică a SMTP-ului (App\Support\LimitaSmtp): fără loc
+     * rezervat, OrderMailer îl numără la plecare, câte unul pe destinatar.
+     */
     public static function anuntaAdmin(PDO $db, array $automatizare, array $rulare, array $setariPas, array $setari): void
     {
         $destinatari = array_values(array_filter(array_map('trim', explode(',', (string) ($setariPas['destinatari'] ?? '')))));

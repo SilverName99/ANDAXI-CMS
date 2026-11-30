@@ -1094,17 +1094,21 @@ final class NewsletterService
                 ];
             }
 
+            // Limita zilnică a SMTP-ului atinsă (App\Support\LimitaSmtp): nimic de randat sau de ales azi; campania rămâne
+            // „în curs” și cronul o continuă a doua zi, de unde a rămas.
+            $limitaZilnica = LimitaSmtp::atinsa($db, $settings);
+
             // Blocurile „Produse” automate se aleg acum, la trimitere (o dată pe lot); cele alese pe abonat rămân semne,
             // înlocuite mai jos pentru fiecare destinatar (produseAbonat).
             $blocksJsonRaw = trim((string) ($campaign['blocks_json'] ?? ''));
-            if ($blocksJsonRaw !== '' && $blocksJsonRaw !== '[]') {
+            if (!$limitaZilnica && $blocksJsonRaw !== '' && $blocksJsonRaw !== '[]') {
                 $parsedBlocks = json_decode($blocksJsonRaw, true);
                 if (is_array($parsedBlocks) && count($parsedBlocks) > 0) {
                     $campaign['html_content'] = self::renderHtmlFromBlocks($parsedBlocks, (string) ($campaign['subject'] ?? ''), true, true);
                 }
             }
 
-            $recipients = self::remainingRecipients($db, $campaignId, $listIds, $limit);
+            $recipients = $limitaZilnica ? [] : self::remainingRecipients($db, $campaignId, $listIds, $limit);
             $sent = 0;
             $failed = 0;
             $oprit = false;
@@ -1143,7 +1147,15 @@ final class NewsletterService
                 if ($subscriberId <= 0 || $email === '') {
                     continue;
                 }
+                // Locul în limita zilnică a SMTP-ului se ia înaintea revendicării: fără loc, lotul se oprește aici (adresa nu
+                // e atinsă, deci nu e nici „pending”, nici „eșuată”) și campania continuă a doua zi.
+                $ziLimita = LimitaSmtp::rezerva($db, $settings);
+                if ($ziLimita === false) {
+                    $limitaZilnica = true;
+                    break;
+                }
                 if (!self::revendicaDestinatar($db, $campaignId, $subscriberId, $email)) {
+                    LimitaSmtp::elibereaza($db, $ziLimita);
                     continue;
                 }
 
@@ -1172,6 +1184,7 @@ final class NewsletterService
                             'trigger' => 'campaign_send_now',
                             'meta' => ['campaign_id' => $campaignId],
                             'headers' => self::anteteDezabonare($unsubscribeUrl),
+                            LimitaSmtp::REZERVAT => true,
                         ]
                     );
 
@@ -1261,12 +1274,14 @@ final class NewsletterService
             'total_sent' => $totalSent,
             'total_failed' => $totalFailed,
             'remaining' => $ramase,
-            'stopped_early' => $oprit || $motivPauza !== '' || $opritDeOm,
+            'stopped_early' => $oprit || $motivPauza !== '' || $opritDeOm || ($limitaZilnica && $ramase > 0),
             'finished' => $status === 'sent',
             'busy' => false,
             'nepornit' => false,
             'paused' => $status === 'paused',
             'error' => $motivPauza,
+            // Oprită azi de limita zilnică a SMTP-ului, cu destinatari rămași: continuă mâine, singură.
+            'limita_zilnica' => $limitaZilnica && $ramase > 0 && $status === 'sending',
         ];
     }
 

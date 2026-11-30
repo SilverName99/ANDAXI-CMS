@@ -565,7 +565,7 @@ HTML;
         $replyTo = self::adresaRaspuns($historyMeta);
 
         try {
-            self::sendHtmlEmail($to, $subject, $html, $settings, $replyTo);
+            self::sendHtmlEmail($to, $subject, $html, $settings, $replyTo, [], $db, !empty($historyMeta[LimitaSmtp::REZERVAT]));
             self::logEmailSend($db, [
                 'order_id' => $orderId,
                 'email_type' => $emailType,
@@ -668,7 +668,7 @@ HTML;
         $replyTo = self::adresaRaspuns($historyMeta);
 
         try {
-            self::sendHtmlEmail($to, $subject, $html, $settings, $replyTo, $anteteExtra);
+            self::sendHtmlEmail($to, $subject, $html, $settings, $replyTo, $anteteExtra, $db, !empty($historyMeta[LimitaSmtp::REZERVAT]));
             self::logEmailSend($db, [
                 'order_id' => $orderId,
                 'email_type' => $emailType,
@@ -706,7 +706,12 @@ HTML;
         return filter_var($adresa, FILTER_VALIDATE_EMAIL) ? $adresa : '';
     }
 
-    private static function sendHtmlEmail(string $to, string $subject, string $html, array $settings, string $replyTo = '', array $anteteExtra = []): void
+    /**
+     * `$db` și `$rezervat`: limita zilnică a SMTP-ului (App\Support\LimitaSmtp). Fiecare email care pleacă prin SMTP se
+     * numără chiar înaintea serverului, în afară de cele în masă, care și-au rezervat deja locul (`$rezervat`).
+     */
+    private static function sendHtmlEmail(string $to, string $subject, string $html, array $settings, string $replyTo = '', array $anteteExtra = [],
+        ?PDO $db = null, bool $rezervat = false): void
     {
         $fromName = self::sanitizeHeader(Brand::numeExpeditor($settings));
         // Site-ul de verificare (docs/VERIFICARE.md): orice email doar la proprietar, cu „[VERIFICARE]”, prin căsuța
@@ -737,6 +742,9 @@ HTML;
         // pentru instalările fără SMTP (pe Hostinger mail() e aruncat tăcut).
         $smtpHost = trim((string) ($settings['smtp_host'] ?? ''));
         if ($deliveryMethod === 'smtp' && $smtpHost !== '') {
+            if (!$rezervat) {
+                LimitaSmtp::numara($db, $settings);
+            }
             self::sendWithSmtp($to, $subject, $html, $fromName, $fromAddress, $settings, $replyTo, $anteteExtra);
             return;
         }

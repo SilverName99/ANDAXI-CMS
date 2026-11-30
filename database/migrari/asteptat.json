@@ -2471,6 +2471,12 @@
         "cart_abandonments": {
             "colatie": "utf8mb4_unicode_ci",
             "coloane": {
+                "abandoned_email_attempts": {
+                    "extra": "",
+                    "implicit": "0",
+                    "null": false,
+                    "tip": "tinyint unsigned"
+                },
                 "abandoned_email_error": {
                     "extra": "",
                     "implicit": null,
@@ -3584,6 +3590,39 @@
                         "email_type"
                     ],
                     "unic": false
+                }
+            },
+            "motor": "InnoDB"
+        },
+        "email_trimise_zilnic": {
+            "colatie": "utf8mb4_unicode_ci",
+            "coloane": {
+                "actualizat_la": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "datetime"
+                },
+                "trimise": {
+                    "extra": "",
+                    "implicit": "0",
+                    "null": false,
+                    "tip": "int unsigned"
+                },
+                "zi": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "date"
+                }
+            },
+            "fk": [],
+            "indecsi": {
+                "PRIMARY": {
+                    "coloane": [
+                        "zi"
+                    ],
+                    "unic": true
                 }
             },
             "motor": "InnoDB"

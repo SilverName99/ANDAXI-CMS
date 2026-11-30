@@ -759,6 +759,21 @@ if [ "$PACHET" = "toate" ]; then
     fi
 fi
 
+# Limita zilnică a SMTP-ului (30 nov 2026): tools/dev/test-limita-smtp.php (G-limita-smtp), pe licența „toate”, pe serverul pornit
+# aici, cu un server SMTP fals (fără emailuri adevărate). Pune la loc toată baza (CHECKSUM TABLE).
+if [ "$PACHET" = "toate" ]; then
+    scrie ""
+    scrie "== Limita zilnică a SMTP-ului (tools/dev/test-limita-smtp.php)"
+    if "$RADACINA/tools/dev/php.sh" "$RADACINA/tools/dev/test-limita-smtp.php" > "$TMP/test-limita-smtp.log" 2>&1; then
+        TRECUTE=$((TRECUTE + 1))
+        scrie "  OK    $(tail -1 "$TMP/test-limita-smtp.log" | sed 's/ Raport: .*//')"
+    else
+        ESECURI=$((ESECURI + 1))
+        scrie "  EȘEC  test-limita-smtp.php:"
+        grep -E 'EȘEC|EROARE|Rezultat' "$TMP/test-limita-smtp.log" | head -20 | sed 's/^/        /' | tee -a "$RAPORT"
+    fi
+fi
+
 # Pluginul campanii (5 nov 2026, pentru Biovitality): tools/dev/test-campanii.php, pe licența „toate”, pe serverul pornit aici:
 # regulile (întoarcerea, roboții, adresele neoprite), adminul, prima intrare, insigna, bannerul, fereastra, pluginul oprit, Chromium
 # pe desktop și pe telefon. Pune la loc toată baza (CHECKSUM TABLE).
