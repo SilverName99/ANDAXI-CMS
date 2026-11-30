@@ -111,7 +111,10 @@ return [
     // abonați, fanionul refuzului urmăririi (`fara_urmarire`, o stare, nu o dată personală) păstrat.
     // 28 (nucleu/0083, 30 nov 2026): numărătoarea pe zi a emailurilor trimise prin SMTP (limita zilnică), doar structura (o copie
     // nu trimite prin SMTP-ul site-ului și are limita ei de emailuri).
-    'versiune' => 28,
+    // 29 (automatizari/0085, conturi_clienti/0086, 30 nov 2026): opririle emailurilor de serviciu ale automatizărilor (amprentele
+    // adreselor), doar structura; momentul ultimei logări a unui cont (`users.last_login_at`, activitatea unei persoane) nu e în
+    // `pastreaza`: transformarea `nul` îl golește pe copie.
+    'versiune' => 29,
     'schema' => 'Nou-site-bioscem@c47f270 (tools/dev/migrari/vechi/bs.sql) + database/migrari/asteptat.json',
     // Pachetul de pluginuri pus pe copie (config/plugins.php → licente_dev) și pachetul site-ului (site-uri/<pachet>/).
     'licenta' => 'bioscem',
@@ -194,6 +197,8 @@ return [
         'automatizari_rulari' => ['mod' => 'doar_structura', 'motiv' => 'trecerea abonaților prin fluxuri: adresa de email, comanda, prenumele'],
         'automatizari_trimiteri' => ['mod' => 'doar_structura', 'motiv' => 'emailurile trimise de fluxuri, cu deschiderile și clicurile'],
         'automatizari_jurnal' => ['mod' => 'doar_structura', 'motiv' => 'jurnalul fluxurilor'],
+        // 28: opririle emailurilor de serviciu.
+        'automatizari_opriri' => ['mod' => 'doar_structura', 'motiv' => 'amprentele adreselor care au oprit emailurile automate de serviciu'],
         'newsletter_etichete' => ['mod' => 'doar_structura', 'motiv' => 'etichetele abonaților'],
         'newsletter_abonati_etichete' => ['mod' => 'doar_structura', 'motiv' => 'ce etichete are fiecare abonat'],
         'newsletter_cereri_confirmare' => ['mod' => 'doar_structura', 'motiv' => 'cererile de abonare și de link de dezabonare: amprenta adresei și IP-ul (2 zile)'],
@@ -363,6 +368,8 @@ return [
                 'member_code' => ['nul'],
                 'avatar_url' => ['nul'],
                 'stripe_customer_id' => ['nul'],
+                // 29 (conturi_clienti/0086): momentul ultimei logări (activitatea unei persoane), golit pe copie.
+                'last_login_at' => ['nul'],
             ]],
         'user_addresses' => ['mod' => 'anonimizeaza', 'pastreaza' => ['id', 'user_id', 'city', 'county', 'is_default', 'created_at'],
             'transforma' => [

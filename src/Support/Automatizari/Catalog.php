@@ -15,17 +15,66 @@ final class Catalog
 {
     /**
      * Declanșatoarele, în ordinea din editor (macheta). `pluginuri`: ce trebuie să fie pe site ca declanșatorul să se poată
-     * alege (fără magazin, nicio comandă; fără conturi de clienți, niciun cont nou).
+     * alege (fără magazin, nicio comandă; fără conturi de clienți, niciun cont nou). `public`: cine primește emailurile
+     * fluxului: `abonati` = doar abonații activi ai newsletterului (marketing, ca până acum); `serviciu` = toți cei în cauză,
+     * abonați sau nu (amintirile membrilor, ale donațiilor, ale conturilor; Servicii), cu linkul „Nu mai vreau aceste emailuri”
+     * în locul dezabonării de la newsletter. `grup`: grupul din lista declanșatorilor din editor.
      */
     public const DECLANSATOARE = [
-        'comanda_finalizata' => ['eticheta' => 'Comanda e livrată', 'lung' => 'Comanda e livrată / finalizată', 'pluginuri' => ['magazin']],
-        'comanda_plasata' => ['eticheta' => 'Comandă plasată', 'lung' => 'Comandă plasată', 'pluginuri' => ['magazin']],
-        'abonat_confirmat' => ['eticheta' => 'Abonat nou (confirmat)', 'lung' => 'Abonat nou, după confirmarea adresei', 'pluginuri' => []],
-        'cos_abandonat' => ['eticheta' => 'Coș abandonat', 'lung' => 'Coș abandonat', 'pluginuri' => ['magazin']],
-        'client_inactiv' => ['eticheta' => 'Client inactiv de X zile', 'lung' => 'Client fără comandă de X zile', 'pluginuri' => ['magazin']],
-        'cont_creat' => ['eticheta' => 'Cont nou creat', 'lung' => 'Cont nou de client', 'pluginuri' => ['conturi_clienti']],
-        'eticheta_primita' => ['eticheta' => 'Primește o etichetă', 'lung' => 'Abonatul primește o etichetă', 'pluginuri' => []],
+        'comanda_finalizata' => ['eticheta' => 'Comanda e livrată', 'lung' => 'Comanda e livrată / finalizată', 'pluginuri' => ['magazin'],
+            'public' => 'abonati', 'grup' => 'Magazin'],
+        'comanda_plasata' => ['eticheta' => 'Comandă plasată', 'lung' => 'Comandă plasată', 'pluginuri' => ['magazin'], 'public' => 'abonati',
+            'grup' => 'Magazin'],
+        'abonat_confirmat' => ['eticheta' => 'Abonat nou (confirmat)', 'lung' => 'Abonat nou, după confirmarea adresei', 'pluginuri' => [],
+            'public' => 'abonati', 'grup' => 'Newsletter'],
+        'cos_abandonat' => ['eticheta' => 'Coș abandonat', 'lung' => 'Coș abandonat', 'pluginuri' => ['magazin'], 'public' => 'abonati',
+            'grup' => 'Magazin'],
+        'client_inactiv' => ['eticheta' => 'Client inactiv de X zile', 'lung' => 'Client fără comandă de X zile', 'pluginuri' => ['magazin'],
+            'public' => 'abonati', 'grup' => 'Magazin'],
+        'cont_creat' => ['eticheta' => 'Cont nou creat', 'lung' => 'Cont nou de client', 'pluginuri' => ['conturi_clienti'], 'public' => 'abonati',
+            'grup' => 'Conturi clienți'],
+        'eticheta_primita' => ['eticheta' => 'Primește o etichetă', 'lung' => 'Abonatul primește o etichetă', 'pluginuri' => [], 'public' => 'abonati',
+            'grup' => 'Newsletter'],
+        // Pluginul membri (30 nov 2026; DeclansatoareServicii): emailuri de serviciu.
+        'cerere_aprobata' => ['eticheta' => 'Cerere de membru aprobată', 'lung' => 'Adminul aprobă cererea de membru', 'pluginuri' => ['membri'],
+            'public' => 'serviciu', 'grup' => 'Membri'],
+        'cotizatie_expira' => ['eticheta' => 'Cotizația expiră curând', 'lung' => 'Cu câteva zile înainte să expire cotizația', 'pluginuri' => ['membri'],
+            'public' => 'serviciu', 'grup' => 'Membri'],
+        'cotizatie_expirata' => ['eticheta' => 'Cotizația a expirat', 'lung' => 'Cotizația a expirat și nu e plătită', 'pluginuri' => ['membri'],
+            'public' => 'serviciu', 'grup' => 'Membri'],
+        'cotizatie_platita' => ['eticheta' => 'Cotizație plătită', 'lung' => 'Membrul plătește cotizația', 'pluginuri' => ['membri'],
+            'public' => 'serviciu', 'grup' => 'Membri'],
+        // Pluginul donatii (30 nov 2026): emailuri de serviciu, în afară de donatorul inactiv (marketing, doar abonații).
+        'donatie_noua' => ['eticheta' => 'Donație nouă', 'lung' => 'O donație e plătită', 'pluginuri' => ['donatii'], 'public' => 'serviciu',
+            'grup' => 'Donații'],
+        'donatie_oprita' => ['eticheta' => 'Donație lunară oprită', 'lung' => 'O donație lunară se oprește', 'pluginuri' => ['donatii'],
+            'public' => 'serviciu', 'grup' => 'Donații'],
+        'donatie_esuata' => ['eticheta' => 'Plata lunară a eșuat', 'lung' => 'Plata unei luni din donația lunară nu a trecut',
+            'pluginuri' => ['donatii'], 'public' => 'serviciu', 'grup' => 'Donații'],
+        'donator_inactiv' => ['eticheta' => 'Donator inactiv de X zile', 'lung' => 'Donator fără donație de X zile', 'pluginuri' => ['donatii'],
+            'public' => 'abonati', 'grup' => 'Donații'],
+        // Conturile de clienți (30 nov 2026): adresa neconfirmată (serviciu), fără logare (marketing).
+        'adresa_neconfirmata' => ['eticheta' => 'Adresă neconfirmată', 'lung' => 'Contul nu are adresa confirmată după X zile',
+            'pluginuri' => ['conturi_clienti'], 'public' => 'serviciu', 'grup' => 'Conturi clienți'],
+        'fara_logare' => ['eticheta' => 'Fără logare de X zile', 'lung' => 'Clientul nu a mai intrat în cont de X zile', 'pluginuri' => ['conturi_clienti'],
+            'public' => 'abonati', 'grup' => 'Conturi clienți'],
     ];
+
+    /** Ordinea grupurilor în lista declanșatorilor din editor. */
+    public const GRUPURI_DECLANSATOARE = ['Newsletter', 'Magazin', 'Conturi clienți', 'Membri', 'Donații'];
+
+    /**
+     * Declanșatorii la care fiecare eveniment (o cotizație, o donație, o expirare) pornește fluxul din nou, oricum ar fi bifa
+     * „O singură dată pe persoană”: cheia rulării are mereu evenimentul (altfel „o singură dată” ar însemna o singură amintire
+     * a cotizației pe viață). Același eveniment tot nu intră de două ori.
+     */
+    public const REINTRARE_MEREU = ['cotizatie_expira', 'cotizatie_expirata', 'cotizatie_platita', 'donatie_noua', 'donatie_oprita',
+        'donatie_esuata'];
+
+    /** Declanșatorii veniți odată cu emailurile de serviciu (30 nov 2026): înaintea fiecărui pas, Servicii::motivIesire. */
+    public const NOI = ['cerere_aprobata', 'cotizatie_expira', 'cotizatie_expirata', 'cotizatie_platita', 'donatie_noua', 'donatie_oprita',
+        'donatie_esuata', 'donator_inactiv', 'adresa_neconfirmata', 'fara_logare'];
+
 
     /** Pașii, pe grupurile ferestrei „+” (macheta: Timp și condiții, Mesaje, Abonat). */
     public const PASI = [
@@ -54,13 +103,26 @@ final class Catalog
         'total_minim' => 'Valoarea comenzii cel puțin…',
         'are_eticheta' => 'Are eticheta…',
         'in_lista' => 'E în lista…',
+        'membru_activ' => 'E membru cu cotizația la zi',
+        'categorie_membru' => 'Categoria de membru este…',
+        'a_donat' => 'A donat…',
+        'are_cont' => 'Are cont pe site',
     ];
+
+    /** Condițiile care cer un plugin pe site: fără el nu se oferă, iar una rămasă într-un flux e „Nu” (și fluxul nu pornește). */
+    public const CONDITII_PLUGINURI = ['membru_activ' => ['membri'], 'categorie_membru' => ['membri'], 'a_donat' => ['donatii'],
+        'are_cont' => ['conturi_clienti']];
+
 
     public const UNITATI = ['minute' => 60, 'ore' => 3600, 'zile' => 86400, 'saptamani' => 604800];
 
-    /** Codurile care se pot pune în subiectul și în textul unui email al fluxului (Trimitere::inlocuiesteCodurile). */
+    /**
+     * Codurile care se pot pune în subiectul și în textul unui email al fluxului (Trimitere::inlocuiesteCodurile). Un cod
+     * necunoscut sau fără valoare iese gol (nu rămâne „{{…}}” în email). Ce coduri arată builderul pentru un flux: coduriPentru().
+     */
     public const CODURI_EMAIL = [
         '{{prenume}}' => 'prenumele (sau „acolo”, dacă nu-l știm)',
+        '{{nume}}' => 'numele de familie',
         '{{email}}' => 'adresa abonatului',
         '{{cod_reducere}}' => 'codul de reducere generat mai sus în flux',
         '{{cod_reducere_valoare}}' => 'reducerea codului (ex. 10% sau 20 lei)',
@@ -68,7 +130,26 @@ final class Catalog
         '{{numar_comanda}}' => 'numărul comenzii care a pornit fluxul',
         '{{total_comanda}}' => 'totalul comenzii',
         '{{magazin}}' => 'numele magazinului',
+        '{{cod_membru}}' => 'codul de membru',
+        '{{categoria}}' => 'categoria de membru',
+        '{{data_expirarii}}' => 'data până la care e plătită cotizația',
+        '{{zile_ramase}}' => 'câte zile mai are cotizația',
+        '{{link_cotizatie}}' => 'pagina din cont unde se plătește cotizația',
+        '{{suma_donatiei}}' => 'suma donației (ex. 50,00 lei)',
+        '{{destinatia}}' => 'destinația donației',
+        '{{link_doneaza}}' => 'prima pagină a site-ului (cu butonul de donație)',
+        '{{link_donatii_cont}}' => 'donațiile din contul donatorului',
+        '{{link_plata_lunii}}' => 'pagina Stripe unde se plătește luna neîncasată',
+        '{{link_confirmare}}' => 'pagina de intrare în cont, unde se cere un link nou de confirmare',
     ];
+
+    /** Codurile pe feluri de fluxuri (coduriPentru). */
+    private const CODURI_DE_BAZA = ['{{prenume}}', '{{nume}}', '{{email}}', '{{magazin}}'];
+    private const CODURI_CUPON = ['{{cod_reducere}}', '{{cod_reducere_valoare}}', '{{cod_reducere_expira}}'];
+    private const CODURI_COMANDA = ['{{numar_comanda}}', '{{total_comanda}}'];
+    private const CODURI_MEMBRI = ['{{cod_membru}}', '{{categoria}}', '{{data_expirarii}}', '{{zile_ramase}}', '{{link_cotizatie}}'];
+    private const CODURI_DONATII = ['{{suma_donatiei}}', '{{destinatia}}', '{{link_doneaza}}', '{{link_donatii_cont}}'];
+
 
     public const MAX_PASI = 100;
     public const MAX_ADANCIME = 12;
@@ -91,15 +172,88 @@ final class Catalog
         return $disponibile;
     }
 
-    /** Pașii care se pot alege acum (codul de reducere doar cu pluginul cupoanelor). @return array<string, array> */
-    public static function pasiDisponibili(): array
+    /** Un flux de serviciu (trimis tuturor celor în cauză, și celor neabonați)? Altfel, de marketing (doar abonații activi). */
+    public static function eServiciu(string $declansator): bool
+    {
+        return (self::DECLANSATOARE[$declansator]['public'] ?? 'abonati') === 'serviciu';
+    }
+
+    /** Un declanșator venit cu emailurile de serviciu (ieșirile lui se verifică înaintea fiecărui pas: Servicii::motivIesire)? */
+    public static function eNou(string $declansator): bool
+    {
+        return in_array($declansator, self::NOI, true);
+    }
+
+    /** Fiecare eveniment pornește fluxul din nou, oricum ar fi bifa (REINTRARE_MEREU)? */
+    public static function reintrareMereu(string $declansator): bool
+    {
+        return in_array($declansator, self::REINTRARE_MEREU, true);
+    }
+
+    /** Pluginul de care ține un declanșator nou (membri, donatii, conturi_clienti), sau null. */
+    public static function pluginSursa(string $declansator): ?string
+    {
+        return self::eNou($declansator) ? (self::DECLANSATOARE[$declansator]['pluginuri'][0] ?? null) : null;
+    }
+
+    /**
+     * Pașii care se pot alege acum: codul de reducere doar cu pluginul cupoanelor și niciodată într-un flux de serviciu (un
+     * flux trimis și celor neabonați nu dă coduri de reducere). @return array<string, array>
+     */
+    public static function pasiDisponibili(?string $declansator = null): array
     {
         $pasi = self::PASI;
-        if (!Plugins::vizibil('cupoane')) {
+        if (!Plugins::vizibil('cupoane') || ($declansator !== null && self::eServiciu($declansator))) {
             unset($pasi['cod_reducere']);
         }
         return $pasi;
     }
+
+    /** Condițiile care se pot alege acum (cele ale unui plugin doar cu pluginul pe site). @return array<string, string> */
+    public static function conditiiDisponibile(): array
+    {
+        return array_filter(self::CONDITII, static fn (string $cheie): bool => self::conditieDisponibila($cheie), ARRAY_FILTER_USE_KEY);
+    }
+
+    public static function conditieDisponibila(string $conditie): bool
+    {
+        foreach (self::CONDITII_PLUGINURI[$conditie] ?? [] as $plugin) {
+            if (!Plugins::vizibil($plugin)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Codurile pe care builderul le arată pentru un declanșator: cele de bază peste tot; cele ale comenzii doar la comenzi;
+     * cele ale codului de reducere doar în fluxurile de marketing; ale membrilor și ale donațiilor la declanșatorii lor (linkul
+     * plății lunii doar la „Plata lunară a eșuat”).
+     *
+     * @return list<string>
+     */
+    public static function coduriPentru(string $declansator): array
+    {
+        $coduri = self::CODURI_DE_BAZA;
+        if (!self::eServiciu($declansator)) {
+            $coduri = array_merge($coduri, self::CODURI_CUPON);
+        }
+        if (!self::eNou($declansator)) {
+            $coduri = array_merge($coduri, self::CODURI_COMANDA);
+        }
+        $plugin = self::pluginSursa($declansator);
+        if ($plugin === 'membri') {
+            $coduri = array_merge($coduri, self::CODURI_MEMBRI);
+        }
+        if ($plugin === 'donatii') {
+            $coduri = array_merge($coduri, self::CODURI_DONATII, $declansator === 'donatie_esuata' ? ['{{link_plata_lunii}}'] : []);
+        }
+        if ($declansator === 'adresa_neconfirmata') {
+            $coduri[] = '{{link_confirmare}}';
+        }
+        return array_values(array_filter(array_keys(self::CODURI_EMAIL), static fn (string $c): bool => in_array($c, $coduri, true)));
+    }
+
 
     /** @return list<int> numere pozitive, fără dubluri, cel mult `$max` */
     public static function iduri(mixed $valoare, int $max = 50): array
@@ -140,6 +294,25 @@ final class Catalog
         return mb_substr(trim($text), 0, $max);
     }
 
+    /** @return list<string> texte nevide, fără dubluri, cel mult `$max`, fiecare cel mult `$lungime` caractere */
+    public static function texte(mixed $valoare, int $max = 20, int $lungime = 190): array
+    {
+        if (!is_array($valoare)) {
+            return [];
+        }
+        $texte = [];
+        foreach ($valoare as $v) {
+            $t = self::text($v, $lungime);
+            if ($t !== '' && !in_array($t, $texte, true)) {
+                $texte[] = $t;
+            }
+            if (count($texte) >= $max) {
+                break;
+            }
+        }
+        return $texte;
+    }
+
     private static function bifa(mixed $valoare): bool
     {
         return $valoare === true || $valoare === 1 || $valoare === '1' || $valoare === 'on' || $valoare === 'true';
@@ -168,6 +341,25 @@ final class Catalog
             'client_inactiv' => ['zile' => self::intre($cfg['zile'] ?? 90, 7, 730, 90)],
             'cont_creat' => [],
             'eticheta_primita' => ['eticheta_id' => self::intre($cfg['eticheta_id'] ?? 0, 0, PHP_INT_MAX, 0)],
+            'cerere_aprobata' => ['categorii' => self::iduri($cfg['categorii'] ?? [])],
+            'cotizatie_expira' => ['zile' => self::intre($cfg['zile'] ?? 14, 1, 90, 14), 'categorii' => self::iduri($cfg['categorii'] ?? [])],
+            'cotizatie_expirata' => ['zile' => self::intre($cfg['zile'] ?? 3, 1, 365, 3), 'categorii' => self::iduri($cfg['categorii'] ?? [])],
+            'cotizatie_platita' => ['si_gratuita' => self::bifa($cfg['si_gratuita'] ?? false), 'doar_prima' => self::bifa($cfg['doar_prima'] ?? false),
+                'categorii' => self::iduri($cfg['categorii'] ?? [])],
+            // Destinațiile: doar cele din setările donațiilor (Flux::salveaza le filtrează, are baza).
+            'donatie_noua' => [
+                'frecventa' => in_array($cfg['frecventa'] ?? '', ['oricare', 'unica', 'lunara'], true) ? (string) $cfg['frecventa'] : 'oricare',
+                'lunile_urmatoare' => self::bifa($cfg['lunile_urmatoare'] ?? false),
+                'suma_minima' => self::intre($cfg['suma_minima'] ?? 0, 0, 100000, 0),
+                'destinatii' => self::texte($cfg['destinatii'] ?? []),
+                'doar_prima' => self::bifa($cfg['doar_prima'] ?? false),
+            ],
+            'donatie_oprita' => ['de_cine' => in_array($cfg['de_cine'] ?? '', ['oricine', 'cerere', 'plata'], true) ? (string) $cfg['de_cine'] : 'oricine'],
+            'donatie_esuata' => [],
+            'donator_inactiv' => ['zile' => self::intre($cfg['zile'] ?? 365, 30, 1095, 365)],
+            'adresa_neconfirmata' => ['zile' => self::intre($cfg['zile'] ?? 2, 1, 30, 2)],
+            // Cel puțin 30 de zile: o sesiune ține până la 30 de zile, deci ziua ultimei logări poate fi veche de atât.
+            'fara_logare' => ['zile' => self::intre($cfg['zile'] ?? 90, 30, 730, 90)],
             default => [],
         };
     }
@@ -213,6 +405,11 @@ final class Catalog
                     $curat['eticheta_id'] = self::intre($cfg['eticheta_id'] ?? 0, 0, PHP_INT_MAX, 0);
                 } elseif ($conditie === 'in_lista') {
                     $curat['lista_id'] = self::intre($cfg['lista_id'] ?? 0, 0, PHP_INT_MAX, 0);
+                } elseif ($conditie === 'categorie_membru') {
+                    $curat['categorii'] = self::iduri($cfg['categorii'] ?? []);
+                } elseif ($conditie === 'a_donat') {
+                    $curat['perioada'] = ($cfg['perioada'] ?? '') === 'zile' ? 'zile' : 'oricand';
+                    $curat['zile'] = self::intre($cfg['zile'] ?? 30, 1, 3650, 30);
                 }
                 return $curat;
             case 'email':

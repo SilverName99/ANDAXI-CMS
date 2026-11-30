@@ -1017,6 +1017,9 @@ try {
         $p = (string) preg_replace('/(\d\d\.\d\d\.\d{4}) \d\d:\d\d/', '$1 hh:mm', $p);
         // Panoul „Prelungește contul fără plată” (12 noiembrie 2026) e doar pe codul comun (verificat în D, mai jos).
         $p = (string) preg_replace('#<section class="panel">\s*<h2>Prelungește contul fără plată</h2>.*?</section>\s*#s', '', $p);
+        // Câmpul „Plata cotizației înainte de expirare (zile)” din Setări conturi (30 noiembrie 2026, oprit implicit) e doar pe codul
+        // comun (verificat în test-automatizari.php, B5; cu 0 pagina contului și salvarea rămân aceleași, verificate aici).
+        $p = (string) preg_replace('#<div class="field">\s*<label>Plata cotizației înainte de expirare \(zile\)</label>.*?</div>\s*#s', '', $p);
         // Referințele donațiilor noi sunt aleatoare (DON-xxxxxxxx).
         $p = (string) preg_replace('/DON-[0-9A-F]{8}/', 'DON-XXXXXXXX', $p);
         // Exemplul din câmpul adresei de notificare: în codul comun fără numele unui client (WP-16).

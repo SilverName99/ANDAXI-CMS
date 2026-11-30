@@ -23,6 +23,8 @@ use RuntimeException;
 final class Trimitere
 {
     public const TIP_ISTORIC = 'newsletter_automatizare';
+    /** Tipul în „Emailuri trimise” al unui email de serviciu (membri, donații, conturi; trimis și celor neabonați). */
+    public const TIP_ISTORIC_SERVICIU = 'automatizare_serviciu';
 
     /** Valorile codurilor pentru o rulare (sau, la test, exemple). @return array<string, string> */
     public static function valoriCoduri(array $context, string $email, array $setari): array
@@ -39,7 +41,29 @@ final class Trimitere
             '{{numar_comanda}}' => (string) ($context['numar_comanda'] ?? ''),
             '{{total_comanda}}' => is_numeric($total) ? number_format((float) $total, 2, ',', '.') . ' lei' : '',
             '{{magazin}}' => Brand::numeSite($setari),
+            // Codurile calculate la trimitere (Servicii::valoriCoduri) sau păstrate la intrare; fără valoare, gol.
+            '{{nume}}' => (string) ($context['nume'] ?? ''),
+            '{{cod_membru}}' => (string) ($context['cod_membru'] ?? ''),
+            '{{categoria}}' => (string) ($context['categoria'] ?? ''),
+            '{{data_expirarii}}' => (string) ($context['data_expirarii'] ?? ''),
+            '{{zile_ramase}}' => (string) ($context['zile_ramase'] ?? ''),
+            '{{link_cotizatie}}' => (string) ($context['link_cotizatie'] ?? ''),
+            '{{suma_donatiei}}' => (string) ($context['suma_donatiei'] ?? ''),
+            '{{destinatia}}' => (string) ($context['destinatia'] ?? ''),
+            '{{link_doneaza}}' => (string) ($context['link_doneaza'] ?? ''),
+            '{{link_donatii_cont}}' => (string) ($context['link_donatii_cont'] ?? ''),
+            '{{link_plata_lunii}}' => (string) ($context['link_plata_lunii'] ?? ''),
+            '{{link_confirmare}}' => (string) ($context['link_confirmare'] ?? ''),
         ];
+    }
+
+    /**
+     * Codurile rămase după înlocuire (necunoscute, scrise greșit, ale altui fel de flux) ies goale: în email nu rămâne niciun
+     * „{{…}}”. Doar forma unui cod (litere mici, cifre, „_”), deci acoladele scrise altfel rămân.
+     */
+    public static function faraCoduriRamase(string $text): string
+    {
+        return str_contains($text, '{{') ? (preg_replace('/\{\{[a-z][a-z0-9_]{1,39}\}\}/', '', $text) ?? $text) : $text;
     }
 
     /** Codurile din HTML (valorile scăpate) și din subiect (text simplu). */
@@ -61,7 +85,7 @@ final class Trimitere
      *
      * @return array{subiect: string, html: string, dezabonare: string}
      */
-    public static function compune(array $email, array $abonat, array $context, array $setari, bool $test = false): array
+    public static function compune(array $email, array $abonat, array $context, array $setari, bool $test = false, ?string $declansator = null): array
     {
         $blocuri = json_decode((string) ($email['blocks_json'] ?? ''), true);
         $subiect = (string) ($email['subiect'] ?? '');
@@ -70,8 +94,16 @@ final class Trimitere
             : (string) ($email['html_content'] ?? '');
         $html = NewsletterService::produseAbonat($html, (string) $abonat['email']);
         $valori = self::valoriCoduri($context, (string) $abonat['email'], $setari);
-        $html = self::inlocuiesteCodurile($html, $valori, true);
-        $subiect = self::inlocuiesteCodurile($subiect, $valori, false);
+        $html = self::faraCoduriRamase(self::inlocuiesteCodurile($html, $valori, true));
+        $subiect = self::faraCoduriRamase(self::inlocuiesteCodurile($subiect, $valori, false));
+        if ($declansator !== null && Catalog::eServiciu($declansator)) {
+            // Emailul de serviciu: subsolul cu „de ce primești” și linkul „Nu mai trimite” (oprirea acestui fel de email pentru
+            // adresa asta), nu dezabonarea de la newsletter.
+            $oprire = $test ? '#' : Servicii::urlOprire($declansator, (string) $abonat['email']);
+            $eticheta = (string) (Catalog::DECLANSATOARE[$declansator]['eticheta'] ?? '');
+            $html = NewsletterService::withServiceFooter($html, Servicii::deCe($declansator), $test ? null : $oprire, $test, $eticheta);
+            return ['subiect' => $subiect !== '' ? $subiect : 'Email', 'html' => $html, 'dezabonare' => $oprire];
+        }
         $dezabonare = $test ? '#' : NewsletterService::unsubscribeUrlForSubscriber(['id' => $abonat['id'], 'email' => $abonat['email']]);
         $html = NewsletterService::withNewsletterFooter($html, $test ? null : $dezabonare, $test);
         return ['subiect' => $subiect !== '' ? $subiect : 'Email', 'html' => $html, 'dezabonare' => $dezabonare];
@@ -89,7 +121,8 @@ final class Trimitere
             static function (array $m) use ($baza, $trimitereId): string {
                 $url = html_entity_decode($m[2], ENT_QUOTES | ENT_HTML5, 'UTF-8');
                 if (str_starts_with($url, '#') || str_starts_with($url, 'mailto:') || str_starts_with($url, 'tel:')
-                    || str_contains($url, '/newsletter/unsubscribe/') || str_contains($url, '/automatizari/c/')) {
+                    || str_contains($url, '/newsletter/unsubscribe/') || str_contains($url, '/automatizari/c/')
+                    || str_contains($url, '/automatizari/oprire/')) {
                     return $m[0];
                 }
                 $token = NewsletterService::semneaza('automatizare|c|' . $trimitereId . '|' . $url);
@@ -106,14 +139,27 @@ final class Trimitere
 
     /**
      * Trimite emailul unui pas către abonat (aruncă la eșec, ca OrderMailer). `$rezervat`: locul din limita zilnică a
-     * SMTP-ului e deja luat (Motor, BugetTrimitere::rezerva), deci emailul nu se mai numără o dată.
+     * SMTP-ului e deja luat (Motor, BugetTrimitere::rezerva), deci emailul nu se mai numără o dată. Cu un declanșator de
+     * serviciu, `$abonat` e destinatarul din Servicii::destinatar: subsolul și antetele duc la linkul de oprire, urmărirea doar
+     * dacă `urmarit`, tipul în istoric `automatizare_serviciu`.
      */
     public static function trimite(PDO $db, array $email, array $abonat, array $rulare, string $pas, int $trimitereId, array $setari,
-        bool $rezervat = false): void
+        bool $rezervat = false, ?string $declansator = null): void
     {
         if (NewsletterService::appBaseUrl() === '') {
             // Fără adresa site-ului linkul de dezabonare ar fi mort: nu pleacă nimic (ca la campanii).
             throw new RuntimeException('Adresa site-ului (APP_URL) lipsește, deci linkul de dezabonare n-ar funcționa.');
+        }
+        if ($declansator !== null && Catalog::eServiciu($declansator)) {
+            $compus = self::compune($email, $abonat, (array) $rulare['context'], $setari, false, $declansator);
+            $html = !empty($abonat['urmarit']) ? self::cuUrmarire($compus['html'], $trimitereId) : $compus['html'];
+            OrderMailer::sendCustom((string) $abonat['email'], $compus['subiect'], $html, $setari, $db, [
+                'email_type' => self::TIP_ISTORIC_SERVICIU,
+                'source' => 'automatizare',
+                'meta' => ['automatizare_id' => (int) $rulare['automatizare_id'], 'pas' => $pas, 'email_id' => (int) $email['id'], 'serviciu' => 1],
+                'headers' => NewsletterService::anteteListaDezabonare($compus['dezabonare']),
+            ]);
+            return;
         }
         $compus = self::compune($email, $abonat, (array) $rulare['context'], $setari);
         $html = !empty($abonat['fara_urmarire']) ? $compus['html'] : self::cuUrmarire($compus['html'], $trimitereId);
@@ -136,9 +182,9 @@ final class Trimitere
         if (!filter_var($adresa, FILTER_VALIDATE_EMAIL)) {
             throw new RuntimeException('Adresa de test nu e validă.');
         }
-        $context = ['prenume' => 'Ana', 'numar_comanda' => '100001', 'total_comanda' => 149.9,
-            'cod_reducere' => ['cod' => 'EXEMPLU10', 'valoare_text' => '10%', 'expira_text' => date('d.m.Y', time() + 14 * 86400)]];
-        $compus = self::compune($email, ['id' => 0, 'email' => $adresa], $context, $setari, true);
+        $automatizare = Flux::citeste($db, (int) ($email['automatizare_id'] ?? 0));
+        $compus = self::compune($email, ['id' => 0, 'email' => $adresa], Servicii::exemple(), $setari, true,
+            $automatizare !== null ? (string) $automatizare['declansator'] : null);
         OrderMailer::sendCustom($adresa, '[Test] ' . $compus['subiect'], $compus['html'], $setari, $db, [
             'email_type' => 'newsletter_automatizare_test',
             'source' => 'automatizare_test',
@@ -163,13 +209,17 @@ final class Trimitere
         }
         $valori = self::valoriCoduri((array) $rulare['context'], (string) $rulare['email'], $setari);
         $subiect = trim((string) ($setariPas['subiect'] ?? ''));
-        $subiect = self::inlocuiesteCodurile($subiect !== '' ? $subiect : 'Automatizarea „' . (string) $automatizare['nume'] . '”', $valori, false);
+        $subiect = self::faraCoduriRamase(self::inlocuiesteCodurile($subiect !== '' ? $subiect : 'Automatizarea „' . (string) $automatizare['nume'] . '”',
+            $valori, false));
         $mesaj = trim((string) ($setariPas['mesaj'] ?? ''));
         $e = static fn (string $t): string => htmlspecialchars($t, ENT_QUOTES, 'UTF-8');
+        $serviciu = Catalog::eServiciu((string) ($automatizare['declansator'] ?? ''));
         $corp = '<p>' . $e('Automatizarea „' . (string) $automatizare['nume'] . '” a ajuns la pasul „Anunță-mă”.') . '</p>'
-            . '<p>' . $e('Abonat: ' . (string) $rulare['email']) . '</p>'
+            . '<p>' . $e(($serviciu ? 'Persoana: ' : 'Abonat: ') . (string) $rulare['email']) . '</p>'
             . ((string) ($valori['{{numar_comanda}}'] ?? '') !== '' ? '<p>' . $e('Comanda: ' . $valori['{{numar_comanda}}']) . '</p>' : '')
-            . ($mesaj !== '' ? '<p>' . nl2br($e(self::inlocuiesteCodurile($mesaj, $valori, false))) . '</p>' : '');
+            . ((string) ($valori['{{cod_membru}}'] ?? '') !== '' ? '<p>' . $e('Codul de membru: ' . $valori['{{cod_membru}}']) . '</p>' : '')
+            . ((string) ($valori['{{suma_donatiei}}'] ?? '') !== '' ? '<p>' . $e('Donația: ' . $valori['{{suma_donatiei}}']) . '</p>' : '')
+            . ($mesaj !== '' ? '<p>' . nl2br($e(self::faraCoduriRamase(self::inlocuiesteCodurile($mesaj, $valori, false)))) . '</p>' : '');
         // Documentul întreg, cu titlul scăpat: altfel OrderMailer::sendCustom pune subiectul ca atare în <title>, iar subiectul
         // poate avea date venite de la vizitator ({{prenume}} din coș sau din comandă) — HTML străin în emailul adminului.
         $document = '<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'

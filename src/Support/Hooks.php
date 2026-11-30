@@ -31,7 +31,8 @@ namespace App\Support;
  *  - `editor.pagina.campuri`, `editor.articol.campuri` (HTML, cu rândul editat): câmpuri în editorul paginii și al
  *    articolului; „Doar cont activ” trimite și `requires_active_account_present=1` → `membri`;
  *  - `utilizator.sters($db, int[] $iduri, 'admin'|'cont')`: conturi șterse din admin sau de client → `membri`
- *    (documente, rânduri, poza de profil), `donatii` (abonamentele active oprite, `user_id` dezlegat);
+ *    (documente, rânduri, poza de profil), `donatii` (abonamentele active oprite, `user_id` dezlegat), `automatizari`
+ *    (rulările în curs ale fluxurilor de serviciu ale contului ies cu `cont_sters`);
  *  - `layout.final_body` (HTML): înainte de `</body>` pe paginile publice → `donatii` (fereastra și scripturile ei);
  *  - `layout.inceput_body` (HTML): imediat după `<body>` pe paginile publice → `campanii` (bannerul de sus al campaniei
  *    active; pe pagina campaniei, bara cu butonul „Înapoi în site-ul principal”; config/hooks.php);
@@ -55,6 +56,15 @@ namespace App\Support;
  *    prima intrare cu Google), `comanda.plasata($db, $idComanda)` (checkout-ul, după tranzacția comenzii), `comanda.status($db,
  *    $idComanda, $din, $in)` (fiecare schimbare de status din admin, AWB și ERP). Agățarea nu are voie să arunce: o greșeală a
  *    pluginului nu oprește niciodată o comandă, o abonare sau o înregistrare.
+ *  - Evenimentele membrilor pentru automatizări (30 nov 2026, pluginul `automatizari`, doar pornit; App\Support\Automatizari\
+ *    DeclansatoareServicii), fiecare chemat o singură dată pe o schimbare reală de stare și învelit la chemare într-un
+ *    try/catch: `membri.decizie($db, $idCerere, $idUtilizator, $decizie)` (MembriController::decizie, după ce cererea a trecut
+ *    din „pending” în decizie), `membri.cotizatie($db, $idActivare, $idUtilizator, 'platita'|'gratuita')` (plata cotizației
+ *    notată o dată, din webhook sau din întoarcerea de la Stripe; „Prelungește fără plată” din admin);
+ *    `donatii.platita($db, $idDonatie)` (DonatiiController: o donație trecută în „paid”, prima lună sau una din lunile
+ *    următoare, o singură dată pe rând), `donatii.luna_esuata($db, $idDonatie, $urlFactura)` (`invoice.payment_failed`, doar
+ *    pe un rând nou), `donatii.abonament_oprit($db, $idAbonament, 'cerere'|'plata')` (oprirea din cont sau încheierea în
+ *    Stripe, doar când abonamentul trece în „oprit”; nu și la ștergerea contului).
  */
 final class Hooks
 {
@@ -75,6 +85,8 @@ final class Hooks
         'cont.stare',
         // Pluginul automatizari (26 nov 2026): evenimentele care pornesc un flux.
         'newsletter.abonare_confirmata', 'newsletter.eticheta_adaugata', 'cont.creat', 'comanda.plasata', 'comanda.status',
+        // Pluginul automatizari (30 nov 2026): evenimentele membrilor și ale donațiilor care pornesc un flux de serviciu.
+        'membri.decizie', 'membri.cotizatie', 'donatii.platita', 'donatii.luna_esuata', 'donatii.abonament_oprit',
     ];
 
     /** @var array<string, list<array{plugin: string, fn: callable, stare: string}>>|null */

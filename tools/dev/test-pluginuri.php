@@ -620,7 +620,13 @@ try {
 
             if ($vizibil || $proprietar['mereu_deschis']) {
                 $rezumat[$vizibil ? 'la controller' : 'mereu deschise']++;
-                if ($garda !== null || $fatal || str_contains($r['corp'], 'Modulul nu este inclus în abonament')) {
+                // Linkul „Nu mai vreau aceste emailuri” (automatizari, 30 nov 2026; docs/PLUGINURI.md): unul nesemnat răspunde ca o
+                // adresă necunoscută a site-ului, oricare ar fi starea pluginului: GET pagina 404 prin garda paginilor (deci și cu
+                // antetul ei, ca înainte de rută; dar fără stratul SEO, ca orice cale mereu deschisă: capul 404 de dinainte de
+                // livrarea SEO, fără jurnalul 404), POST 404 al routerului. Cel semnat ajunge la controller (test-automatizari.php, D2).
+                $oprireNesemnata = $c['tipar'] === '/automatizari/oprire/{tip}/{amprenta}/{token}' && $r['cod'] === 404 && !$fatal
+                    && !str_contains($r['corp'], 'Modulul nu este inclus în abonament');
+                if (!$oprireNesemnata && ($garda !== null || $fatal || str_contains($r['corp'], 'Modulul nu este inclus în abonament'))) {
                     $greseli[] = $eticheta . ': trebuia să ajungă la controller, a răspuns ' . $r['cod'] . ($garda !== null ? ' (garda)' : '');
                 }
                 // Fără pluginul pe site, controllerul răspunde 404 unei cereri care nu e a
@@ -629,7 +635,7 @@ try {
                 // unui token care nu e semnat de site, și cu newsletterul pe site.
                 $dezabonareInvalida = $c['tipar'] === '/newsletter/unsubscribe/{token}' && $r['cod'] === 404 && $garda === null
                     && ($vizibil ? trim($r['corp']) === 'Link invalid' : true);
-                if ($proprietar['mereu_deschis'] && $c['metoda'] === 'POST' && !$dezabonareInvalida
+                if ($proprietar['mereu_deschis'] && $c['metoda'] === 'POST' && !$dezabonareInvalida && !$oprireNesemnata
                     && !in_array($r['cod'], array_merge([200, 302, 400, 401, 403], $vizibil ? [] : [404]), true)) {
                     $greseli[] = $eticheta . ': adresa de confirmare a răspuns ' . $r['cod'];
                 }

@@ -67,7 +67,10 @@ if ($isActive) {
     $message = 'Nu ai trimis încă o cerere de cont de membru.';
 }
 
-$canPay = $isApproved && !$isActive && $durationOptions !== [];
+// ProfessionAccounts::accountState (cu plata înainte de expirare, setarea account_activation_renew_days; la 0, aceeași regulă).
+$canPay = array_key_exists('can_pay', $accountState) ? !empty($accountState['can_pay'])
+    : $isApproved && !$isActive && $durationOptions !== [];
+$renewDays = (int) ($accountState['renew_days'] ?? 0);
 // Perioada de un an e cea mai avantajoasă, deci o preselectăm când e disponibilă.
 $defaultMonths = 0;
 foreach ($durationOptions as $option) {
@@ -213,14 +216,14 @@ if ($defaultMonths === 0 && $durationOptions !== []) {
                     <?php endforeach; ?>
                 </fieldset>
                 <button class="account-activation-btn" type="submit">
-                    <?= htmlspecialchars($hasExpired ? $renewLabel : $buttonLabel, ENT_QUOTES) ?>
+                    <?= htmlspecialchars($isActive ? 'Plătește perioada următoare' : ($hasExpired ? $renewLabel : $buttonLabel), ENT_QUOTES) ?>
                 </button>
             </form>
-            <p class="account-activation-note">Plata se face securizat prin Stripe.</p>
+            <p class="account-activation-note"><?= $isActive ? 'Perioada nouă începe pe ' . htmlspecialchars($activeUntilLabel, ENT_QUOTES) . ', deci nu pierzi nicio zi. ' : '' ?>Plata se face securizat prin Stripe.</p>
         <?php elseif ($isActive): ?>
             <button class="account-activation-btn" type="button" disabled>
-                <?php if ($daysLeft > 0): ?>
-                    Reînnoire disponibilă peste <?= $daysLeft ?> <?= $daysLeft === 1 ? 'zi' : 'zile' ?>
+                <?php $zilePanaLaPlata = $renewDays > 0 ? $daysLeft - $renewDays : $daysLeft; if ($zilePanaLaPlata > 0): ?>
+                    Reînnoire disponibilă peste <?= $zilePanaLaPlata ?> <?= $zilePanaLaPlata === 1 ? 'zi' : 'zile' ?>
                 <?php else: ?>
                     Cont activ
                 <?php endif; ?>

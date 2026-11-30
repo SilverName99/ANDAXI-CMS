@@ -109,8 +109,32 @@ final class CustomerAuth
                 $stmt->execute(['id' => $userId]);
                 $_SESSION[self::SESSION_VERSION_KEY] = (int) $stmt->fetchColumn();
             }
+            // Ziua ultimei logări (migrarea conturi_clienti/0086; automatizarea „Fără logare de X zile”): doar o scriere în
+            // bază, fără nimic în pagină; pe o bază fără coloană, nimic.
+            if ($db instanceof PDO && self::areColoanaLogare($db)) {
+                try {
+                    $db->prepare('UPDATE users SET last_login_at = :t WHERE id = :id')->execute(['t' => date('Y-m-d H:i:s'), 'id' => $userId]);
+                } catch (Throwable) {
+                }
+            }
             self::$verificat[$userId] = true;
         }
+    }
+
+    private static ?bool $areColoanaLogare = null;
+
+    private static function areColoanaLogare(PDO $db): bool
+    {
+        if (self::$areColoanaLogare === null) {
+            try {
+                $stmt = $db->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+                    AND TABLE_NAME = 'users' AND COLUMN_NAME = 'last_login_at'");
+                self::$areColoanaLogare = $stmt !== false && (int) $stmt->fetchColumn() === 1;
+            } catch (Throwable) {
+                self::$areColoanaLogare = false;
+            }
+        }
+        return self::$areColoanaLogare;
     }
 
     public static function logout(): void

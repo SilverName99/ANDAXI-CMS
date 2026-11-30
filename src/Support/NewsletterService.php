@@ -856,6 +856,48 @@ final class NewsletterService
     }
 
     /**
+     * Subsolul unui email de serviciu al automatizărilor (App\Support\Automatizari\Servicii: membri, donații, conturi; trimis
+     * și celor care nu sunt abonați la newsletter), cu aceleași marcaje și aceleași date ale firmei ca subsolul newsletterului:
+     * de ce primește omul emailul și butonul „Nu mai trimite” (linkul de oprire a acestui fel de email, nu dezabonarea). La
+     * test (sau fără link), textul de test. Metodă nouă: newsletterul nu o folosește.
+     */
+    public static function withServiceFooter(string $htmlContent, string $deCe, ?string $urlOprire, bool $isTest = false, string $eticheta = ''): string
+    {
+        $html = trim($htmlContent);
+        if ($html === '') {
+            return $html;
+        }
+        $pattern = '/' . preg_quote(self::UNSUBSCRIBE_FOOTER_START, '/') . '.*?' . preg_quote(self::UNSUBSCRIBE_FOOTER_END, '/') . '/si';
+        $html = preg_replace($pattern, '', $html) ?? $html;
+        $date = self::dateSubsol();
+        $firma = '<b style="color:#334155;">' . self::esc((string) $date['firma']) . '</b>';
+        foreach (['adresa', 'regcom', 'cui'] as $cheie) {
+            if ((string) $date[$cheie] !== '') {
+                $firma .= ' &middot; ' . self::esc(($cheie === 'regcom' ? 'Reg. Com. ' : ($cheie === 'cui' ? 'CUI ' : '')) . (string) $date[$cheie]);
+            }
+        }
+        $confidentialitate = (string) $date['confidentialitate'] !== ''
+            ? '<p style="margin:10px 0 0;"><a href="' . self::esc((string) $date['confidentialitate']) . '" style="color:#64748b;text-decoration:underline;">'
+                . 'Politica de confidențialitate</a></p>'
+            : '';
+        $subsol = self::UNSUBSCRIBE_FOOTER_START
+            . '<div style="max-width:680px;margin:16px auto 0;padding:14px 16px;text-align:center;color:#64748b;font-size:12px;line-height:1.55;">'
+            . '<p style="margin:0 0 6px;">' . $firma . '</p>'
+            . '<p style="margin:0 0 8px;">' . self::esc($deCe) . '</p>';
+        $url = trim((string) $urlOprire);
+        if ($isTest || $url === '' || $url === '#') {
+            $subsol .= '<p style="margin:0;">Email de test – linkul de oprire este inactiv.</p>';
+        } else {
+            $subsol .= '<p style="margin:0 0 8px;">' . self::esc('Nu mai vrei emailuri despre „' . $eticheta . '”?') . '</p>'
+                . '<a href="' . self::esc($url) . '" style="display:inline-block;padding:8px 14px;border:1px solid #cbd5e1;border-radius:999px;background:#ffffff;color:#334155;font-weight:600;text-decoration:none;">'
+                . self::esc('Nu mai trimite') . '</a>';
+        }
+        $subsol .= $confidentialitate . '</div>' . self::UNSUBSCRIBE_FOOTER_END;
+        $poz = strripos($html, '</body>');
+        return $poz !== false ? substr($html, 0, $poz) . $subsol . substr($html, $poz) : $html . $subsol;
+    }
+
+    /**
      * Dezabonează după linkul semnat. Un link semnat DOAR cu cheia veche
      * (ghicibilă) nu dezabonează direct: întoarce `confirmare` = true, iar
      * pagina îi cere omului să apese „Confirm dezabonarea” (formular cu un

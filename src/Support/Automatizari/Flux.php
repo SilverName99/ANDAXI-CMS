@@ -81,7 +81,7 @@ final class Flux
         $emailuri = [];
         foreach ($db->query(
             "SELECT automatizare_id, COUNT(*) AS trimise, SUM(deschis_la IS NOT NULL) AS deschise, SUM(clic_la IS NOT NULL) AS clicuri
-             FROM automatizari_trimiteri WHERE stare = 'sent' AND abonat_id IS NOT NULL GROUP BY automatizare_id"
+             FROM automatizari_trimiteri WHERE stare = 'sent' AND email_id IS NOT NULL GROUP BY automatizare_id"
         )->fetchAll(PDO::FETCH_ASSOC) ?: [] as $r) {
             $emailuri[(int) $r['automatizare_id']] = $r;
         }
@@ -242,6 +242,10 @@ final class Flux
         if ((string) $automatizare['declansator'] === 'eticheta_primita' && (int) ($automatizare['setari']['eticheta_id'] ?? 0) <= 0) {
             $probleme[] = 'Alege eticheta care pornește fluxul.';
         }
+        if ((string) $automatizare['declansator'] === 'adresa_neconfirmata' && !DeclansatoareServicii::confirmareCeruta($db)) {
+            $probleme[] = 'Confirmarea adresei la înregistrare e oprită (Clienți → Conturi clienți), deci fluxul nu ar porni pentru nimeni.';
+        }
+        $serviciu = Catalog::eServiciu((string) $automatizare['declansator']);
         if ($pasi === []) {
             $probleme[] = 'Fluxul nu are niciun pas.';
         }
@@ -259,6 +263,21 @@ final class Flux
             }
             if ($pas['tip'] === 'cod_reducere' && !\App\Support\Plugins::vizibil('cupoane')) {
                 $probleme[] = 'Codul de reducere cere pluginul Cupoane.';
+            }
+            if ($pas['tip'] === 'cod_reducere' && $serviciu) {
+                $probleme[] = 'Un flux de serviciu (trimis și celor care nu sunt abonați) nu poate trimite coduri de reducere.';
+            }
+            if ($pas['tip'] === 'daca') {
+                $conditie = (string) ($s['conditie'] ?? '');
+                foreach (Catalog::CONDITII_PLUGINURI[$conditie] ?? [] as $plugin) {
+                    if (!\App\Support\Plugins::vizibil($plugin)) {
+                        $probleme[] = 'Un pas „Dacă” folosește o condiție care cere pluginul „'
+                            . (string) (\App\Support\Plugins::definitie($plugin)['nume'] ?? $plugin) . '”.';
+                    }
+                }
+                if ($conditie === 'categorie_membru' && Catalog::iduri($s['categorii'] ?? []) === []) {
+                    $probleme[] = 'Alege categoria în pasul „Dacă”.';
+                }
             }
         }
         return array_values(array_unique($probleme));
@@ -329,7 +348,7 @@ final class Flux
 
     /** O automatizare nouă (ciornă), cu pașii și emailurile date. Întoarce id-ul. */
     public static function creeaza(PDO $db, string $nume, string $declansator, array $setari, array $arbore, ?string $sablon = null,
-        array $emailuri = []): int
+        array $emailuri = [], bool $permiteReintrarea = false): int
     {
         if (!array_key_exists($declansator, Catalog::DECLANSATOARE)) {
             throw new RuntimeException('Declanșator necunoscut.');
@@ -338,12 +357,14 @@ final class Flux
         try {
             $db->prepare(
                 'INSERT INTO automatizari (nume, stare, declansator, setari_json, permite_reintrarea, sablon)
-                 VALUES (:n, :st, :d, :s, 0, :sab)'
+                 VALUES (:n, :st, :d, :s, :r, :sab)'
             )->execute([
                 'n' => mb_substr(trim($nume) !== '' ? trim($nume) : 'Automatizare nouă', 0, 190),
                 'st' => 'ciorna',
                 'd' => $declansator,
                 's' => (string) json_encode(Catalog::setariDeclansator($declansator, $setari), JSON_UNESCAPED_UNICODE),
+                // La declanșatorii din Catalog::REINTRARE_MEREU fiecare eveniment intră oricum; bifa rămâne pusă, ca în editor.
+                'r' => $permiteReintrarea || Catalog::reintrareMereu($declansator) ? 1 : 0,
                 'sab' => $sablon,
             ]);
             $id = (int) $db->lastInsertId();
@@ -427,16 +448,22 @@ final class Flux
         }
         $db->beginTransaction();
         try {
+            $stmt = $db->prepare('SELECT declansator FROM automatizari WHERE id = :id FOR UPDATE');
+            $stmt->execute(['id' => $id]);
+            $declansatorVechi = (string) ($stmt->fetchColumn() ?: '');
             $db->prepare(
                 'UPDATE automatizari SET nume = :n, declansator = :d, setari_json = :s, permite_reintrarea = :r WHERE id = :id'
             )->execute([
                 'n' => mb_substr(trim($nume) !== '' ? trim($nume) : 'Automatizare fără nume', 0, 190),
                 'd' => $declansator,
-                's' => (string) json_encode(Catalog::setariDeclansator($declansator, $setari), JSON_UNESCAPED_UNICODE),
-                'r' => $permiteReintrarea ? 1 : 0,
+                's' => (string) json_encode(self::setariSalvate($db, $declansator, $setari), JSON_UNESCAPED_UNICODE),
+                'r' => $permiteReintrarea || Catalog::reintrareMereu($declansator) ? 1 : 0,
                 'id' => $id,
             ]);
             self::scriePasi($db, $id, $randuri);
+            if ($declansatorVechi !== $declansator && (Catalog::eServiciu($declansatorVechi) || Catalog::eServiciu($declansator))) {
+                self::iesDinDeclansatorulVechi($db, $id);
+            }
             $db->commit();
         } catch (Throwable $e) {
             if ($db->inTransaction()) {
@@ -445,6 +472,48 @@ final class Flux
             throw $e;
         }
         return [];
+    }
+
+    /**
+     * Declanșatorul s-a schimbat dinspre sau spre unul de serviciu (membri, donații, conturi): publicul unei rulări ține de
+     * declanșatorul cu care a intrat (un abonat al newsletterului intrat într-un flux de marketing nu devine destinatarul unui
+     * email de serviciu, care nu mai întreabă de dezabonare; un donator nu primește amintirea unei cotizații). Rulările în curs
+     * (`activa`, și cele luate chiar acum de cron: jetonul lor nu se mai potrivește, deci cronul nu le mai mută) ies cu motivul
+     * `declansator_schimbat`. Între declanșatorii de marketing de dinainte rămâne ca înainte (rulările merg mai departe).
+     */
+    private static function iesDinDeclansatorulVechi(PDO $db, int $id): void
+    {
+        $stmt = $db->prepare("SELECT id, pas_curent FROM automatizari_rulari WHERE automatizare_id = :a AND stare IN ('activa', 'in_lucru')");
+        $stmt->execute(['a' => $id]);
+        $upd = $db->prepare(
+            "UPDATE automatizari_rulari SET stare = 'iesita', terminata_la = :acum, motiv_iesire = 'declansator_schimbat', revendicata_de = NULL
+             WHERE id = :id AND stare IN ('activa', 'in_lucru')"
+        );
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $r) {
+            $upd->execute(['acum' => Ceas::sql(), 'id' => (int) $r['id']]);
+            if ($upd->rowCount() === 1) {
+                Rulari::jurnal($db, $id, (int) $r['id'], $r['pas_curent'] !== null ? (string) $r['pas_curent'] : null, 'iesit', 'declansator_schimbat');
+            }
+        }
+    }
+
+    /**
+     * Setările declanșatorului de salvat din editor: curățate (Catalog::setariDeclansator), iar destinațiile unei donații doar
+     * cele din setările donațiilor de acum (o destinație scoasă din setări nu rămâne în filtru).
+     */
+    private static function setariSalvate(PDO $db, string $declansator, array $setari): array
+    {
+        $curate = Catalog::setariDeclansator($declansator, $setari);
+        if (isset($curate['destinatii']) && $curate['destinatii'] !== []) {
+            try {
+                $valide = (array) (\App\Support\DonationService::config(\App\Support\Settings::all($db))['designations'] ?? []);
+            } catch (Throwable) {
+                $valide = [];
+            }
+            $curate['destinatii'] = array_values(array_filter($curate['destinatii'],
+                static fn (string $d): bool => in_array($d, array_map('strval', $valide), true)));
+        }
+        return $curate;
     }
 
     /** Pornește („activa”) sau oprește („oprita”) automatizarea. Pornirea cere un flux complet. @return list<string> */

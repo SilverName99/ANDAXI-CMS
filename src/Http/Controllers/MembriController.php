@@ -1563,7 +1563,7 @@ final class MembriController
             header('Location: /contul-meu?section=activare');
             return;
         }
-        if ($state['is_active']) {
+        if ($state['is_active'] && empty($state['can_pay'])) {
             Flash::set('success', 'Contul tău este deja activ.');
             header('Location: /contul-meu?section=activare');
             return;
@@ -1911,6 +1911,11 @@ final class MembriController
                 'receipt_url' => $receiptUrl !== '' ? $receiptUrl : null,
                 'id' => $activationId,
             ]);
+        } catch (Throwable) {
+        }
+        // Automatizările (doar cu pluginul pornit): o singură dată pe plată (doar cererea care a trecut rândul în „paid”).
+        try {
+            \App\Support\Hooks::ruleaza('membri.cotizatie', $db, $activationId, $userId, 'platita');
         } catch (Throwable) {
         }
 
@@ -2638,6 +2643,14 @@ final class MembriController
                 'start' => $perioada['start'],
                 'end' => $perioada['end'],
             ]);
+            $idActivare = (int) $db->lastInsertId();
+            // Automatizările (doar cu pluginul pornit): luni acordate fără plată.
+            if ($idActivare > 0) {
+                try {
+                    \App\Support\Hooks::ruleaza('membri.cotizatie', $db, $idActivare, $userId, 'gratuita');
+                } catch (Throwable) {
+                }
+            }
         } catch (Throwable) {
             // Contul e deja prelungit; rândul din istoric e doar informativ.
         }
@@ -2733,6 +2746,11 @@ final class MembriController
                 : 'account_verification_rejected',
             ['verification_id' => $verificationId, 'user_id' => $userId]
         );
+        // Automatizările (doar cu pluginul pornit; o greșeală a lor nu oprește decizia): o singură dată pe decizie.
+        try {
+            \App\Support\Hooks::ruleaza('membri.decizie', $db, $verificationId, $userId, $decision);
+        } catch (Throwable) {
+        }
 
         self::sendVerificationDecisionEmail($db, $verification, $decision, $note);
 
@@ -2907,7 +2925,13 @@ final class MembriController
             $maxFiles = 10;
         }
 
-        Settings::save($this->db(), [
+        // Plata înainte de expirare (0–60 de zile; 0 = doar după expirare). Cât e 0 și nu a fost scrisă niciodată, nu se scrie
+        // nici acum: o salvare a setărilor lasă baza ca înainte.
+        $zileInainte = max(0, min(60, (int) ($_POST['account_activation_renew_days'] ?? 0)));
+        $plataInainte = $zileInainte > 0 || array_key_exists('account_activation_renew_days', Settings::all($this->db()))
+            ? ['account_activation_renew_days' => (string) $zileInainte] : [];
+
+        Settings::save($this->db(), $plataInainte + [
             'account_upload_max_mb' => (string) $maxMb,
             'account_upload_max_files' => (string) $maxFiles,
             'account_upload_allowed_ext' => strtolower(trim((string) ($_POST['account_upload_allowed_ext'] ?? 'pdf,jpg,jpeg,png,webp'))),

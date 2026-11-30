@@ -34,7 +34,11 @@ final class SesiuneLaNevoie
      * un vizitator nou doar citesc (un coș gol), deci nici ele nu pornesc sesiunea (plasa de siguranță rămâne).
      */
     public const API_FARA_SESIUNE = ['/api/cart/summary', '/api/cart/avertismente', '/api/products/best-sellers', '/api/search/products',
-        '/api/shop/catalog', '/api/blog', '/api/fan/localities', '/api/fan/lockers'];
+        '/api/shop/catalog', '/api/blog', '/api/fan/localities', '/api/fan/lockers',
+        // Pagina linkului „Nu mai vreau aceste emailuri” al automatizărilor (30 nov 2026): doar o pagină cu un buton, fără
+        // sesiune și fără cookie, deși adresa e „mereu deschisă” (pe care altfel ar porni-o). Pe un site fără pluginul
+        // `automatizari`, o astfel de adresă nu pornea nici înainte sesiunea (era o pagină publică oarecare).
+        '/automatizari/oprire'];
 
     /**
      * Fișierele „tehnice” cerute de roboți și de monitorizare: nu pornesc niciodată sesiunea (nici cu cookie-ul ei, nici cu

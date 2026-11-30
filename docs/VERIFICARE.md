@@ -895,7 +895,9 @@ site din cont (verificat înainte de conexiune) și e goală sau are `_verificar
    coșurile abandonate, linkurile de confirmare a adresei și evenimentele Stripe primite, WP-25; trimiterile cererilor
    de ofertă, WP-26; conținutul păstrat al emailurilor trimise, `email_send_bodies`, din regulile Bioscem 26; automatizările
    newsletterului și etichetele abonaților, `automatizari*` și `newsletter_*etichete`, din regulile Bioscem 27; numărătoarea zilnică
-   a emailurilor trimise prin SMTP, `email_trimise_zilnic`, din regulile Bioscem 28). Cererile de ofertă (`quote_requests`, WP-26) se anonimizează ca mesajele de contact. Tabelele de lucru FAN (`fan_*__sync`, `__vechi`) iau regulile tabelului lor.
+   a emailurilor trimise prin SMTP, `email_trimise_zilnic`, din regulile Bioscem 28; opririle emailurilor de serviciu,
+   `automatizari_opriri`, din regulile Bioscem 29). Cererile de ofertă (`quote_requests`, WP-26) se anonimizează ca mesajele de contact.
+   Ziua ultimei logări a unui cont (`users.last_login_at`, activitatea unei persoane) se golește (regulile Bioscem 29). Tabelele de lucru FAN (`fan_*__sync`, `__vechi`) iau regulile tabelului lor.
 6. **Structura**: `SHOW CREATE TABLE` al sursei, cu `sql_mode`-ul ei.
 7. **Datele, grup cu grup** (`grupuri` din reguli: setări, conținut, catalog, blog, FAN, comenzi, recenzii,
    newsletter, mesaje, admini): un grup = un instantaneu al sursei (`START TRANSACTION WITH CONSISTENT SNAPSHOT,

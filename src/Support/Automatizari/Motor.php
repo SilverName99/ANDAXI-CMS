@@ -56,7 +56,8 @@ final class Motor
      */
     public static function ruleaza(PDO $db, array $setari, BugetTrimitere $buget, array $optiuni = []): array
     {
-        $raport = ['eliberate' => 0, 'cosuri' => 0, 'inactivi' => 0, 'rulari' => 0, 'trimise' => 0, 'esuate' => 0, 'iesite' => 0, 'terminate' => 0];
+        $raport = ['eliberate' => 0, 'cosuri' => 0, 'inactivi' => 0, 'servicii' => 0, 'rulari' => 0, 'trimise' => 0, 'esuate' => 0, 'iesite' => 0,
+            'terminate' => 0];
         if (!Plugins::vizibil('automatizari') || !Flux::disponibil($db)) {
             return $raport;
         }
@@ -72,6 +73,14 @@ final class Motor
                 $raport['inactivi'] = Declansatoare::scaneazaInactivi($db);
             } catch (Throwable $e) {
                 error_log('Automatizari: scanarea a eșuat (' . get_class($e) . ')');
+            }
+            // Declanșatorii membrilor, ai donațiilor și ai conturilor din cron (DeclansatoareServicii): fiecare cere și pluginul lui
+            // pornit; fără niciun flux activ cu ei nu se atinge nimic. O eroare (de exemplu o coloană încă nemigrată) se notează
+            // fără date personale, iar rulările merg mai departe.
+            try {
+                $raport['servicii'] = DeclansatoareServicii::scaneaza($db);
+            } catch (Throwable $e) {
+                error_log('Automatizari: scanarea declanșatorilor de serviciu a eșuat (' . get_class($e) . ')');
             }
         }
 
@@ -150,6 +159,16 @@ final class Motor
                 Rulari::iese($db, $rulare, 'pas_sters', $jeton);
                 $raport['iesite']++;
                 return;
+            }
+            // Declanșatorii membrilor, ai donațiilor și ai conturilor: ieșirile lor (pluginul oprit, contul șters, a plătit…) se
+            // verifică înaintea fiecărui pas, pe datele de acum (Servicii::motivIesire).
+            if (Catalog::eNou((string) $automatizare['declansator'])) {
+                $motiv = Servicii::motivIesire($db, $automatizare, $rulare);
+                if ($motiv !== null) {
+                    Rulari::iese($db, $rulare, $motiv, $jeton);
+                    $raport['iesite']++;
+                    return;
+                }
             }
             // „Comandă plasată”: comanda anulată (sau ștearsă) iese înaintea oricărui pas, oricând (nu se mulțumește pentru o
             // comandă anulată după o așteptare); cu plata încă neconfirmată (card, OP) fluxul pornește abia după confirmare.
@@ -247,7 +266,7 @@ final class Motor
                 return Ceas::acum() >= $scadenta ? ['urmator', $pas['urmator']] : ['asteapta', Ceas::sql($scadenta)];
 
             case 'daca':
-                return ['urmator', Conditii::adevarata($db, $rulare, $s) ? $pas['da'] : $pas['nu']];
+                return ['urmator', Conditii::adevarata($db, $rulare, $s, $automatizare) ? $pas['da'] : $pas['nu']];
 
             case 'email':
                 return self::pasEmail($db, $automatizare, $rulare, $pas, $setari, $buget, $raport, $optiuni);
@@ -391,6 +410,9 @@ final class Motor
     private static function pasEmail(PDO $db, array $automatizare, array $rulare, array $pas, array $setari, BugetTrimitere $buget,
         array &$raport, array $optiuni): array
     {
+        if (Catalog::eServiciu((string) $automatizare['declansator'])) {
+            return self::pasEmailServiciu($db, $automatizare, $rulare, $pas, $setari, $buget, $raport, $optiuni);
+        }
         // La fiecare email: abonatul trebuie să fie încă activ (nu dezabonat, respins, șters, pe lista „nu trimite”).
         $abonat = Rulari::abonatActiv($db, (string) $rulare['email']);
         if ($abonat === null) {
@@ -419,8 +441,56 @@ final class Motor
         if (!empty($optiuni['cad_dupa_rezervare'])) {
             throw new CadereSimulata('cădere simulată după rezervare');
         }
+        // Codurile calculate la trimitere ({{nume}}, ale membrilor, ale donațiilor…), doar în emailul de acum.
+        $rulare['context'] = array_merge((array) $rulare['context'], Servicii::valoriCoduri($db, $automatizare, $rulare));
         try {
             Trimitere::trimite($db, $email, $abonat, $rulare, $pas['cheie'], $trimitereId, $setari, true);
+        } catch (Throwable $e) {
+            $dupa = self::dupaEsec($db, $trimitereId, $e, $raport);
+            return $dupa[0] === 'gata' ? ['urmator', $pas['urmator']] : $dupa;
+        }
+        self::marcheaza($db, $trimitereId, 'sent');
+        self::$esecuriLaRand = 0;
+        $raport['trimise']++;
+        return ['urmator', $pas['urmator']];
+    }
+
+    /**
+     * Un email al unui flux de serviciu (Servicii): în locul verificării abonatului, verificarea destinatarului (adresa validă,
+     * nu oprită, contul încă al lui); fără urmărire pentru cine nu e abonat activ (sau a refuzat-o); același buget și aceeași
+     * rezervare ca orice email, `abonat_id` doar dacă e un abonat activ.
+     */
+    private static function pasEmailServiciu(PDO $db, array $automatizare, array $rulare, array $pas, array $setari, BugetTrimitere $buget,
+        array &$raport, array $optiuni): array
+    {
+        $destinatar = Servicii::destinatar($db, $automatizare, $rulare);
+        if ($destinatar[0] !== 'ok') {
+            return ['iese', (string) $destinatar[1]];
+        }
+        $dest = (array) $destinatar[1];
+        $email = Flux::email($db, (int) ($pas['setari']['email_id'] ?? 0));
+        if ($email === null || (int) $email['automatizare_id'] !== (int) $automatizare['id']) {
+            Rulari::jurnal($db, $rulare['automatizare_id'], $rulare['id'], $pas['cheie'], 'sarit', 'email_lipsa');
+            return ['urmator', $pas['urmator']];
+        }
+        if ($buget->epuizat()) {
+            return ['buget'];
+        }
+        $rezervare = self::rezerva($db, $rulare, $pas['cheie'], (int) $email['id'], (int) $dest['id'] > 0 ? (int) $dest['id'] : null);
+        if ($rezervare[0] === 'iese') {
+            return $rezervare;
+        }
+        if ($rezervare[0] === 'gata') {
+            return ['urmator', $pas['urmator']];
+        }
+        $trimitereId = (int) $rezervare[1];
+        if (!empty($optiuni['cad_dupa_rezervare'])) {
+            throw new CadereSimulata('cădere simulată după rezervare');
+        }
+        $buget->consuma();
+        $rulare['context'] = array_merge((array) $rulare['context'], Servicii::valoriCoduri($db, $automatizare, $rulare));
+        try {
+            Trimitere::trimite($db, $email, $dest, $rulare, $pas['cheie'], $trimitereId, $setari, false, (string) $automatizare['declansator']);
         } catch (Throwable $e) {
             $dupa = self::dupaEsec($db, $trimitereId, $e, $raport);
             return $dupa[0] === 'gata' ? ['urmator', $pas['urmator']] : $dupa;
@@ -434,6 +504,7 @@ final class Motor
     private static function pasAnunt(PDO $db, array $automatizare, array $rulare, array $pas, array $setari, BugetTrimitere $buget,
         array &$raport): array
     {
+        $rulare['context'] = array_merge((array) $rulare['context'], Servicii::valoriCoduri($db, $automatizare, $rulare));
         // Un anunț către administrator, ca celelalte: pleacă și peste limita zilnică a SMTP-ului, fără loc rezervat (OrderMailer
         // îl numără la plecare, câte unul pe destinatar). Îl opresc doar bugetul și timpul trecerii.
         if ($buget->trecereTerminata()) {

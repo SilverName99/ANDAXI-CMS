@@ -348,7 +348,9 @@ final class DonatiiController
             return;
         }
 
-        DonationService::markSubscriptionCancelled($db, $subscriptionId);
+        if (DonationService::markSubscriptionCancelled($db, $subscriptionId)) {
+            self::agata('donatii.abonament_oprit', $db, $subscriptionId, 'cerere');
+        }
         Flash::set('success', 'Donația lunară a fost oprită. Nu îți vom mai retrage nicio sumă.');
         header('Location: /contul-meu?section=donations');
     }
@@ -496,6 +498,8 @@ final class DonatiiController
             if (is_array($recurringDonation) && trim((string) ($recurringDonation['stripe_payment_intent_id'] ?? '')) === '') {
                 self::completeazaPlataLunii($db, (int) $recurringDonation['id'], (string) ($obiect['id'] ?? ''));
             }
+            // Automatizările: o singură dată pe rând (doar plata care l-a trecut acum în „paid”).
+            self::agata('donatii.platita', $db, $recurringId);
             if (is_array($recurringDonation) && $vizibil) {
                 self::sendDonationThankYouEmail($db, $recurringDonation);
             }
@@ -504,12 +508,19 @@ final class DonatiiController
         StripeEvenimente::handler('donatii', 'invoice.paid', $luna);
         StripeEvenimente::handler('donatii', 'invoice.payment_succeeded', $luna);
         StripeEvenimente::handler('donatii', 'customer.subscription.deleted', static function (PDO $db, array $obiect): ?string {
-            DonationService::markSubscriptionCancelled($db, (string) ($obiect['id'] ?? ''));
+            if (DonationService::markSubscriptionCancelled($db, (string) ($obiect['id'] ?? ''))) {
+                self::agata('donatii.abonament_oprit', $db, (string) ($obiect['id'] ?? ''), self::deCeOprit($obiect));
+            }
             return 'abonament_oprit';
         });
         // Decizia proprietarului (9 nov 2026): starea donațiilor lunare și a rambursărilor, ca în Stripe.
         StripeEvenimente::handler('donatii', 'invoice.payment_failed', static function (PDO $db, array $obiect): ?string {
-            return DonationService::recordRecurringCharge($db, $obiect, false) !== null ? 'luna_neplatita' : 'nimic_nou';
+            $id = DonationService::recordRecurringCharge($db, $obiect, false);
+            if ($id === null) {
+                return 'nimic_nou';
+            }
+            self::agata('donatii.luna_esuata', $db, $id, (string) ($obiect['hosted_invoice_url'] ?? ''));
+            return 'luna_neplatita';
         });
         StripeEvenimente::handler('donatii', 'customer.subscription.updated', static function (PDO $db, array $obiect): ?string {
             // Doar un abonament încheiat de Stripe (anulat, sau prima plată neconfirmată la timp) nu mai e activ. Unul care încă
@@ -517,7 +528,9 @@ final class DonatiiController
             // schimbă nimic (abonamentul există în Stripe și se poate opri din cont).
             $stareAbonament = (string) ($obiect['status'] ?? '');
             if (in_array($stareAbonament, ['canceled', 'incomplete_expired'], true)) {
-                DonationService::markSubscriptionCancelled($db, (string) ($obiect['id'] ?? ''));
+                if (DonationService::markSubscriptionCancelled($db, (string) ($obiect['id'] ?? ''))) {
+                    self::agata('donatii.abonament_oprit', $db, (string) ($obiect['id'] ?? ''), self::deCeOprit($obiect));
+                }
                 return 'abonament_oprit';
             }
             if (in_array($stareAbonament, ['active', 'past_due'], true)) {
@@ -533,6 +546,24 @@ final class DonatiiController
             }
             return (string) ($donation['status'] ?? '') === 'refunded' ? 'rambursata' : 'rambursata_partial';
         });
+    }
+
+    /**
+     * Un punct al automatizărilor (App\Support\Hooks, doar cu pluginul `automatizari` pornit): o greșeală a lor nu are voie să
+     * oprească un webhook (Stripe l-ar relua) sau oprirea din cont.
+     */
+    private static function agata(string $punct, mixed ...$argumente): void
+    {
+        try {
+            \App\Support\Hooks::ruleaza($punct, ...$argumente);
+        } catch (Throwable) {
+        }
+    }
+
+    /** De ce s-a încheiat un abonament în Stripe: `plata` după plăți eșuate (sau o dispută), altfel `cerere`. */
+    private static function deCeOprit(array $abonament): string
+    {
+        return in_array((string) ($abonament['cancellation_details']['reason'] ?? ''), ['payment_failed', 'payment_disputed'], true) ? 'plata' : 'cerere';
     }
 
     /**
@@ -668,6 +699,8 @@ final class DonatiiController
             }
         }
 
+        // Automatizările: o singură dată pe donație (doar tranziția reală în „paid”, $changed).
+        self::agata('donatii.platita', $db, (int) ($donation['id'] ?? 0));
         if ($vizibil) {
             self::sendDonationThankYouEmail($db, $donation);
         }
