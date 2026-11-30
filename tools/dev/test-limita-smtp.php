@@ -22,7 +22,8 @@ declare(strict_types=1);
  *    ale cronului adevărat (`--seconds=240`) în același timp: restul pleacă o singură dată fiecăruia; emailurile
  *    automatizărilor și emailul clasic de coș abandonat se opresc și continuă la fel. „Anunță-mă” pleacă și cu ziua plină și se
  *    numără, fără loc rezervat; o rulare oprită la un email nu oprește trecerea (rămâne neatinsă, și cu lotul plin de ele).
- *    Un coș al cărui email eșuează: cel mult 3 încercări (3 locuri), apoi nu se mai ia. În cronul newsletterului
+ *    Un coș al cărui email eșuează: cel mult 3 încercări (3 locuri), apoi nu se mai ia; două rulări suprapuse ale cronului de coș
+ *    (un SMTP lent): una iese „ruleaza_deja”, deci nici a patra încercare, nici emailul de două ori. În cronul newsletterului
  *    automatizările trec înaintea campaniilor: își iau primele locurile zilei și bugetul rulării (`--per-run`).
  * C. Fără efect în rest: rezerva mail() (SMTP fără server), SMTP_LIMITA_ZILNICA=0 și SendGrid trimit ca înainte, fără
  *    numărătoare; adminul fără rândul limitei.
@@ -687,6 +688,95 @@ $verifica('B10 cu serverul înapoi: coșul oprit după 3 încercări rămâne ne
     ($rRevenit['sent'] ?? -1) === 1 && ($rRevenit['total'] ?? -1) === 1 && ($rDupa['total'] ?? -1) === 0 && $pePersoana('cos.esec') === ['cos.esec2@exemplu.ro' => 1]
     && $unu("SELECT abandoned_email_sent_at IS NULL FROM cart_abandonments WHERE session_id = 'sess-limita-smtp-esec'") === '1',
     json_encode([$rRevenit, $rDupa, $pePersoana('cos.esec')]));
+// Două rulări suprapuse ale cronului de coș (scripts/abandoned-cart-emails.php), cu un server SMTP lent (răspunde la RCPT după
+// 2 secunde): una singură lucrează, cealaltă iese („ocupat”). Fără lacăt, amândouă citeau același coș: unul care eșuează trecea
+// de 3 încercări (4, două locuri din zi), unul bun primea emailul de două ori.
+$dosarLent = $dosarLucru . '/smtp-lent';
+@mkdir($dosarLent, 0775, true);
+file_put_contents($dosarLucru . '/smtp-lent.php', '<?php
+// Server SMTP lent, un client odată: la RCPT așteaptă 2 secunde, apoi refuză (550) sau primește; mesajele în <dosar>/<nr>.eml.
+[, $port, $dosar, $mod] = $argv;
+$s = stream_socket_server("tcp://127.0.0.1:" . $port, $e, $es);
+if ($s === false) { exit(1); }
+touch($dosar . "/gata");
+$n = 0;
+while (true) {
+    $c = @stream_socket_accept($s, 3600);
+    if ($c === false) { continue; }
+    fwrite($c, "220 smtp.lent ESMTP\r\n");
+    $date = false; $mesaj = ""; $rcpt = [];
+    while (($l = fgets($c)) !== false) {
+        if ($date) {
+            if (rtrim($l, "\r\n") === ".") {
+                $date = false; $n++;
+                file_put_contents(sprintf("%s/%06d.eml", $dosar, $n), "X-Rcpt: " . implode(",", $rcpt) . "\r\n" . $mesaj);
+                $mesaj = ""; $rcpt = [];
+                fwrite($c, "250 primit\r\n");
+            } else { $mesaj .= $l; }
+            continue;
+        }
+        $cmd = strtoupper(substr(trim($l), 0, 4));
+        if ($cmd === "RCPT") {
+            sleep(2);
+            if ($mod === "refuza") { fwrite($c, "550 adresa refuzata\r\n"); continue; }
+            if (preg_match("/<([^>]+)>/", $l, $m)) { $rcpt[] = strtolower($m[1]); }
+            fwrite($c, "250 ok\r\n");
+        }
+        elseif ($cmd === "EHLO" || $cmd === "HELO") { fwrite($c, "250 smtp.lent\r\n"); }
+        elseif ($cmd === "DATA") { $date = true; fwrite($c, "354 trimite\r\n"); }
+        elseif ($cmd === "QUIT") { fwrite($c, "221 pa\r\n"); break; }
+        else { fwrite($c, "250 ok\r\n"); }
+    }
+    fclose($c);
+}
+');
+$cursaCos = static function (string $mod, string $sesiune, string $adresa, int $incercari) use ($db, $dosarLucru, $dosarLent, $radacina, $cosNou,
+    $cuIncercari, $azi, $portSmtp): array {
+    foreach (glob($dosarLent . '/*') ?: [] as $f) {
+        @unlink($f);
+    }
+    $liber = stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
+    $port = (int) substr((string) strrchr((string) stream_socket_get_name($liber, false), ':'), 1);
+    fclose($liber);
+    $server = proc_open([PHP_BINARY, $dosarLucru . '/smtp-lent.php', (string) $port, $dosarLent, $mod], [1 => ['file', $dosarLucru . '/smtp.log', 'a'],
+        2 => ['file', $dosarLucru . '/smtp.log', 'a']], $teviLent);
+    for ($i = 0; $i < 100 && !is_file($dosarLent . '/gata'); $i++) {
+        usleep(50000);
+    }
+    $cosNou($sesiune, $adresa);
+    if ($cuIncercari) {
+        $db->prepare('UPDATE cart_abandonments SET abandoned_email_attempts = :n WHERE session_id = :s')->execute(['n' => $incercari, 's' => $sesiune]);
+    }
+    Settings::save($db, ['smtp_port' => (string) $port, 'email_template_abandoned_cart_active' => '1']);
+    $inainte = $azi();
+    $p = [];
+    $t = [];
+    for ($i = 0; $i < 2; $i++) {
+        $p[$i] = proc_open([$radacina . '/tools/dev/php.sh', 'scripts/abandoned-cart-emails.php'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $t[$i], $radacina);
+    }
+    $iesiri = [];
+    foreach ($p as $i => $proc) {
+        $iesiri[] = trim((string) stream_get_contents($t[$i][1]) . (string) stream_get_contents($t[$i][2]));
+        proc_close($proc);
+    }
+    // Serverul lent oprit după PID-ul lui (proc_terminate trimite SIGTERM doar procesului pornit de noi).
+    proc_terminate($server);
+    proc_close($server);
+    Settings::save($db, ['smtp_port' => (string) $portSmtp]);
+    $stmt = $db->prepare('SELECT abandoned_email_sent_at IS NOT NULL AS trimis' . ($cuIncercari ? ', abandoned_email_attempts AS incercari' : '')
+        . ' FROM cart_abandonments WHERE session_id = :s');
+    $stmt->execute(['s' => $sesiune]);
+    $rand = (array) $stmt->fetch(PDO::FETCH_ASSOC);
+    return ['emailuri' => count(glob($dosarLent . '/*.eml') ?: []), 'locuri' => $azi() - $inainte, 'trimis' => (int) ($rand['trimis'] ?? -1),
+        'incercari' => (int) ($rand['incercari'] ?? -1), 'iesiri' => $iesiri];
+};
+$cursaRea = $cursaCos('refuza', 'sess-limita-smtp-cursa1', 'cos.cursa1@exemplu.ro', 2);
+$cursaBuna = $cursaCos('primeste', 'sess-limita-smtp-cursa2', 'cos.cursa2@exemplu.ro', 0);
+$ocupat = static fn (array $c): int => count(array_filter($c['iesiri'], static fn (string $i): bool => str_contains($i, 'ruleaza_deja=da')));
+$verifica('B10 două rulări suprapuse ale cronului de coș (SMTP lent): un coș cu 2 eșecuri ajunge la 3 încercări (nu 4, un singur loc); unul bun primește emailul o singură dată (un loc); cealaltă rulare iese „ruleaza_deja”',
+    $cursaRea['incercari'] === 3 && $cursaRea['locuri'] === 1 && $cursaRea['trimis'] === 0 && $ocupat($cursaRea) === 1
+    && $cursaBuna['emailuri'] === 1 && $cursaBuna['locuri'] === 1 && $cursaBuna['trimis'] === 1 && $cursaBuna['incercari'] === 0 && $ocupat($cursaBuna) === 1,
+    json_encode([$cursaRea, $cursaBuna], JSON_UNESCAPED_UNICODE));
 
 // Cronul newsletterului: automatizările trec înaintea campaniilor (țin de un moment), deci își iau primele locurile zilei și
 // bugetul rulării; campaniile primesc ce rămâne.

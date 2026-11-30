@@ -922,6 +922,44 @@ final class EmailAutomation
             return ['sent' => 0, 'failed' => 0, 'total' => 0];
         }
 
+        // O singură rulare odată (lacăt GET_LOCK pe bază, ca la campanii): două rulări suprapuse ale cronului (una lentă, cu
+        // serverul de email care răspunde greu, și următoarea) citeau aceleași coșuri, deci emailul pleca de două ori (și lua
+        // două locuri din limita zilnică a SMTP-ului), iar un coș care eșuează trecea de INCERCARI_COS_ABANDONAT încercări.
+        // A doua rulare iese fără să atingă nimic (`ocupat`); coșurile ei pleacă la rularea următoare.
+        if (!self::iaLacatCos($db)) {
+            return ['sent' => 0, 'failed' => 0, 'total' => 0, 'limita_zilnica' => false, 'ocupat' => true];
+        }
+        try {
+            return self::trimiteCosuriScadente($db, $settings, $limit);
+        } finally {
+            self::elibereazaLacatCos($db);
+        }
+    }
+
+    /** Numele lacătului cronului de coș abandonat, pe baza de date (mai multe site-uri pot împărți serverul MySQL). */
+    private const LACAT_COS = "CONCAT('cos_abandonat:', MD5(DATABASE()))";
+
+    private static function iaLacatCos(PDO $db): bool
+    {
+        try {
+            return (int) $db->query('SELECT GET_LOCK(' . self::LACAT_COS . ', 0)')->fetchColumn() === 1;
+        } catch (Throwable) {
+            // Fără GET_LOCK pe server: ca înainte, fără lacăt.
+            return true;
+        }
+    }
+
+    private static function elibereazaLacatCos(PDO $db): void
+    {
+        try {
+            $db->query('SELECT RELEASE_LOCK(' . self::LACAT_COS . ')');
+        } catch (Throwable) {
+        }
+    }
+
+    /** Trimiterea propriu-zisă, sub lacătul lui sendDueAbandonedCartEmails. */
+    private static function trimiteCosuriScadente(PDO $db, array $settings, int $limit): array
+    {
         $minutes = (int) ($settings['email_abandoned_after_minutes'] ?? 60);
         if ($minutes <= 0) {
             $minutes = 60;

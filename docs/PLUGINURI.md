@@ -501,13 +501,17 @@ apelat din `OrderMailer` (singurul drum al emailurilor), `NewsletterService::sen
   lor, deci în aceeași ordine); celelalte merg mai departe în aceeași trecere (așteptările, condițiile, etichetele, listele,
   codurile de reducere și „Anunță-mă”). Ordinea e doar într-o trecere: ce au luat campaniile în trecerile de mai devreme ale
   zilei rămâne luat (nu există locuri ținute deoparte pentru automatizări). Emailul clasic de coș abandonat are cronul lui
-  (al magazinului), cu rezervarea lui atomică pe coș: nu intră în ordinea asta și nu s-a schimbat.
+  (al magazinului), cu rezervarea lui atomică pe coș: nu intră în ordinea asta. O singură rulare a lui lucrează odată (lacăt
+  `GET_LOCK` pe bază, ca la campanii): una pornită cât cea de dinainte încă trimite (un server de email lent) iese fără să atingă
+  nimic și scrie `ruleaza_deja=da` în ieșire; altfel două rulări citeau aceleași coșuri, iar clientul primea emailul de două ori
+  (două locuri din zi).
 - **Un email de coș abandonat care eșuează** (serverul îl refuză, adresa e greșită) se reîncearcă la rulările următoare ale
   cronului de cel mult **3 ori în total**, ca trimiterile campaniilor și ale automatizărilor; fiecare încercare ia un loc din
   zi. Apoi coșul nu se mai ia: rămâne netrimis, cu ultima eroare în `cart_abandonments.abandoned_email_error` și
   `abandoned_email_attempts` = 3 (`EmailAutomation::INCERCARI_COS_ABANDONAT`, migrarea `magazin/0084`). Adminul vede
   fiecare încercare eșuată în Emailuri trimise (tipul `abandoned_cart`, statusul `failed`, cu eroarea); un ecran care să arate
-  starea emailului pe coș nu există. Fără coloană (migrarea nerulată) cronul trimite ca înainte, fără plafon.
+  starea emailului pe coș nu există. Fără coloană (migrarea nerulată) cronul trimite ca înainte, fără plafon. Plafonul ține și
+  cu rulări suprapuse ale cronului (lacătul de mai sus): un coș nu ajunge la 4 încercări.
 - **Emailurile obișnuite pleacă mereu**, și peste limită (se numără și ele): un client nu rămâne fără confirmarea comenzii,
   fără linkul de resetare sau fără confirmarea adresei. La fel anunțurile către administrator, și pasul „Anunță-mă” al
   automatizărilor: pleacă și cu ziua plină, fără loc rezervat (`OrderMailer` îl numără la plecare, câte unul pe destinatar);
@@ -676,7 +680,8 @@ dispar, iar linkurile spre el se scot din pagini.
   coșul flotant, numărul din coș, prețurile și butoanele „Adaugă în coș”;
   emailurile de comandă (comandă nouă, schimbările de status, datele de plată
   OP); cronul `scripts/abandoned-cart-emails.php` (un email care eșuează se reîncearcă de cel mult 3 ori pe coș:
-  `cart_abandonments.abandoned_email_attempts`, migrarea `magazin/0084`); numerotarea comenzilor și
+  `cart_abandonments.abandoned_email_attempts`, migrarea `magazin/0084`; o singură rulare odată, lacăt `GET_LOCK`, iar una
+  pornită peste ea iese cu `ruleaza_deja=da`); numerotarea comenzilor și
   cantitățile din Setări magazin; dashboard: „Comenzi” și „Comenzi recente”;
   codurile `{{cart_form}}`, `{{checkout_form}}`, `{{checkout_success_order_info}}`,
   `{{cart_count}}`; bulina cu reducerea (procent sau lei, ca pe cardul din listă) lângă prețul de pe pagina produsului, și

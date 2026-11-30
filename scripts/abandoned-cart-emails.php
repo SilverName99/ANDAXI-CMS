@@ -53,4 +53,6 @@ echo 'total=' . (int) ($result['total'] ?? 0) . ', ';
 echo 'sent=' . (int) ($result['sent'] ?? 0) . ', ';
 echo 'failed=' . (int) ($result['failed'] ?? 0);
 // Limita zilnică a SMTP-ului atinsă (App\Support\LimitaSmtp): coșurile rămase primesc emailul mâine.
-echo !empty($result['limita_zilnica']) ? ", limita_zilnica_smtp=atinsa\n" : "\n";
+echo !empty($result['limita_zilnica']) ? ', limita_zilnica_smtp=atinsa' : '';
+// O rulare de dinainte încă lucrează (lacătul din EmailAutomation::sendDueAbandonedCartEmails): asta n-a atins nimic.
+echo !empty($result['ocupat']) ? ", ruleaza_deja=da\n" : "\n";
