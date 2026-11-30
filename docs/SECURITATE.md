@@ -302,3 +302,20 @@ Pluginul `automatizari` ([PLUGINURI.md](PLUGINURI.md), „Automatizări newslett
   și locul, fără date. Doar abonații activi intră, iar refuzul urmăririi (`fara_urmarire`) e respectat, și pentru emailurile trimise înainte de
   refuz (pixelul și clicurile lui nu se mai numără). Pe copia de verificare
   tabelele vin doar cu structura.
+- **Emailurile de serviciu** (30 noiembrie 2026: declanșatorii membrilor): pleacă și la cine nu e abonat la newsletter, deci:
+  fără pixel și fără linkuri rescrise pentru cine nu e abonat activ cu urmărirea acceptată (nu a văzut niciodată anunțul
+  urmăririi); fără coduri de reducere (fluxul nu pornește); fără abonări (pașii cu etichete și liste nu fac nimic pentru un
+  neabonat); înaintea fiecărui email se verifică din nou adresa, lista opririlor și contul (șters sau cu altă adresă: iese).
+- **Linkul „Nu mai vreau aceste emailuri”** (`/automatizari/oprire/{tip}/{amprenta}/{token}`, GET și POST, mereu deschis): adresa e
+  ea însăși dreptul (capability): semnătura HMAC a declanșatorului și a amprentei adresei, cu cheile noi ale newsletterului și
+  prefixul `automatizare|o|`, verificată în timp constant (`NewsletterService::semnaturaNoua`); fără adresa de email și fără id-uri
+  în URL. POST-ul nu are jeton CSRF, voit, ca dezabonarea „cu un clic” din RFC 8058: oricine are linkul poate doar opri un fel de
+  email pentru acea adresă (nimic de citit, nimic de pornit). Fără sesiune și fără cookie (calea e printre cele fără sesiune,
+  `SesiuneLaNevoie::API_FARA_SESIUNE`), `Cache-Control: no-store, private` (nu intră în cache-ul paginilor),
+  `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer` (cu setarea `sesiune_doar_la_nevoie` oprită, pe site-ul înghețat,
+  fiecare pagină pornește sesiunea, deci și aceasta). Un link nesemnat sau stricat primește răspunsul site-ului pentru o adresă
+  necunoscută (GET: pagina 404, prin aceeași gardă a pluginurilor; POST: textul 404 al routerului), același pentru orice tip,
+  amprentă sau semnătură, deci adresa nu spune nimic în plus (nici dacă un declanșator există).
+- **Păstrarea datelor**: rulările țin adresa de email (acum și a celor care nu sunt abonați), iar ștergerea unui cont nu le șterge:
+  rularea iese la pasul următor (`cont_sters`), fără email, dar rândul rămâne cu adresa (golul exista și la abonați, acum e mai
+  larg). `automatizari_opriri` ține doar amprenta adresei.

@@ -57,6 +57,10 @@
     decl_cos_abandonat: '<circle cx="9" cy="20" r="1.5"></circle><circle cx="18" cy="20" r="1.5"></circle><path d="M2 3h3l2.7 12.4a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.6L21 8H6"></path>',
     decl_client_inactiv: '<circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path><path d="M4 4l16 16"></path>',
     decl_eticheta_primita: '<path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"></path><path d="M7.5 7.5h.01"></path>',
+    decl_cerere_aprobata: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M16 11l2 2 4-4"></path>',
+    decl_cotizatie_expira: '<circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path>',
+    decl_cotizatie_expirata: '<circle cx="12" cy="12" r="9"></circle><path d="M12 7v5"></path><path d="M12 16h.01"></path>',
+    decl_cotizatie_platita: '<rect x="2" y="5" width="20" height="14" rx="2"></rect><path d="M2 10h20"></path><path d="M7 15h4"></path>',
     asteapta: '<circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path>',
     daca: '<path d="M12 3v6"></path><path d="M12 9L6 15v6"></path><path d="M12 9l6 6v6"></path>',
     email: '<rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M3 7l9 6 9-6"></path>',
@@ -151,6 +155,10 @@
   const numeEticheta = (id) => (D.etichete.find((e) => e.id === Number(id)) || {}).nume || '';
   const numeCategorie = (id) => (D.categorii.find((c) => c.id === Number(id)) || {}).nume || ('#' + id);
   const numeProdus = (id) => (D.produse.find((p) => p.id === Number(id)) || {}).nume || ('produsul #' + id);
+  const numeCategorieMembru = (id) => ((D.categorii_membri || []).find((c) => c.id === Number(id)) || {}).nume || ('#' + id);
+  const textCategorii = (s) => ((s.categorii || []).length ? 'categoriile „' + s.categorii.map(numeCategorieMembru).join('”, „') + '”' : 'toate categoriile');
+  /** Fluxul e de serviciu (îl primesc și cei neabonați)? */
+  const eServiciu = () => ((D.declansatoare[S.declansator] || {}).public === 'serviciu');
   const procent = (a, b) => (b > 0 ? Math.round((a * 100) / b) + '%' : '—');
   const UNITATI = { minute: ['minut', 'minute'], ore: ['oră', 'ore'], zile: ['zi', 'zile'], saptamani: ['săptămână', 'săptămâni'] };
   const durata = (n, u) => n + ' ' + ((UNITATI[u] || UNITATI.zile)[Number(n) === 1 ? 0 : 1]);
@@ -172,8 +180,13 @@
       case 'client_inactiv': sub = durata(s.zile || 90, 'zile') + ' fără comandă'; break;
       case 'cont_creat': sub = 'contul de client e creat'; break;
       case 'eticheta_primita': sub = Number(s.eticheta_id) > 0 ? 'eticheta „' + numeEticheta(s.eticheta_id) + '”' : 'alege eticheta'; break;
+      case 'cerere_aprobata': sub = textCategorii(s); break;
+      case 'cotizatie_expira': sub = 'cu ' + durata(s.zile || 14, 'zile') + ' înainte · ' + textCategorii(s); break;
+      case 'cotizatie_expirata': sub = 'de ' + durata(s.zile || 3, 'zile') + ' · ' + textCategorii(s); break;
+      case 'cotizatie_platita': sub = (s.doar_prima ? 'doar prima cotizație' : 'fiecare cotizație') + (s.si_gratuita ? ' (și prelungirile fără plată)' : ''); break;
     }
-    return [d.eticheta, sub + (S.permite_reintrarea ? ' · cu reintrare' : '')];
+    const mereu = (D.reintrare_mereu || []).includes(S.declansator);
+    return [d.eticheta, sub + (S.permite_reintrarea && !mereu ? ' · cu reintrare' : '')];
   }
   function textPas(nod) {
     const s = nod.setari || {};
@@ -188,6 +201,7 @@
         if (s.conditie === 'in_lista') t = 'E în lista „' + (numeLista(s.lista_id) || '…') + '”';
         if (s.conditie === 'total_minim') t = 'Comanda are cel puțin ' + (s.valoare || 0) + ' lei';
         if (s.conditie === 'a_cumparat') t = 'A cumpărat ' + filtruProduse(s) + (s.de_la_intrare ? ' de la intrare' : '');
+        if (s.conditie === 'categorie_membru') t = 'Categoria de membru este ' + ((s.categorii || []).length ? '„' + s.categorii.map(numeCategorieMembru).join('” sau „') + '”' : '…');
         return ['Dacă', t + '?', '', ''];
       }
       case 'email': {
@@ -312,7 +326,7 @@
     const grupuri = document.getElementById('af-alege-grupuri');
     const parti = [];
     for (const [grup, titluGrup] of Object.entries(D.grupuri)) {
-      const butoane = Object.entries(D.pasi_tipuri).filter(([tip, p]) => p.grup === grup && (tip !== 'cod_reducere' || D.poate_cupoane))
+      const butoane = Object.entries(D.pasi_tipuri).filter(([tip, p]) => p.grup === grup && (tip !== 'cod_reducere' || (D.poate_cupoane && !eServiciu())))
         .filter(([, p]) => !q || faraDiacritice(p.eticheta + ' ' + titluGrup).includes(q))
         .map(([tip, p]) => {
           const [fundal, culoare] = CULORI_GRUP[grup] || CULORI.email;
@@ -498,9 +512,24 @@
   function panouDeclansator() {
     const s = S.setari;
     const bucati = [];
-    bucati.push(camp('Ce o pornește', select(S.declansator, Object.entries(D.declansatoare).map(([k, d]) => [k, d.eticheta]), (v) => {
-      S.declansator = v; S.setari = {}; schimbat(); deseneaza(false); panou();
-    })));
+    // Declanșatorii pe grupuri (Newsletter, Magazin, Conturi clienți, Membri, Donații), fiecare doar cu pluginul lui pe site.
+    const alegere = h('select', { onchange: (ev) => {
+      S.declansator = ev.target.value; S.setari = {};
+      if ((D.reintrare_mereu || []).includes(S.declansator)) S.permite_reintrarea = true;
+      schimbat(); deseneaza(false); panou();
+    } });
+    for (const grup of (D.grupuri_declansatoare || [])) {
+      const optiuni = Object.entries(D.declansatoare).filter(([, d]) => d.grup === grup);
+      if (!optiuni.length) continue;
+      const og = h('optgroup', { label: grup });
+      for (const [k, d] of optiuni) {
+        const o = h('option', { value: k, text: d.eticheta });
+        if (k === S.declansator) o.selected = true;
+        og.appendChild(o);
+      }
+      alegere.appendChild(og);
+    }
+    bucati.push(camp('Ce o pornește', alegere));
     switch (S.declansator) {
       case 'abonat_confirmat':
         bucati.push(camp('Doar pentru', select(s.lista_id || 0, optiuniListe(true, 'Orice listă'), (v) => seteaza(s, 'lista_id', Number(v)))),
@@ -534,11 +563,56 @@
       case 'eticheta_primita':
         bucati.push(...alegereEticheta(s, 'eticheta_id'), nota('Pornește când abonatul primește eticheta (de la pasul „Adaugă etichetă” al altei automatizări).'));
         break;
+      case 'cerere_aprobata':
+        bucati.push(...bifeCategorii(s, 'Doar pentru categoriile'),
+          nota('Pornește când aprobi o cerere în Clienți → Cereri conturi. Emailul cu decizia pleacă oricum, ca până acum; fluxul vine în plus.'));
+        break;
+      case 'cotizatie_expira':
+        bucati.push(camp('Cu câte zile înainte', numar(s.zile || 14, 1, 90, (v) => seteaza(s, 'zile', v))), ...bifeCategorii(s, 'Doar pentru categoriile'),
+          nota('Intră membrii a căror cotizație expiră în cel mult atâtea zile. Dacă membrul plătește sau îi prelungești contul, iese din flux. Se verifică o dată pe oră.'));
+        if (!Number(D.plata_inainte_zile)) {
+          bucati.push(caseta('Acum membrii pot plăti abia după ce le expiră cotizația. Scrie în email data expirării, nu un îndemn la plată.', true));
+        }
+        break;
+      case 'cotizatie_expirata':
+        bucati.push(camp('Câte zile după expirare', numar(s.zile || 3, 1, 365, (v) => seteaza(s, 'zile', v))), ...bifeCategorii(s, 'Doar pentru categoriile'),
+          nota('Intră membrii a căror cotizație a expirat de atâtea zile și nu au plătit (doar cine a trecut pragul în ultimele 30 de zile, nu toți membrii vechi deodată). Dacă plătește, iese din flux.'));
+        break;
+      case 'cotizatie_platita':
+        bucati.push(bifa('Doar prima cotizație a membrului', s.doar_prima, (v) => seteaza(s, 'doar_prima', v)),
+          bifa('Și când prelungești contul fără plată (din admin)', s.si_gratuita, (v) => seteaza(s, 'si_gratuita', v)), ...bifeCategorii(s, 'Doar pentru categoriile'),
+          nota('Pornește la fiecare cotizație plătită prin Stripe. Emailul de confirmare a plății pleacă oricum, ca până acum; fluxul vine în plus. Dacă plata e rambursată, omul iese din flux.'));
+        break;
     }
-    bucati.push(bifa('O singură dată pe persoană', !S.permite_reintrarea, (v) => { S.permite_reintrarea = !v; schimbat(); deseneaza(false); }),
-      nota('Debifat = permite reintrarea: după ce iese din flux, omul poate intra din nou la un eveniment nou (altă comandă, alt coș). Același eveniment nu intră niciodată de două ori.'),
-      caseta('Intră doar abonații activi ai newsletterului. Cine se dezabonează (sau e respins) iese din flux la primul email de după.'));
+    if ((D.reintrare_mereu || []).includes(S.declansator)) {
+      S.permite_reintrarea = true;
+      bucati.push(nota('Fiecare cotizație sau donație pornește fluxul din nou; aceeași nu intră de două ori.'));
+    } else {
+      bucati.push(bifa('O singură dată pe persoană', !S.permite_reintrarea, (v) => { S.permite_reintrarea = !v; schimbat(); deseneaza(false); }),
+        nota('Debifat = permite reintrarea: după ce iese din flux, omul poate intra din nou la un eveniment nou (altă comandă, alt coș). Același eveniment nu intră niciodată de două ori.'));
+    }
+    if (eServiciu()) {
+      bucati.push(caseta('Email de serviciu: îl primesc toți cei în cauză, și cei care nu sunt abonați la newsletter. Fiecare email are linkul „Nu mai vreau aceste emailuri”, care oprește doar emailurile de acest fel, doar pentru omul respectiv. Nu pune aici reclame sau coduri de reducere.'
+        + (Number(D.opriri) > 0 && S.declansator === D.declansator ? ' ' + D.opriri + ' persoane au cerut să nu mai primească aceste emailuri.' : '')));
+    } else {
+      bucati.push(caseta('Intră doar abonații activi ai newsletterului. Cine se dezabonează (sau e respins) iese din flux la primul email de după.'));
+    }
     return bucati;
+  }
+  /** Bifele categoriilor de membru (niciuna bifată = toate categoriile). */
+  function bifeCategorii(s, eticheta) {
+    s.categorii = s.categorii || [];
+    const lista = h('div', { class: 'af-lista-bife', role: 'group', 'aria-label': eticheta });
+    (D.categorii_membri || []).forEach((c) => {
+      const i = h('input', { type: 'checkbox', onchange: (ev) => {
+        s.categorii = ev.target.checked ? s.categorii.concat([c.id]) : s.categorii.filter((x) => x !== c.id);
+        schimbat(); deseneaza(false);
+      } });
+      i.checked = s.categorii.includes(c.id);
+      lista.appendChild(h('label', null, i, c.nume));
+    });
+    return [h('div', { class: 'af-camp' }, eticheta, (D.categorii_membri || []).length ? lista : nota('Nu e nicio categorie de membru.'),
+      nota('Nicio categorie bifată = toate categoriile.'))];
   }
 
   function panouPas(nod) {
@@ -577,6 +651,13 @@
             nota('Doar pentru fluxurile pornite de o comandă (plasată sau finalizată); altfel „Nu”.'));
         } else if (s.conditie === 'a_cumparat') {
           b.push(...filtru(s), bifa('Doar după ce a intrat în flux', s.de_la_intrare, (v) => seteaza(s, 'de_la_intrare', v)));
+        } else if (s.conditie === 'membru_activ') {
+          b.push(nota('Cererea aprobată și cotizația plătită până azi.'));
+        } else if (s.conditie === 'categorie_membru') {
+          b.push(...bifeCategorii(s, 'Categoriile'));
+        }
+        if ((s.conditie === 'a_deschis' || s.conditie === 'a_dat_clic') && eServiciu()) {
+          b.push(nota('Pentru cine nu e abonat la newsletter (sau a refuzat urmărirea) nu știm dacă a deschis emailul: condiția e „Nu”.'));
         }
         b.push(nota('Pe ramura „Da” poți lăsa gol ca să iasă din automatizare.'));
         break;
@@ -602,7 +683,7 @@
           if (murdar && !(await salveaza())) return;
           window.location.href = '/admin/emails/builder?type=automatizare&id=' + encodeURIComponent(id);
         } }));
-        b.push(nota('Se deschide același editor ca la newsletter (varianta C). Blocul „Produse automat” arată produse potrivite pentru fiecare client. Codurile: ' + Object.keys(D.coduri).join(' ')));
+        b.push(nota('Se deschide același editor ca la newsletter (varianta C). Blocul „Produse automat” arată produse potrivite pentru fiecare client. Codurile: ' + ((S.declansator === D.declansator && D.coduri_flux) || Object.keys(D.coduri)).join(' ')));
         if (e) {
           const adresa = h('input', { type: 'email', value: D.email_test || '', 'aria-label': 'Adresa pentru test', placeholder: 'adresa@exemplu.ro' });
           b.push(h('div', { class: 'af-camp' }, 'Trimite un test', h('div', { class: 'af-rand' }, adresa, h('span', { class: 'af-ingust' },
@@ -643,14 +724,17 @@
       case 'eticheta_adauga':
       case 'eticheta_scoate':
         b.push(...alegereEticheta(s, 'eticheta_id'), nota('Doar abonații au etichete. „Primește o etichetă” poate porni altă automatizare.'));
+        if (eServiciu()) b.push(nota('Pentru cine nu e abonat, pașii cu etichete și liste nu fac nimic (nu abonăm pe nimeni).'));
         break;
       case 'lista_muta':
         b.push(camp('Mută în lista', select(s.lista_id || 0, optiuniListe(false), (v) => seteaza(s, 'lista_id', Number(v)))),
           camp('Din', select(s.din_lista_id || 0, optiuniListe(true, 'Toate celelalte liste'), (v) => seteaza(s, 'din_lista_id', Number(v)))),
           nota('Lista implicită („Toți abonații”) rămâne mereu.'));
+        if (eServiciu()) b.push(nota('Pentru cine nu e abonat, pașii cu etichete și liste nu fac nimic (nu abonăm pe nimeni).'));
         break;
       case 'lista_adauga':
         b.push(camp('Adaugă în lista', select(s.lista_id || 0, optiuniListe(false), (v) => seteaza(s, 'lista_id', Number(v)))));
+        if (eServiciu()) b.push(nota('Pentru cine nu e abonat, pașii cu etichete și liste nu fac nimic (nu abonăm pe nimeni).'));
         break;
     }
     b.push(numerePas(nod.cheie));

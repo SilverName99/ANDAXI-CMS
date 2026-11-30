@@ -61,6 +61,9 @@ final class Rulari
     public static function intra(PDO $db, array $automatizare, string $email, array $context, string $eveniment,
         ?int $utilizatorId = null, ?int $comandaId = null): ?int
     {
+        if (Catalog::eServiciu((string) ($automatizare['declansator'] ?? ''))) {
+            return self::intraServiciu($db, $automatizare, $email, $context, $eveniment, $utilizatorId);
+        }
         $abonat = self::abonatActiv($db, $email);
         if ($abonat === null) {
             return null;
@@ -92,6 +95,52 @@ final class Rulari
         }
         $id = (int) $db->lastInsertId();
         self::jurnal($db, (int) $automatizare['id'], $id, null, 'intrat', (string) $automatizare['declansator']);
+        self::jurnal($db, (int) $automatizare['id'], $id, $primul, 'pas');
+        return $id;
+    }
+
+    /**
+     * Intrarea într-un flux de serviciu (Catalog::eServiciu: membri, donații, conturi): oricine în cauză, abonat sau nu, cu
+     * adresa validă, care n-a oprit emailurile acestui declanșator și (la o rulare a unui cont) al cărui cont există cu aceeași
+     * adresă (Servicii::verificaAdresa). Cheia: adresa + evenimentul la declanșatorii din Catalog::REINTRARE_MEREU și cu
+     * reintrarea bifată, altfel adresa. `abonat_id` = abonatul activ cu aceeași adresă, dacă e unul.
+     */
+    private static function intraServiciu(PDO $db, array $automatizare, string $email, array $context, string $eveniment, ?int $utilizatorId): ?int
+    {
+        $email = strtolower(trim($email));
+        $declansator = (string) $automatizare['declansator'];
+        if (Servicii::verificaAdresa($db, $declansator, $email, $utilizatorId) !== null) {
+            return null;
+        }
+        $pasi = Flux::pasi($db, (int) $automatizare['id']);
+        $primul = Flux::primul($pasi);
+        if ($primul === null) {
+            return null;
+        }
+        $cuEveniment = Catalog::reintrareMereu($declansator) || !empty($automatizare['permite_reintrarea']);
+        $cheie = self::amprenta($email, $cuEveniment ? $eveniment : null);
+        $abonat = self::abonatActiv($db, $email);
+        if (!isset($context['prenume']) || trim((string) $context['prenume']) === '') {
+            $context['prenume'] = trim((string) strtok(trim((string) ($abonat['name'] ?? '')), ' '));
+        }
+        $acum = Ceas::sql();
+        $insert = $db->prepare(
+            'INSERT IGNORE INTO automatizari_rulari
+                (automatizare_id, cheie_unica, email, abonat_id, utilizator_id, comanda_id, context_json, stare, pas_curent,
+                 pas_inceput_la, urmatoarea_la, intrata_la)
+             VALUES (:a, :c, :e, :ab, :u, NULL, :ctx, \'activa\', :p, :acum, :acum2, :acum3)'
+        );
+        $insert->execute([
+            'a' => (int) $automatizare['id'], 'c' => $cheie, 'e' => $email, 'ab' => $abonat['id'] ?? null,
+            'u' => $utilizatorId !== null && $utilizatorId > 0 ? $utilizatorId : null,
+            'ctx' => (string) json_encode($context, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            'p' => $primul, 'acum' => $acum, 'acum2' => $acum, 'acum3' => $acum,
+        ]);
+        if ($insert->rowCount() !== 1) {
+            return null;
+        }
+        $id = (int) $db->lastInsertId();
+        self::jurnal($db, (int) $automatizare['id'], $id, null, 'intrat', $declansator);
         self::jurnal($db, (int) $automatizare['id'], $id, $primul, 'pas');
         return $id;
     }

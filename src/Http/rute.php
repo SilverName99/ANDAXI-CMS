@@ -424,6 +424,10 @@ return static function (Router $router): void {
     $router->post('/admin/automatizari/{id}/eticheta', [AutomatizariController::class, 'eticheta']);
     $router->get('/automatizari/d/{trimitere}/{token}', [AutomatizariController::class, 'deschidere']);
     $router->get('/automatizari/c/{trimitere}/{token}', [AutomatizariController::class, 'clic']);
+    // Linkul „Nu mai vreau aceste emailuri” al emailurilor de serviciu (semnat; pagina cu butonul și POST-ul lui, și cel „cu un
+    // clic” al clientului de email). Mereu deschis: linkurile din emailurile trimise merg și cu pluginul oprit.
+    $router->get('/automatizari/oprire/{tip}/{amprenta}/{token}', [AutomatizariController::class, 'oprire']);
+    $router->post('/automatizari/oprire/{tip}/{amprenta}/{token}', [AutomatizariController::class, 'oprire']);
     // Pluginul campanii (5 nov 2026, pentru Biovitality; App\Support\Campanii): pagina de deschidere a campaniei active și
     // Marketing → Campanii pe site (administratorul general).
     $router->get('/campanie/{slug}', [CampaniiController::class, 'pagina']);

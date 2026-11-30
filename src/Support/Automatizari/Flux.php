@@ -81,7 +81,7 @@ final class Flux
         $emailuri = [];
         foreach ($db->query(
             "SELECT automatizare_id, COUNT(*) AS trimise, SUM(deschis_la IS NOT NULL) AS deschise, SUM(clic_la IS NOT NULL) AS clicuri
-             FROM automatizari_trimiteri WHERE stare = 'sent' AND abonat_id IS NOT NULL GROUP BY automatizare_id"
+             FROM automatizari_trimiteri WHERE stare = 'sent' AND email_id IS NOT NULL GROUP BY automatizare_id"
         )->fetchAll(PDO::FETCH_ASSOC) ?: [] as $r) {
             $emailuri[(int) $r['automatizare_id']] = $r;
         }
@@ -242,6 +242,7 @@ final class Flux
         if ((string) $automatizare['declansator'] === 'eticheta_primita' && (int) ($automatizare['setari']['eticheta_id'] ?? 0) <= 0) {
             $probleme[] = 'Alege eticheta care pornește fluxul.';
         }
+        $serviciu = Catalog::eServiciu((string) $automatizare['declansator']);
         if ($pasi === []) {
             $probleme[] = 'Fluxul nu are niciun pas.';
         }
@@ -259,6 +260,21 @@ final class Flux
             }
             if ($pas['tip'] === 'cod_reducere' && !\App\Support\Plugins::vizibil('cupoane')) {
                 $probleme[] = 'Codul de reducere cere pluginul Cupoane.';
+            }
+            if ($pas['tip'] === 'cod_reducere' && $serviciu) {
+                $probleme[] = 'Un flux de serviciu (trimis și celor care nu sunt abonați) nu poate trimite coduri de reducere.';
+            }
+            if ($pas['tip'] === 'daca') {
+                $conditie = (string) ($s['conditie'] ?? '');
+                foreach (Catalog::CONDITII_PLUGINURI[$conditie] ?? [] as $plugin) {
+                    if (!\App\Support\Plugins::vizibil($plugin)) {
+                        $probleme[] = 'Un pas „Dacă” folosește o condiție care cere pluginul „'
+                            . (string) (\App\Support\Plugins::definitie($plugin)['nume'] ?? $plugin) . '”.';
+                    }
+                }
+                if ($conditie === 'categorie_membru' && Catalog::iduri($s['categorii'] ?? []) === []) {
+                    $probleme[] = 'Alege categoria în pasul „Dacă”.';
+                }
             }
         }
         return array_values(array_unique($probleme));
@@ -329,7 +345,7 @@ final class Flux
 
     /** O automatizare nouă (ciornă), cu pașii și emailurile date. Întoarce id-ul. */
     public static function creeaza(PDO $db, string $nume, string $declansator, array $setari, array $arbore, ?string $sablon = null,
-        array $emailuri = []): int
+        array $emailuri = [], bool $permiteReintrarea = false): int
     {
         if (!array_key_exists($declansator, Catalog::DECLANSATOARE)) {
             throw new RuntimeException('Declanșator necunoscut.');
@@ -338,12 +354,14 @@ final class Flux
         try {
             $db->prepare(
                 'INSERT INTO automatizari (nume, stare, declansator, setari_json, permite_reintrarea, sablon)
-                 VALUES (:n, :st, :d, :s, 0, :sab)'
+                 VALUES (:n, :st, :d, :s, :r, :sab)'
             )->execute([
                 'n' => mb_substr(trim($nume) !== '' ? trim($nume) : 'Automatizare nouă', 0, 190),
                 'st' => 'ciorna',
                 'd' => $declansator,
                 's' => (string) json_encode(Catalog::setariDeclansator($declansator, $setari), JSON_UNESCAPED_UNICODE),
+                // La declanșatorii din Catalog::REINTRARE_MEREU fiecare eveniment intră oricum; bifa rămâne pusă, ca în editor.
+                'r' => $permiteReintrarea || Catalog::reintrareMereu($declansator) ? 1 : 0,
                 'sab' => $sablon,
             ]);
             $id = (int) $db->lastInsertId();
@@ -433,7 +451,7 @@ final class Flux
                 'n' => mb_substr(trim($nume) !== '' ? trim($nume) : 'Automatizare fără nume', 0, 190),
                 'd' => $declansator,
                 's' => (string) json_encode(Catalog::setariDeclansator($declansator, $setari), JSON_UNESCAPED_UNICODE),
-                'r' => $permiteReintrarea ? 1 : 0,
+                'r' => $permiteReintrarea || Catalog::reintrareMereu($declansator) ? 1 : 0,
                 'id' => $id,
             ]);
             self::scriePasi($db, $id, $randuri);

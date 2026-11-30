@@ -142,5 +142,5 @@ echo 'esuate=' . ((int) ($continuate['failed'] ?? 0) + (int) ($programate['faile
 if (is_array($automatizari)) {
     echo 'Automatizari: rulari=' . (int) $automatizari['rulari'] . ', trimise=' . (int) $automatizari['trimise']
         . ', esuate=' . (int) $automatizari['esuate'] . ', intrate_cos=' . (int) $automatizari['cosuri']
-        . ', intrate_inactivi=' . (int) $automatizari['inactivi'] . "\n";
+        . ', intrate_inactivi=' . (int) $automatizari['inactivi'] . ', intrate_servicii=' . (int) ($automatizari['servicii'] ?? 0) . "\n";
 }

@@ -6,6 +6,7 @@ use App\Http\Controllers\DonatiiController;
 use App\Http\Controllers\MembriController;
 use App\Support\AcasaAdmin;
 use App\Support\Automatizari\Declansatoare;
+use App\Support\Automatizari\DeclansatoareServicii;
 use App\Support\Campanii;
 use App\Support\Statistici;
 
@@ -70,4 +71,7 @@ return [
     ['punct' => 'cont.creat', 'plugin' => 'automatizari', 'fn' => [Declansatoare::class, 'laContCreat'], 'stare' => 'activ'],
     ['punct' => 'comanda.plasata', 'plugin' => 'automatizari', 'fn' => [Declansatoare::class, 'laComandaPlasata'], 'stare' => 'activ'],
     ['punct' => 'comanda.status', 'plugin' => 'automatizari', 'fn' => [Declansatoare::class, 'laSchimbareStatus'], 'stare' => 'activ'],
+    // 30 nov 2026: evenimentele membrilor pentru fluxurile de serviciu (fiecare cere și pluginul sursă pornit, în agățare).
+    ['punct' => 'membri.decizie', 'plugin' => 'automatizari', 'fn' => [DeclansatoareServicii::class, 'laDecizieMembru'], 'stare' => 'activ'],
+    ['punct' => 'membri.cotizatie', 'plugin' => 'automatizari', 'fn' => [DeclansatoareServicii::class, 'laCotizatie'], 'stare' => 'activ'],
 ];

@@ -1,5 +1,5 @@
 // Partea H a testului tools/dev/test-automatizari.php: editorul vizual al automatizărilor în Chromium (Playwright).
-//   node tools/dev/automatizari-browser.cjs <baza> <parola-admin> <id-automatizare> <dosar-capturi>
+//   node tools/dev/automatizari-browser.cjs <baza> <parola-admin> <id-automatizare> <dosar-capturi> [<id-ciorna-membri>]
 // Ultima linie de ieșire e un JSON {verificari: [[eticheta, ok, detalii], …]}.
 'use strict';
 const path = require('path');
@@ -12,7 +12,7 @@ try {
 }
 
 (async () => {
-  const [baza, parola, id, dosar] = process.argv.slice(2);
+  const [baza, parola, id, dosar, idMembri] = process.argv.slice(2);
   fs.mkdirSync(dosar, { recursive: true });
   const verificari = [];
   const verifica = (eticheta, ok, detalii = '') => verificari.push([eticheta, !!ok, String(detalii || '')]);
@@ -72,6 +72,33 @@ try {
     verifica('editorul: nicio eroare JavaScript', erori.length === 0, erori.join(' | '));
     p.on('dialog', (d) => d.accept());
     await ctx.close();
+
+    // Declanșatorii membrilor: „Cotizația expiră curând” din grupul „Membri”, zilele din panou, salvarea, fără erori JS.
+    if (idMembri) {
+      const ctxM = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const pm = await logare(ctxM);
+      const eroriM = [];
+      pm.on('pageerror', (e) => eroriM.push(String(e)));
+      pm.on('console', (m) => { if (m.type() === 'error') eroriM.push(m.text()); });
+      await pm.goto(baza + '/admin/automatizari/' + idMembri);
+      await pm.waitForSelector('.af-card[data-cheie="__decl"]');
+      await pm.locator('.af-card[data-cheie="__decl"]').click();
+      const alegere = pm.locator('#af-panou-corp select').first();
+      const inGrup = await alegere.locator('optgroup[label="Membri"] option[value="cotizatie_expira"]').count();
+      await alegere.selectOption('cotizatie_expira');
+      await pm.waitForTimeout(100);
+      await pm.locator('#af-panou-corp input[type=number]').first().fill('21');
+      await pm.waitForTimeout(100);
+      const titluDecl = await pm.locator('.af-card[data-cheie="__decl"]').textContent();
+      const fermaReintrare = (await pm.locator('#af-panou-corp').textContent()).includes('Fiecare cotizație sau donație pornește fluxul din nou');
+      await pm.click('#af-salveaza');
+      await pm.waitForFunction(() => document.getElementById('af-salvare').dataset.stare !== 'salveaza');
+      verifica('„Cotizația expiră curând” din grupul „Membri”: zilele în panou și pe card, reintrarea forțată, salvat', inGrup === 1 && fermaReintrare
+        && /cu 21 zile înainte/.test(titluDecl) && (await pm.locator('#af-salvare').getAttribute('data-stare')) === 'salvat', titluDecl);
+      verifica('declanșatorul membrilor: nicio eroare JavaScript', eroriM.length === 0, eroriM.join(' | '));
+      pm.on('dialog', (d) => d.accept());
+      await ctxM.close();
+    }
 
     // Mișcarea redusă: nicio animație la adăugare.
     const ctxRedus = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });

@@ -13,10 +13,16 @@ use PDO;
  */
 final class Conditii
 {
-    public static function adevarata(PDO $db, array $rulare, array $cfg): bool
+    public static function adevarata(PDO $db, array $rulare, array $cfg, ?array $automatizare = null): bool
     {
+        $conditie = (string) ($cfg['conditie'] ?? '');
+        // Condiția unui plugin care nu mai e pe site (membri, donații, conturi): „Nu”.
+        if (!Catalog::conditieDisponibila($conditie)) {
+            return false;
+        }
         $abonat = Rulari::abonatActiv($db, (string) $rulare['email']);
-        switch ((string) ($cfg['conditie'] ?? '')) {
+        $serviciu = $automatizare !== null && Catalog::eServiciu((string) ($automatizare['declansator'] ?? ''));
+        switch ($conditie) {
             case 'in_lista':
                 return $abonat !== null && (int) ($cfg['lista_id'] ?? 0) > 0
                     && Declansatoare::inLista($db, $abonat['id'], (int) $cfg['lista_id']);
@@ -25,8 +31,9 @@ final class Conditii
                     && NewsletterEtichete::are($db, $abonat['id'], (int) $cfg['eticheta_id']);
             case 'a_deschis':
             case 'a_dat_clic':
-                // Fără urmărire (abonatul a refuzat-o) nu știm nimic: „Nu”.
-                if ($abonat !== null && $abonat['fara_urmarire']) {
+                // Fără urmărire (abonatul a refuzat-o) nu știm nimic: „Nu”. Într-un flux de serviciu, cine nu e abonat activ nu e
+                // urmărit (emailul îi pleacă fără pixel și fără linkuri rescrise): tot „Nu”.
+                if (($abonat !== null && $abonat['fara_urmarire']) || ($serviciu && $abonat === null)) {
                     return false;
                 }
                 $coloana = $cfg['conditie'] === 'a_deschis' ? 'deschis_la' : 'clic_la';
@@ -42,8 +49,45 @@ final class Conditii
             case 'a_cumparat':
                 return self::aCumparat($db, $rulare, Catalog::iduri($cfg['produse'] ?? []), Catalog::iduri($cfg['categorii'] ?? []),
                     !empty($cfg['de_la_intrare']));
+            case 'membru_activ':
+                $membru = self::membru($db, $rulare);
+                return $membru !== null && $membru['aprobat'] && $membru['pana'] !== false && $membru['pana'] > Ceas::acum()->getTimestamp();
+            case 'categorie_membru':
+                $categorii = Catalog::iduri($cfg['categorii'] ?? []);
+                $membru = self::membru($db, $rulare);
+                return $categorii !== [] && $membru !== null && $membru['categorie'] !== null && in_array($membru['categorie'], $categorii, true);
         }
         return false;
+    }
+
+    /**
+     * Contul de membru al rulării (după `utilizator_id`, altfel după adresă; aceeași comparație ca la logare): dacă ultima
+     * cerere e aprobată, până când e plătită cotizația și categoria (a contului, altfel a ultimei cereri). Ca
+     * ProfessionAccounts::hasActiveAccount, dar cu ceasul motorului.
+     *
+     * @return array{aprobat: bool, pana: int|false, categorie: ?int}|null
+     */
+    private static function membru(PDO $db, array $rulare): ?array
+    {
+        $id = (int) ($rulare['utilizator_id'] ?? 0);
+        if ($id > 0) {
+            $stmt = $db->prepare('SELECT id, profession_id, account_active_until FROM users WHERE id = :id LIMIT 1');
+            $stmt->execute(['id' => $id]);
+        } else {
+            $stmt = $db->prepare('SELECT id, profession_id, account_active_until FROM users WHERE email = :e LIMIT 1');
+            $stmt->execute(['e' => strtolower(trim((string) $rulare['email']))]);
+        }
+        $u = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($u)) {
+            return null;
+        }
+        $cerere = $db->prepare('SELECT status FROM account_verifications WHERE user_id = :u ORDER BY id DESC LIMIT 1');
+        $cerere->execute(['u' => (int) $u['id']]);
+        return [
+            'aprobat' => (string) ($cerere->fetchColumn() ?: '') === 'approved',
+            'pana' => strtotime((string) ($u['account_active_until'] ?? '')),
+            'categorie' => Servicii::idCategorie($db, (int) $u['id'], $u['profession_id'] !== null ? (int) $u['profession_id'] : null),
+        ];
     }
 
     /**

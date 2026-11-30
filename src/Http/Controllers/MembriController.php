@@ -1913,6 +1913,11 @@ final class MembriController
             ]);
         } catch (Throwable) {
         }
+        // Automatizările (doar cu pluginul pornit): o singură dată pe plată (doar cererea care a trecut rândul în „paid”).
+        try {
+            \App\Support\Hooks::ruleaza('membri.cotizatie', $db, $activationId, $userId, 'platita');
+        } catch (Throwable) {
+        }
 
         if ($vizibil) {
             self::sendActivationConfirmationEmail($db, $userId, $period['end']);
@@ -2638,6 +2643,14 @@ final class MembriController
                 'start' => $perioada['start'],
                 'end' => $perioada['end'],
             ]);
+            $idActivare = (int) $db->lastInsertId();
+            // Automatizările (doar cu pluginul pornit): luni acordate fără plată.
+            if ($idActivare > 0) {
+                try {
+                    \App\Support\Hooks::ruleaza('membri.cotizatie', $db, $idActivare, $userId, 'gratuita');
+                } catch (Throwable) {
+                }
+            }
         } catch (Throwable) {
             // Contul e deja prelungit; rândul din istoric e doar informativ.
         }
@@ -2733,6 +2746,11 @@ final class MembriController
                 : 'account_verification_rejected',
             ['verification_id' => $verificationId, 'user_id' => $userId]
         );
+        // Automatizările (doar cu pluginul pornit; o greșeală a lor nu oprește decizia): o singură dată pe decizie.
+        try {
+            \App\Support\Hooks::ruleaza('membri.decizie', $db, $verificationId, $userId, $decision);
+        } catch (Throwable) {
+        }
 
         self::sendVerificationDecisionEmail($db, $verification, $decision, $note);
 

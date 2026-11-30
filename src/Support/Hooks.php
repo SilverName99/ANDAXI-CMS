@@ -55,6 +55,11 @@ namespace App\Support;
  *    prima intrare cu Google), `comanda.plasata($db, $idComanda)` (checkout-ul, după tranzacția comenzii), `comanda.status($db,
  *    $idComanda, $din, $in)` (fiecare schimbare de status din admin, AWB și ERP). Agățarea nu are voie să arunce: o greșeală a
  *    pluginului nu oprește niciodată o comandă, o abonare sau o înregistrare.
+ *  - Evenimentele membrilor pentru automatizări (30 nov 2026, pluginul `automatizari`, doar pornit; App\Support\Automatizari\
+ *    DeclansatoareServicii), fiecare chemat o singură dată pe o schimbare reală de stare și învelit la chemare într-un
+ *    try/catch: `membri.decizie($db, $idCerere, $idUtilizator, $decizie)` (MembriController::decizie, după ce cererea a trecut
+ *    din „pending” în decizie), `membri.cotizatie($db, $idActivare, $idUtilizator, 'platita'|'gratuita')` (plata cotizației
+ *    notată o dată, din webhook sau din întoarcerea de la Stripe; „Prelungește fără plată” din admin).
  */
 final class Hooks
 {
@@ -75,6 +80,8 @@ final class Hooks
         'cont.stare',
         // Pluginul automatizari (26 nov 2026): evenimentele care pornesc un flux.
         'newsletter.abonare_confirmata', 'newsletter.eticheta_adaugata', 'cont.creat', 'comanda.plasata', 'comanda.status',
+        // Pluginul automatizari (30 nov 2026): evenimentele membrilor care pornesc un flux de serviciu.
+        'membri.decizie', 'membri.cotizatie',
     ];
 
     /** @var array<string, list<array{plugin: string, fn: callable, stare: string}>>|null */

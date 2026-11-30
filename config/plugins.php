@@ -508,13 +508,19 @@ return [
             'rute_mereu_deschise' => [
                 'GET /automatizari/d/{trimitere}/{token}',
                 'GET /automatizari/c/{trimitere}/{token}',
+                // 30 nov 2026: linkul „Nu mai vreau aceste emailuri” din emailurile de serviciu (semnat, fără logare): pagina cu
+                // butonul și POST-ul lui (și cel „cu un clic” al clientului de email, RFC 8058). Merge și cu pluginul oprit.
+                'GET /automatizari/oprire/{tip}/{amprenta}/{token}',
+                'POST /automatizari/oprire/{tip}/{amprenta}/{token}',
             ],
             'meniu' => [
                 ['grup' => 'marketing', 'ordine' => 85, 'eticheta' => 'Automatizări newsletter', 'href' => '/admin/automatizari',
                     'icon' => 'automation', 'activ' => ['/admin/automatizari']],
             ],
             'tabele' => ['automatizari', 'automatizari_pasi', 'automatizari_emailuri', 'automatizari_rulari',
-                'automatizari_trimiteri', 'automatizari_jurnal'],
+                'automatizari_trimiteri', 'automatizari_jurnal',
+                // 30 nov 2026 (automatizari/0083): opririle emailurilor de serviciu (amprenta adresei + declanșatorul).
+                'automatizari_opriri'],
         ],
 
         'chat_live' => [

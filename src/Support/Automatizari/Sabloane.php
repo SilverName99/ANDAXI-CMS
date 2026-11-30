@@ -31,6 +31,11 @@ final class Sabloane
                 'declansator' => 'comanda_finalizata'],
             'recastigare' => ['titlu' => 'Recâștigă clienții inactivi', 'descriere' => '90 de zile fără comandă → cod de reducere; după 7 zile, dacă nu a apăsat, încă o amintire.',
                 'declansator' => 'client_inactiv'],
+            // Emailurile de serviciu (30 nov 2026): fiecare doar cu pluginul lui pe site.
+            'bun_venit_membru' => ['titlu' => 'Bun venit membru', 'descriere' => 'Prima cotizație plătită → după o zi, un email de bun venit cu codul de membru.',
+                'declansator' => 'cotizatie_platita'],
+            'reamintire_cotizatie' => ['titlu' => 'Reamintire cotizație', 'descriere' => 'Cu 14 zile înainte de expirare → amintire; după 7 zile, încă una (iese dacă plătește).',
+                'declansator' => 'cotizatie_expira'],
         ];
         $disponibile = Catalog::declansatoareDisponibile();
         return array_filter($toate, static fn (array $s): bool => array_key_exists($s['declansator'], $disponibile));
@@ -65,9 +70,10 @@ final class Sabloane
     }
 
     /**
-     * Un șablon, gata de pus în bază: nume, declanșator, setări, pașii (arborele editorului) și emailurile.
+     * Un șablon, gata de pus în bază: nume, declanșator, setări, pașii (arborele editorului), emailurile și, la șabloanele
+     * emailurilor de serviciu, `permite_reintrarea` (fiecare cotizație, donație sau cont pornește fluxul).
      *
-     * @return array{nume: string, declansator: string, setari: array, pasi: list<array>, emailuri: array<string, array>}|null
+     * @return array{nume: string, declansator: string, setari: array, pasi: list<array>, emailuri: array<string, array>, permite_reintrarea?: bool}|null
      */
     public static function sablon(string $cheie, ?PDO $db, array $setari): ?array
     {
@@ -78,7 +84,38 @@ final class Sabloane
         $spreMagazin = Plugins::vizibil('catalog') ? '/magazin' : '/';
         $email = static fn (string $nume, string $subiect, string $titlu, string $text, string $buton, string $adresa, bool $cod = false): array
             => ['nume' => $nume, 'subiect' => $subiect, 'blocuri' => self::blocuriEmail($db, $setari, $titlu, $text, $buton, $adresa, $cod)];
+        $ziua = ['doar_ziua' => true, 'ora_de' => 9, 'ora_pana' => 20];
         switch ($cheie) {
+            case 'bun_venit_membru':
+                return [
+                    'nume' => 'Bun venit membru', 'declansator' => 'cotizatie_platita', 'setari' => ['doar_prima' => true], 'permite_reintrarea' => true,
+                    'emailuri' => [
+                        'e1' => $email('Bun venit membru', 'Bine ai venit, {{prenume}}!', 'Bine ai venit!',
+                            "Salut, {{prenume}}!\n\nCotizația ta e plătită și ești membru {{magazin}}. Codul tău de membru este {{cod_membru}}, iar contul e activ până la {{data_expirarii}}.\n\nÎn cont găsești tot ce e doar pentru membri.",
+                            'Intră în cont', '/contul-meu'),
+                    ],
+                    'pasi' => [
+                        ['cheie' => 'p1', 'tip' => 'asteapta', 'setari' => ['cat' => 1, 'unitate' => 'zile'] + $ziua],
+                        ['cheie' => 'p2', 'tip' => 'email', 'setari' => ['email' => 'e1']],
+                    ],
+                ];
+            case 'reamintire_cotizatie':
+                return [
+                    'nume' => 'Reamintire cotizație', 'declansator' => 'cotizatie_expira', 'setari' => ['zile' => 14], 'permite_reintrarea' => true,
+                    'emailuri' => [
+                        'e1' => $email('Cotizația expiră curând', 'Cotizația ta expiră pe {{data_expirarii}}', 'Cotizația expiră curând',
+                            "Salut, {{prenume}}!\n\nCotizația ta de membru expiră pe {{data_expirarii}}, peste {{zile_ramase}} zile. Ca să rămâi membru, o poți plăti din contul tău.",
+                            'Vezi cotizația', '{{link_cotizatie}}'),
+                        'e2' => $email('Cotizația expiră curând — a doua amintire', 'Mai sunt {{zile_ramase}} zile până expiră cotizația', 'Cotizația expiră curând',
+                            "Salut, {{prenume}}!\n\nÎți amintim că cotizația expiră pe {{data_expirarii}}. Dacă ai plătit între timp, nu mai primești aceste emailuri.",
+                            'Vezi cotizația', '{{link_cotizatie}}'),
+                    ],
+                    'pasi' => [
+                        ['cheie' => 'p1', 'tip' => 'email', 'setari' => ['email' => 'e1']],
+                        ['cheie' => 'p2', 'tip' => 'asteapta', 'setari' => ['cat' => 7, 'unitate' => 'zile'] + $ziua],
+                        ['cheie' => 'p3', 'tip' => 'email', 'setari' => ['email' => 'e2']],
+                    ],
+                ];
             case 'gol':
                 return ['nume' => 'Automatizare nouă', 'declansator' => 'abonat_confirmat', 'setari' => [], 'pasi' => [], 'emailuri' => []];
             case 'bun_venit':

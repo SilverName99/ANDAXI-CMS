@@ -1117,13 +1117,18 @@ $verifica('„Administrator magazin”: trimis la pagina lui, salvarea JSON refu
 $verifica('nelogat: lista trimite la login, salvarea JSON dă 401', $cerere('GET', '/admin/automatizari')['location'] === '/admin/login'
     && $cerere('POST', '/admin/automatizari/' . $idNou . '/salveaza', null, ['flux' => '{}'])['cod'] === 401);
 
+// ── A2–K. Emailurile de serviciu: membri, donații, conturi (tools/dev/lib/test-automatizari-servicii.php) ─────────────
+require __DIR__ . '/lib/test-automatizari-servicii.php';
+
 // ── H. Chromium ─────────────────────────────────────────────────────────────────────────────────────────────────────
 if (!$faraBrowser) {
     $scrie('');
     $scrie('== H. Chromium (tools/dev/automatizari-browser.cjs)');
     $iesireB = [];
+    // O ciornă goală pentru declanșatorii membrilor (grupul „Membri” din lista declanșatorilor).
+    $idMembriB = Flux::creeaza($db, 'Browser membri', 'abonat_confirmat', [], [['cheie' => 'p1', 'tip' => 'asteapta', 'setari' => ['cat' => 1, 'unitate' => 'zile']]]);
     exec('node ' . escapeshellarg(__DIR__ . '/automatizari-browser.cjs') . ' ' . escapeshellarg($baza) . ' ' . escapeshellarg($parolaAdmin) . ' '
-        . escapeshellarg((string) $idCopie) . ' ' . escapeshellarg($dosarDev . '/automatizari') . ' 2>&1', $iesireB, $codB);
+        . escapeshellarg((string) $idCopie) . ' ' . escapeshellarg($dosarDev . '/automatizari') . ' ' . escapeshellarg((string) $idMembriB) . ' 2>&1', $iesireB, $codB);
     $rezB = json_decode((string) end($iesireB), true);
     if (!is_array($rezB)) {
         $verifica('scriptul din browser a rulat', false, implode("\n", array_slice($iesireB, -15)));
@@ -1134,6 +1139,10 @@ if (!$faraBrowser) {
         $pasiDupa = Flux::pasi($db, $idCopie);
         $verifica('după „Salvează” din browser: pasul „Așteaptă” adăugat din „+” e în bază', count(array_filter($pasiDupa, static fn (array $p): bool => $p['tip'] === 'asteapta')) >= 2,
             json_encode(array_column($pasiDupa, 'tip')));
+        $membriB = Flux::citeste($db, $idMembriB);
+        $verifica('după „Salvează” din browser: declanșatorul „Cotizația expiră curând” cu 21 de zile și reintrarea forțată, în bază',
+            ($membriB['declansator'] ?? '') === 'cotizatie_expira' && (int) ($membriB['setari']['zile'] ?? 0) === 21 && (int) ($membriB['permite_reintrarea'] ?? 0) === 1,
+            json_encode([$membriB['declansator'] ?? null, $membriB['setari'] ?? null, $membriB['permite_reintrarea'] ?? null]));
     }
 }
 

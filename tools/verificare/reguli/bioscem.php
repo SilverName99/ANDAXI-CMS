@@ -109,7 +109,9 @@ return [
     // 27 (automatizari/0078, newsletter/0082, 26 nov 2026): automatizările newsletterului (fluxurile, emailurile lor, rulările
     // cu adresele abonaților, trimiterile, jurnalul) și etichetele abonaților, doar structura (o copie nu trimite fluxuri); pe
     // abonați, fanionul refuzului urmăririi (`fara_urmarire`, o stare, nu o dată personală) păstrat.
-    'versiune' => 27,
+    // 28 (automatizari/0083, 30 nov 2026): opririle emailurilor de serviciu ale automatizărilor (amprentele adreselor), doar
+    // structura.
+    'versiune' => 28,
     'schema' => 'Nou-site-bioscem@c47f270 (tools/dev/migrari/vechi/bs.sql) + database/migrari/asteptat.json',
     // Pachetul de pluginuri pus pe copie (config/plugins.php → licente_dev) și pachetul site-ului (site-uri/<pachet>/).
     'licenta' => 'bioscem',
@@ -190,6 +192,8 @@ return [
         'automatizari_rulari' => ['mod' => 'doar_structura', 'motiv' => 'trecerea abonaților prin fluxuri: adresa de email, comanda, prenumele'],
         'automatizari_trimiteri' => ['mod' => 'doar_structura', 'motiv' => 'emailurile trimise de fluxuri, cu deschiderile și clicurile'],
         'automatizari_jurnal' => ['mod' => 'doar_structura', 'motiv' => 'jurnalul fluxurilor'],
+        // 28: opririle emailurilor de serviciu.
+        'automatizari_opriri' => ['mod' => 'doar_structura', 'motiv' => 'amprentele adreselor care au oprit emailurile automate de serviciu'],
         'newsletter_etichete' => ['mod' => 'doar_structura', 'motiv' => 'etichetele abonaților'],
         'newsletter_abonati_etichete' => ['mod' => 'doar_structura', 'motiv' => 'ce etichete are fiecare abonat'],
         'newsletter_cereri_confirmare' => ['mod' => 'doar_structura', 'motiv' => 'cererile de abonare și de link de dezabonare: amprenta adresei și IP-ul (2 zile)'],
