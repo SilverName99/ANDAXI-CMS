@@ -444,7 +444,8 @@ din datele de azi. Codul: `App\Support\EmailContinut`, `App\Http\Controllers\Ist
   nu oprește trimiterea; pe o bază fără migrarea `nucleu/0067` nu se păstrează nimic.
 - **Ce nu se păstrează: newsletterele trimise.** O campanie pleacă la mii de abonați cu același conținut, deci rândurile
   `newsletter_campaign` nu au o copie fiecare: „Vezi” le arată din campanie (`newsletter_campaigns`, după `campaign_id` din
-  `meta_json`; blocurile constructorului sau HTML-ul salvat, ca la trimitere), cu subsolul de dezabonare al trimiterii, dar cu
+  `meta_json`; blocurile constructorului sau HTML-ul salvat, ca la trimitere; blocul „Articole blog” cu articolele publicate
+  până la începutul trimiterii, ca la trimitere, nu cu cele de azi), cu subsolul de dezabonare al trimiterii, dar cu
   un loc gol (`#link-dezabonare-abonat`) în locul linkului personal al abonatului și fără pixelul și linkurile de urmărire.
   O campanie ștearsă: „Newsletterul a plecat dintr-o campanie care nu mai există…”. Newsletterul de test (un destinatar) se
   păstrează ca orice email.
@@ -494,7 +495,9 @@ apelat din `OrderMailer` (singurul drum al emailurilor), `NewsletterService::sen
   oprește curat: campania rămâne „Se trimite” (nu „Oprit”, fără motiv de oprire), rularea automatizării rămâne la pasul ei,
   scadentă, coșul rămâne nemarcat. Nimic nu se pierde, nimic nu pleacă de două ori (un destinatar e atins doar cu locul luat),
   nimic nu ajunge „eșuat” din cauza limitei. A doua zi cronul (la 5 minute, `--seconds=240`) le ia de unde au rămas, în
-  ordinea de dinainte.
+  ordinea de dinainte. O campanie continuată a doua zi trimite tuturor aceleași articole în blocul „Articole blog”: cele
+  publicate până la începutul trimiterii (un articol publicat între timp nu intră; produsele „Automat” se aleg însă din nou la
+  fiecare lot).
 - **Automatizările înaintea campaniilor**: în cronul newsletterului (`scripts/newsletter-campaigns.php`) automatizările trec
   primele, fiindcă țin de un moment (bun venit, după comandă, amintirea coșului), deci își iau primele locurile zilei;
   campaniile primesc ce rămâne. Cu ziua plină, doar rulările ajunse la un email așteaptă ziua de mâine (neatinse, cu scadența
@@ -1274,7 +1277,11 @@ dispar, iar linkurile spre el se scot din pagini.
     peste ea). Lista de verificare dinaintea trimiterii are avertismentul **„Ai lăsat imagini de exemplu”** (câte; nu oprește
     trimiterea). Una uitată pleacă așa cum e: un desen neutru, nu o poză stricată.
     **Blocul „Articole blog”** (`App\Support\ArticoleEmail`, tipul `articole`): ultimele 1–6 articole publicate, opțional dintr-o
-    categorie (principală sau suplimentară), alese **la trimitere** (la fiecare lot, ca produsele „Automat”; previzualizarea și
+    categorie (principală sau suplimentară), alese **la trimitere** (la fiecare lot, ca produsele „Automat”, dar doar dintre
+    articolele publicate până la începutul trimiterii campaniei, `newsletter_campaigns.sent_at`: o campanie întinsă pe mai multe
+    loturi sau zile — limita zilnică a SMTP-ului — trimite tuturor abonaților aceleași articole, iar „Vezi” din Emailuri trimise
+    le arată pe acestea; un articol scos din publicare între timp iese totuși din bloc; automatizările aleg la fiecare email,
+    dintre cele publicate până atunci; previzualizarea și
     pânza arată ce s-ar alege acum; pânza alege din cele mai noi 40 de articole și din cele mai noi 12 ale fiecărei categorii,
     primite cu pagina, fără o rută nouă); 1 pe rând
     (listă: poza în stânga, textul în dreapta) sau 2–3 pe rând (carduri; pe telefon unul sub altul și cât ecranul — regula `nl-art-col` din capul emailului, pusă doar în emailurile cu acest bloc —,
@@ -1302,7 +1309,8 @@ dispar, iar linkurile spre el se scot din pagini.
   **Limita zilnică a SMTP-ului** (30 nov 2026; mai sus, „Limita zilnică a SMTP-ului”): cu trimiterea prin SMTP, o campanie
   se oprește la 110 emailuri pe zi (împreună cu toate celelalte emailuri ale site-ului) și continuă a doua zi, rămânând „Se
   trimite”; în listă, „continuă mâine”; pasul „Trimite” arată în câte zile pleacă. În cron, automatizările trec înaintea
-  campaniilor: campaniile primesc ce rămâne din bugetul rulării și din locurile zilei.
+  campaniilor: campaniile primesc ce rămâne din bugetul rulării și din locurile zilei. Blocul „Articole blog” rămâne același
+  în toate zilele trimiterii (articolele publicate până la începutul ei).
   **Etichetele abonaților și refuzul urmăririi** (26 nov 2026, migrarea `newsletter/0082`, `App\Support\NewsletterEtichete`):
   `newsletter_etichete` (numele, unic) și `newsletter_abonati_etichete` (ce etichete are fiecare abonat, de când); le pun și le
   scot pașii automatizărilor, iar o etichetă nouă pe un abonat cheamă punctul `newsletter.eticheta_adaugata` („Primește o

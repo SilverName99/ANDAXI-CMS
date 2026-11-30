@@ -9,7 +9,10 @@ use Throwable;
 
 /**
  * Blocul „Articole blog” al builderului de newsletter (30 nov 2026): ultimele N articole publicate ale blogului, alese
- * când pleacă emailul (la fiecare lot al trimiterii, ca produsele „Automat”), opțional dintr-o categorie. Aici stau,
+ * când pleacă emailul, opțional dintr-o categorie. La o campanie, fiecare lot al trimiterii le alege din nou, dar doar dintre
+ * articolele publicate până la începutul trimiterii (`$panaLa` = newsletter_campaigns.sent_at): o campanie întinsă pe mai
+ * multe zile de limita zilnică a SMTP-ului trimite tuturor abonaților aceleași articole (un articol scos din publicare între
+ * timp iese totuși din bloc). Builderul, previzualizarea și automatizările aleg dintre cele publicate până acum. Aici stau,
  * într-un singur loc, alegerea articolelor și cardurile lor în HTML de email (tabele, stiluri pe elemente, coloane
  * „spongioase” care trec una sub alta pe telefon, tabel pentru Outlook). Cardurile au clasa `nl-art-col`: pe telefon iau
  * toată lățimea (regula din capul emailului, pusă de NewsletterService doar când emailul are acest bloc), nu 200–300 px.
@@ -85,13 +88,13 @@ final class ArticoleEmail
      * @param list<string> $fara
      * @return list<array{id: int, title: string, url: string, image_url: string, excerpt: string, date: string}>
      */
-    public static function rezolva(?PDO $db, array $bloc, array $fara = []): array
+    public static function rezolva(?PDO $db, array $bloc, array $fara = [], ?string $panaLa = null): array
     {
         if (!$db instanceof PDO || !Plugins::vizibil('blog')) {
             return [];
         }
         $s = self::setari($bloc);
-        $toate = self::recente($db, $s['numar'] + count($fara), $s['categorie_id']);
+        $toate = self::recente($db, $s['numar'] + count($fara), $s['categorie_id'], $panaLa);
         $alese = [];
         foreach ($toate as $articol) {
             if (in_array($articol['slug'], $fara, true)) {
@@ -107,19 +110,24 @@ final class ArticoleEmail
     }
 
     /**
-     * Cele mai noi articole publicate (pentru bloc și pentru pânza builderului), cu categoriile lor.
+     * Cele mai noi articole publicate (pentru bloc și pentru pânza builderului), cu categoriile lor. Cu `$panaLa` (o dată
+     * „AAAA-LL-ZZ HH:MM:SS”, ora bazei, ca NOW()), doar cele publicate până atunci; altă formă e ignorată.
      *
      * @return list<array{id: int, slug: string, title: string, url: string, image_url: string, excerpt: string, date: string, categorii: list<int>}>
      */
-    public static function recente(PDO $db, int $cate, int $categorie = 0): array
+    public static function recente(PDO $db, int $cate, int $categorie = 0, ?string $panaLa = null): array
     {
         $cate = max(1, min(self::RECENTE_BUILDER, $cate));
         try {
             $unde = "p.deleted_at IS NULL AND p.is_published = 1 AND p.published_at <= NOW() AND TRIM(p.title) <> '' AND TRIM(p.slug) <> ''" . AccesMembri::conditieSql($db, 'p', 'blog_posts', true);
             $param = [];
+            if ($panaLa !== null && preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $panaLa) === 1) {
+                $unde .= ' AND p.published_at <= :reper';
+                $param['reper'] = $panaLa;
+            }
             if ($categorie > 0) {
                 $unde .= ' AND (p.category_id = :cat OR EXISTS (SELECT 1 FROM blog_post_categories bpc WHERE bpc.post_id = p.id AND bpc.category_id = :cat2))';
-                $param = ['cat' => $categorie, 'cat2' => $categorie];
+                $param += ['cat' => $categorie, 'cat2' => $categorie];
             }
             $stmt = $db->prepare('SELECT p.id, p.title, p.slug, p.excerpt, p.content, p.featured_image_url, p.published_at, p.category_id
                 FROM blog_posts p WHERE ' . $unde . ' ORDER BY p.published_at DESC, p.id DESC LIMIT ' . $cate);

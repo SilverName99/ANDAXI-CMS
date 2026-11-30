@@ -35,6 +35,9 @@ final class NewsletterService
     /** @var list<string> articolele de blog spre care emailul randat acum are deja un link (blocul „Articole blog” nu le repetă) */
     private static array $articoleInEmail = [];
 
+    /** Blocul „Articole blog” alege doar dintre articolele publicate până la acest moment (începutul trimiterii campaniei); null = acum. */
+    private static ?string $articolePanaLa = null;
+
     /** @var array<string, mixed>|null datele subsolului (setările firmei), citite o dată pe proces; uitaDateSubsol() le golește */
     private static ?array $dateSubsol = null;
 
@@ -737,18 +740,24 @@ final class NewsletterService
      *   comandă, expediere) nu sunt newsletter: nu primesc subsol de
      *   dezabonare. Fără el, subsolul ar afișa „Email de test", pentru că nu
      *   există un link de dezabonare real.
+     * @param string|null $articolePanaLa Blocul „Articole blog” alege doar dintre articolele publicate până atunci
+     *   (începutul trimiterii campaniei, newsletter_campaigns.sent_at): toate loturile unei campanii, și „Vezi” din Emailuri
+     *   trimise, arată aceleași articole. Null (builderul, previzualizarea, automatizările): cele publicate până acum.
      */
     public static function renderHtmlFromBlocks(
         array $blocks,
         string $subject,
         bool $cuFooterDezabonare = true,
-        bool $semnePeAbonat = false
+        bool $semnePeAbonat = false,
+        ?string $articolePanaLa = null
     ): string {
         $normalized = self::normalizeBlocks($blocks);
         $parts = [];
         $inainte = self::$cuSemnePeAbonat;
         $articoleInainte = self::$articoleInEmail;
+        $panaLaInainte = self::$articolePanaLa;
         self::$cuSemnePeAbonat = $semnePeAbonat;
+        self::$articolePanaLa = $articolePanaLa;
         // Blocul „Articole blog” nu repetă un articol spre care emailul are deja un link (de exemplu cel recomandat sus).
         $cuArticole = self::areTip($normalized, 'articole');
         self::$articoleInEmail = $cuArticole
@@ -762,6 +771,7 @@ final class NewsletterService
         } finally {
             self::$cuSemnePeAbonat = $inainte;
             self::$articoleInEmail = $articoleInainte;
+            self::$articolePanaLa = $panaLaInainte;
         }
         // Un email cu blocuri „outlook” (șabloanele și blocurile noi, din 30 nov 2026) stă în Outlook pe Windows într-un tabel
         // de 680 px (Outlook nu înțelege max-width); un comentariu condiționat, deci ceilalți clienți nu-l văd. Emailurile
@@ -1132,12 +1142,15 @@ final class NewsletterService
             $limitaZilnica = LimitaSmtp::atinsa($db, $settings);
 
             // Blocurile „Produse” automate se aleg acum, la trimitere (o dată pe lot); cele alese pe abonat rămân semne,
-            // înlocuite mai jos pentru fiecare destinatar (produseAbonat).
+            // înlocuite mai jos pentru fiecare destinatar (produseAbonat). Blocul „Articole blog” se alege tot la fiecare lot,
+            // dar doar dintre articolele publicate până la începutul trimiterii (sent_at, pus mai sus o singură dată): o
+            // campanie continuată a doua zi (limita zilnică) nu trimite celor de azi alte articole decât celor de ieri.
             $blocksJsonRaw = trim((string) ($campaign['blocks_json'] ?? ''));
             if (!$limitaZilnica && $blocksJsonRaw !== '' && $blocksJsonRaw !== '[]') {
                 $parsedBlocks = json_decode($blocksJsonRaw, true);
                 if (is_array($parsedBlocks) && count($parsedBlocks) > 0) {
-                    $campaign['html_content'] = self::renderHtmlFromBlocks($parsedBlocks, (string) ($campaign['subject'] ?? ''), true, true);
+                    $campaign['html_content'] = self::renderHtmlFromBlocks($parsedBlocks, (string) ($campaign['subject'] ?? ''), true, true,
+                        self::inceputTrimitere($db, $campaignId));
                 }
             }
 
@@ -1718,6 +1731,22 @@ final class NewsletterService
         );
         $stmt->execute($listIds);
         return $stmt->fetchAll();
+    }
+
+    /**
+     * Începutul trimiterii unei campanii (newsletter_campaigns.sent_at, pus o dată, la prima pornire, și păstrat la „Reia
+     * trimiterea”): reperul blocului „Articole blog” la trimitere și în „Vezi” din Emailuri trimise. Null dacă lipsește.
+     */
+    public static function inceputTrimitere(PDO $db, int $campaignId): ?string
+    {
+        try {
+            $stmt = $db->prepare('SELECT sent_at FROM newsletter_campaigns WHERE id = :id LIMIT 1');
+            $stmt->execute(['id' => $campaignId]);
+            $valoare = $stmt->fetchColumn();
+        } catch (Throwable) {
+            return null;
+        }
+        return is_string($valoare) && $valoare !== '' ? substr($valoare, 0, 19) : null;
     }
 
     private static function loadCampaign(PDO $db, int $campaignId): ?array
@@ -2733,7 +2762,8 @@ final class NewsletterService
             return self::randeazaProduse($block, ProduseEmail::rezolva($db instanceof PDO ? $db : null, $block, null));
         }
         if ($type === 'articole') {
-            // Blocul „Articole blog” (30 nov 2026): ultimele articole publicate, alese acum (la fiecare lot al trimiterii).
+            // Blocul „Articole blog” (30 nov 2026): ultimele articole publicate, alese acum (la fiecare lot al trimiterii), la o
+            // campanie doar dintre cele publicate până la începutul trimiterii (self::$articolePanaLa).
             $db = null;
             try {
                 $config = require __DIR__ . '/../../config/app.php';
@@ -2741,7 +2771,7 @@ final class NewsletterService
             } catch (Throwable) {
                 $db = null;
             }
-            $carduri = ArticoleEmail::html($block, ArticoleEmail::rezolva($db instanceof PDO ? $db : null, $block, self::$articoleInEmail), self::appBaseUrl());
+            $carduri = ArticoleEmail::html($block, ArticoleEmail::rezolva($db instanceof PDO ? $db : null, $block, self::$articoleInEmail, self::$articolePanaLa), self::appBaseUrl());
             if ($carduri === '') {
                 return '';
             }

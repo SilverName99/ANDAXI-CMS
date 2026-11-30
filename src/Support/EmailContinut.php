@@ -277,7 +277,9 @@ final class EmailContinut
         if ($blocuri !== '' && $blocuri !== '[]') {
             $parsate = json_decode($blocuri, true);
             if (is_array($parsate) && $parsate !== []) {
-                $html = NewsletterService::renderHtmlFromBlocks($parsate, (string) ($campanie['subject'] ?? ''));
+                // Blocul „Articole blog”: articolele publicate până la începutul trimiterii, ca la trimitere (nu cele de azi).
+                $html = NewsletterService::renderHtmlFromBlocks($parsate, (string) ($campanie['subject'] ?? ''), true, false,
+                    NewsletterService::inceputTrimitere($db, $idCampanie));
             }
         }
         // Linkul de dezabonare e al fiecărui abonat: aici un loc gol (LINK_DEZABONARE), iar pixelul și linkurile de urmărire nu se
@@ -290,7 +292,8 @@ final class EmailContinut
         $rezultat['campanie'] = (string) ($campanie['name'] ?? '');
         $rezultat['mesaj'] = 'Newsletter: conținutul campaniei „' . (string) ($campanie['name'] ?? '') . '”, același pentru toți abonații '
             . '(nu se păstrează câte o copie pentru fiecare). Linkul de dezabonare al abonatului apare ca „' . self::LINK_DEZABONARE . '”, fără urmărirea '
-            . 'deschiderilor și a clicurilor; dacă campania a fost schimbată după trimitere, se vede forma de acum.';
+            . 'deschiderilor și a clicurilor; blocul „Articole blog” arată articolele publicate până la începutul trimiterii, ca la trimitere; '
+            . 'dacă campania a fost schimbată după trimitere, se vede forma de acum.';
         return $rezultat;
     }
 

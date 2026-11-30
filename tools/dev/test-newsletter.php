@@ -35,7 +35,8 @@ declare(strict_types=1);
  *    text alternativ la poze; pozele de exemplu (fișierele, PNG, mici) și avertismentul „Ai lăsat imagini de exemplu”; poza și
  *    butonul „outlook” (lățimea în pixeli, tabelul, tabelul de 680 px doar cu ele); blocul „Articole blog” (cele mai noi
  *    publicate, categoria, fără ciorne, viitoare, șterse, doar pentru membri, fără articolul cu link deja în email; pluginul blog
- *    oprit: nimic); grupul „Blog” și blocul din paletă doar cu pluginul blog.
+ *    oprit: nimic); grupul „Blog” și blocul din paletă doar cu pluginul blog; o campanie trimisă în două loturi, cu un articol
+ *    publicat între ele, trimite tuturor aceleași articole (cele de la începutul trimiterii), și „Vezi” le arată pe acestea (S8).
  * G. Builderul în Chromium (tools/dev/newsletter-builder-browser.cjs), pe un newsletter nou, nesalvat: Desktop → Mobil → Editez →
  *    Desktop → Mobil → Desktop arată de fiecare dată emailul (680 / 375 px), într-un cadru izolat nou; înălțimea e a emailului; doar
  *    ultimul clic se pune; o eroare se spune; titlul pus într-o coloană se vede, cu eticheta lui; pânza e lipită și de aceeași înălțime
@@ -1173,6 +1174,52 @@ $verifica('S7 cu pluginul blog: tabul „Blog 3”, cele trei carduri ale blogul
     && str_contains($faraBlog, 'Toate <span>10</span>') && is_array($previzFaraBlog) && ($previzFaraBlog['ok'] ?? false) === true
     && !str_contains((string) $previzFaraBlog['html'], '/blog/') && $comanda !== '' && !str_contains($comanda, 'data-block-type="articole"'),
     json_encode([strlen($cuBlog), strlen($faraBlog), strlen($comanda)]));
+// O campanie cu blocul „Articole blog” trimisă în două loturi (ca o campanie continuată a doua zi de limita zilnică a SMTP-ului),
+// cu un articol publicat între loturi: toți abonații primesc aceleași articole (cele publicate până la începutul trimiterii), iar
+// „Vezi” din Emailuri trimise le arată pe acestea; o randare nouă (builderul, previzualizarea) ia articolul nou.
+$db->exec("INSERT INTO newsletter_lists (name, description, is_default) VALUES ('Lista articolelor', 'test', 0)");
+$listaArt = (int) $db->lastInsertId();
+$adreseArt = ['nlart1@exemplu.ro', 'nlart2@exemplu.ro', 'nlart3@exemplu.ro', 'nlart4@exemplu.ro'];
+foreach ($adreseArt as $adresaArt) {
+    $db->prepare('INSERT INTO newsletter_subscribers (email, name, status) VALUES (?, ?, \'active\')')->execute([$adresaArt, 'Art']);
+    $db->prepare('INSERT INTO newsletter_list_subscribers (list_id, subscriber_id) VALUES (?, ?)')->execute([$listaArt, (int) $db->lastInsertId()]);
+}
+$blocArt = ['type' => 'articole', 'numar' => 2, 'pe_rand' => 2];
+$db->prepare('INSERT INTO newsletter_campaigns (name, template_type, subscriber_list_id, subject, html_content, blocks_json, status)
+    VALUES (\'Test: articole în două loturi\', \'newsletter\', ?, \'Din blog\', \'\', ?, \'draft\')')
+    ->execute([$listaArt, json_encode([['type' => 'text', 'content' => 'Salut'], $blocArt])]);
+$cArt = (int) $db->lastInsertId();
+$mailInainteArt = glob($dosarMail . '/*.eml') ?: [];
+$lot1 = $ns::sendCampaignNow($db, $cArt, $setari, 2, null, 'admin');
+$inceputArt = (string) $unu('SELECT sent_at FROM newsletter_campaigns WHERE id = ?', [$cArt]);
+$articoleLot1 = $publicate('1 = 1', 2);
+sleep(1);
+$db->exec("INSERT INTO blog_posts (title, slug, excerpt, content, published_at, is_published) VALUES
+    ('Articol publicat între loturi (test)', 'articol-intre-loturi-test', 'Nou', 'x', NOW(), 1)");
+$lot2 = $ns::sendCampaignNow($db, $cArt, $setari, 100, null, 'cron');
+$corpuriArt = [];
+foreach ($mailuriNoi($mailInainteArt) as $eml) {
+    if (preg_match('/^To:.*?(nlart[1-4]@exemplu\.ro)/mi', $eml, $m) === 1) {
+        $corpuriArt[$m[1]] = $corpMail($eml);
+    }
+}
+$titluNou = 'Articol publicat între loturi (test)';
+$aceleasi = count($corpuriArt) === 4 && count($articoleLot1) === 2 && count(array_filter($corpuriArt, static fn (string $c): bool
+    => $ordine($c, $titluri($articoleLot1)) && !str_contains($c, htmlspecialchars($titluNou, ENT_QUOTES)))) === 4;
+$idVezi = (int) $unu("SELECT id FROM email_send_history WHERE email_type = 'newsletter_campaign' AND recipient = 'nlart4@exemplu.ro' ORDER BY id DESC LIMIT 1");
+$vezi = \App\Support\EmailContinut::previzualizare($db, $idVezi);
+$acum = $ns::renderHtmlFromBlocks([$blocArt], 'Acum', false);
+$verifica('S8 „Articole blog” într-o campanie trimisă în două loturi (ca una continuată a doua zi de limita zilnică), cu un articol '
+    . 'publicat între ele: toți cei 4 abonați primesc aceleași 2 articole (cele publicate până la începutul trimiterii, sent_at), nu '
+    . 'pe cel nou; „Vezi” din Emailuri trimise arată tot pe acestea; previzualizarea de acum ia articolul nou',
+    ($lot1['sent'] ?? 0) === 2 && ($lot2['sent'] ?? 0) === 2 && ($lot2['finished'] ?? false) === true && $inceputArt !== '' && $aceleasi
+    && ($vezi['stare'] ?? '') === 'campanie' && $ordine((string) $vezi['html'], $titluri($articoleLot1))
+    && !str_contains((string) $vezi['html'], htmlspecialchars($titluNou, ENT_QUOTES))
+    && str_contains($acum, htmlspecialchars($titluNou, ENT_QUOTES)),
+    json_encode(['lot1' => $lot1['sent'] ?? null, 'lot2' => $lot2['sent'] ?? null, 'inceput' => $inceputArt, 'asteptate' => $titluri($articoleLot1),
+        'cuNou' => array_keys(array_filter($corpuriArt, static fn (string $c): bool => str_contains($c, htmlspecialchars($titluNou, ENT_QUOTES)))),
+        'mailuri' => count($corpuriArt), 'vezi' => $vezi['stare'] ?? null], JSON_UNESCAPED_UNICODE));
+$db->exec("DELETE FROM blog_posts WHERE slug = 'articol-intre-loturi-test'");
 
 // =====================================================================
 if (!$faraBrowser) {
