@@ -24,7 +24,11 @@ declare(strict_types=1);
  *    numără, fără loc rezervat; o rulare oprită la un email nu oprește trecerea (rămâne neatinsă, și cu lotul plin de ele).
  *    Un coș al cărui email eșuează: cel mult 3 încercări (3 locuri), apoi nu se mai ia; două rulări suprapuse ale cronului de coș
  *    (un SMTP lent): una iese „ruleaza_deja”, deci nici a patra încercare, nici emailul de două ori. În cronul newsletterului
- *    automatizările trec înaintea campaniilor: își iau primele locurile zilei și bugetul rulării (`--per-run`).
+ *    automatizările trec înaintea campaniilor: își iau primele locurile zilei și bugetul rulării (`--per-run`). Emailurile de
+ *    serviciu ale automatizărilor (membri, donații, conturi; și către neabonați) au același drum: se opresc la limită (cu locul
+ *    rezervat, numărate o dată), așteaptă la pasul lor și pleacă a doua zi o singură dată; cu ziua plină nu se mai iau în lot;
+ *    o trimitere deja „unknown” nu se retrimite, iar locul ei se dă înapoi; scanarea lor din cron („Cotizația expiră”) nu
+ *    strică ordinea dinaintea campaniilor și bugetul `--per-run`.
  * C. Fără efect în rest: rezerva mail() (SMTP fără server), SMTP_LIMITA_ZILNICA=0 și SendGrid trimit ca înainte, fără
  *    numărătoare; adminul fără rândul limitei.
  * D. Curățenia: toată baza pusă la loc (CHECKSUM TABLE), serverul SMTP fals oprit (după PID), fișierele lui și emailurile
@@ -813,6 +817,81 @@ $verifica('B11 bugetul rulării (--per-run=4) a doua zi: automatizarea își ia 
     count($pePersoana('limita.ordaut')) === 4 && max($pePersoana('limita.ordaut')) === 1 && count($pePersoana('limita.ordnl')) === 5 && $azi() === 4
     && $trimiteri($c5) === ['sent' => 5], $iesirePerRun);
 Flux::schimbaStarea($db, $autOrd, 'oprita');
+
+// Emailurile de serviciu ale automatizărilor (membri, donații, conturi; pleacă și celor neabonați): sunt tot emailurile unui pas,
+// deci au același drum ca emailul unui pas de marketing (BugetTrimitere::rezerva, LimitaSmtp::REZERVAT): se opresc la limită și
+// continuă a doua zi, o singură dată fiecăruia; cu ziua plină, rulările ajunse la un email de serviciu nu se mai iau în lot.
+$autSrv = Flux::creeaza($db, 'Limita SMTP: donație nouă (serviciu)', 'donatie_noua', [], [['cheie' => 'p1', 'tip' => 'email', 'setari' => ['email' => 'e1']]],
+    null, ['e1' => ['nume' => 'Mulțumim', 'subiect' => 'Mulțumim pentru donație', 'blocuri' => [['type' => 'text', 'content' => 'Mulțumim, {{prenume}}.']]]]);
+$pornireSrv = Flux::schimbaStarea($db, $autSrv, 'activa');
+$rulariSrv = [];
+for ($i = 1; $i <= 6; $i++) {
+    $rulariSrv[$i] = (int) Rulari::intra($db, (array) Flux::citeste($db, $autSrv), sprintf('limita.srv%03d@exemplu.ro', $i), ['donatie_id' => 0],
+        'donatie:' . (900 + $i));
+}
+// Ordinea scadențelor: 1…5 în ordine, a șasea (folosită a doua zi) mai târziu, ca să nu intre în cele 3 locuri de azi.
+foreach ($rulariSrv as $i => $idSrv) {
+    $db->exec('UPDATE automatizari_rulari SET urmatoarea_la = NOW() - INTERVAL ' . (30 - $i) . " MINUTE WHERE id = {$idSrv}");
+}
+$db->exec("UPDATE automatizari_rulari SET urmatoarea_la = NOW() + INTERVAL 1 HOUR WHERE id = {$rulariSrv[6]}");
+$istoricSrv = static fn (): int => (int) $unu("SELECT COUNT(*) FROM email_send_history WHERE email_type = 'automatizare_serviciu' AND recipient LIKE 'limita.srv%'");
+$puneAzi(107);
+$rapSrv1 = Motor::ruleaza($db, $smtp, new BugetTrimitere(2000, null));
+$trSrv = array_map('intval', array_column($db->query('SELECT stare, COUNT(*) n FROM automatizari_trimiteri WHERE automatizare_id = ' . $autSrv
+    . ' GROUP BY stare')->fetchAll(PDO::FETCH_ASSOC), 'n', 'stare'));
+$asteaptaSrv = (int) $unu("SELECT COUNT(*) FROM automatizari_rulari WHERE automatizare_id = :a AND stare = 'activa' AND pas_curent = 'p1'
+    AND urmatoarea_la <= NOW()", ['a' => $autSrv]);
+$scadentaSrv5 = $unu('SELECT urmatoarea_la FROM automatizari_rulari WHERE id = :r', ['r' => $rulariSrv[5]]);
+$verifica('B12 emailurile de serviciu (donație nouă, adrese neabonate) se opresc la limită ca orice email al unei automatizări: cu 107 azi pleacă 3 (cu locul rezervat, numărate o dată: 110), ceilalți 2 așteaptă la pasul lor, fără „failed” / „pending” / „unknown”',
+    $pornireSrv === [] && min($rulariSrv) > 0 && ($rapSrv1['trimise'] ?? -1) === 3 && $trSrv === ['sent' => 3] && $asteaptaSrv === 2 && $azi() === 110
+    && count($pePersoana('limita.srv')) === 3 && $istoricSrv() === 3, json_encode([$pornireSrv, $rapSrv1, $trSrv, $asteaptaSrv, $azi(), $pePersoana('limita.srv')]));
+// Ziua plină de la începutul trecerii, lotul de o singură rulare: rulările de la emailul de serviciu (cele mai vechi) nu se mai
+// iau, lotul ajunge la „Anunță-mă” al altei rulări.
+Flux::schimbaStarea($db, $anunt, 'activa');
+$rA4 = (int) Rulari::intra($db, (array) Flux::citeste($db, $anunt), 'limita.aut010@exemplu.ro', [], 'confirmare');
+$rapSrvLot = Motor::ruleaza($db, $smtp, new BugetTrimitere(2000, null), ['lot' => 1]);
+Flux::schimbaStarea($db, $anunt, 'oprita');
+$verifica('B12 ziua plină de la început, lotul 1: rulările de la un email de serviciu nu se mai iau (fără trimitere, aceeași scadență), lotul ajunge la „Anunță-mă”',
+    $unu('SELECT stare FROM automatizari_trimiteri WHERE rulare_id = :r', ['r' => $rA4]) === 'sent' && count($pePersoana('limita.srv')) === 3
+    && $unu('SELECT COUNT(*) FROM automatizari_trimiteri WHERE rulare_id IN (' . $rulariSrv[4] . ',' . $rulariSrv[5] . ')') === '0'
+    && $unu("SELECT CONCAT(stare, ' ', pas_curent, ' ', urmatoarea_la) FROM automatizari_rulari WHERE id = :r", ['r' => $rulariSrv[5]]) === 'activa p1 ' . $scadentaSrv5,
+    json_encode([$rapSrvLot, $pePersoana('limita.srv')]));
+// A doua zi: cei 2 primesc emailul; a șasea rulare are deja trimiterea pasului (o trecere oprită după trimitere: „unknown”), deci
+// nu se retrimite, iar locul rezervat pentru ea se dă înapoi (BugetTrimitere::elibereaza).
+$db->prepare("INSERT INTO automatizari_trimiteri (rulare_id, automatizare_id, pas_cheie, email_id, abonat_id, stare, incercari, created_at)
+    VALUES (:r, :a, 'p1', NULL, NULL, 'unknown', 1, NOW())")->execute(['r' => $rulariSrv[6], 'a' => $autSrv]);
+$db->exec("UPDATE automatizari_rulari SET urmatoarea_la = NOW() - INTERVAL 1 MINUTE WHERE id = {$rulariSrv[6]}");
+$treceZiua();
+$rapSrv2 = Motor::ruleaza($db, $smtp, new BugetTrimitere(2000, null));
+$rapSrv3 = Motor::ruleaza($db, $smtp, new BugetTrimitere(2000, null));
+$peSrv = $pePersoana('limita.srv');
+$verifica('B12 a doua zi: ceilalți 2 primesc emailul de serviciu, fiecare din cei 5 o singură dată; a șasea nu primește nimic (trimiterea ei era deja „unknown”) și locul ei se dă înapoi: numărătoarea 2; încă o trecere nu mai trimite nimic',
+    ($rapSrv2['trimise'] ?? -1) === 2 && ($rapSrv3['trimise'] ?? -1) === 0 && count($peSrv) === 5 && max($peSrv) === 1 && !isset($peSrv['limita.srv006@exemplu.ro'])
+    && $azi() === 2 && $istoricSrv() === 5
+    && (int) $unu("SELECT COUNT(*) FROM automatizari_rulari WHERE automatizare_id = :a AND stare = 'terminata'", ['a' => $autSrv]) === 6,
+    json_encode([$rapSrv2, $rapSrv3, $peSrv, $azi()]));
+Flux::schimbaStarea($db, $autSrv, 'oprita');
+// Scanările de serviciu din cron (DeclansatoareServicii, aici „Cotizația expiră curând”) doar pun rulări în coadă: în cronul
+// adevărat emailurile lor pleacă tot înaintea campaniilor și din același buget al rulării (--per-run).
+$autMembri = Flux::creeaza($db, 'Limita SMTP: cotizația expiră (serviciu)', 'cotizatie_expira', ['zile' => 14],
+    [['cheie' => 'p1', 'tip' => 'email', 'setari' => ['email' => 'e1']]], null,
+    ['e1' => ['nume' => 'Reamintire', 'subiect' => 'Cotizația expiră curând', 'blocuri' => [['type' => 'text', 'content' => 'Cotizația ta expiră pe {{data_expirarii}}.']]]]);
+$pornireMembri = Flux::schimbaStarea($db, $autMembri, 'activa');
+for ($i = 1; $i <= 3; $i++) {
+    $db->prepare("INSERT INTO users (first_name, last_name, email, password_hash, account_status, account_active_until, created_at)
+        VALUES ('Membru', 'Exemplu', :e, 'x', 'approved', NOW() + INTERVAL 5 DAY, NOW())")->execute(['e' => sprintf('limita.membru%03d@exemplu.ro', $i)]);
+    $db->prepare("INSERT INTO account_verifications (user_id, profession_name, status, gdpr_accepted, confirmed_at)
+        VALUES (:u, 'Categorie test', 'approved', 1, NOW())")->execute(['u' => (int) $db->lastInsertId()]);
+}
+Settings::save($db, ['automatizari_scanare_servicii' => '']);
+$inainteOrdNl = count($pePersoana('limita.ordnl'));
+$treceZiua();
+$iesireMembri = $cronUnu('--seconds=240', '--per-run=4');
+$verifica('B13 cronul newsletterului cu scanarea de serviciu (3 membri cu cotizația care expiră) și --per-run=4: cei 3 intră și primesc emailul înaintea campaniei, campania primește 1; ziua 4',
+    $pornireMembri === [] && str_contains($iesireMembri, 'intrate_servicii=3') && count($pePersoana('limita.membru')) === 3
+    && max($pePersoana('limita.membru')) === 1 && count($pePersoana('limita.ordnl')) - $inainteOrdNl === 1 && $azi() === 4 && $trimiteri($c5) === ['sent' => 6],
+    json_encode([$pornireMembri, $iesireMembri, $pePersoana('limita.membru'), $azi()], JSON_UNESCAPED_UNICODE));
+Flux::schimbaStarea($db, $autMembri, 'oprita');
 
 // ── C. Fără efect în rest ────────────────────────────────────────────────────────────────────────────────────────────
 $scrie('');

@@ -19,7 +19,8 @@ use Throwable;
  * - **Se numără toate** emailurile care pleacă prin SMTP: OrderMailer e singurul drum, iar sendHtmlEmail cheamă `numara`
  *   chiar înaintea serverului (fiecare încercare, și cea respinsă).
  * - **Se opresc la limită doar emailurile în masă**: campaniile (NewsletterService::sendCampaignNow), emailurile pașilor
- *   automatizărilor (Automatizari\Motor, prin BugetTrimitere::rezerva; în cronul newsletterului ele trec înaintea campaniilor)
+ *   automatizărilor, și cele de serviciu ale membrilor, donațiilor și conturilor (Automatizari\Motor, pasEmail și
+ *   pasEmailServiciu, prin BugetTrimitere::rezerva; în cronul newsletterului ele trec înaintea campaniilor)
  *   și emailul clasic de coș abandonat (EmailAutomation::sendDueAbandonedCartEmails, cel mult 3 încercări pe coș). Fiecare
  *   își rezervă locul înainte (`rezerva`: un singur UPDATE condiționat, deci cronul și o cerere web nu pot trece amândouă de
  *   ultimul loc) și dă mai departe cheia `REZERVAT` în $historyMeta, ca emailul să nu fie numărat a doua oară. Fără loc, se

@@ -457,8 +457,9 @@ final class Motor
 
     /**
      * Un email al unui flux de serviciu (Servicii): în locul verificării abonatului, verificarea destinatarului (adresa validă,
-     * nu oprită, contul încă al lui); fără urmărire pentru cine nu e abonat activ (sau a refuzat-o); același buget și aceeași
-     * rezervare ca orice email, `abonat_id` doar dacă e un abonat activ.
+     * nu oprită, contul încă al lui); fără urmărire pentru cine nu e abonat activ (sau a refuzat-o); același buget, aceeași
+     * limită zilnică a SMTP-ului (BugetTrimitere::rezerva / elibereaza, LimitaSmtp::REZERVAT) și aceeași rezervare ca orice
+     * email al unui pas, `abonat_id` doar dacă e un abonat activ.
      */
     private static function pasEmailServiciu(PDO $db, array $automatizare, array $rulare, array $pas, array $setari, BugetTrimitere $buget,
         array &$raport, array $optiuni): array
@@ -473,24 +474,24 @@ final class Motor
             Rulari::jurnal($db, $rulare['automatizare_id'], $rulare['id'], $pas['cheie'], 'sarit', 'email_lipsa');
             return ['urmator', $pas['urmator']];
         }
-        if ($buget->epuizat()) {
+        // Ca la pasEmail: locul în bugetul trecerii și în limita zilnică a SMTP-ului, înaintea rezervării emailului. Un email de
+        // serviciu e tot emailul unui pas (nu un email al contului sau o chitanță): cu ziua plină așteaptă ziua de mâine, la pasul
+        // lui, iar unul care nu mai pleacă își dă locul înapoi.
+        if (!$buget->rezerva($db, $setari)) {
             return ['buget'];
         }
         $rezervare = self::rezerva($db, $rulare, $pas['cheie'], (int) $email['id'], (int) $dest['id'] > 0 ? (int) $dest['id'] : null);
-        if ($rezervare[0] === 'iese') {
-            return $rezervare;
-        }
-        if ($rezervare[0] === 'gata') {
-            return ['urmator', $pas['urmator']];
+        if ($rezervare[0] !== 'trimite') {
+            $buget->elibereaza($db);
+            return $rezervare[0] === 'iese' ? $rezervare : ['urmator', $pas['urmator']];
         }
         $trimitereId = (int) $rezervare[1];
         if (!empty($optiuni['cad_dupa_rezervare'])) {
             throw new CadereSimulata('cădere simulată după rezervare');
         }
-        $buget->consuma();
         $rulare['context'] = array_merge((array) $rulare['context'], Servicii::valoriCoduri($db, $automatizare, $rulare));
         try {
-            Trimitere::trimite($db, $email, $dest, $rulare, $pas['cheie'], $trimitereId, $setari, false, (string) $automatizare['declansator']);
+            Trimitere::trimite($db, $email, $dest, $rulare, $pas['cheie'], $trimitereId, $setari, true, (string) $automatizare['declansator']);
         } catch (Throwable $e) {
             $dupa = self::dupaEsec($db, $trimitereId, $e, $raport);
             return $dupa[0] === 'gata' ? ['urmator', $pas['urmator']] : $dupa;

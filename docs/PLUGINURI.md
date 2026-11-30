@@ -507,8 +507,9 @@ apelat din `OrderMailer` (singurul drum al emailurilor), `NewsletterService::sen
   administrator (BT iPay, cererile noi, pasul „Anunță-mă” al automatizărilor), testele, newsletterele, automatizările, coșul
   abandonat. Fiecare încercare se numără chiar înaintea serverului (și una respinsă: o căsuță o poate număra și ea).
 - **Emailurile în masă se opresc la limită și continuă a doua zi, de unde au rămas**: campaniile newsletterului
-  (cronul și „Trimite acum”), emailurile pașilor automatizărilor și emailul clasic de coș abandonat
-  (`scripts/abandoned-cart-emails.php`). Fiecare își rezervă locul **înainte** să atingă destinatarul; fără loc, lotul se
+  (cronul și „Trimite acum”), emailurile pașilor automatizărilor (și cele de serviciu, ale membrilor, donațiilor și
+  conturilor: sunt tot emailurile unui pas, cu același drum, `BugetTrimitere::rezerva`; nu sunt chitanțe sau emailuri ale
+  contului, deci nu „pleacă mereu”) și emailul clasic de coș abandonat (`scripts/abandoned-cart-emails.php`). Fiecare își rezervă locul **înainte** să atingă destinatarul; fără loc, lotul se
   oprește curat: campania rămâne „Se trimite” (nu „Oprit”, fără motiv de oprire), rularea automatizării rămâne la pasul ei,
   scadentă, coșul rămâne nemarcat. Nimic nu se pierde, nimic nu pleacă de două ori (un destinatar e atins doar cu locul luat),
   nimic nu ajunge „eșuat” din cauza limitei. A doua zi cronul (la 5 minute, `--seconds=240`) le ia de unde au rămas, în
@@ -517,8 +518,11 @@ apelat din `OrderMailer` (singurul drum al emailurilor), `NewsletterService::sen
   fiecare lot).
 - **Automatizările înaintea campaniilor**: în cronul newsletterului (`scripts/newsletter-campaigns.php`) automatizările trec
   primele, fiindcă țin de un moment (bun venit, după comandă, amintirea coșului), deci își iau primele locurile zilei;
-  campaniile primesc ce rămâne. Cu ziua plină, doar rulările ajunse la un email așteaptă ziua de mâine (neatinse, cu scadența
-  lor, deci în aceeași ordine); celelalte merg mai departe în aceeași trecere (așteptările, condițiile, etichetele, listele,
+  campaniile primesc ce rămâne. Scanările declanșatorilor din cron (coșurile, clienții inactivi și, din 30 nov 2026, cei ai
+  membrilor, donațiilor și conturilor, `DeclansatoareServicii::scaneaza`, cel mult o dată pe oră) doar pun rulări în coadă,
+  fără să trimită nimic și fără să ia din buget; emailurile lor pleacă în aceeași trecere, tot înaintea campaniilor și din
+  același buget (`--per-run`), până la același termen (`--seconds`). Cu ziua plină, doar rulările ajunse la un email (și unul
+  de serviciu) așteaptă ziua de mâine (neatinse, cu scadența lor, deci în aceeași ordine); celelalte merg mai departe în aceeași trecere (așteptările, condițiile, etichetele, listele,
   codurile de reducere și „Anunță-mă”). Ordinea e doar într-o trecere: ce au luat campaniile în trecerile de mai devreme ale
   zilei rămâne luat (nu există locuri ținute deoparte pentru automatizări). Emailul clasic de coș abandonat are cronul lui
   (al magazinului), cu rezervarea lui atomică pe coș: nu intră în ordinea asta. O singură rulare a lui lucrează odată (lacăt
@@ -1669,7 +1673,8 @@ adresă de email; o condiție al cărei plugin e oprit e „Nu”, iar fluxul cu
   primele, campaniile primesc ce a rămas (ca limită pe campanie), iar ce nu încape pleacă la trecerea următoare (rularea
   rămâne scadentă, la pasul ei; campania „Se trimite”). Cel mult 200 de rulări și 30 de pași pe rulare într-o trecere; până la
   același termen (`--seconds`), pentru toate. Peste buget, cu trimiterea prin SMTP, limita zilnică (mai sus, „Limita zilnică a
-  SMTP-ului”): emailul unui pas își rezervă locul din zi înaintea rezervării trimiterii (`BugetTrimitere::rezerva`); fără loc,
+  SMTP-ului”): emailul unui pas (și unul de serviciu, `Motor::pasEmailServiciu`) își rezervă locul din zi înaintea rezervării
+  trimiterii (`BugetTrimitere::rezerva`); fără loc,
   rularea rămâne la pasul ei, cu scadența ei, și pleacă a doua zi, iar trecerea merge mai departe cu celelalte rulări (cu ziua
   plină, cele ajunse la un email nici nu se mai iau). „Anunță-mă” e un anunț către administrator: pleacă și cu ziua plină, fără
   loc rezervat, și se numără (câte unul pe destinatar). Un rând în plus în ieșirea cronului: `Automatizari: rulari=…, trimise=…,

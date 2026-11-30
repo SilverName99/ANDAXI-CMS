@@ -158,6 +158,7 @@ final class Trimitere
                 'source' => 'automatizare',
                 'meta' => ['automatizare_id' => (int) $rulare['automatizare_id'], 'pas' => $pas, 'email_id' => (int) $email['id'], 'serviciu' => 1],
                 'headers' => NewsletterService::anteteListaDezabonare($compus['dezabonare']),
+                LimitaSmtp::REZERVAT => $rezervat,
             ]);
             return;
         }
