@@ -1271,8 +1271,9 @@ de intrare, de unde se cere un link nou → 5 zile → „Ultima amintire”; ie
   - **Cerere de membru aprobată** (`membri`, emailuri de serviciu, mai jos) — adminul aprobă cererea în Clienți → Cereri conturi
     (o singură dată pe cerere), opțional doar pentru anumite categorii (ale cererii);
   - **Cotizația expiră curând** — membrii aprobați a căror cotizație expiră în cel mult X zile (1–90, implicit 14); iese dacă
-    între timp contul e prelungit (plată sau luni acordate: `a_platit`). Cât membrii pot plăti abia după expirare, editorul
-    avertizează: emailul să spună data, nu să îndemne la plată;
+    între timp contul e prelungit (plată sau luni acordate: `a_platit`). Cât membrii pot plăti abia după expirare (setarea „Plata
+    cotizației înainte de expirare” din Setări conturi e 0, implicit; mai jos, „Membri”), editorul avertizează: emailul să spună
+    data, nu să îndemne la plată;
   - **Cotizația a expirat** — membrii aprobați a căror cotizație a expirat de X zile (1–365, implicit 3), dar de cel mult X + 30
     (doar cine a trecut pragul recent, nu toți membrii vechi deodată); iese la plată (`a_platit`);
   - **Cotizație plătită** — o cotizație plătită prin Stripe (o singură dată pe plată, și la webhook, și la întoarcere), opțional și
@@ -2145,6 +2146,12 @@ Are nevoie de `conturi_clienti` și `plata_stripe`; în pachetul „Asociație�
   data expirării dacă mai are zile, o singură dată (doar cererea care trece plata în „paid”), cu chitanța și emailul „Contul tău este
   activ”. Întoarcerea are un buget pe vizitator (20 la 15 minute) și primește doar un id de sesiune Checkout (`cs_…`). Cu pluginul „se
   oprește” nu pornește nicio plată nouă. Cererea nouă după o respingere: `/contul-meu/cerere-noua`.
+  **Plata înainte de expirare** (30 nov 2026, setarea `account_activation_renew_days`, 0–60 de zile, **implicit 0**): cu 0 (sau
+  nescrisă) membrul plătește abia după expirare, ca până acum (pagina și răspunsurile neschimbate octet cu octet); cu N > 0 un membru
+  activ căruia îi mai rămân cel mult N zile vede, sub cardul contului activ, formularul „Plătește perioada următoare” (perioada nouă
+  începe de la data expirării, deci nu pierde nicio zi), iar butonul dezactivat de dinainte spune „Reînnoire disponibilă peste
+  <zile rămase − N> zile” (`ProfessionAccounts::accountState` → `can_pay`; `POST /contul-meu/activare` refuză doar un membru activ
+  fără `can_pay`).
 - **Conținutul pentru membri**: poarta nucleului (`AccesMembri`, mai sus), cu agățările `continut.membru_activ` (aprobat și cotizația la zi),
   `continut.nota` și `continut.nota_titlu` (explicația pe stări a vertij: oaspete, confirmare, verificare, respins, neactivat, expirat; 403,
   noindex); bifa „Doar cont activ” din editorul paginii și al articolului.
@@ -2162,7 +2169,8 @@ Are nevoie de `conturi_clienti` și `plata_stripe`; în pachetul „Asociație�
   `try/catch`: o greșeală a automatizărilor nu oprește decizia, plata sau webhook-ul. Emailurile pluginului rămân aceleași
   (mai sus, „Automatizări newsletter”).
 - **Setări conturi** (Clienți → Setări conturi): documentele, duratele, prefixul codului (implicit „M”; vertij înghețat „SVTH”), eticheta
-  contului din antet, numele și logo-ul emailurilor, poza de profil, acordul GDPR, textele secțiunii de activare și ale notei.
+  contului din antet, numele și logo-ul emailurilor, poza de profil, acordul GDPR, textele secțiunii de activare și ale notei, „Plata
+  cotizației înainte de expirare (zile)” (mai sus; cât e 0 și n-a fost scrisă niciodată, o salvare nu o scrie).
 - **Diferențe față de vertij** (în `site-uri/vertij/ce-se-schimba.md`): linkul de confirmare cere apăsarea butonului și parola contului
   (vertij confirma și loga la simpla deschidere); logarea unui cont neconfirmat oprită; jetonul formularului pe POST-urile din admin și
   pe formularele contului (cotizația, poza, cererea nouă); documentul cu CSP sandbox; plata cotizației prelungește contul o singură dată

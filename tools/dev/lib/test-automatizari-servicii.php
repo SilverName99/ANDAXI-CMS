@@ -11,7 +11,8 @@ declare(strict_types=1);
  *   întoarcerea de la Stripe pe un server al testului cu un Stripe fals, prelungirea din admin, scanările); C2 emailurile de
  *   serviciu; D2 linkul de oprire; D3 publicul; E2 bugetul și căderea; F2 stările pluginurilor; B3 declanșatorii donațiilor
  *   (webhook-urile Stripe și reluările lor, ștergerea contului, donatorul inactiv, condiția „A donat…”); B4 conturile (ziua
- *   ultimei logări, adresa neconfirmată, fără logare, „Are cont pe site”); G2 adminul; K fără automatizări.
+ *   ultimei logări, adresa neconfirmată, fără logare, „Are cont pe site”); B5 plata cotizației înainte de expirare (setarea
+ *   din Setări conturi, oprită implicit); G2 adminul; K fără automatizări.
  *
  * Toate datele sunt inventate (adrese @exemplu.ro).
  */
@@ -895,6 +896,70 @@ $verifica('condiția „Are cont pe site”: da pentru adresa unui cont (și cu 
     Conditii::adevarata($db, ['email' => 'Logare.Client@Exemplu.ro', 'id' => 0, 'context' => []], ['conditie' => 'are_cont'])
     && !Conditii::adevarata($db, ['email' => 'fara.cont.deloc@exemplu.ro', 'id' => 0, 'context' => []], ['conditie' => 'are_cont']));
 Ceas::fixeaza($acumS());
+
+// ── B5. Plata cotizației înainte de expirare (setarea account_activation_renew_days, oprită implicit) ─────────────────
+$scrie('');
+$scrie('== B5. Plata cotizației înainte de expirare (Clienți → Setări conturi), pe serverul testului');
+$setariB5 = $db->query('SELECT `key`, value FROM settings')->fetchAll(PDO::FETCH_KEY_PAIR);
+$db->exec("DELETE FROM settings WHERE `key` = 'account_activation_renew_days'");
+[$uB5] = $membru('plata.inainte@exemplu.ro', 'Ioana', $catA, date('Y-m-d H:i:s', time() + 20 * 86400 - 60));
+$db->prepare('UPDATE users SET password_hash = :p WHERE id = :id')->execute(['p' => password_hash('Parola-Cotizatie-Test-1', PASSWORD_DEFAULT), 'id' => $uB5]);
+$activare($uB5, 'paid');
+$panaB5 = (string) $unu('SELECT account_active_until FROM users WHERE id = :id', ['id' => $uB5]);
+$jarB5 = $dosarDev . '/test-aut-plata-inainte-' . getmypid() . '.txt';
+$rB5 = $cerere('POST', $bazaS . '/login', $jarB5, ['email' => 'plata.inainte@exemplu.ro', 'password' => 'Parola-Cotizatie-Test-1']);
+$paginaB5 = static fn (): array => $cerere('GET', $bazaS . '/contul-meu?section=activare', $jarB5);
+$platesteB5 = static function (array $pagina) use ($cerere, $bazaS, $jarB5, $jeton): array {
+    return $cerere('POST', $bazaS . '/contul-meu/activare', $jarB5, ['_csrf' => $jeton($pagina['corp']), 'activation_months' => '12']);
+};
+$plataNoua = static fn (): int => (int) $unu("SELECT COUNT(*) FROM account_activations WHERE user_id = :u AND status = 'pending'", ['u' => $uB5]);
+$p0 = $paginaB5();
+$r0 = $platesteB5($p0);
+$verifica('setarea lipsă (0, ca înainte): membrul activ (20 de zile) nu are formularul de plată, butonul spune „Reînnoire disponibilă peste 20 zile”, plata e refuzată',
+    $rB5['cod'] === 302 && $p0['cod'] === 200 && !str_contains($p0['corp'], 'Plătește perioada următoare') && !str_contains($p0['corp'], 'name="activation_months"')
+    && str_contains($p0['corp'], 'Reînnoire disponibilă peste 20 zile') && $r0['cod'] === 302 && str_contains($r0['location'], 'section=activare') && $plataNoua() === 0,
+    $rB5['cod'] . ' ' . $p0['cod'] . ' ' . $r0['cod'] . ' ' . $r0['location']);
+Settings::save($db, ['account_activation_renew_days' => '10']);
+$p10 = $paginaB5();
+$r10 = $platesteB5($p10);
+$verifica('10 zile înainte (membrul are 20): tot fără plată, butonul spune „peste 10 zile”', !str_contains($p10['corp'], 'Plătește perioada următoare')
+    && str_contains($p10['corp'], 'Reînnoire disponibilă peste 10 zile') && $r10['cod'] === 302 && $plataNoua() === 0, $r10['cod'] . ' ' . $r10['location']);
+Settings::save($db, ['account_activation_renew_days' => '30']);
+$raspunsStripe(['POST /v1/checkout/sessions' => ['cod' => 200, 'corp' => ['id' => 'cs_test_aut_inainte' . getmypid(), 'object' => 'checkout.session',
+    'url' => 'https://checkout.stripe.com/c/pay/cs_test_aut_inainte' . getmypid()]]]);
+$p30 = $paginaB5();
+$r30 = $platesteB5($p30);
+$verifica('30 de zile înainte: cardul contului activ și formularul „Plătește perioada următoare” (perioada nouă de la data expirării); plata pornește la Stripe',
+    str_contains($p30['corp'], 'Cont activ') && str_contains($p30['corp'], 'Plătește perioada următoare') && str_contains($p30['corp'], 'name="activation_months"')
+    && str_contains($p30['corp'], 'Perioada nouă începe pe ' . date('d.m.Y', (int) strtotime($panaB5)))
+    && $r30['cod'] === 302 && str_starts_with($r30['location'], 'https://checkout.stripe.com/') && $plataNoua() === 1,
+    $r30['cod'] . ' ' . $r30['location']);
+$acB5 = (int) $unu("SELECT id FROM account_activations WHERE user_id = :u AND status = 'pending' ORDER BY id DESC LIMIT 1", ['u' => $uB5]);
+$sidB5 = (string) $unu('SELECT stripe_session_id FROM account_activations WHERE id = :id', ['id' => $acB5]);
+$rW5 = $webhook('checkout.session.completed', $sesiunePlatita($sidB5 !== '' ? $sidB5 : 'cs_test_aut_inainte' . getmypid(), $acB5));
+$panaNou = (string) $unu('SELECT account_active_until FROM users WHERE id = :id', ['id' => $uB5]);
+$verifica('plata trece: perioada nouă de 12 luni pornește de la vechea expirare (nicio zi pierdută)', $rW5['cod'] === 200
+    && $unu('SELECT status FROM account_activations WHERE id = :id', ['id' => $acB5]) === 'paid'
+    && date('Y-m-d', (int) strtotime($panaNou)) === date('Y-m-d', (int) strtotime('+12 months', (int) strtotime($panaB5))), $panaB5 . ' → ' . $panaNou);
+@unlink($jarB5);
+// Adminul: câmpul și salvarea (0–60; 0 pe un site care n-a avut-o niciodată nu se scrie).
+$pagSetari = $cerere('GET', '/admin/accounts/settings', $jarAdmin);
+$db->exec("DELETE FROM settings WHERE `key` = 'account_activation_renew_days'");
+$rS0 = $cerere('POST', '/admin/accounts/settings', $jarAdmin, ['_csrf' => $jeton($pagSetari['corp']), 'account_activation_renew_days' => '0']);
+$dupa0 = $unu("SELECT COUNT(*) FROM settings WHERE `key` = 'account_activation_renew_days'");
+$rS99 = $cerere('POST', '/admin/accounts/settings', $jarAdmin, ['_csrf' => $jeton($pagSetari['corp']), 'account_activation_renew_days' => '99']);
+$dupa99 = $unu("SELECT value FROM settings WHERE `key` = 'account_activation_renew_days'");
+$rS0b = $cerere('POST', '/admin/accounts/settings', $jarAdmin, ['_csrf' => $jeton($pagSetari['corp']), 'account_activation_renew_days' => '0']);
+$verifica('Setări conturi: câmpul „Plata cotizației înainte de expirare (zile)”; 0 nu se scrie pe un site fără ea, 99 devine 60, înapoi la 0 se scrie 0',
+    $pagSetari['cod'] === 200 && str_contains($pagSetari['corp'], 'Plata cotizației înainte de expirare (zile)') && str_contains($pagSetari['corp'], 'name="account_activation_renew_days"')
+    && $rS0['cod'] === 302 && $dupa0 === '0' && $rS99['cod'] === 302 && $dupa99 === '60' && $rS0b['cod'] === 302
+    && $unu("SELECT value FROM settings WHERE `key` = 'account_activation_renew_days'") === '0', $dupa0 . ' ' . $dupa99);
+// Setările de dinainte (salvarea formularului a scris și celelalte câmpuri, goale).
+$db->exec('DELETE FROM settings');
+$puneSetare = $db->prepare('INSERT INTO settings (`key`, value) VALUES (:k, :v)');
+foreach ($setariB5 as $k => $v) {
+    $puneSetare->execute(['k' => $k, 'v' => $v]);
+}
 
 // ── G2. Adminul ───────────────────────────────────────────────────────────────────────────────────────────────────
 $scrie('');

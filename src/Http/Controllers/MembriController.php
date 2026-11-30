@@ -1563,7 +1563,7 @@ final class MembriController
             header('Location: /contul-meu?section=activare');
             return;
         }
-        if ($state['is_active']) {
+        if ($state['is_active'] && empty($state['can_pay'])) {
             Flash::set('success', 'Contul tău este deja activ.');
             header('Location: /contul-meu?section=activare');
             return;
@@ -2925,7 +2925,13 @@ final class MembriController
             $maxFiles = 10;
         }
 
-        Settings::save($this->db(), [
+        // Plata înainte de expirare (0–60 de zile; 0 = doar după expirare). Cât e 0 și nu a fost scrisă niciodată, nu se scrie
+        // nici acum: o salvare a setărilor lasă baza ca înainte.
+        $zileInainte = max(0, min(60, (int) ($_POST['account_activation_renew_days'] ?? 0)));
+        $plataInainte = $zileInainte > 0 || array_key_exists('account_activation_renew_days', Settings::all($this->db()))
+            ? ['account_activation_renew_days' => (string) $zileInainte] : [];
+
+        Settings::save($this->db(), $plataInainte + [
             'account_upload_max_mb' => (string) $maxMb,
             'account_upload_max_files' => (string) $maxFiles,
             'account_upload_allowed_ext' => strtolower(trim((string) ($_POST['account_upload_allowed_ext'] ?? 'pdf,jpg,jpeg,png,webp'))),

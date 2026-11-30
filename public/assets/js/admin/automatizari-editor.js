@@ -590,7 +590,7 @@
         bucati.push(camp('Cu câte zile înainte', numar(s.zile || 14, 1, 90, (v) => seteaza(s, 'zile', v))), ...bifeCategorii(s, 'Doar pentru categoriile'),
           nota('Intră membrii a căror cotizație expiră în cel mult atâtea zile. Dacă membrul plătește sau îi prelungești contul, iese din flux. Se verifică o dată pe oră.'));
         if (!Number(D.plata_inainte_zile)) {
-          bucati.push(caseta('Acum membrii pot plăti abia după ce le expiră cotizația. Scrie în email data expirării, nu un îndemn la plată.', true));
+          bucati.push(caseta('Acum membrii pot plăti abia după ce le expiră cotizația (Clienți → Setări conturi → „Plata înainte de expirare”). Scrie în email data expirării, nu un îndemn la plată.', true));
         }
         break;
       case 'cotizatie_expirata':
