@@ -32,6 +32,12 @@ declare(strict_types=1);
  *     un fișier nou cu potriviri, sau mai multe decât în listă, pică, iar unul cu mai
  *     puține cere lista micșorată (`--actualizeaza-nume-client` o rescrie: lista doar
  *     scade). Lista goală = verificarea strictă din plan.
+ * 12. textele pentru client ale paginii „Pluginuri” (/admin/pluginuri; docs/PLUGINURI.md, „Pagina Pluginuri”):
+ *     fiecare plugin are o `categorie` care există în `categorii`; fiecare plugin care nu e
+ *     unealtă internă are `scurt` (nevid, cel mult 90 de caractere) și 3–5 rânduri
+ *     `ce_poti_face` (fiecare nevid, cel mult 120 de caractere); unealta internă are
+ *     `'scurt' => ''` și `'ce_poti_face' => []`; fiecare categorie are cel puțin un plugin
+ *     care nu e unealtă internă.
  *
  * Listează toate rutele cu proprietarul lor. Cod de ieșire 0 doar dacă totul e în regulă.
  *
@@ -99,6 +105,48 @@ foreach ($pluginuri as $cheie => $definitie) {
                 $problema('Pluginul neportat „' . $cheie . '” are deja „' . $camp . '”.');
             }
         }
+    }
+}
+
+// 12. Categoriile și textele pentru client (pagina „Pluginuri” din admin).
+$categorii = (array) ($catalog['categorii'] ?? []);
+if ($categorii === []) {
+    $problema('Catalogul nu are „categorii” (pagina „Pluginuri” din admin le arată în ordinea lor).');
+}
+$categoriiFolosite = [];
+foreach ($pluginuri as $cheie => $definitie) {
+    $categorie = $definitie['categorie'] ?? null;
+    if (!is_string($categorie) || !isset($categorii[$categorie])) {
+        $problema('Pluginul „' . $cheie . '” are categoria „' . (is_scalar($categorie) ? (string) $categorie : '?')
+            . '”, care nu e în „categorii”.');
+    }
+    $scurt = $definitie['scurt'] ?? null;
+    $cePotiFace = $definitie['ce_poti_face'] ?? null;
+    if (($definitie['intern'] ?? false) === true) {
+        if ($scurt !== '' || $cePotiFace !== []) {
+            $problema('Unealta internă „' . $cheie . '” are texte pentru client („scurt”, „ce_poti_face”); trebuie să fie goale.');
+        }
+        continue;
+    }
+    if (is_string($categorie)) {
+        $categoriiFolosite[$categorie] = true;
+    }
+    if (!is_string($scurt) || trim($scurt) === '' || mb_strlen($scurt) > 90) {
+        $problema('Pluginul „' . $cheie . '” are „scurt” gol sau mai lung de 90 de caractere.');
+    }
+    if (!is_array($cePotiFace) || !array_is_list($cePotiFace) || count($cePotiFace) < 3 || count($cePotiFace) > 5) {
+        $problema('Pluginul „' . $cheie . '” trebuie să aibă 3–5 rânduri în „ce_poti_face”.');
+    } else {
+        foreach ($cePotiFace as $rand) {
+            if (!is_string($rand) || trim($rand) === '' || mb_strlen($rand) > 120) {
+                $problema('Pluginul „' . $cheie . '” are în „ce_poti_face” un rând gol sau mai lung de 120 de caractere.');
+            }
+        }
+    }
+}
+foreach (array_keys($categorii) as $categorie) {
+    if (!isset($categoriiFolosite[$categorie])) {
+        $problema('Categoria „' . $categorie . '” nu are niciun plugin (în afara uneltelor interne).');
     }
 }
 

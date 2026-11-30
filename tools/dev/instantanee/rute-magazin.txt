@@ -2,7 +2,7 @@
 # Pe site: catalog, magazin, livrare_fan, plata_stripe, plata_euplatesc, plata_bt
 # MEREU = adresă mereu deschisă; CONTROLLER = ajunge la controller; 403 = „Modulul nu este inclus în abonament”; 404 = pagina 404
 
-RUTE (399)
+RUTE (402)
 GET  / -> CONTROLLER [nucleu]
 GET  /_andaxi/export/{token} -> CONTROLLER [nucleu]
 GET  /_andaxi/ping -> CONTROLLER [nucleu]
@@ -72,6 +72,8 @@ GET  /admin/pages/gdpr-agreements/export -> 403 [acorduri_gdpr]
 GET  /admin/pages/new -> CONTROLLER [nucleu]
 GET  /admin/pages/trash -> CONTROLLER [nucleu]
 GET  /admin/pages/{id}/edit -> CONTROLLER [nucleu]
+GET  /admin/pluginuri -> CONTROLLER [nucleu]
+GET  /admin/pluginuri/{cheie} -> CONTROLLER [nucleu]
 GET  /admin/products -> CONTROLLER [catalog]
 GET  /admin/products/export -> CONTROLLER [catalog]
 GET  /admin/products/fields -> CONTROLLER [catalog]
@@ -288,6 +290,7 @@ POST /admin/pages/save -> CONTROLLER [nucleu]
 POST /admin/pages/{id}/delete -> CONTROLLER [nucleu]
 POST /admin/pages/{id}/force-delete -> CONTROLLER [nucleu]
 POST /admin/pages/{id}/restore -> CONTROLLER [nucleu]
+POST /admin/pluginuri/cere -> CONTROLLER [nucleu]
 POST /admin/products -> CONTROLLER [catalog]
 POST /admin/products/fields -> CONTROLLER [catalog]
 POST /admin/products/image-upload -> CONTROLLER [catalog]

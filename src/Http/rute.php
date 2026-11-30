@@ -29,6 +29,7 @@ use App\Http\Controllers\DonatiiController;
 use App\Http\Controllers\FisiereCloudController;
 use App\Http\Controllers\IstoricEmailController;
 use App\Http\Controllers\MembriController;
+use App\Http\Controllers\PluginuriController;
 use App\Http\Controllers\RedirectionariController;
 use App\Http\Controllers\SeoAdminController;
 use App\Http\Controllers\SiteController;
@@ -382,6 +383,11 @@ return static function (Router $router): void {
     $router->get('/admin/abonament', [AbonamentController::class, 'arata']);
     // „Verifică acum”: preluarea licenței de la CRM, pe loc (App\Support\LicentaSincronizare; jetonul formularului).
     $router->post('/admin/abonament/verifica', [AbonamentController::class, 'verifica']);
+    // Pagina „Pluginuri” (doar administratorul general; docs/PLUGINURI.md, „Pagina Pluginuri”): toate pluginurile de vânzare,
+    // cu prețul și starea lor, detaliile unuia (pagina întreagă sau corpul sertarului) și cererea unui plugin, trimisă la CRM.
+    $router->get('/admin/pluginuri', [PluginuriController::class, 'lista']);
+    $router->get('/admin/pluginuri/{cheie}', [PluginuriController::class, 'detaliu']);
+    $router->post('/admin/pluginuri/cere', [PluginuriController::class, 'cere']);
     // WP-35 (IA-05): „Oferte BBD”, toate ofertele cu dată minimă de valabilitate din toate produsele (doar citire).
     $router->get('/admin/products/oferte-bbd', [OferteBbdController::class, 'lista']);
     // WP-36 (faza D): căutarea în tot adminul (Ctrl+K): JSON pentru fereastra ei, pagina rezultatelor fără JavaScript.

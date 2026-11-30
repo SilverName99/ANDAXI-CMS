@@ -250,7 +250,9 @@ try {
             // Pluginul concurenta (din Biovitality): analiza prețurilor concurenței.
             '/admin/competition',
             // Pluginul statistici (8 nov 2026): tabloul, impactul unei postări și setările (doar cu pluginul pornit).
-            '/admin/statistici', '/admin/statistici/impact', '/admin/statistici/setari']),
+            '/admin/statistici', '/admin/statistici/impact', '/admin/statistici/setari',
+            // Pagina „Pluginuri” (30 nov 2026): lista (cu sertarul detaliilor) și detaliile unui plugin pe pagina întreagă.
+            '/admin/pluginuri', '/admin/pluginuri/catalog']),
             static fn (string $cale): bool => $filtruPagini === '' || preg_match('#' . $filtruPagini . '#', $cale) === 1));
         $probleme = [];
         $numarPagini = 0;

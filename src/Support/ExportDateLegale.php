@@ -13,7 +13,9 @@ use Throwable;
  * arată nimic în admin, dar rândurile lui rămân în bază; când clientul le cere (de exemplu comenzile, pentru contabilitate),
  * ANDAXI rulează `scripts/exporta-date-legale.php --ce=…` pe server. Scriptul scrie un CSV în
  * `storage/export/` (drepturi 0600) și dă un link `/_andaxi/export/<token>`, bun o singură dată, 24 de ore. În admin
- * nu apare nimic, deci clientul nu vede nimic despre pluginurile pe care nu le are.
+ * nu apare nimic, deci clientul nu vede nimic despre pluginurile pe care nu le are (singura excepție de la regulă e pagina
+ * „Pluginuri”, /admin/pluginuri, unde administratorul general vede toate pluginurile de vânzare; datele unui plugin oprit nu
+ * apar nici acolo).
  *
  * Pe disc nu stă tokenul, doar hash-ul lui (numele fișierelor). Fișierul se șterge după descărcare; unul expirat se șterge
  * la următoarea rulare a scriptului sau la următoarea cerere spre `/_andaxi/export/…` (oricare token).

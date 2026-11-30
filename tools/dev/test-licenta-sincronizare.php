@@ -538,10 +538,19 @@ $verifica('mesajul „Sesiunea formularului a expirat”', str_contains($pagina[
 
 $r = $cerere('POST', '/admin/abonament/verifica', $jar, ['_csrf' => $jeton($pagina['corp'])]);
 $pagina = $cerere('GET', '/admin/abonament', $jar);
-$verifica('POST cu jeton: o cerere la CRM, licența v2 aplicată, blogul în abonament', $r['cod'] === 302 && $r['locatie'] === '/admin/abonament'
-    && count($cereri()) === $inainte + 1 && str_contains((string) @file_get_contents($dosarAdmin . '/licenta.json'), '"versiune": 2')
+// Din 30 nov 2026 „Verifică acum” cere, după licență, și prețurile și abonamentul (GET …/abonament, pagina „Pluginuri”;
+// AbonamentController::verifica). Aici se numără doar cererile licenței; cea de prețuri e verificată separat, mai jos.
+$caleCerere = static fn (array $c): string => (string) parse_url((string) ($c['cale'] ?? ''), PHP_URL_PATH);
+$deLaInainte = array_slice($cereri(), $inainte);
+$verifica('POST cu jeton: o cerere de licență la CRM, licența v2 aplicată, blogul în abonament', $r['cod'] === 302 && $r['locatie'] === '/admin/abonament'
+    && count(array_filter($deLaInainte, static fn (array $c): bool => $caleCerere($c) === '/api/site/licenta')) === 1
+    && str_contains((string) @file_get_contents($dosarAdmin . '/licenta.json'), '"versiune": 2')
     && str_contains($pagina['corp'], 'data-modul="blog"') && str_contains($pagina['corp'], 'Licența nouă (v2) a fost primită și aplicată.'),
     mb_substr(strip_tags($pagina['corp']), 0, 300));
+$verifica('„Verifică acum”: după licență, o singură cerere GET …/abonament (CRM-ul simulat nu o are: 404), nimic altceva',
+    array_map(static fn (array $c): string => $c['metoda'] . ' ' . $caleCerere($c), $deLaInainte)
+        === ['GET /api/site/licenta', 'GET /api/site/abonament'],
+    implode(', ', array_map(static fn (array $c): string => $c['metoda'] . ' ' . $caleCerere($c), $deLaInainte)));
 $verifica('panoul arată ultima verificare reușită (v2)', str_contains($pagina['corp'], 'data-sincronizare="ok"') && str_contains($pagina['corp'], '(versiunea 2)'));
 $blog = $cerere('GET', '/admin/blog/posts', $jar);
 $verifica('blogul se deschide în admin (nu mai e „Modulul nu este inclus în abonament”)', $blog['cod'] === 200, (string) $blog['cod']);
