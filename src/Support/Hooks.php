@@ -31,7 +31,8 @@ namespace App\Support;
  *  - `editor.pagina.campuri`, `editor.articol.campuri` (HTML, cu rândul editat): câmpuri în editorul paginii și al
  *    articolului; „Doar cont activ” trimite și `requires_active_account_present=1` → `membri`;
  *  - `utilizator.sters($db, int[] $iduri, 'admin'|'cont')`: conturi șterse din admin sau de client → `membri`
- *    (documente, rânduri, poza de profil), `donatii` (abonamentele active oprite, `user_id` dezlegat);
+ *    (documente, rânduri, poza de profil), `donatii` (abonamentele active oprite, `user_id` dezlegat), `automatizari`
+ *    (rulările în curs ale fluxurilor de serviciu ale contului ies cu `cont_sters`);
  *  - `layout.final_body` (HTML): înainte de `</body>` pe paginile publice → `donatii` (fereastra și scripturile ei);
  *  - `layout.inceput_body` (HTML): imediat după `<body>` pe paginile publice → `campanii` (bannerul de sus al campaniei
  *    active; pe pagina campaniei, bara cu butonul „Înapoi în site-ul principal”; config/hooks.php);

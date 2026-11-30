@@ -448,6 +448,9 @@ final class Flux
         }
         $db->beginTransaction();
         try {
+            $stmt = $db->prepare('SELECT declansator FROM automatizari WHERE id = :id FOR UPDATE');
+            $stmt->execute(['id' => $id]);
+            $declansatorVechi = (string) ($stmt->fetchColumn() ?: '');
             $db->prepare(
                 'UPDATE automatizari SET nume = :n, declansator = :d, setari_json = :s, permite_reintrarea = :r WHERE id = :id'
             )->execute([
@@ -458,6 +461,9 @@ final class Flux
                 'id' => $id,
             ]);
             self::scriePasi($db, $id, $randuri);
+            if ($declansatorVechi !== $declansator && (Catalog::eServiciu($declansatorVechi) || Catalog::eServiciu($declansator))) {
+                self::iesDinDeclansatorulVechi($db, $id);
+            }
             $db->commit();
         } catch (Throwable $e) {
             if ($db->inTransaction()) {
@@ -466,6 +472,29 @@ final class Flux
             throw $e;
         }
         return [];
+    }
+
+    /**
+     * Declanșatorul s-a schimbat dinspre sau spre unul de serviciu (membri, donații, conturi): publicul unei rulări ține de
+     * declanșatorul cu care a intrat (un abonat al newsletterului intrat într-un flux de marketing nu devine destinatarul unui
+     * email de serviciu, care nu mai întreabă de dezabonare; un donator nu primește amintirea unei cotizații). Rulările în curs
+     * (`activa`, și cele luate chiar acum de cron: jetonul lor nu se mai potrivește, deci cronul nu le mai mută) ies cu motivul
+     * `declansator_schimbat`. Între declanșatorii de marketing de dinainte rămâne ca înainte (rulările merg mai departe).
+     */
+    private static function iesDinDeclansatorulVechi(PDO $db, int $id): void
+    {
+        $stmt = $db->prepare("SELECT id, pas_curent FROM automatizari_rulari WHERE automatizare_id = :a AND stare IN ('activa', 'in_lucru')");
+        $stmt->execute(['a' => $id]);
+        $upd = $db->prepare(
+            "UPDATE automatizari_rulari SET stare = 'iesita', terminata_la = :acum, motiv_iesire = 'declansator_schimbat', revendicata_de = NULL
+             WHERE id = :id AND stare IN ('activa', 'in_lucru')"
+        );
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $r) {
+            $upd->execute(['acum' => Ceas::sql(), 'id' => (int) $r['id']]);
+            if ($upd->rowCount() === 1) {
+                Rulari::jurnal($db, $id, (int) $r['id'], $r['pas_curent'] !== null ? (string) $r['pas_curent'] : null, 'iesit', 'declansator_schimbat');
+            }
+        }
     }
 
     /**

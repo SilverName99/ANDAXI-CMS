@@ -324,6 +324,11 @@ Pluginul `automatizari` ([PLUGINURI.md](PLUGINURI.md), „Automatizări newslett
   (`{{link_confirmare}}` e pagina de intrare, unde clientul cere el un link nou; linkul de confirmare rămâne doar în emailul
   lui, cu verificarea parolei); ziua ultimei logări (`users.last_login_at`) e activitatea unei persoane: nu se arată nicăieri,
   o citește doar scanarea, iar copia de verificare o golește.
-- **Păstrarea datelor**: rulările țin adresa de email (acum și a celor care nu sunt abonați), iar ștergerea unui cont nu le șterge:
-  rularea iese la pasul următor (`cont_sters`), fără email, dar rândul rămâne cu adresa (golul exista și la abonați, acum e mai
-  larg). `automatizari_opriri` ține doar amprenta adresei.
+- **Publicul ține de intrare**: schimbarea declanșatorului unui flux dinspre sau spre unul de serviciu scoate rulările în curs
+  (`declansator_schimbat`, în tranzacția salvării), deci un abonat intrat într-un flux de marketing nu primește, după o schimbare
+  din editor, emailurile lui ca emailuri de serviciu (care nu mai întreabă de dezabonare și de lista „nu trimite”).
+- **Păstrarea datelor**: rulările țin adresa de email (acum și a celor care nu sunt abonați), iar ștergerea unui cont nu le șterge.
+  La ștergere (punctul `utilizator.sters`, în tranzacția ei, cu pluginul vizibil) rulările în curs ale fluxurilor de serviciu ale
+  contului ies pe loc (`cont_sters`), și cele ale donațiilor făcute fără cont cu adresa lui confirmată (care nu țin de niciun cont,
+  deci verificarea de la fiecare pas nu le-ar opri); celelalte ies la pasul următor (`cont_sters`). Rândul rămâne cu adresa (golul
+  exista și la abonați, acum e mai larg). `automatizari_opriri` ține doar amprenta adresei.

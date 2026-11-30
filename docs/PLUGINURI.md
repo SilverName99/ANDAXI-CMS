@@ -1318,7 +1318,10 @@ de intrare, de unde se cere un link nou → 5 zile → „Ultima amintire”; ie
   `donatii.platita`, `donatii.luna_esuata`, `donatii.abonament_oprit`; `config/hooks.php`, doar cu pluginul pornit, iar cele ale
   membrilor și ale donațiilor și cu pluginul sursă pornit); coșurile, clienții inactivi, cotizațiile care expiră sau au expirat,
   donatorii inactivi, conturile neconfirmate și clienții care nu s-au mai logat le caută cronul (cele noi cel mult o dată pe oră, setarea `automatizari_scanare_servicii`, și doar cât
-  există un flux activ cu ele; cel mult 200 pe automatizare într-o trecere). De ce nu intră nimeni de două ori: evenimentele
+  există un flux activ cu ele; cel mult 200 pe automatizare într-o trecere). Cine a oprit emailurile acelui declanșator nu e
+  printre candidații cotizațiilor și ai adresei neconfirmate (`automatizari_opriri`, în SQL), iar un candidat care totuși nu
+  poate intra (de exemplu o adresă respinsă de verificarea adresei) nu ține locul altora: scanarea trece de el, cel mult 10
+  pagini de câte 200 (`DeclansatoareServicii::PAGINI_SCANARE`). De ce nu intră nimeni de două ori: evenimentele
   Stripe repetate primesc „duplicate”, punctele se cheamă doar la o schimbare reală de stare (rândul trecut acum în „paid”,
   factura nouă, abonamentul trecut acum în „oprit”: `DonationService::markSubscriptionCancelled` întoarce true doar atunci), iar
   cheia rulării are id-ul rândului sursă. O agățare nu aruncă niciodată (o greșeală nu oprește o comandă, o
@@ -1415,7 +1418,10 @@ adresă de email; o condiție al cărei plugin e oprit e „Nu”, iar fluxul cu
   `a_donat` (a donat din nou), `reactivata` (donația lunară a pornit iar), `donatie_oprita` (abonamentul lunii neîncasate s-a
   oprit), `confirmat` (adresa contului a fost confirmată), `s_a_logat` (clientul s-a logat după intrare), `plugin_oprit`
   (pluginul sursă al declanșatorului e oprit: nicio amintire spre pagini care nu mai există; cât „se oprește”, rulările merg mai
-  departe). Se verifică înaintea fiecărui pas al declanșatorilor membrilor, ai donațiilor și ai conturilor (cei noi).
+  departe). Se verifică înaintea fiecărui pas al declanșatorilor membrilor, ai donațiilor și ai conturilor (cei noi). Și
+  `declansator_schimbat`: declanșatorul fluxului s-a schimbat în editor dinspre sau spre unul de serviciu, iar rulările în curs
+  au ieșit la salvare (publicul unei rulări e al declanșatorului cu care a intrat: un abonat intrat într-un flux de marketing nu
+  primește emailurile lui ca emailuri de serviciu; între declanșatorii de marketing rulările merg mai departe, ca înainte).
 - **Emailurile existente rămân neschimbate**: confirmarea plății cotizației (`account_activation_paid`) și emailul deciziei
   (`account_verification_decision`) și chitanța de mulțumire a donației (`donation_thanks`) pleacă exact ca până acum, orice ar face
   automatizările; o automatizare e mereu ceva în plus,
@@ -1439,8 +1445,10 @@ adresă de email; o condiție al cărei plugin e oprit e „Nu”, iar fluxul cu
   din el vin numărătorile pe pas); în newsletter `newsletter_etichete`, `newsletter_abonati_etichete` și
   `newsletter_subscribers.fara_urmarire` (migrarea `newsletter/0082`; mai sus, „Newsletter”); `automatizari_opriri` (migrarea
   `automatizari/0083`: amprenta adresei, declanșatorul, sursa, data; fără adresa însăși). `automatizari_rulari.abonat_id` e NULL
-  la cine nu e abonat (emailurile de serviciu); rulările păstrează adresa de email, iar ștergerea unui cont nu le șterge (la
-  următorul pas ies cu `cont_sters`). Pe copia de verificare: doar structura (regulile Bioscem 27 și 28).
+  la cine nu e abonat (emailurile de serviciu); rulările păstrează adresa de email, iar ștergerea unui cont nu le șterge: la
+  ștergere (agățarea `utilizator.sters`, cât pluginul e vizibil) rulările în curs ale fluxurilor de serviciu ale contului ies pe
+  loc cu `cont_sters`, și cele ale donațiilor făcute fără cont cu adresa lui, dacă adresa e confirmată (ca la donațiile din cont);
+  celelalte ies la următorul pas cu `cont_sters`. Pe copia de verificare: doar structura (regulile Bioscem 27 și 28).
 - **Are nevoie de**: newsletter. Declanșatorii comenzilor, ai coșului și ai clienților inactivi cer și magazinul, „Cont nou”,
   „Adresă neconfirmată”, „Fără logare” și condiția „Are cont pe site” cer conturile de clienți, cei ai membrilor (și condițiile lor) cer `membri`, cei ai donațiilor (și „A donat…”) cer `donatii`, codul de
   reducere cere cupoanele (fără ele nu se oferă,

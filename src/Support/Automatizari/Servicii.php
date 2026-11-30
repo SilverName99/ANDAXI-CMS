@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support\Automatizari;
 
 use App\Support\AppUrl;
+use App\Support\ConfirmareEmail;
 use App\Support\NewsletterService;
 use App\Support\Plugins;
 use PDO;
@@ -172,6 +173,66 @@ final class Servicii
     private static function siAdresaContului(string $declansator): bool
     {
         return Catalog::pluginSursa($declansator) !== 'donatii';
+    }
+
+    /**
+     * Agățarea `utilizator.sters` (Admin → Utilizatori și „Șterge contul”, în tranzacția ștergerii, înainte ca rândul să dispară):
+     * rulările în curs (`activa`, și cele luate chiar acum de cron) ale fluxurilor de serviciu ale contului ies cu `cont_sters`:
+     * cele legate de cont (`utilizator_id`) și, ca la donațiile contului (DonatiiController::donatiileContului), cele fără cont
+     * cu adresa lui, doar dacă adresa e confirmată (o donație făcută fără cont, apoi un cont cu aceeași adresă, șters înainte de
+     * mulțumire). Fără nicio automatizare de serviciu nu atinge nimic. Nu aruncă niciodată: ștergerea contului merge oricum.
+     *
+     * @param list<int|string> $iduri
+     */
+    public static function laUtilizatorSters(PDO $db, array $iduri, string $sursa = ''): void
+    {
+        try {
+            if (!Flux::disponibil($db)) {
+                return;
+            }
+            $servicii = array_keys(array_filter(Catalog::DECLANSATOARE, static fn (array $d): bool => ($d['public'] ?? '') === 'serviciu'));
+            $in = implode(',', array_fill(0, count($servicii), '?'));
+            $stmt = $db->prepare("SELECT id FROM automatizari WHERE declansator IN ({$in})");
+            $stmt->execute($servicii);
+            $automatizari = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN) ?: []);
+            if ($automatizari === []) {
+                return;
+            }
+            $inA = implode(',', $automatizari);
+            foreach ($iduri as $idUtilizator) {
+                $idUtilizator = (int) $idUtilizator;
+                if ($idUtilizator <= 0) {
+                    continue;
+                }
+                $stmt = $db->prepare('SELECT email FROM users WHERE id = :id LIMIT 1');
+                $stmt->execute(['id' => $idUtilizator]);
+                $adresa = $stmt->fetchColumn();
+                if ($adresa === false) {
+                    continue;
+                }
+                $adresa = strtolower(trim((string) $adresa));
+                $siAdresa = $adresa !== '' && ConfirmareEmail::confirmat($db, $idUtilizator);
+                $rulari = $db->prepare(
+                    "SELECT id, automatizare_id, pas_curent FROM automatizari_rulari
+                     WHERE automatizare_id IN ({$inA}) AND stare IN ('activa', 'in_lucru')
+                       AND (utilizator_id = :u" . ($siAdresa ? ' OR (utilizator_id IS NULL AND email = :e)' : '') . ')'
+                );
+                $rulari->execute($siAdresa ? ['u' => $idUtilizator, 'e' => $adresa] : ['u' => $idUtilizator]);
+                $upd = $db->prepare(
+                    "UPDATE automatizari_rulari SET stare = 'iesita', terminata_la = :acum, motiv_iesire = 'cont_sters', revendicata_de = NULL
+                     WHERE id = :id AND stare IN ('activa', 'in_lucru')"
+                );
+                foreach ($rulari->fetchAll(PDO::FETCH_ASSOC) ?: [] as $r) {
+                    $upd->execute(['acum' => Ceas::sql(), 'id' => (int) $r['id']]);
+                    if ($upd->rowCount() === 1) {
+                        Rulari::jurnal($db, (int) $r['automatizare_id'], (int) $r['id'], $r['pas_curent'] !== null ? (string) $r['pas_curent'] : null,
+                            'iesit', 'cont_sters');
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('Automatizari: ieșirea rulărilor unui cont șters a eșuat (' . get_class($e) . ')');
+        }
     }
 
     /** Contul nu mai există (`cont_sters`) sau are altă adresă (`cont_schimbat`, cu `$siAdresa`)? null = contul e bun. */

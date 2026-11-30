@@ -12,7 +12,9 @@ declare(strict_types=1);
  *   serviciu; D2 linkul de oprire; D3 publicul; E2 bugetul și căderea; F2 stările pluginurilor; B3 declanșatorii donațiilor
  *   (webhook-urile Stripe și reluările lor, ștergerea contului, donatorul inactiv, condiția „A donat…”); B4 conturile (ziua
  *   ultimei logări, adresa neconfirmată, fără logare, „Are cont pe site”); B5 plata cotizației înainte de expirare (setarea
- *   din Setări conturi, oprită implicit); G2 adminul; K fără automatizări.
+ *   din Setări conturi, oprită implicit); G2 adminul; L2 revizuirea (scanările nu se blochează în cei care nu pot intra,
+ *   schimbarea declanșatorului scoate rulările în curs, ștergerea contului le scoate și pe cele ale donațiilor fără cont);
+ *   K fără automatizări.
  *
  * Toate datele sunt inventate (adrese @exemplu.ro).
  */
@@ -1016,6 +1018,114 @@ $verifica('editorul donațiilor: grupul „Donații”, destinațiile din setăr
 Settings::save($db, ['customer_email_confirmation_required' => $confirmareInainte]);
 $aConditie = Flux::creeaza($db, 'Condiție fără categorie', 'cotizatie_platita', [], [['cheie' => 'p1', 'tip' => 'daca', 'setari' => ['conditie' => 'categorie_membru'], 'da' => [], 'nu' => []]]);
 $verifica('„Dacă” cu „Categoria de membru este…” fără categorie: fluxul nu poate porni', in_array('Alege categoria în pasul „Dacă”.', Flux::schimbaStarea($db, $aConditie, 'activa'), true));
+
+// ── L2. Revizuirea: scanările, schimbarea declanșatorului, ștergerea contului ─────────────────────────────────────────
+$scrie('');
+$scrie('== L2. Scanările nu se blochează în cei refuzați; publicul rămâne al intrării; ștergerea contului');
+Ceas::fixeaza($acumS());
+$tL = static fn (string $cu): string => Ceas::sql(Ceas::acum()->modify($cu));
+/** Un membru aprobat, fără cod de membru (sute de rânduri: codul e unic). @return int id-ul contului */
+$membruL = static function (string $email, string $pana) use ($db, $catA): int {
+    $db->prepare("INSERT INTO users (first_name, last_name, email, password_hash, account_status, account_active_until, profession_id, created_at)
+        VALUES ('Lia', 'Exemplu', :e, 'x', 'approved', :p, :c, NOW())")->execute(['e' => $email, 'p' => $pana, 'c' => $catA]);
+    $uid = (int) $db->lastInsertId();
+    $db->prepare("INSERT INTO account_verifications (user_id, profession_id, profession_name, status, gdpr_accepted, confirmed_at)
+        VALUES (:u, :c, 'Categorie test', 'approved', 1, NOW())")->execute(['u' => $uid, 'c' => $catA]);
+    return $uid;
+};
+$aLExpirata = $automatizare('cotizatie_expirata', ['zile' => 3], $pasEmail, $emailFlux('L: cotizația a expirat'));
+$uL = [];
+$puneOprireL = $db->prepare("INSERT INTO automatizari_opriri (email_hash, declansator, sursa, created_at) VALUES (:h, 'cotizatie_expirata', 'link', :c)");
+for ($i = 0; $i < 201; $i++) {
+    $e = sprintf('l.oprit.%03d@exemplu.ro', $i);
+    $uL[] = $membruL($e, $tL('-20 days -' . $i . ' minutes'));
+    $puneOprireL->execute(['h' => NewsletterService::amprentaAdresa($e), 'c' => Ceas::sql()]);
+}
+for ($i = 0; $i < 201; $i++) {
+    // Două puncte la rând: trece de filtrul SQL (are „@”, nu e internă), dar nu de verificarea adresei (Servicii::adresaValida).
+    $uL[] = $membruL(sprintf('l.invalid..%03d@exemplu.ro', $i), $tL('-15 days -' . $i . ' minutes'));
+}
+$uL[] = $membruL('l.eligibil@exemplu.ro', $tL('-10 days'));
+DeclansatoareServicii::scaneaza($db, true);
+$rL = array_column($rulari($aLExpirata), 'email');
+$verifica('scanarea: 201 membri care au oprit „Cotizația a expirat” și 201 adrese invalide, toți expirați înaintea unui membru bun: membrul bun intră la prima trecere, ceilalți nu',
+    in_array('l.eligibil@exemplu.ro', $rL, true) && preg_grep('/^l\.(oprit|invalid)/', $rL) === [], json_encode($rL));
+$verifica('Servicii::adresaValida refuză adresa de test cu două puncte (altfel testul de mai sus nu ar dovedi nimic)', !Servicii::adresaValida('l.invalid..000@exemplu.ro'));
+$verifica('filtrul opririlor din SQL folosește aceeași amprentă ca linkul (NewsletterService::amprentaAdresa: litere mici, fără spații la capete)',
+    $unu("SELECT SHA2(LOWER(TRIM(' L.Oprit.000@Exemplu.RO ')), 256)") === NewsletterService::amprentaAdresa(' L.Oprit.000@Exemplu.RO '));
+Flux::schimbaStarea($db, $aLExpirata, 'oprita');
+$inL = implode(',', array_map('intval', $uL));
+$db->exec("DELETE FROM account_verifications WHERE user_id IN ({$inL})");
+$db->exec("DELETE FROM users WHERE id IN ({$inL})");
+$db->exec("DELETE FROM automatizari_opriri WHERE declansator = 'cotizatie_expirata' AND sursa = 'link' AND email_hash IN ("
+    . implode(',', array_map(static fn (int $i): string => $db->quote(NewsletterService::amprentaAdresa(sprintf('l.oprit.%03d@exemplu.ro', $i))), range(0, 200))) . ')');
+
+// Schimbarea declanșatorului: un abonat intrat într-un flux de marketing, dezabonat apoi, nu primește emailul ca email de serviciu.
+$pasiAsteptare = [['cheie' => 'p1', 'tip' => 'asteapta', 'setari' => ['cat' => 7, 'unitate' => 'zile']], ['cheie' => 'p2', 'tip' => 'email', 'setari' => ['email' => 'e1']]];
+$abonat('l.marketing@exemplu.ro');
+$abonat('l.marketing2@exemplu.ro');
+$aLMarketing = $automatizare('abonat_confirmat', [], $pasiAsteptare, $emailFlux('L: marketing'));
+$aLMarketing2 = $automatizare('abonat_confirmat', [], $pasiAsteptare, $emailFlux('L: marketing 2'));
+$rLM = Rulari::intra($db, Flux::citeste($db, $aLMarketing), 'l.marketing@exemplu.ro', [], 'abonare:l1');
+$rLM2 = Rulari::intra($db, Flux::citeste($db, $aLMarketing2), 'l.marketing2@exemplu.ro', [], 'abonare:l2');
+$db->exec("UPDATE newsletter_subscribers SET status = 'unsubscribed' WHERE email = 'l.marketing@exemplu.ro'");
+$salveazaL = static function (int $id, string $declansator, array $setariD) use ($cerere, $jarAdmin, $jeton, $db): array {
+    $ed = $cerere('GET', '/admin/automatizari/' . $id, $jarAdmin);
+    $flux = ['nume' => 'L ' . $declansator, 'declansator' => $declansator, 'setari' => $setariD, 'permite_reintrarea' => false,
+        'pasi' => json_decode(json_encode(Flux::arbore(Flux::pasi($db, $id))), true)];
+    return $cerere('POST', '/admin/automatizari/' . $id . '/salveaza', $jarAdmin, ['_csrf' => $jeton($ed['corp']), 'flux' => json_encode($flux)]);
+};
+$sL = $salveazaL($aLMarketing, 'cerere_aprobata', []);
+$sL2 = $salveazaL($aLMarketing2, 'client_inactiv', ['zile' => 90]);
+$rLMDupa = Rulari::citeste($db, (int) $rLM);
+$verifica('schimbarea declanșatorului din editor, de la „Abonat confirmat” (marketing) la „Cerere de membru aprobată” (serviciu): fluxul rămâne activ, rularea în curs iese („declansator_schimbat”), cu rândul ei în jurnal',
+    $sL['cod'] === 200 && (Flux::citeste($db, $aLMarketing)['stare'] ?? '') === 'activa' && ($rLMDupa['stare'] ?? '') === 'iesita'
+    && ($rLMDupa['motiv_iesire'] ?? '') === 'declansator_schimbat'
+    && $unu("SELECT COUNT(*) FROM automatizari_jurnal WHERE rulare_id = :r AND eveniment = 'iesit' AND detalii = 'declansator_schimbat'", ['r' => (int) $rLM]) === '1',
+    $sL['corp'] . ' ' . json_encode($rLMDupa));
+$verifica('între doi declanșatori de marketing („Abonat confirmat” → „Client inactiv”) rularea merge mai departe, ca înainte', $sL2['cod'] === 200
+    && (Rulari::citeste($db, (int) $rLM2)['stare'] ?? '') === 'activa', $sL2['corp']);
+Ceas::avanseaza('+8 days');
+$tura();
+$verifica('după așteptare: dezabonatul nu primește emailul fluxului devenit de serviciu', $trimise($aLMarketing) === 0
+    && $unu('SELECT COUNT(*) FROM automatizari_trimiteri WHERE automatizare_id = :a', ['a' => $aLMarketing]) === '0');
+Flux::schimbaStarea($db, $aLMarketing, 'oprita');
+Flux::schimbaStarea($db, $aLMarketing2, 'oprita');
+
+// Ștergerea contului: o donație făcută fără cont, cu adresa unui cont confirmat; contul se șterge înaintea mulțumirii.
+Ceas::fixeaza($acumS());
+$aLDon = $automatizare('donatie_noua', [], [['cheie' => 'p1', 'tip' => 'asteapta', 'setari' => ['cat' => 2, 'unitate' => 'zile']],
+    ['cheie' => 'p2', 'tip' => 'email', 'setari' => ['email' => 'e1']]], $emailDon('L: mulțumim'));
+$db->prepare("INSERT INTO users (first_name, last_name, email, password_hash, email_confirmed_at, created_at) VALUES ('Luca', 'Cont', 'l.donator@exemplu.ro', 'x', NOW(), NOW())")->execute();
+$uLDon = (int) $db->lastInsertId();
+$db->prepare("INSERT INTO users (first_name, last_name, email, password_hash, created_at) VALUES ('Lena', 'Cont', 'l.neconfirmat@exemplu.ro', 'x', NOW())")->execute();
+$uLNec = (int) $db->lastInsertId();
+$dL1 = $donatieRand('l.donator@exemplu.ro', 'Luca Cont', 50);
+$dL2 = $donatieRand('l.neconfirmat@exemplu.ro', 'Lena Cont', 50);
+$webhook('payment_intent.succeeded', $plataDonatie($dL1));
+$webhook('payment_intent.succeeded', $plataDonatie($dL2));
+$rLD = $rulareCu($aLDon, 'l.donator@exemplu.ro');
+$rLN = $rulareCu($aLDon, 'l.neconfirmat@exemplu.ro');
+$verifica('donațiile fără cont intră în „Donație nouă” fără cont legat (utilizator_id gol)', $rLD !== null && $rLN !== null
+    && $rLD['utilizator_id'] === null && $rLN['utilizator_id'] === null, json_encode([$rLD, $rLN]));
+$csrfL = $jeton($cerere('GET', $bazaS . '/admin/users', $jarAdmin)['corp']);
+$rDelL = $cerere('POST', $bazaS . '/admin/users/delete-selected', $jarAdmin, ['_csrf' => $csrfL, 'user_ids' => [(string) $uLDon, (string) $uLNec]]);
+$rLDDupa = Rulari::citeste($db, (int) ($rLD['id'] ?? 0));
+$rLNDupa = Rulari::citeste($db, (int) ($rLN['id'] ?? 0));
+$verifica('contul cu adresa confirmată șters din admin: rularea donației fără cont cu aceeași adresă iese pe loc („cont_sters”); la contul neconfirmat rularea rămâne (donația nu era a contului)',
+    in_array($rDelL['cod'], [200, 302], true) && $unu('SELECT COUNT(*) FROM users WHERE id IN (' . $uLDon . ',' . $uLNec . ')') === '0'
+    && ($rLDDupa['stare'] ?? '') === 'iesita' && ($rLDDupa['motiv_iesire'] ?? '') === 'cont_sters' && ($rLNDupa['stare'] ?? '') === 'activa',
+    $rDelL['cod'] . ' ' . json_encode([$rLDDupa['stare'] ?? null, $rLDDupa['motiv_iesire'] ?? null, $rLNDupa['stare'] ?? null]));
+Ceas::avanseaza('+2 days +1 minute');
+$tura();
+$verifica('după așteptare: adresa contului șters nu primește mulțumirea; cea a contului neconfirmat da', $unu('SELECT COUNT(*) FROM automatizari_trimiteri WHERE rulare_id = :r', ['r' => (int) ($rLD['id'] ?? 0)]) === '0'
+    && $unu("SELECT COUNT(*) FROM automatizari_trimiteri WHERE rulare_id = :r AND stare = 'sent'", ['r' => (int) ($rLN['id'] ?? 0)]) === '1');
+$verifica('ștergerea unui cont fără nicio rulare de serviciu nu aruncă (agățarea chemată direct, cu un id care nu există)', (static function () use ($db): bool {
+    Servicii::laUtilizatorSters($db, [999999999, 0, 'x'], 'admin');
+    return true;
+})());
+Flux::schimbaStarea($db, $aLDon, 'oprita');
+Ceas::fixeaza(null);
 
 // ── K. Fără automatizări: nimic nu se mișcă ────────────────────────────────────────────────────────────────────────
 $scrie('');

@@ -36,6 +36,14 @@ final class DeclansatoareServicii
     /** Fereastra adresei neconfirmate: doar conturile făcute în ultimele 7 zile de după prag. */
     public const ZILE_FEREASTRA_NECONFIRMAT = 7;
 
+    /**
+     * Câte pagini (de câte `$limita` candidați) citește o scanare cel mult. Candidații care nu pot intra (Rulari::intra întoarce
+     * null: de exemplu o adresă pe care filtrul email-ului o refuză) nu primesc niciun rând de rulare, deci ar fi aleși din nou la
+     * fiecare trecere, în aceleași prime locuri: scanarea trece de ei (OFFSET = câți au fost refuzați) până adună `$limita`
+     * intrări sau până la atâtea pagini.
+     */
+    public const PAGINI_SCANARE = 10;
+
     /** Declanșatorii pe care îi caută cronul (scaneaza). */
     public const DIN_CRON = ['cotizatie_expira', 'cotizatie_expirata', 'donator_inactiv', 'adresa_neconfirmata', 'fara_logare'];
 
@@ -306,38 +314,46 @@ final class DeclansatoareServicii
 
     /**
      * Conturile noi care nu și-au confirmat adresa de X zile (dar de cel mult X + 7): cele cu un link de confirmare cerut la
-     * înregistrare sau, cu `membri` pornit, cu o cerere de membru care așteaptă confirmarea; o rulare pe cont.
+     * înregistrare sau, cu `membri` pornit, cu o cerere de membru care așteaptă confirmarea; o rulare pe cont. Cine a cerut să nu
+     * mai primească emailurile acestui declanșator nu e candidat (SQL), ca să nu ocupe locurile celor care pot intra.
      */
     private static function scanNeconfirmat(PDO $db, array $a, int $limita = 200): int
     {
+        if (!Servicii::disponibil($db)) {
+            return 0;
+        }
         $acum = Ceas::acum();
         $zile = (int) ($a['setari']['zile'] ?? 2);
         $cheieSql = !empty($a['permite_reintrarea']) ? "SHA2(CONCAT(LOWER(u.email), '|neconfirmat:', u.id), 256)" : 'SHA2(LOWER(u.email), 256)';
         $membri = Plugins::activ('membri')
             ? " OR EXISTS (SELECT 1 FROM account_verifications v WHERE v.user_id = u.id AND v.status = 'awaiting_email')" : '';
-        $stmt = $db->prepare(
-            "SELECT u.id, u.email, u.first_name FROM users u
+        $sql = "SELECT u.id, u.email, u.first_name FROM users u
              WHERE u.email_confirmed_at IS NULL AND u.created_at <= :prag AND u.created_at > :fereastra
                AND u.email LIKE '%@%' AND u.email NOT LIKE '%@local.invalid'
                AND (EXISTS (SELECT 1 FROM customer_email_confirmations c WHERE c.user_id = u.id AND c.scop = 'inregistrare'){$membri})
                AND NOT EXISTS (SELECT 1 FROM automatizari_rulari r WHERE r.automatizare_id = :a AND r.cheie_unica = {$cheieSql})
-             ORDER BY u.created_at ASC
-             LIMIT {$limita}"
-        );
-        $stmt->execute([
+               AND " . self::faraOprire('u.email') . "
+             ORDER BY u.created_at ASC, u.id ASC";
+        $parametri = [
             'prag' => Ceas::sql($acum->modify('-' . $zile . ' days')),
             'fereastra' => Ceas::sql($acum->modify('-' . ($zile + self::ZILE_FEREASTRA_NECONFIRMAT) . ' days')),
             'a' => (int) $a['id'],
-        ]);
-        $intrate = 0;
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $u) {
+            'declansator' => 'adresa_neconfirmata',
+        ];
+        return self::parcurge($db, $sql, $parametri, $limita, static function (array $u) use ($db, $a): bool {
             $id = (int) $u['id'];
             $context = ['prenume' => trim((string) ($u['first_name'] ?? '')), 'utilizator_id' => $id];
-            if (Rulari::intra($db, $a, (string) $u['email'], $context, 'neconfirmat:' . $id, $id) !== null) {
-                $intrate++;
-            }
-        }
-        return $intrate;
+            return Rulari::intra($db, $a, (string) $u['email'], $context, 'neconfirmat:' . $id, $id) !== null;
+        });
+    }
+
+    /**
+     * Condiția SQL „adresa nu a oprit emailurile declanșatorului” (`automatizari_opriri`, aceeași amprentă ca
+     * NewsletterService::amprentaAdresa; parametrul `:declansator`).
+     */
+    private static function faraOprire(string $coloana): string
+    {
+        return "NOT EXISTS (SELECT 1 FROM automatizari_opriri o WHERE o.email_hash = SHA2(LOWER(TRIM({$coloana})), 256) AND o.declansator = :declansator)";
     }
 
     /**
@@ -352,31 +368,24 @@ final class DeclansatoareServicii
         $cheieSql = !empty($a['permite_reintrarea'])
             ? "SHA2(CONCAT(LOWER(u.email), '|logare:', u.id, ':', DATE_FORMAT(u.last_login_at, '%Y-%m-%d %H:%i:%s')), 256)"
             : 'SHA2(LOWER(u.email), 256)';
-        $stmt = $db->prepare(
-            "SELECT u.id, u.email, u.first_name, DATE_FORMAT(u.last_login_at, '%Y-%m-%d %H:%i:%s') AS ultima FROM users u
+        $sql = "SELECT u.id, u.email, u.first_name, DATE_FORMAT(u.last_login_at, '%Y-%m-%d %H:%i:%s') AS ultima FROM users u
              JOIN newsletter_subscribers s ON s.email = u.email AND s.status = 'active'
              WHERE u.last_login_at IS NOT NULL AND u.last_login_at <= :prag AND u.last_login_at > :fereastra
                AND NOT EXISTS (SELECT 1 FROM automatizari_rulari r WHERE r.automatizare_id = :a AND r.cheie_unica = {$cheieSql})
                AND NOT EXISTS (SELECT 1 FROM automatizari_rulari r2 WHERE r2.automatizare_id = :a2 AND r2.email = u.email
                    AND r2.intrata_la >= u.last_login_at)
-             ORDER BY u.last_login_at ASC
-             LIMIT {$limita}"
-        );
-        $stmt->execute([
+             ORDER BY u.last_login_at ASC, u.id ASC";
+        $parametri = [
             'prag' => Ceas::sql($acum->modify('-' . $zile . ' days')),
             'fereastra' => Ceas::sql($acum->modify('-' . ($zile + Declansatoare::ZILE_FEREASTRA_INACTIV) . ' days')),
             'a' => (int) $a['id'],
             'a2' => (int) $a['id'],
-        ]);
-        $intrate = 0;
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $u) {
+        ];
+        return self::parcurge($db, $sql, $parametri, $limita, static function (array $u) use ($db, $a): bool {
             $id = (int) $u['id'];
             $context = ['prenume' => trim((string) ($u['first_name'] ?? '')), 'utilizator_id' => $id, 'ultima_logare' => (string) $u['ultima']];
-            if (Rulari::intra($db, $a, (string) $u['email'], $context, 'logare:' . $id . ':' . (string) $u['ultima'], $id) !== null) {
-                $intrate++;
-            }
-        }
-        return $intrate;
+            return Rulari::intra($db, $a, (string) $u['email'], $context, 'logare:' . $id . ':' . (string) $u['ultima'], $id) !== null;
+        });
     }
 
     /**
@@ -389,8 +398,7 @@ final class DeclansatoareServicii
         $acum = Ceas::acum();
         $zile = (int) ($a['setari']['zile'] ?? 365);
         $cheieSql = !empty($a['permite_reintrarea']) ? "SHA2(CONCAT(d.email, '|donator:', d.ultima_id), 256)" : 'SHA2(d.email, 256)';
-        $stmt = $db->prepare(
-            "SELECT d.email, d.ultima_id, d.ultima FROM (
+        $sql = "SELECT d.email, d.ultima_id, d.ultima FROM (
                  SELECT LOWER(x.donor_email) AS email, MAX(x.paid_at) AS ultima, MAX(x.id) AS ultima_id
                  FROM donations x
                  WHERE x.status = 'paid' AND x.paid_at IS NOT NULL AND x.donor_email IS NOT NULL AND x.donor_email <> ''
@@ -401,37 +409,36 @@ final class DeclansatoareServicii
                AND NOT EXISTS (SELECT 1 FROM automatizari_rulari r WHERE r.automatizare_id = :a AND r.cheie_unica = {$cheieSql})
                AND NOT EXISTS (SELECT 1 FROM automatizari_rulari r2 WHERE r2.automatizare_id = :a2 AND r2.email = d.email
                    AND r2.intrata_la >= d.ultima)
-             ORDER BY d.ultima ASC
-             LIMIT {$limita}"
-        );
-        $stmt->execute([
+             ORDER BY d.ultima ASC, d.ultima_id ASC";
+        $parametri = [
             'prag' => Ceas::sql($acum->modify('-' . $zile . ' days')),
             'fereastra' => Ceas::sql($acum->modify('-' . ($zile + self::ZILE_FEREASTRA_INACTIV) . ' days')),
             'a' => (int) $a['id'],
             'a2' => (int) $a['id'],
-        ]);
-        $intrate = 0;
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $d) {
+        ];
+        return self::parcurge($db, $sql, $parametri, $limita, static function (array $d) use ($db, $a): bool {
             $donatie = self::donatie($db, (int) $d['ultima_id']);
             $context = $donatie !== null ? self::contextDonatie($donatie) : ['donatie_id' => (int) $d['ultima_id']];
-            if (Rulari::intra($db, $a, (string) $d['email'], $context, 'donator:' . (int) $d['ultima_id']) !== null) {
-                $intrate++;
-            }
-        }
-        return $intrate;
+            return Rulari::intra($db, $a, (string) $d['email'], $context, 'donator:' . (int) $d['ultima_id']) !== null;
+        });
     }
 
     /**
      * Cotizațiile care expiră în cel mult X zile (`$inainte`) sau care au expirat de X zile, dar de cel mult X + 30 (doar cine
      * a trecut pragul recent), ale membrilor a căror ultimă cerere e aprobată, cu adresa validă; o rulare pe dată de expirare.
+     * Cine a cerut să nu mai primească emailurile acestui declanșator nu e candidat (SQL), ca să nu ocupe locurile celor care
+     * pot intra.
      */
     private static function scanCotizatie(PDO $db, array $a, bool $inainte, int $limita = 200): int
     {
+        if (!Servicii::disponibil($db)) {
+            return 0;
+        }
         $acum = Ceas::acum();
         $zile = (int) ($a['setari']['zile'] ?? ($inainte ? 14 : 3));
         $eveniment = $inainte ? 'expira' : 'expirata';
         $cheieSql = "SHA2(CONCAT(LOWER(u.email), '|{$eveniment}:', u.id, ':', DATE_FORMAT(u.account_active_until, '%Y-%m-%d %H:%i:%s')), 256)";
-        $parametri = ['a' => (int) $a['id']];
+        $parametri = ['a' => (int) $a['id'], 'declansator' => $inainte ? 'cotizatie_expira' : 'cotizatie_expirata'];
         if ($inainte) {
             $fereastra = 'u.account_active_until > :de AND u.account_active_until <= :pana';
             $parametri['de'] = Ceas::sql($acum);
@@ -446,24 +453,47 @@ final class DeclansatoareServicii
             ? ' AND COALESCE(u.profession_id, (SELECT v2.profession_id FROM account_verifications v2 WHERE v2.user_id = u.id ORDER BY v2.id DESC LIMIT 1)) IN ('
                 . implode(',', $categorii) . ')'
             : '';
-        $stmt = $db->prepare(
-            "SELECT u.id, u.email, u.first_name, DATE_FORMAT(u.account_active_until, '%Y-%m-%d %H:%i:%s') AS pana
+        $sql = "SELECT u.id, u.email, u.first_name, DATE_FORMAT(u.account_active_until, '%Y-%m-%d %H:%i:%s') AS pana
              FROM users u
              WHERE {$fereastra}
                AND u.email LIKE '%@%' AND u.email NOT LIKE '%@local.invalid'
                AND (SELECT v.status FROM account_verifications v WHERE v.user_id = u.id ORDER BY v.id DESC LIMIT 1) = 'approved'
                {$filtruCategorii}
                AND NOT EXISTS (SELECT 1 FROM automatizari_rulari r WHERE r.automatizare_id = :a AND r.cheie_unica = {$cheieSql})
-             ORDER BY u.account_active_until ASC
-             LIMIT {$limita}"
-        );
-        $stmt->execute($parametri);
-        $intrate = 0;
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $u) {
+               AND " . self::faraOprire('u.email') . "
+             ORDER BY u.account_active_until ASC, u.id ASC";
+        return self::parcurge($db, $sql, $parametri, $limita, static function (array $u) use ($db, $a, $eveniment): bool {
             $id = (int) $u['id'];
             $context = ['prenume' => trim((string) ($u['first_name'] ?? '')), 'utilizator_id' => $id, 'expira_la' => (string) $u['pana']];
-            if (Rulari::intra($db, $a, (string) $u['email'], $context, $eveniment . ':' . $id . ':' . (string) $u['pana'], $id) !== null) {
-                $intrate++;
+            return Rulari::intra($db, $a, (string) $u['email'], $context, $eveniment . ':' . $id . ':' . (string) $u['pana'], $id) !== null;
+        });
+    }
+
+    /**
+     * Parcurge candidații unei scanări (`$sql` fără LIMIT, ordonat stabil) în pagini, până la `$limita` intrări: o pagină cere
+     * doar câți mai lipsesc, sărind peste cei refuzați deja (cei intrați ies singuri din SQL, prin NOT EXISTS pe cheia rulării).
+     * `$intra` întoarce true dacă rândul a intrat. Întoarce câți au intrat.
+     *
+     * @param callable(array<string, mixed>): bool $intra
+     */
+    private static function parcurge(PDO $db, string $sql, array $parametri, int $limita, callable $intra): int
+    {
+        $intrate = 0;
+        $refuzate = 0;
+        for ($pagina = 0; $pagina < self::PAGINI_SCANARE && $intrate < $limita; $pagina++) {
+            $cate = $limita - $intrate;
+            $stmt = $db->prepare($sql . ' LIMIT ' . $cate . ' OFFSET ' . $refuzate);
+            $stmt->execute($parametri);
+            $randuri = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            foreach ($randuri as $rand) {
+                if ($intra($rand)) {
+                    $intrate++;
+                } else {
+                    $refuzate++;
+                }
+            }
+            if (count($randuri) < $cate) {
+                break;
             }
         }
         return $intrate;

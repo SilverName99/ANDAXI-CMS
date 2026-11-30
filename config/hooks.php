@@ -7,6 +7,7 @@ use App\Http\Controllers\MembriController;
 use App\Support\AcasaAdmin;
 use App\Support\Automatizari\Declansatoare;
 use App\Support\Automatizari\DeclansatoareServicii;
+use App\Support\Automatizari\Servicii;
 use App\Support\Campanii;
 use App\Support\Statistici;
 
@@ -78,4 +79,7 @@ return [
     ['punct' => 'donatii.platita', 'plugin' => 'automatizari', 'fn' => [DeclansatoareServicii::class, 'laDonatiePlatita'], 'stare' => 'activ'],
     ['punct' => 'donatii.luna_esuata', 'plugin' => 'automatizari', 'fn' => [DeclansatoareServicii::class, 'laLunaEsuata'], 'stare' => 'activ'],
     ['punct' => 'donatii.abonament_oprit', 'plugin' => 'automatizari', 'fn' => [DeclansatoareServicii::class, 'laAbonamentOprit'], 'stare' => 'activ'],
+    // Ștergerea unui cont: rulările în curs ale fluxurilor de serviciu ale contului ies (`cont_sters`), și cele ale donațiilor
+    // făcute fără cont cu adresa lui confirmată (niciun email unui cont șters). Cât pluginul e vizibil (și „se oprește”).
+    ['punct' => 'utilizator.sters', 'plugin' => 'automatizari', 'fn' => [Servicii::class, 'laUtilizatorSters']],
 ];
