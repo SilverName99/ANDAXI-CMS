@@ -20,6 +20,7 @@
 // Regula datelor: DOAR date de probă. Firma e „Firma Demo”, persoanele sunt inventate („Ana Popescu”), adresele sunt @exemplu.ro,
 // produsele sunt cele demo. Niciun nume, logo, domeniu, preț sau om al unui client real; nicio cheie sau parolă pe ecran (câmpurile
 // de plată și ERP sunt goale sau se văd că sunt de probă). Fiecare poză se privește înainte de commit: repo-ul e public.
+// Browserul e al unui client din România (limba ro-RO, ora României): câmpurile de dată arată „zz.ll.aaaa”, nu formatul american.
 // Orice cerere a paginii spre alt server decât cel local e oprită (fonturi, CDN-uri, tawk.to, bunny.net, Stripe…). Adresele
 // mașinii de dezvoltare (http://127.0.0.1:<port>, calea repo-ului) apar în poze ca adrese de exemplu (magazin.exemplu.ro).
 // Conversia PNG → WebP o face PHP GD (imagewebp), fără metadate. tools/ nu ajunge pe site-uri (export-ignore).
@@ -186,6 +187,11 @@ const emailAdmin = process.env.CMS_DEV_ADMIN_EMAIL || 'admin@exemplu.ro';
 const emailClient = 'daria.model@exemplu.ro';
 const portBunny = port + 62;
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
+// Browserul unui client din România: câmpurile de dată arată „zz.ll.aaaa”, nu „mm/dd/yyyy”, iar orele din pagină sunt ale României.
+// `locale` schimbă doar navigator.language; textul câmpurilor de dată vine din limba programului (--lang și LANG), iar
+// „zz.ll.aaaa” (nu „dd.mm.yyyy”) îl are doar Chromium-ul întreg al Playwright (channel „chromium”), cu traducerile lui.
+const BROWSER_RO = { deviceScaleFactor: 1, locale: 'ro-RO', timezoneId: 'Europe/Bucharest' };
+const LANSARE_RO = { args: ['--lang=ro'], env: { ...process.env, LANG: 'ro_RO.UTF-8', LANGUAGE: 'ro' } };
 
 // PNG → WebP de 1200 × 750: lățimea adusă la 1200 px, sus aliniat, tăiat jos sau completat cu culoarea fundalului paginii.
 // Calitate 80; dacă iese peste 150 KB, mai jos, până încape.
@@ -417,12 +423,12 @@ const laSectiune = (...texte) => async (page) => {
   if (!gasit) throw new Error('nu găsesc în comandă: ' + texte.join(' / '));
   await page.waitForTimeout(300);
 };
-// Fereastra unei comenzi din lista adminului (după numărul ei, căutat în listă).
+// Fereastra unei comenzi din lista adminului (după numărul ei, căutat în listă). Fără număr (comanda lipsește din bază) poza
+// pică: altfel s-ar deschide prima comandă din listă, una oarecare, sub un titlu care nu i se potrivește.
 const deschideComanda = (cautare) => async (page) => {
-  const q = typeof cautare === 'function' ? cautare() : cautare;
-  if (q) {
-    await page.goto(baza + '/admin/orders?q=' + encodeURIComponent(q), { waitUntil: 'load' });
-  }
+  const q = String((typeof cautare === 'function' ? cautare() : cautare) || '');
+  if (q === '') throw new Error('comanda de deschis lipsește din baza de dezvoltare (vezi citesteIduri)');
+  await page.goto(baza + '/admin/orders?q=' + encodeURIComponent(q), { waitUntil: 'load' });
   await clic('.view-order-btn')(page);
   await page.waitForTimeout(700);
 };
@@ -633,12 +639,17 @@ async function intraAdmin(page, parola) {
 async function intraClient(page, parola) {
   await page.goto(baza + '/login', { waitUntil: 'load' });
   await curataSite(page);
-  await page.evaluate(async ([e, p]) => {
+  const logat = await page.evaluate(async ([e, p]) => {
     const date = new FormData();
     date.append('email', e);
     date.append('password', p);
     await fetch('/login', { method: 'POST', body: date, credentials: 'same-origin' });
+    // Contul meu arată adresa clientului doar dacă e logat (altfel, formularul de intrare).
+    const cont = await fetch('/contul-meu', { credentials: 'same-origin' }).then((r) => r.text());
+    return cont.includes(e);
   }, [emailClient, parola]);
+  // Altfel pozele „client” s-ar face în tăcere ca vizitator (un coș și un checkout fără date, contul fără comenzi).
+  if (!logat) throw new Error('clientul de probă ' + emailClient + ' nu s-a putut loga (parola din CMS_DEV_PAROLA?)');
 }
 
 // Id-urile de care au nevoie unele adrese (linkul de plată, automatizarea „Coș abandonat”), citite din bază prin PHP.
@@ -696,7 +707,13 @@ async function main() {
   process.on('exit', opresteBunny);
 
   const { chromium } = require('playwright');
-  const browser = await chromium.launch();
+  let browser;
+  try {
+    browser = await chromium.launch({ ...LANSARE_RO, channel: 'chromium' });
+  } catch (e) {
+    console.log('ATENȚIE: Chromium-ul întreg lipsește (npx playwright install chromium); câmpurile de dată vor arăta „dd.mm.yyyy”.');
+    browser = await chromium.launch(LANSARE_RO);
+  }
   const gazda = new URL(baza).host;
   const blocate = new Set();
   const blocheaza = (context) => context.route('**/*', (ruta) => {
@@ -710,8 +727,8 @@ async function main() {
   const deschide = async (tip) => {
     if (pagini[tip]) return pagini[tip];
     const ctx = await browser.newContext(tip === 'admin'
-      ? { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }
-      : { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, userAgent: UA });
+      ? { ...BROWSER_RO, viewport: { width: 1440, height: 900 } }
+      : { ...BROWSER_RO, viewport: { width: 1280, height: 800 }, userAgent: UA });
     await blocheaza(ctx);
     const page = await ctx.newPage();
     page.setDefaultTimeout(10000);
@@ -743,7 +760,7 @@ async function main() {
         let page;
         if (shot.tip === 'nou') {
           // Un vizitator care intră prima dată: bannerul de cookie-uri e încă deschis.
-          contextNou = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, userAgent: UA });
+          contextNou = await browser.newContext({ ...BROWSER_RO, viewport: { width: 1280, height: 800 }, userAgent: UA });
           await blocheaza(contextNou);
           page = await contextNou.newPage();
           page.setDefaultTimeout(10000);

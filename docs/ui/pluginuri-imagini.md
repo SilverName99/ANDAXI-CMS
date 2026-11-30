@@ -91,7 +91,11 @@ Ce face, în ordine:
    la loc: după poze, `tools/dev/instaleaza.sh` o aduce înapoi la datele demo. Apoi cronul newsletterului, o dată.
 2. **Zona bunny.net falsă** (`tools/dev/lib/bunny-fals.php`) pe portul serverului + 62, oprită la final.
 3. **Capturile**, în Chromium, cu orice cerere spre alt server oprită (fonturi, CDN-uri, tawk.to, bunny.net, Stripe; la
-   final se afișează ce a fost oprit):
+   final se afișează ce a fost oprit). Browserul e în română (`ro-RO`, ora României), ca al unui client: câmpurile de
+   dată arată „zz.ll.aaaa”, nu „mm/dd/yyyy”. Pentru asta unealta pornește Chromium-ul întreg al Playwright (cu
+   traducerile lui, `--lang=ro`); dacă lipsește, folosește varianta mică și câmpurile arată „dd.mm.yyyy” (se afișează un
+   avertisment). Clientul de probă trebuie să se poată loga, iar o comandă care lipsește din
+   bază (BT, ERP, link de plată, mostră) face poza ei să pice, nu să arate altă comandă:
    - adminul ca administrator general, la 1440 × 900: doar zona de conținut (`main#continut`, fără meniul lateral și
      fără bara de sus), de la începutul ei sau de la un element ales;
    - site-ul ca vizitator sau ca clientul de probă logat, la 1280 × 800: fereastra, cu bannerul de cookie-uri și

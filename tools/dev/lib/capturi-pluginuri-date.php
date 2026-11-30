@@ -237,8 +237,6 @@ $pagini = [['/', 'acasa', 0], ['/magazin', 'magazin', 0], ['/categorie/ceaiuri',
 $cautari = ['ceai', 'miere', 'vitamina c', 'magneziu', 'ceai verde', 'propolis'];
 $dispozitive = [['mobil', 'Chrome', 'Android'], ['mobil', 'Safari', 'iOS'], ['desktop', 'Chrome', 'Windows'], ['desktop', 'Firefox', 'Windows'],
     ['desktop', 'Safari', 'macOS'], ['tableta', 'Safari', 'iOS']];
-// Rândurile lăsate de o versiune mai veche a acestui fișier (comenzi copiate doar pentru statistici).
-$db->exec("DELETE FROM orders WHERE order_number LIKE 'STDEMO%'");
 $ev = $db->prepare('INSERT INTO statistici_evenimente (creat_la, vizitator, ip_cheie, tip, cale, tip_pagina, produs_id, sursa, detaliu,
     dispozitiv, browser, os, durata, cautare, rezultate, utm_sursa, utm_mediu, utm_campanie) VALUES
     (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
