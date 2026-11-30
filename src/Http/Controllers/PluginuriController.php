@@ -136,7 +136,7 @@ final class PluginuriController
                 . PaginaPluginuri::data($cerutLa ?? time()) . '. Te contactăm în curând.'],
             AbonamentCrm::CERERE_DEJA_ACTIV => ['success', '„' . $nume . '” e deja pornit pentru site-ul tău. Apare aici în cel mult 5 minute.'],
             AbonamentCrm::CERERE_LIMITA => ['error', 'Ai trimis mai multe cereri într-un timp scurt. Încearcă din nou peste o oră.'],
-            AbonamentCrm::NECONFIGURAT => ['error', 'Ca să ceri acest plugin, scrie-ne la ' . $email . '.'],
+            AbonamentCrm::NECONFIGURAT => ['error', ($tip === 'pastrare' ? 'Ca să-l păstrezi' : 'Ca să ceri acest plugin') . ', scrie-ne la ' . $email . '.'],
             AbonamentCrm::VERIFICARE => ['error', 'Pe copia de verificare cererile nu se trimit.'],
             default => ['error', 'Cererea nu a putut fi trimisă acum. Încearcă din nou mai târziu sau scrie-ne la ' . $email . '.'],
         };

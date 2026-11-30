@@ -264,11 +264,12 @@ LicentaSincronizare::configureaza(['url' => '', 'cheie' => '', 'jurnal' => $jurn
 $verifica('fără LICENTA_URL și LICENTA_CHEIE: neconfigurat', !AbonamentCrm::configurat() && AbonamentCrm::adresa('abonament') === null);
 $configureaza($dosar);
 
-$bun = $raspunsAbonament(['abonament' => ['denumire' => 'Găzduire și mentenanță', 'valoare' => 2700, 'perioada' => 'anual', 'luni' => 12,
-    'echivalent_lunar' => 225, 'urmatoarea_plata' => '2027-03-01', 'stare' => 'activ'], 'camp_nou' => ['x' => 1]]);
+// Sumele abonamentului sunt inventate (nu sunt ale vreunui client): 130 €/lună listă, anual cu 10% = 1.404 € (117 €/lună).
+$bun = $raspunsAbonament(['abonament' => ['denumire' => 'Găzduire și mentenanță', 'valoare' => 1404, 'perioada' => 'anual', 'luni' => 12,
+    'echivalent_lunar' => 117, 'urmatoarea_plata' => '2027-03-01', 'stare' => 'activ'], 'camp_nou' => ['x' => 1]]);
 $validat = AbonamentCrm::valideaza($bun, $motiv);
 $verifica('un răspuns bun trece; câmpurile necunoscute se lasă deoparte', is_array($validat) && !isset($validat['camp_nou'])
-    && $validat['preturi']['pluginuri'] === $preturiTest && $validat['abonament']['valoare'] === 2700, (string) $motiv);
+    && $validat['preturi']['pluginuri'] === $preturiTest && $validat['abonament']['valoare'] === 1404, (string) $motiv);
 $variante = [
     'format 0' => ['format' => 0],
     'format text' => ['format' => '1'],
@@ -287,7 +288,7 @@ $variante = [
     'denumire de 201 caractere' => ['abonament' => ['denumire' => str_repeat('a', 201)]],
     'stare necunoscută' => ['abonament' => ['stare' => 'pauza']],
     'dată greșită' => ['abonament' => ['urmatoarea_plata' => '2027-02-30']],
-    'valoare text' => ['abonament' => ['valoare' => '2700']],
+    'valoare text' => ['abonament' => ['valoare' => '1404']],
 ];
 $trecuteGresit = [];
 foreach ($variante as $nume => $schimbare) {
@@ -305,12 +306,12 @@ $verifica('o reducere de 2,5% (pas de 0,5) trece', is_array($cuJumatate) && $cuJ
 
 $r = static fn (int $lunar, int $luni, int|float $red): string => implode(' / ', array_map([PaginaPluginuri::class, 'bani'],
     PaginaPluginuri::sumaPerioada($lunar, $luni, $red)));
-$verifica('regula R: 250 la 6 luni (5%) = 1.425 € / 237,50 €, anual (10%) = 2.700 € / 225 €; 5 la 6 luni = 28,50 € / 4,75 €, anual = 54 € / 4,50 €',
-    $r(250, 6, 5) === '1.425 € / 237,50 €' && $r(250, 12, 10) === '2.700 € / 225 €' && $r(5, 6, 5) === '28,50 € / 4,75 €' && $r(5, 12, 10) === '54 € / 4,50 €',
-    $r(250, 6, 5) . ' | ' . $r(250, 12, 10) . ' | ' . $r(5, 6, 5) . ' | ' . $r(5, 12, 10));
+$verifica('regula R: 130 la 6 luni (5%) = 741 € / 123,50 €, anual (10%) = 1.404 € / 117 €; 5 la 6 luni = 28,50 € / 4,75 €, anual = 54 € / 4,50 €',
+    $r(130, 6, 5) === '741 € / 123,50 €' && $r(130, 12, 10) === '1.404 € / 117 €' && $r(5, 6, 5) === '28,50 € / 4,75 €' && $r(5, 12, 10) === '54 € / 4,50 €',
+    $r(130, 6, 5) . ' | ' . $r(130, 12, 10) . ' | ' . $r(5, 6, 5) . ' | ' . $r(5, 12, 10));
 $verifica('regula R cu jumătăți de procent și rotunjirea în sus: 15 la 6 luni (2,5%) = 87,75 € / 14,63 €', $r(15, 6, 2.5) === '87,75 € / 14,63 €', $r(15, 6, 2.5));
-$verifica('banii și datele în română: „1.425 €”, „237,50 €”, „5 €”, „1 martie 2027”', PaginaPluginuri::bani(142500) === '1.425 €'
-    && PaginaPluginuri::bani(23750) === '237,50 €' && PaginaPluginuri::bani(500) === '5 €' && PaginaPluginuri::euro(237.5) === '237,50 €'
+$verifica('banii și datele în română: „1.404 €”, „123,50 €”, „5 €”, „1 martie 2027”', PaginaPluginuri::bani(140400) === '1.404 €'
+    && PaginaPluginuri::bani(12350) === '123,50 €' && PaginaPluginuri::bani(500) === '5 €' && PaginaPluginuri::euro(123.5) === '123,50 €'
     && PaginaPluginuri::data(mktime(12, 0, 0, 3, 1, 2027)) === '1 martie 2027' && PaginaPluginuri::procent(2.5) === '2,5%');
 $verifica('„1 plugin activ”, „3 pluginuri active”, „21 de pluginuri active”', PaginaPluginuri::numar(1, 'plugin activ', 'pluginuri active') === '1 plugin activ'
     && PaginaPluginuri::numar(3, 'plugin activ', 'pluginuri active') === '3 pluginuri active'
@@ -351,10 +352,23 @@ file_put_contents($manifest, json_encode(['format' => 1, 'generat_la' => '2026-1
     'migrare_wordpress' => [['fisier' => 'migrare_wordpress-1.webp', 'titlu' => 'intern']],
     'necunoscut' => [['fisier' => 'necunoscut-1.webp', 'titlu' => 'x']],
 ]], JSON_UNESCAPED_UNICODE));
-PaginaPluginuri::folosesteManifest($manifest);
+// Fișierele pozelor (octeți oarecare: pagina verifică doar că există) într-un dosar al testului; catalog-3.webp lipsește.
+$dosarPozeTest = $dosarTest . '/poze';
+mkdir($dosarPozeTest, 0770, true);
+foreach (['catalog-1.webp', 'catalog-2.webp', 'catalog-4.webp'] as $fisierPoza) {
+    file_put_contents($dosarPozeTest . '/' . $fisierPoza, 'RIFF');
+}
+$date = json_decode((string) file_get_contents($manifest), true);
+// Un titlu de exact 90 de caractere trece; unul cu fișierul lipsă (catalog-3.webp) se sare.
+$date['pluginuri']['catalog'][] = ['fisier' => 'catalog-2.webp', 'titlu' => str_repeat('ț', 90)];
+$date['pluginuri']['catalog'][] = ['fisier' => 'catalog-3.webp', 'titlu' => 'Fișierul nu e pe disc'];
+file_put_contents($manifest, json_encode($date, JSON_UNESCAPED_UNICODE));
+PaginaPluginuri::folosesteManifest($manifest, $dosarPozeTest);
 $poze = PaginaPluginuri::imagini('catalog');
-$verifica('manifestul: doar <cheie>-<1…4>.webp, cu titlu (cel mult 120 de caractere), fără dubluri; ?v= din generat_la',
-    count($poze) === 2 && $poze[0]['url'] === '/assets/img/pluginuri/catalog-1.webp?v=20261130120000' && mb_strlen($poze[1]['titlu']) === 120,
+$verifica('manifestul: doar <cheie>-<1…4>.webp, cu titlu de cel mult 90 de caractere (unul mai lung se sare, nu se taie), fără dubluri, '
+    . 'doar fișierele de pe disc; ?v= din generat_la',
+    count($poze) === 2 && $poze[0]['url'] === '/assets/img/pluginuri/catalog-1.webp?v=20261130120000'
+    && $poze[1]['url'] === '/assets/img/pluginuri/catalog-2.webp?v=20261130120000' && $poze[1]['titlu'] === str_repeat('ț', 90),
     json_encode($poze, JSON_UNESCAPED_UNICODE));
 $verifica('manifestul: nimic pentru unealta internă și pentru o cheie necunoscută', PaginaPluginuri::imagini('migrare_wordpress') === []
     && PaginaPluginuri::imagini('necunoscut') === [] && PaginaPluginuri::imagini('magazin') === []);
@@ -403,7 +417,7 @@ if (!is_file($manifestReal)) {
         foreach ((array) $lista as $intrare) {
             $fisier = (string) ($intrare['fisier'] ?? '');
             $titlu = $intrare['titlu'] ?? null;
-            // Regula manifestului (contractul comun, 1.5): titlul are cel mult 90 de caractere (pagina taie oricum la 120).
+            // Regula manifestului (contractul comun, 1.5): titlul are cel mult 90 de caractere (pagina sare o intrare mai lungă).
             if (preg_match('/^' . preg_quote((string) $cheie, '/') . '-[1-4]\.webp$/D', $fisier) !== 1 || !is_string($titlu) || trim($titlu) === ''
                 || mb_strlen($titlu) > 90) {
                 $probleme[] = $cheie . ': intrare greșită ' . json_encode($intrare, JSON_UNESCAPED_UNICODE);
@@ -709,8 +723,8 @@ $verifica('un singur sertar („plugin-detaliu”) și scriptul paginii (defer, 
         $pagina['corp']) === 1);
 
 // Cardul abonamentului, în fiecare variantă.
-$abonamentDe = static fn (array $a): array => ['abonament' => array_replace(['denumire' => 'Găzduire și mentenanță', 'valoare' => 2700, 'perioada' => 'anual',
-    'luni' => 12, 'echivalent_lunar' => 225, 'urmatoarea_plata' => '2027-03-01', 'stare' => 'activ'], $a)];
+$abonamentDe = static fn (array $a): array => ['abonament' => array_replace(['denumire' => 'Găzduire și mentenanță', 'valoare' => 1404, 'perioada' => 'anual',
+    'luni' => 12, 'echivalent_lunar' => 117, 'urmatoarea_plata' => '2027-03-01', 'stare' => 'activ'], $a)];
 $cardAbonament = static function () use ($cerere, $jar, $text): string {
     $corp = $cerere('GET', '/admin/pluginuri', $jar)['corp'];
     return preg_match('#<section class="adm-pluginuri-abonament" id="pluginuri-abonament".*?</section>#s', $corp, $m) === 1 ? $text($m[0]) : '';
@@ -722,20 +736,20 @@ $verifica('fără abonament ales: „Detaliile abonamentului nu sunt încă aici
     && str_contains($card, 'Abonamentul acoperă găzduirea și mentenanța site-ului: 40 € pe lună pentru site, plus prețul fiecărui plugin activ. '
         . 'Plătind la 6 luni ai 5% reducere, iar plătind anual ai 10% reducere.') && str_contains($card, 'Prețuri în euro pe lună, fără TVA.')
     && str_contains($card, 'Date de la ANDAXI, actualizate pe 30 noiembrie 2026'), $card);
-$puneCache($raspunsAbonament($abonamentDe(['valoare' => 250, 'perioada' => 'lunar', 'luni' => 1, 'echivalent_lunar' => 250, 'urmatoarea_plata' => null])));
+$puneCache($raspunsAbonament($abonamentDe(['valoare' => 130, 'perioada' => 'lunar', 'luni' => 1, 'echivalent_lunar' => 130, 'urmatoarea_plata' => null])));
 $card = $cardAbonament();
-$verifica('lunar: „Plătești: 250 € pe lună (fără TVA)”, fără „Pe lună” și fără reducere', str_contains($card, 'Abonament: Găzduire și mentenanță')
-    && str_contains($card, 'Plătești: 250 € pe lună (fără TVA)') && !str_contains($card, 'Pe lună:') && !str_contains($card, 'Reducere:')
+$verifica('lunar: „Plătești: 130 € pe lună (fără TVA)”, fără „Pe lună” și fără reducere', str_contains($card, 'Abonament: Găzduire și mentenanță')
+    && str_contains($card, 'Plătești: 130 € pe lună (fără TVA)') && !str_contains($card, 'Pe lună:') && !str_contains($card, 'Reducere:')
     && !str_contains($card, 'Următoarea plată'), $card);
-$puneCache($raspunsAbonament($abonamentDe(['valoare' => 1425, 'perioada' => 'sase_luni', 'luni' => 6, 'echivalent_lunar' => 237.5])));
+$puneCache($raspunsAbonament($abonamentDe(['valoare' => 741, 'perioada' => 'sase_luni', 'luni' => 6, 'echivalent_lunar' => 123.5])));
 $card = $cardAbonament();
-$verifica('la 6 luni: „1.425 € la 6 luni”, „Pe lună: 237,50 €”, „Reducere: 5% pentru plata la 6 luni”, „Următoarea plată: 1 martie 2027”',
-    str_contains($card, 'Plătești: 1.425 € la 6 luni (fără TVA)') && str_contains($card, 'Pe lună: 237,50 €')
+$verifica('la 6 luni: „741 € la 6 luni”, „Pe lună: 123,50 €”, „Reducere: 5% pentru plata la 6 luni”, „Următoarea plată: 1 martie 2027”',
+    str_contains($card, 'Plătești: 741 € la 6 luni (fără TVA)') && str_contains($card, 'Pe lună: 123,50 €')
     && str_contains($card, 'Reducere: 5% pentru plata la 6 luni') && str_contains($card, 'Următoarea plată: 1 martie 2027'), $card);
 $puneCache($raspunsAbonament($abonamentDe([])));
 $card = $cardAbonament();
-$verifica('anual: „2.700 € pe an”, „Pe lună: 225 €”, „Reducere: 10% pentru plata anuală”', str_contains($card, 'Plătești: 2.700 € pe an (fără TVA)')
-    && str_contains($card, 'Pe lună: 225 €') && str_contains($card, 'Reducere: 10% pentru plata anuală') && !str_contains($card, 'Suspendat'), $card);
+$verifica('anual: „1.404 € pe an”, „Pe lună: 117 €”, „Reducere: 10% pentru plata anuală”', str_contains($card, 'Plătești: 1.404 € pe an (fără TVA)')
+    && str_contains($card, 'Pe lună: 117 €') && str_contains($card, 'Reducere: 10% pentru plata anuală') && !str_contains($card, 'Suspendat'), $card);
 $puneCache($raspunsAbonament($abonamentDe(['stare' => 'suspendat'])));
 $verifica('suspendat: pastila „Suspendat”', str_contains($cardAbonament(), 'Suspendat'));
 $puneCache($raspunsAbonament($abonamentDe(['stare' => 'anulat'])));
@@ -772,6 +786,9 @@ $verifica('disponibil, cu CRM: formularul „Vreau acest plugin” (jeton, plugi
     && preg_match('#<textarea[^>]*name="mesaj" maxlength="1000"[^>]*placeholder="De exemplu: de când l-ai vrea pornit"#', $detaliu['corp']) === 1
     && str_contains($t, 'Mesaj pentru noi (opțional)') && str_contains($t, 'Vreau acest plugin')
     && str_contains($t, 'Te contactăm pentru detalii. Nu pornim nimic și nu plătești nimic fără acordul tău.'), $t);
+$verifica('lângă formular, adresa de email ca link (dacă cererea nu pleacă, de exemplu la un CRM vechi): mailto cu subiectul pluginului',
+    preg_match('#Dacă cererea nu pleacă, scrie-ne la <a href="mailto:contact@exemplu\.ro\?subject=Vreau%20pluginul%20[^"]*">contact@exemplu\.ro</a>\.#u',
+        $detaliu['corp']) === 1, $t);
 $fidelitate = $text($cerere('GET', '/admin/pluginuri/fidelitate', $jar, null, ['X-Requested-With: XMLHttpRequest'])['corp']);
 $puneLicenta(null);
 $fidelitateGol = $text($cerere('GET', '/admin/pluginuri/fidelitate', $jar, null, ['X-Requested-With: XMLHttpRequest'])['corp']);
@@ -780,7 +797,7 @@ $verifica('fără nimic pe site: „Magazin online (40 €/lună), Catalog produ
         $fidelitateGol, $mc) === 1 && str_contains($fidelitateGol, 'În total: +' . ($preturiTest['fidelitate'] + 40 + 9 + (int) $mc[1]) . ' €/lună.'), $fidelitateGol);
 $puneCache($raspunsAbonament($abonamentDe([])));
 $anual = $text($cerere('GET', '/admin/pluginuri/blog', $jar, null, ['X-Requested-With: XMLHttpRequest'])['corp']);
-$puneCache($raspunsAbonament($abonamentDe(['valoare' => 250, 'perioada' => 'lunar', 'luni' => 1, 'echivalent_lunar' => 250])));
+$puneCache($raspunsAbonament($abonamentDe(['valoare' => 130, 'perioada' => 'lunar', 'luni' => 1, 'echivalent_lunar' => 130])));
 $lunar = $text($cerere('GET', '/admin/pluginuri/blog', $jar, null, ['X-Requested-With: XMLHttpRequest'])['corp']);
 $verifica('„Cât costă” cu abonament anual: doar plata anuală; cu abonament lunar: doar lunar', str_contains($anual, 'Cu plata anuală:')
     && !str_contains($anual, 'Cu plata la 6 luni') && !str_contains($lunar, 'Cu plata anuală') && !str_contains($lunar, 'Cu plata la 6 luni'), $anual . ' || ' . $lunar);
@@ -796,12 +813,15 @@ $verifica('activ: „Pluginul e activ pe site-ul tău.”, fără formular', str
 Licenta::instaleaza(Licenta::semneaza(['site' => $site, 'emisa_la' => gmdate('Y-m-d\TH:i:s\Z'), 'versiune' => ++$versiune,
     'pluginuri' => ['catalog' => 'pornit', 'magazin' => 'pornit', 'blog' => 'se_opreste']], $privata));
 $seOpreste = $cerere('GET', '/admin/pluginuri/blog', $jar, null, ['X-Requested-With: XMLHttpRequest'])['corp'];
-$verifica('se oprește: „Pluginul se oprește pe <data>. Dacă vrei să-l păstrezi, spune-ne.”, formularul cu tip=pastrare și „Vreau să-l păstrez”',
-    preg_match('#Pluginul se oprește pe \d{1,2} [a-z]+ \d{4}\. Dacă vrei să-l păstrezi, spune-ne\.#u', $text($seOpreste)) === 1
+$verifica('se oprește: „Pluginul se oprește din <data>: merge încă, dar nu mai pornește nimic nou. Dacă vrei să-l păstrezi, spune-ne.”, '
+    . 'formularul cu tip=pastrare și „Vreau să-l păstrez”',
+    preg_match('#Pluginul se oprește din \d{1,2} [a-z]+ \d{4}: merge încă, dar nu mai pornește nimic nou\. Dacă vrei să-l păstrezi, spune-ne\.#u',
+        $text($seOpreste)) === 1
     && str_contains($seOpreste, 'name="tip" value="pastrare"') && str_contains($text($seOpreste), 'Vreau să-l păstrez'), $text($seOpreste));
 $lista = $cerere('GET', '/admin/pluginuri', $jar)['corp'];
-$verifica('se oprește: pe card data-stare="se_opreste" și pastila „Se oprește pe …”', preg_match('#data-plugin="blog" data-stare="se_opreste"#', $lista) === 1
-    && preg_match('#data-plugin="blog".*?Se oprește pe \d{1,2} [a-z]+ \d{4}#su', $lista) === 1);
+$verifica('se oprește: pe card data-stare="se_opreste" și pastila „Se oprește din …” (ziua din care e în „se oprește”)',
+    preg_match('#data-plugin="blog" data-stare="se_opreste"#', $lista) === 1
+    && preg_match('#data-plugin="blog".*?Se oprește din \d{1,2} [a-z]+ \d{4}#su', $lista) === 1);
 
 // Rolurile: doar administratorul general vede linkul din bara de jos și pagina.
 $puneLicenta($toate);
@@ -990,6 +1010,18 @@ $posteaza(['_csrf' => $jeton($cerere('GET', '/admin/settings/store', $jar)['corp
 $f = $flash();
 $verifica('fără CRM, un POST trimis totuși: „Ca să ceri acest plugin, scrie-ne la …”, nicio cerere la CRM', count($cereri()) === $inainte
     && str_contains($f, 'Ca să ceri acest plugin, scrie-ne la ' . PaginaPluginuri::EMAIL_ANDAXI . '.'), $f);
+// Fără CRM, un plugin care se oprește: textul și subiectul emailului vorbesc despre păstrarea lui, nu despre o cerere nouă.
+Licenta::instaleaza(Licenta::semneaza(['site' => $site, 'emisa_la' => gmdate('Y-m-d\TH:i:s\Z'), 'versiune' => ++$versiune,
+    'pluginuri' => ['catalog' => 'pornit', 'magazin' => 'pornit', 'blog' => 'se_opreste']], $privata));
+$detaliu = $cerere('GET', '/admin/pluginuri/blog', $jar);
+$t = $text($detaliu['corp']);
+$verifica('fără CRM, blogul se oprește: „Ca să-l păstrezi, scrie-ne la …” și subiectul „Vreau să păstrez pluginul Blog pe …”',
+    str_contains($t, 'Ca să-l păstrezi, scrie-ne la ' . PaginaPluginuri::EMAIL_ANDAXI . '.') && !str_contains($t, 'Ca să ceri acest plugin')
+    && str_contains($detaliu['corp'], '?subject=' . htmlspecialchars(rawurlencode('Vreau să păstrez pluginul Blog pe ' . $host), ENT_QUOTES) . '"'), $t);
+$posteaza(['_csrf' => $jeton($cerere('GET', '/admin/settings/store', $jar)['corp']), 'plugin' => 'blog', 'tip' => 'pastrare']);
+$f = $flash();
+$verifica('fără CRM, POST „pastrare”: „Ca să-l păstrezi, scrie-ne la …”, nicio cerere la CRM', count($cereri()) === $inainte
+    && str_contains($f, 'Ca să-l păstrezi, scrie-ne la ' . PaginaPluginuri::EMAIL_ANDAXI . '.'), $f);
 $opreste('site');
 $opreste('crm');
 

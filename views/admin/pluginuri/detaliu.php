@@ -23,7 +23,9 @@ $reduceri = is_array($preturi['reduceri'] ?? null) ? $preturi['reduceri'] : null
 $abonament = is_array($crm['date']['abonament'] ?? null) ? $crm['date']['abonament'] : null;
 $idForm = 'plugin-cerere-' . $cheie;
 $gazda = (string) (parse_url(AppUrl::base(), PHP_URL_HOST) ?: '');
-$mailto = 'mailto:' . str_replace('%40', '@', rawurlencode($email)) . '?subject=' . rawurlencode('Vreau pluginul ' . $nume . ' pe ' . $gazda);
+// Subiectul emailului după ce cere clientul: un plugin nou sau păstrarea unuia care se oprește.
+$subiect = ($plugin['stare'] === 'se_opreste' ? 'Vreau să păstrez pluginul ' : 'Vreau pluginul ') . $nume . ' pe ' . $gazda;
+$mailto = 'mailto:' . str_replace('%40', '@', rawurlencode($email)) . '?subject=' . rawurlencode($subiect);
 $pastile = [
     'activ' => ['adm-stare--trimis', 'Activ'],
     'se_opreste' => ['adm-stare--programat', 'Se oprește'],
@@ -32,8 +34,10 @@ $pastile = [
 ];
 [$clasaPastila, $textPastila] = $pastile[$plugin['stare']] ?? $pastile['disponibil'];
 $dataOprire = $plugin['din'] !== null ? PaginaPluginuri::data((int) $plugin['din']) : null;
+// `din` e ziua din care pluginul e în „se oprește” (Plugins::seOpresteDin), nu o zi viitoare: „Se oprește din <data>”, ca în
+// Abonamentul tău.
 if ($plugin['stare'] === 'se_opreste' && $dataOprire !== null) {
-    $textPastila = 'Se oprește pe ' . $dataOprire;
+    $textPastila = 'Se oprește din ' . $dataOprire;
 }
 $pretLunar = static fn (?int $p): string => $p === null ? '' : PaginaPluginuri::bani($p * 100) . '/lună';
 // „Are nevoie și de”: numele (cu prețul, dacă îl știm); o listă „cel puțin unul dintre” ca „una dintre: A, B sau C”.
@@ -140,7 +144,7 @@ $tip = $plugin['stare'] === 'se_opreste' ? 'pastrare' : 'activare';
             <p>Ai cerut acest plugin pe <?= adm_e(PaginaPluginuri::data((int) ($plugin['cerut_la'] ?? time()))) ?>. Te contactăm în curând.</p>
         <?php else: ?>
             <?php if ($plugin['stare'] === 'se_opreste'): ?>
-                <p>Pluginul se oprește pe <?= adm_e($dataOprire ?? '') ?>. Dacă vrei să-l păstrezi, spune-ne.</p>
+                <p>Pluginul se oprește<?= $dataOprire !== null ? ' din ' . adm_e($dataOprire) : '' ?>: merge încă, dar nu mai pornește nimic nou. Dacă vrei să-l păstrezi, spune-ne.</p>
             <?php endif; ?>
             <?php if ($poateCere && $crmConfigurat): ?>
                 <form method="post" action="/admin/pluginuri/cere" class="adm-plugin-cerere">
@@ -151,9 +155,10 @@ $tip = $plugin['stare'] === 'se_opreste' ? 'pastrare' : 'activare';
                     <textarea id="<?= adm_e($idForm) ?>" name="mesaj" maxlength="<?= AbonamentCrm::MESAJ_MAXIM ?>" rows="3" placeholder="De exemplu: de când l-ai vrea pornit"></textarea>
                     <button type="submit" class="btn btn-primary"><?= $tip === 'pastrare' ? 'Vreau să-l păstrez' : 'Vreau acest plugin' ?></button>
                     <p class="adm-plugin-detaliu__nota">Te contactăm pentru detalii. Nu pornim nimic și nu plătești nimic fără acordul tău.</p>
+                    <p class="adm-plugin-detaliu__nota">Dacă cererea nu pleacă, scrie-ne la <a href="<?= adm_e($mailto) ?>"><?= adm_e($email) ?></a>.</p>
                 </form>
             <?php elseif ($poateCere): ?>
-                <p>Ca să ceri acest plugin, scrie-ne la <a href="<?= adm_e('mailto:' . str_replace('%40', '@', rawurlencode($email))) ?>"><?= adm_e($email) ?></a>.</p>
+                <p><?= $tip === 'pastrare' ? 'Ca să-l păstrezi' : 'Ca să ceri acest plugin' ?>, scrie-ne la <a href="<?= adm_e('mailto:' . str_replace('%40', '@', rawurlencode($email))) ?>"><?= adm_e($email) ?></a>.</p>
                 <p><a class="btn btn-primary" href="<?= adm_e($mailto) ?>">Scrie-ne un email</a></p>
             <?php endif; ?>
         <?php endif; ?>

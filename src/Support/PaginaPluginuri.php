@@ -15,7 +15,7 @@ namespace App\Support;
  *    cerere din ultimele 7 zile (`AbonamentCrm::cereri`) și pluginul nu e activ.
  *  - Prețul și abonamentul: din ce a trimis CRM-ul (`AbonamentCrm::date`); fără ele, „Preț la cerere”.
  *  - Ce mai trebuie (detaliile): dependențele pe care site-ul nu le are, cu ale lor (`inchidere`).
- *  - Pozele: din `config/pluginuri-imagini.json` (format 1), fără să se uite pe disc la cerere.
+ *  - Pozele: din `config/pluginuri-imagini.json` (format 1); o intrare greșită sau cu fișierul lipsă se sare.
  *  - Sumele pe perioade: regula R (aceeași în CMS, CRM și pe andaxi.ro; `sumaPerioada`).
  */
 final class PaginaPluginuri
@@ -27,13 +27,21 @@ final class PaginaPluginuri
     private const LUNI_RO = [1 => 'ianuarie', 'februarie', 'martie', 'aprilie', 'mai', 'iunie', 'iulie', 'august', 'septembrie',
         'octombrie', 'noiembrie', 'decembrie'];
 
+    /** Titlul unei poze: cel mult atâtea caractere (manifestul, docs/ui/pluginuri-imagini.md); unul mai lung = intrare greșită. */
+    public const TITLU_POZA_MAXIM = 90;
+
     private static ?string $manifest = null;
+    private static ?string $dosarPoze = null;
     private static ?array $imagini = null;
 
-    /** Doar pentru teste: alt manifest al pozelor (null = `config/pluginuri-imagini.json`). */
-    public static function folosesteManifest(?string $cale): void
+    /**
+     * Doar pentru teste: alt manifest al pozelor (null = `config/pluginuri-imagini.json`) și alt dosar al fișierelor (null =
+     * `public/assets/img/pluginuri`).
+     */
+    public static function folosesteManifest(?string $cale, ?string $dosarPoze = null): void
     {
         self::$manifest = $cale;
+        self::$dosarPoze = $dosarPoze;
         self::$imagini = null;
     }
 
@@ -185,7 +193,8 @@ final class PaginaPluginuri
 
     /**
      * Pozele unui plugin din manifest (`config/pluginuri-imagini.json`, format 1): cel mult 4, doar fișiere de forma
-     * `<cheie>-<1…4>.webp`, cu un titlu (cel mult 120 de caractere). Fără manifest sau cu unul stricat: nicio poză.
+     * `<cheie>-<1…4>.webp` care chiar există în `public/assets/img/pluginuri/`, cu un titlu de cel mult 90 de caractere.
+     * O intrare care nu respectă regulile se sare (nu se taie); fără manifest sau cu unul stricat: nicio poză.
      *
      * @return list<array{url: string, titlu: string}>
      */
@@ -194,7 +203,15 @@ final class PaginaPluginuri
         if (self::$imagini === null) {
             self::$imagini = self::citesteManifest();
         }
-        return self::$imagini[$cheie] ?? [];
+        $dosar = self::$dosarPoze ?? Paths::public('assets/img/pluginuri');
+        $poze = [];
+        foreach (self::$imagini[$cheie] ?? [] as $poza) {
+            // Doar fișierele urcate: o poză din manifest care lipsește de pe disc nu lasă o imagine stricată în pagină.
+            if (is_file($dosar . '/' . $poza['fisier'])) {
+                $poze[] = ['url' => $poza['url'], 'titlu' => $poza['titlu']];
+            }
+        }
+        return $poze;
     }
 
     /**
@@ -212,7 +229,7 @@ final class PaginaPluginuri
         return ['total' => $total, 'lunar' => $echivalent];
     }
 
-    /** Bani în euro, din cenți: „1.425 €”, „237,50 €”, „5 €” (zecimalele doar când nu sunt zero). */
+    /** Bani în euro, din cenți: „1.404 €”, „123,50 €”, „5 €” (zecimalele doar când nu sunt zero). */
     public static function bani(int $centi): string
     {
         $semn = $centi < 0 ? '-' : '';
@@ -222,7 +239,7 @@ final class PaginaPluginuri
         return $semn . $euro . ($rest !== 0 ? ',' . str_pad((string) $rest, 2, '0', STR_PAD_LEFT) : '') . ' €';
     }
 
-    /** O sumă în euro (din JSON: 2700, 237.5) ca text. */
+    /** O sumă în euro (din JSON: 1404, 123.5) ca text. */
     public static function euro(int|float $suma): string
     {
         return self::bani((int) round($suma * 100));
@@ -268,7 +285,7 @@ final class PaginaPluginuri
         return (string) (Plugins::definitie($cheie)['nume'] ?? $cheie);
     }
 
-    /** @return array<string, list<array{url: string, titlu: string}>> */
+    /** @return array<string, list<array{fisier: string, url: string, titlu: string}>> */
     private static function citesteManifest(): array
     {
         $cale = self::$manifest ?? (__DIR__ . '/../../config/pluginuri-imagini.json');
@@ -292,11 +309,11 @@ final class PaginaPluginuri
                 $fisier = $intrare['fisier'];
                 $titlu = trim((string) preg_replace('/\s+/u', ' ', $intrare['titlu']));
                 if (preg_match('/^' . preg_quote($cheie, '/') . '-[1-4]\.webp$/D', $fisier) !== 1 || isset($vazute[$fisier]) || $titlu === ''
-                    || preg_match('//u', $titlu) !== 1) {
+                    || preg_match('//u', $titlu) !== 1 || mb_strlen($titlu) > self::TITLU_POZA_MAXIM) {
                     continue;
                 }
                 $vazute[$fisier] = true;
-                $rezultat[$cheie][] = ['url' => '/assets/img/pluginuri/' . $fisier . $sufix, 'titlu' => mb_substr($titlu, 0, 120)];
+                $rezultat[$cheie][] = ['fisier' => $fisier, 'url' => '/assets/img/pluginuri/' . $fisier . $sufix, 'titlu' => $titlu];
                 if (count($rezultat[$cheie]) >= 4) {
                     break;
                 }

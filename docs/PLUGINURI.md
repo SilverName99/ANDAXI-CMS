@@ -587,20 +587,23 @@ listă de roluri din `Auth` nu are `/admin/pluginuri`). Meniul, Acasă, „Abona
   `App\Support\PaginaPluginuri`.
 - **Lista:** cardul „Abonamentul tău” (mai jos), salturile la categorii, apoi fiecare categorie (`categorii`, în ordinea lor; „<n>
   active din <m>”) cu cardurile pluginurilor, în ordinea catalogului: numele, „pe scurt”, prețul („<p> €/lună”, „Inclus” la 0, „Preț
-  la cerere” fără preț), starea („Activ”, „Se oprește pe <data>”, „Disponibil”, „Cerut”) și „Vezi detalii”, care deschide sertarul
+  la cerere” fără preț), starea („Activ”, „Se oprește din <data>”, „Disponibil”, „Cerut”) și „Vezi detalii”, care deschide sertarul
   (fără JavaScript, pagina detaliilor; `?plugin=<cheie>` îl deschide la încărcare). Pe card: `data-plugin`, `data-stare`
   (`activ|se_opreste|disponibil|cerut`) și, cu preț, `data-pret`. Niciun total calculat al listei.
 - **Starea:** din `Plugins::stari()`: pornit = activ, se_opreste = se oprește (data: `Plugins::seOpresteDin`, momentul din care e
-  în „se oprește”), oprit = disponibil. „Cerut” dacă pe site e notată o cerere din ultimele 7 zile și pluginul nu e activ.
+  în „se oprește”, deci „din <data>”, ca în „Abonamentul tău”, nu o zi viitoare), oprit = disponibil. „Cerut” dacă pe site e
+  notată o cerere din ultimele 7 zile și pluginul nu e activ.
 - **Detaliile:** numele, categoria, starea; pozele (dacă sunt); „Pe scurt”; „Ce poți face”; „Are nevoie și de” (dependențele pe care
   site-ul nu le are, cu ale lor: un plugin din `necesita` lipsă se adaugă; o listă „cel puțin unul dintre” fără niciunul pe site
   adaugă pe cel mai ieftin, la egalitate sau fără prețuri primul din listă, arătată „una dintre: A, B sau C (de la <p> €/lună)”);
   „Cât costă” (prețul lunar; cu plata la 6 luni sau anuală după abonamentul ales, amândouă fără abonament; „În total: +<suma>
   €/lună” când s-au adăugat dependențe și toate au preț; fără preț: „Prețul îl afli de la noi.”); apoi, după stare: activ = doar
-  textul; disponibil = formularul „Vreau acest plugin” (un mesaj opțional de cel mult 1000 de caractere); se oprește = „Pluginul se
-  oprește pe <data>…” și „Vreau să-l păstrez”; cerut = „Ai cerut acest plugin pe <data>. Te contactăm în curând.”. Fără legătura
+  textul; disponibil = formularul „Vreau acest plugin” (un mesaj opțional de cel mult 1000 de caractere; sub el, „Dacă cererea nu
+  pleacă, scrie-ne la <adresa>.”, cu linkul `mailto:`); se oprește = „Pluginul se oprește din <data>: merge încă, dar nu mai
+  pornește nimic nou…” și „Vreau să-l păstrez”; cerut = „Ai cerut acest plugin pe <data>. Te contactăm în curând.”. Fără legătura
   cu CRM-ul, în locul formularului: „Ca să ceri acest plugin, scrie-ne la <adresa>.” și „Scrie-ne un email” (`mailto:` cu
-  subiectul „Vreau pluginul <nume> pe <site>”).
+  subiectul „Vreau pluginul <nume> pe <site>”); pentru unul care se oprește, „Ca să-l păstrezi, scrie-ne la <adresa>.” și
+  subiectul „Vreau să păstrez pluginul <nume> pe <site>”.
 
 **De unde vin prețurile și abonamentul.** De la CRM, singurul loc unde stau prețurile (le schimbă proprietarul acolo, fără deploy):
 `GET <bază>/api/site/abonament`, cu aceeași adresă și aceeași cheie ca licența. Adresele se fac din `LICENTA_URL`: calea lui se
@@ -627,7 +630,7 @@ active din câte și nota „Prețuri în euro pe lună, fără TVA.”. Adresa:
 **Regula R** (aceeași în CMS, CRM și pe andaxi.ro; `PaginaPluginuri::sumaPerioada`): cu reducerea perioadei `r` (procent, pași de
 0,5), `b = round((100 − r) × 100)`, totalul perioadei în cenți `= round(lunar × luni × b / 100)` (în sus de la jumătate), echivalentul
 lunar `= round(total / luni)` cenți. Lunile: lunar 1, la 6 luni 6, anual 12. De exemplu 5 €/lună anual cu 10%: 54 € pe an (4,50
-€/lună). Banii: „1.425 €”, „237,50 €”, „5 €” (zecimalele doar când nu sunt zero); datele: „1 martie 2027”.
+€/lună). Banii: „1.404 €”, „123,50 €”, „5 €” (zecimalele doar când nu sunt zero); datele: „1 martie 2027”.
 
 **Cererea unui plugin.** Formularul trimite `POST /admin/pluginuri/cere` (jetonul formularului, `plugin`, `tip` = `activare` pentru un
 plugin disponibil sau `pastrare` pentru unul care se oprește, `mesaj`). Controllerul verifică garda, jetonul, pluginul (de vânzare)
@@ -643,7 +646,7 @@ andaxi-cms/cerere-plugin`). CRM-ul face o sarcină și anunță proprietarul; si
 | 200 `deja_activ` | „„<nume>” e deja pornit pentru site-ul tău. Apare aici în cel mult 5 minute.” |
 | 429 (sau limita de pe site) | „Ai trimis mai multe cereri într-un timp scurt. Încearcă din nou peste o oră.” |
 | eroare, 404 (CRM vechi), alt cod | „Cererea nu a putut fi trimisă acum. Încearcă din nou mai târziu sau scrie-ne la <adresa>.” |
-| fără legătură cu CRM-ul | „Ca să ceri acest plugin, scrie-ne la <adresa>.” |
+| fără legătură cu CRM-ul | „Ca să ceri acest plugin, scrie-ne la <adresa>.” („Ca să-l păstrezi, …” pentru unul care se oprește) |
 | copia de verificare | „Pe copia de verificare cererile nu se trimit.” |
 
 Cererile notate stau în `storage/licenta/cereri-pluginuri.json` (`{"format": 1, "cereri": {"<cheie>": {"la": "…", "tip":
@@ -653,13 +656,14 @@ Un POST la `/admin/pluginuri/cere` nu golește memoria paginilor.
 
 **Fără CRM sau cu unul vechi.** Fără `LICENTA_URL`/`LICENTA_CHEIE` (sau cu o adresă care nu se termină în `/licenta`): nicio cerere
 spre CRM; pagina arată pluginurile fără prețuri și fără abonament, iar în locul butonului, adresa de email. Un CRM fără
-`/api/site/abonament` (404): la fel, plus rândul din jurnal; o cerere trimisă primește mesajul de eroare cu adresa de email. Licența,
-versiunile și pornirea pluginurilor nu depind de nimic din toate acestea.
+`/api/site/abonament` (404): la fel, plus rândul din jurnal; o cerere trimisă primește mesajul de eroare cu adresa de email, iar
+sub formular adresa e și link (`mailto:`). Licența, versiunile și pornirea pluginurilor nu depind de nimic din toate acestea.
 
 **Pozele.** Din `config/pluginuri-imagini.json` (format 1; fiecare plugin: cel mult 4 intrări `{"fisier": "<cheie>-<1…4>.webp",
 "titlu": "…"}`), fișierele în `public/assets/img/pluginuri/`, cum se fac și regulile lor: [ui/pluginuri-imagini.md](ui/pluginuri-imagini.md).
-Pagina ia din manifest doar intrările bune (fișierul de forma cerută, titlul tăiat la 120 de caractere), cu
-`?v=<cifrele lui generat_la>`, fără să se uite pe disc la fiecare cerere; fără manifest sau cu unul stricat, nicio poză. În detalii:
+Pagina ia din manifest doar intrările bune (fișierul de forma cerută și chiar urcat în `public/assets/img/pluginuri/`, titlul de
+cel mult 90 de caractere; o intrare greșită se sare, nu se taie), cu `?v=<cifrele lui generat_la>`; fără manifest sau cu unul
+stricat, nicio poză, iar o poză din manifest care lipsește de pe disc nu lasă o imagine stricată. În detalii:
 `<figure>` cu poza (1200×750, `loading="lazy"`, linkul spre poza întreagă) și titlul ei.
 
 **Testele:** `tools/dev/php.sh tools/dev/test-pluginuri-pagina.php` (poarta G-pluginuri; și cu PHP-ul minim): fără rețea (pluginurile de

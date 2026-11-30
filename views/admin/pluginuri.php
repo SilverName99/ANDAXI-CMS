@@ -96,7 +96,8 @@ admin_componenta('antet-pagina', [
                 <?php
                 [$clasaPastila, $textPastila] = $pastile[$plugin['stare']] ?? $pastile['disponibil'];
                 if ($plugin['stare'] === 'se_opreste' && $plugin['din'] !== null) {
-                    $textPastila = 'Se oprește pe ' . PaginaPluginuri::data((int) $plugin['din']);
+                    // `din` e ziua din care pluginul e în „se oprește” (Plugins::seOpresteDin), deci „din”, ca în Abonamentul tău.
+                    $textPastila = 'Se oprește din ' . PaginaPluginuri::data((int) $plugin['din']);
                 }
                 $adresa = '/admin/pluginuri/' . $plugin['cheie'];
                 ?>
