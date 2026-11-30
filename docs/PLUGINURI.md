@@ -537,6 +537,25 @@ Pe fiecare site, din 26 noiembrie 2026: acordul pentru cookie-uri **pe categorii
   punct de plecare, de verificat de un jurist (spus în admin).
 - **Pluginurile**: `chat_live` și `blog` (videoul) doar adaugă servicii; fără ele, categoria lor nu apare.
 
+## Categoriile și textele pentru client
+
+Catalogul (`config/plugins.php`) are, pe lângă `nume` și `descriere` (texte pentru CRM și pentru oameni), textele pe care le
+citește clientul despre fiecare plugin, aceleași în CMS, în CRM (catalogul lui, generat din acest fișier de
+`server/scripts/catalog-cms.php`) și, cu aceleași chei de categorie, pe andaxi.ro:
+
+- `categorii` (cheie de pe primul nivel): grupurile, în ordinea de afișare: `produse` „Produse și vânzare”, `plati` „Plăți și
+  livrare”, `clienti` „Clienți și marketing”, `continut` „Conținut și comunitate”, `analiza` „Analiză și legături”. Cheile
+  nu se schimbă (le folosesc CRM-ul și andaxi.ro); numele da. `Plugins::categorii()` le dă în ordine.
+- La fiecare plugin: `categorie` (una dintre cheile de mai sus, obligatorie pentru toate), `scurt` (o propoziție pentru
+  client, cel mult 90 de caractere) și `ce_poti_face` (3–5 rânduri, fiecare cel mult 120 de caractere). Unealta internă
+  (`'intern' => true`) are `'scurt' => ''` și `'ce_poti_face' => []`: nu se arată nicăieri.
+- `tools/dev/verifica-rute.php` (verificarea 12, în poarta G-rute) pică dacă o categorie lipsește din `categorii`, dacă un
+  plugin vândut n-are textele sau le are prea lungi, dacă unealta internă are texte sau dacă o categorie rămâne fără niciun
+  plugin vândut.
+
+Textele se scriu simplu, pentru omul care cumpără, nu tehnic („Clienții pun produse în coș și plasează singuri comanda.”),
+fără numele unui client.
+
 ## Pluginurile, unul câte unul
 
 „Se oprește” și „oprit” descriu ce se schimbă față de „pornit”. Datele nu se

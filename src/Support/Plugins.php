@@ -357,6 +357,21 @@ final class Plugins
     }
 
     /**
+     * Categoriile pluginurilor (`categorii` din catalog), în ordinea de afișare: cheia => numele în română. Pagina
+     * „Pluginuri” a adminului (App\Support\PaginaPluginuri) le arată în ordinea aceasta.
+     *
+     * @return array<string, string>
+     */
+    public static function categorii(): array
+    {
+        $categorii = [];
+        foreach ((array) (self::catalog()['categorii'] ?? []) as $cheie => $nume) {
+            $categorii[(string) $cheie] = (string) $nume;
+        }
+        return $categorii;
+    }
+
+    /**
      * Poate rula acum cronul acesta? Fiecare script programat e al unui plugin
      * (în catalog, „cron”); scripturile nucleului nu sunt acolo și rulează mereu.
      */
