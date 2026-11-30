@@ -36,6 +36,8 @@ $bPoateModifica  = $bType !== 'campaign' || (bool) ($builder['poate_modifica'] ?
 $bPasInitial     = $bType === 'campaign' ? max(1, min(4, (int) ($_GET['pas'] ?? ($bPoateModifica ? 1 : 4)))) : 1;
 $bCuCatalog      = (bool) ($builder['cu_catalog'] ?? false);
 $bCuMagazin      = (bool) ($builder['cu_magazin'] ?? false);
+// Blocul „Articole blog” (30 nov 2026): doar cu pluginul blog și nu în emailurile comenzilor.
+$bCuBlog         = (bool) ($builder['cu_blog'] ?? false) && $bType !== 'ecommerce';
 $bDateSubsol     = is_array($builder['date_subsol'] ?? null) ? $builder['date_subsol'] : ['lipsa' => []];
 $bLipsaFirma     = array_values((array) ($bDateSubsol['lipsa'] ?? []));
 // Salvarea automată: doar unde nu pleacă nimic la clienți cât se lucrează (o ciornă de newsletter, un șablon de newsletter
@@ -71,6 +73,7 @@ $ebIcon = static function (string $cheie): string {
         'columns_2_7030' => '<rect x="3" y="5" width="12" height="14" rx="2"></rect><rect x="17" y="5" width="4" height="14" rx="2"></rect>',
         'columns_2_3070' => '<rect x="3" y="5" width="4" height="14" rx="2"></rect><rect x="9" y="5" width="12" height="14" rx="2"></rect>',
         'social' => '<circle cx="6" cy="12" r="2.5"></circle><circle cx="18" cy="6" r="2.5"></circle><circle cx="18" cy="18" r="2.5"></circle><path d="M8.3 10.8l7.4-3.6"></path><path d="M8.3 13.2l7.4 3.6"></path>',
+        'articole' => '<rect x="3" y="4" width="18" height="16" rx="3"></rect><rect x="6" y="7.5" width="5" height="4" rx="1"></rect><path d="M13.5 8h4.5"></path><path d="M13.5 11h3"></path><path d="M6 15h12"></path><path d="M6 17.5h8"></path>',
     ][$cheie] ?? '<rect x="4" y="4" width="16" height="16" rx="3"></rect>';
     return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . $desen . '</svg>';
 };
@@ -89,6 +92,7 @@ $ebGrupuri = [
         ['button', 'Buton', 'link apasa'],
         ['video', 'Video', 'tiktok youtube vimeo'],
         ['quote', 'Citat', 'parere client'],
+        ...($bCuBlog ? [['articole', 'Articole blog', 'blog postari ultimele automat']] : []),
     ]],
     ['cheie' => 'asezare', 'titlu' => 'Așezare', 'blocuri' => [
         ['columns_2', '2 coloane', 'sectiune 50'],
@@ -176,6 +180,8 @@ $ebMaiMult = [
 .eb-bloc:hover{outline:1px dashed #93c5fd;outline-offset:-1px;z-index:1;}
 .eb-bloc.is-sel{outline:2px solid var(--eb-albastru);outline-offset:-2px;z-index:2;}
 .eb-bloc:focus-visible{outline:2px solid var(--eb-albastru);outline-offset:-2px;}
+.eb-exemplu{position:absolute;left:10px;bottom:10px;z-index:4;max-width:calc(100% - 20px);background:rgba(17,24,39,.82);color:#fff;font:600 12px/1.4 var(--ax-font,system-ui,sans-serif);padding:5px 10px;border-radius:999px;pointer-events:none;letter-spacing:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.eb-sub .eb-exemplu{left:6px;bottom:6px;font-size:10.5px;padding:3px 8px;}
 .eb-bloc-gol{padding:22px 16px;text-align:center;color:#6b7280;font-size:13px;font-family:inherit;background:repeating-linear-gradient(45deg,#fafafa,#fafafa 8px,#f3f4f6 8px,#f3f4f6 16px);}
 .eb-eticheta{position:absolute;top:0;left:0;z-index:5;background:var(--eb-albastru);color:var(--ax-accent-text,#fff);font:600 11px/1.4 var(--ax-font,system-ui,sans-serif);padding:3px 8px;border-radius:0 0 6px 0;pointer-events:none;letter-spacing:0;}
 .eb-sub > .eb-eticheta{border-radius:0 0 6px 0;font-size:10.5px;padding:2px 6px;}
@@ -343,6 +349,8 @@ $ebMaiMult = [
   #eb-sab-previzualizare .eb-sab-moduri{margin-left:auto;}
   .eb-sab-unelte{padding:10px 16px;}
   .eb-sab-cauta{margin-left:0;width:100%;}
+  .eb-sab-taburi{max-width:100%;box-sizing:border-box;flex-wrap:wrap;}
+  .eb-sab-taburi button{padding:0 10px;}
   .eb-sab-corp{padding:4px 16px 20px;}
   .eb-sab-grila{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
   .eb-sab-scena{padding:12px;}
@@ -593,14 +601,14 @@ $ebMaiMult = [
 
 <!-- ── Alege un șablon: pasul 1, galeria (miniaturile sunt emailul randat de server, micșorat); pasul 2, previzualizarea ── -->
 <?php
-// Șabloanele simple (blocurile lor sunt în builder-script.php, EB_STARTERI, aceleași ca înainte de 26 nov 2026).
+// Șabloanele simple (blocurile lor sunt în builder-script.php, EB_STARTERI; refăcute pe 30 nov 2026, cu poze de exemplu).
 $ebStarteri = array_values(array_filter([
     ['blank', 'Blank', 'Pornești de la zero, doar cu un titlu.'],
-    ['welcome', 'Bun venit', 'Un titlu, mesajul de bun venit și un buton.'],
-    ['promo', 'Promoție', 'Titlul ofertei, o imagine, textul și un buton.'],
-    ['newsletter', 'Newsletter', 'Salutul, un articol cu buton, separatoare.'],
+    ['welcome', 'Bun venit', 'Locul logo-ului, o poză, mesajul de bun venit, trei motive pe coloane și un buton.'],
+    ['promo', 'Promoție', 'Oferta pe o bandă închisă, o poză mare, două produse cu preț și un buton.'],
+    ['newsletter', 'Newsletter', 'Titlul ediției, un articol cu poză mare, alte două pe coloane și un citat.'],
     \App\Support\Plugins::vizibil('magazin') ? ['order', 'Email comandă', 'Confirmarea comenzii, cu produsele și totalul.'] : null,
-    ['simple', 'Simplu', 'Titlu, text, un separator și o notă la final.'],
+    ['simple', 'Simplu', 'Locul logo-ului, titlu, text, un buton, un separator și o notă la final.'],
 ]));
 $ebCardSablon = static function (string $cheie, string $nume, string $descriere, string $grup): string {
     $id = 'eb-sab-d-' . preg_replace('/[^a-z0-9_-]/i', '-', $cheie);
@@ -618,7 +626,12 @@ $ebCardSablon = static function (string $cheie, string $nume, string $descriere,
         . '<span class="eb-sab-desc" id="' . $id . '">' . htmlspecialchars($descriere, ENT_QUOTES) . '</span>'
         . '</button></li>';
 };
-$ebNrMagazin = count($bSabloane);
+// Șabloanele de la server (NewsletterSabloane), pe grupuri: ale magazinului și (cu pluginul blog) ale blogului.
+$ebSabloaneGrup = static fn (string $grup): array => array_filter($bSabloane, static fn ($s): bool => is_array($s) && (string) ($s['grup'] ?? 'magazin') === $grup);
+$ebSabMagazin = $ebSabloaneGrup('magazin');
+$ebSabBlog = $ebSabloaneGrup('blog');
+$ebNrMagazin = count($ebSabMagazin);
+$ebNrBlog = count($ebSabBlog);
 ?>
 <div class="eb-modal-overlay eb-sab-fundal" id="eb-starter-modal" style="display:none;">
   <div class="eb-modal eb-sab" role="dialog" aria-modal="true" aria-labelledby="eb-starter-titlu" data-pas="galerie">
@@ -632,10 +645,15 @@ $ebNrMagazin = count($bSabloane);
         <button type="button" class="eb-modal-close" data-sab-inchide aria-label="Închide">✕</button>
       </header>
       <div class="eb-sab-unelte">
-        <?php if ($ebNrMagazin > 0): ?>
+        <?php if ($ebNrMagazin + $ebNrBlog > 0): ?>
         <div class="eb-sab-taburi" role="tablist" aria-label="Grupurile de șabloane">
-          <button type="button" role="tab" data-sab-grup="toate" aria-selected="true" aria-controls="eb-sab-lista">Toate <span><?= $ebNrMagazin + count($ebStarteri) ?></span></button>
+          <button type="button" role="tab" data-sab-grup="toate" aria-selected="true" aria-controls="eb-sab-lista">Toate <span><?= $ebNrMagazin + $ebNrBlog + count($ebStarteri) ?></span></button>
+          <?php if ($ebNrMagazin > 0): ?>
           <button type="button" role="tab" data-sab-grup="magazin" aria-selected="false" aria-controls="eb-sab-lista" tabindex="-1">Magazin <span><?= $ebNrMagazin ?></span></button>
+          <?php endif; ?>
+          <?php if ($ebNrBlog > 0): ?>
+          <button type="button" role="tab" data-sab-grup="blog" aria-selected="false" aria-controls="eb-sab-lista" tabindex="-1">Blog <span><?= $ebNrBlog ?></span></button>
+          <?php endif; ?>
           <button type="button" role="tab" data-sab-grup="simple" aria-selected="false" aria-controls="eb-sab-lista" tabindex="-1">Simple <span><?= count($ebStarteri) ?></span></button>
         </div>
         <?php endif; ?>
@@ -646,8 +664,18 @@ $ebNrMagazin = count($bSabloane);
         <div class="eb-sab-sectiune" data-sectiune="magazin">
           <h4 class="eb-sab-sectiune-titlu">Cu logo-ul și culorile magazinului</h4>
           <ul class="eb-sab-grila">
-            <?php foreach ($bSabloane as $cheieSablon => $sablon): ?>
+            <?php foreach ($ebSabMagazin as $cheieSablon => $sablon): ?>
             <?= $ebCardSablon('magazin:' . $cheieSablon, (string) ($sablon['titlu'] ?? ''), (string) ($sablon['descriere'] ?? ''), 'magazin') ?>
+            <?php endforeach; ?>
+          </ul>
+        </div>
+        <?php endif; ?>
+        <?php if ($ebNrBlog > 0): ?>
+        <div class="eb-sab-sectiune" data-sectiune="blog">
+          <h4 class="eb-sab-sectiune-titlu">Pentru blog, cu logo-ul și culorile site-ului</h4>
+          <ul class="eb-sab-grila">
+            <?php foreach ($ebSabBlog as $cheieSablon => $sablon): ?>
+            <?= $ebCardSablon('blog:' . $cheieSablon, (string) ($sablon['titlu'] ?? ''), (string) ($sablon['descriere'] ?? ''), 'blog') ?>
             <?php endforeach; ?>
           </ul>
         </div>
@@ -751,6 +779,12 @@ $ebDate = [
     'cupoane' => $builder['cupoane'] ?? [],
     'cuCatalog' => $bCuCatalog,
     'cuMagazin' => $bCuMagazin,
+    // Blocul „Articole blog”: cele mai noi articole publicate (pânza alege din ele ca serverul la trimitere) și categoriile.
+    'cuBlog' => $bCuBlog,
+    'articole' => $bCuBlog ? ($builder['articole_blog'] ?? []) : [],
+    'categoriiBlog' => $bCuBlog ? ($builder['categorii_blog'] ?? []) : [],
+    // Și cele mai noi din fiecare categorie (cheia „c<id>”), ca o categorie cu articole mai vechi să arate pe pânză ce pleacă.
+    'articolePeCategorie' => $bCuBlog ? (object) ($builder['articole_blog_categorii'] ?? []) : new \stdClass(),
     'subsol' => (string) ($builder['subsol_html'] ?? ''),
     'firma' => $bDateSubsol,
     'poateSetari' => \App\Support\Auth::canAccessPath('/admin/settings/store'),

@@ -3,13 +3,14 @@
 // loc ca pânza (680 / 375 px, emailul randat de server, de fiecare dată într-un cadru izolat nou), pânza identică cu emailul
 // (blocurile lipite, aceeași înălțime ca emailul randat), eticheta blocului ales și într-o coloană, scrisul pe pânză (bara
 // B / I / U / link / culoare) cu textul curățat, încărcarea pozelor prin tragere și lipire, Anulează / Refă, salvarea automată,
-// tastatura, 1366 px; „Alege un șablon” (G14–G19: galeria cu miniaturi, previzualizarea, întrebarea, Anulează, aceleași blocuri
-// ca la 163cba7, 390 px); mișcarea pe pânză (G20, cu și fără „mișcare redusă”). Variabile: CMS_DEV_URL, CMS_DEV_ADMIN_EMAIL, CMS_DEV_PAROLA, CMS_DEV_CAPTURI (dosarul capturilor,
+// tastatura, 1366 px; „Alege un șablon” (G14–G19: galeria cu miniaturi, grupurile Toate / Magazin / Blog / Simple, previzualizarea,
+// întrebarea, Anulează, exact blocurile șabloanelor, 390 px); mișcarea pe pânză (G20, cu și fără „mișcare redusă”); pozele de exemplu
+// și blocul „Articole blog” (G21, 30 nov 2026). Variabile: CMS_DEV_URL, CMS_DEV_ADMIN_EMAIL, CMS_DEV_PAROLA, CMS_DEV_CAPTURI (dosarul capturilor,
 // opțional). Scrie pe stdout un JSON cu rezultatele.
 'use strict';
 
+const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
 const { chromium } = require('playwright');
 
 const baza = process.env.CMS_DEV_URL || 'http://127.0.0.1:8701';
@@ -414,16 +415,19 @@ const indexTip = async (pagina, tip, ultimul) => {
       && ingust.pagina === 0 && ingust.meniu && ingustDesktop.derulare === 0 && ingustDesktop.latime === 682, JSON.stringify({ ingust, ingustDesktop }));
 
     // G14–G19: „Alege un șablon” (26 nov 2026): galeria cu miniaturi adevărate, previzualizarea, alegerea, întrebarea, Anulează.
-    // Blocurile șabloanelor simple trebuie să fie exact cele de dinainte: luate din builderul de la 163cba7 (git), nu copiate aici.
-    let starteriVechi = null;
+    // Blocurile șabloanelor simple trebuie să fie exact cele din EB_STARTERI (builder-script.php, refăcute pe 30 nov 2026): citite din
+    // fișier, nu copiate aici. (Până pe 30 nov erau comparate cu cele de la 163cba7, din git; proprietarul a cerut șabloane noi.)
+    let starteri = null;
     try {
-      const vechi = execFileSync('git', ['-C', path.join(__dirname, '..', '..'), 'show', '163cba7:views/admin/emails/builder-script.php'], { encoding: 'utf8' });
-      const a = vechi.indexOf('const starters = {');
-      const b = vechi.indexOf('\n  };', a);
-      starteriVechi = (0, eval)('(' + vechi.slice(a + 'const starters = '.length, b + 4) + ')');
+      const sursa = fs.readFileSync(path.join(__dirname, '..', '..', 'views', 'admin', 'emails', 'builder-script.php'), 'utf8');
+      const a = sursa.indexOf('const EB_STARTERI = {');
+      const b = sursa.indexOf('\n};', a);
+      starteri = (0, eval)('(' + sursa.slice(a + 'const EB_STARTERI = '.length, b + 2) + ')');
     } catch (e) {
-      starteriVechi = null;
+      starteri = null;
     }
+    const dinServer = (cheie) => /^(magazin|blog):/.test(cheie);
+    const cheieServer = (cheie) => cheie.replace(/^(magazin|blog):/, '');
     const sabDeschis = () => pagina.evaluate(() => document.getElementById('eb-starter-modal').style.display === 'flex');
     const deschideSabloane = async () => {
       await pagina.click('.eb-sablon-btn');
@@ -462,15 +466,16 @@ const indexTip = async (pagina, tip, ultimul) => {
     const primulText = (lista) => { const h = (lista || []).find((x) => x.type === 'header'); return h ? h.content.replace(/ [^\s]*$/, '') : ''; };
     const asteptatSab = await pagina.evaluate(() => window.EB_DATE.sabloane);
     const faraMini = galerie.carduri.filter((c) => c.cheie !== 'blank' && !(c.email && c.sandbox === '' && c.tab === '-1' && c.clicuri === 'none' && c.scalat
-      && c.srcdoc.includes(primulText(c.cheie.startsWith('magazin:') ? asteptatSab[c.cheie.slice(8)] : (starteriVechi || {})[c.cheie]))));
+      && c.srcdoc.includes(primulText(dinServer(c.cheie) ? asteptatSab[cheieServer(c.cheie)] : (starteri || {})[c.cheie]))));
     const blank = galerie.carduri.find((c) => c.cheie === 'blank');
-    nota('G14 „Alege un șablon”, pasul 1: o fereastră mare cu toate șabloanele (cele 4 ale magazinului și cele 6 simple), fiecare cu miniatura lui adevărată '
-      + '(emailul randat de server, micșorat, într-un cadru izolat fără scripturi, fără clicuri, scos din Tab), numele și o descriere; „Blank” cu conturul unui '
-      + 'email gol; grupurile Toate / Magazin / Simple; fără emoji; la 1366 px încape în ecran, ≥ 4 coloane, fără derulare în lateral',
-      galerie.carduri.length === 10 && galerie.sab.every((k) => galerie.carduri.some((c) => c.cheie === 'magazin:' + k))
+    nota('G14 „Alege un șablon”, pasul 1: o fereastră mare cu toate șabloanele (cele 4 ale magazinului, cele 3 ale blogului și cele 6 simple), fiecare cu '
+      + 'miniatura lui adevărată (emailul randat de server, micșorat, într-un cadru izolat fără scripturi, fără clicuri, scos din Tab), numele și o descriere; '
+      + '„Blank” cu conturul unui email gol; grupurile Toate / Magazin / Blog / Simple; fără emoji; la 1366 px încape în ecran, ≥ 4 coloane, fără derulare în lateral',
+      galerie.carduri.length === 13 && galerie.sab.every((k) => galerie.carduri.some((c) => cheieServer(c.cheie) === k && dinServer(c.cheie)))
+      && galerie.carduri.filter((c) => c.cheie.startsWith('blog:')).length === 3
       && ['blank', 'welcome', 'promo', 'newsletter', 'order', 'simple'].every((k) => galerie.carduri.some((c) => c.cheie === k))
       && faraMini.length === 0 && blank && blank.gol && galerie.carduri.every((c) => c.buton === 'BUTTON' && c.nume && c.desc)
-      && JSON.stringify(galerie.taburi) === JSON.stringify(['Toate 10', 'Magazin 4', 'Simple 6']) && !galerie.emoji
+      && JSON.stringify(galerie.taburi) === JSON.stringify(['Toate 13', 'Magazin 4', 'Blog 3', 'Simple 6']) && !galerie.emoji
       && galerie.dialog.sus >= 0 && galerie.dialog.jos <= galerie.vh && galerie.coloane >= 4 && galerie.derulareLaterala === 0,
       JSON.stringify({ faraMini: faraMini.map((c) => ({ cheie: c.cheie, email: c.email, sandbox: c.sandbox, tab: c.tab, clicuri: c.clicuri, scalat: c.scalat })),
         dialog: galerie.dialog, coloane: galerie.coloane, taburi: galerie.taburi, emoji: galerie.emoji, derulare: galerie.derulareLaterala, n: galerie.carduri.length }));
@@ -491,9 +496,11 @@ const indexTip = async (pagina, tip, ultimul) => {
     await pagina.keyboard.press('ArrowRight');
     const magazin = await pagina.$$eval('.eb-sab-card', (x) => x.filter((c) => !c.hidden && !c.closest('[hidden]')).map((c) => c.querySelector('.eb-sab-alege').dataset.sablon));
     await pagina.keyboard.press('ArrowRight');
+    const blog = await pagina.$$eval('.eb-sab-card', (x) => x.filter((c) => !c.hidden && !c.closest('[hidden]')).map((c) => c.querySelector('.eb-sab-alege').dataset.sablon));
+    await pagina.keyboard.press('ArrowRight');
     const simple = await pagina.$$eval('.eb-sab-card', (x) => x.filter((c) => !c.hidden && !c.closest('[hidden]')).map((c) => c.querySelector('.eb-sab-alege').dataset.sablon));
     await pagina.keyboard.press('Home');
-    await pagina.fill('#eb-sab-cauta', 'comanda');
+    await pagina.fill('#eb-sab-cauta', 'email comanda');
     const cautat = await pagina.$$eval('.eb-sab-card', (x) => x.filter((c) => !c.hidden && !c.closest('[hidden]')).map((c) => c.querySelector('.eb-sab-alege').dataset.sablon));
     await pagina.fill('#eb-sab-cauta', '');
     let iesit = 0;
@@ -504,11 +511,12 @@ const indexTip = async (pagina, tip, ultimul) => {
     await pagina.keyboard.press('Escape');
     const dupaEsc = { deschis: await sabDeschis(), focus: await pagina.evaluate(() => document.activeElement.classList.contains('eb-sablon-btn')) };
     nota('G15 tastatura în galerie: → și ↓ / ↑ trec la cardul următor și pe rândul de dedesubt, End la ultimul, un singur card în Tab; săgețile schimbă '
-      + 'grupul (Magazin: 4, Simple: 6); căutarea fără diacritice („comanda”); Tab și Shift+Tab rămân în fereastră; Esc o închide și focusul revine pe buton',
+      + 'grupul (Magazin: 4, Blog: 3, Simple: 6); căutarea fără diacritice („email comanda”); Tab și Shift+Tab rămân în fereastră; Esc o închide și focusul revine pe buton',
       dreapta === 'magazin:oferta' && jos !== dreapta && jos.indexOf('magazin:') !== 0 && sus.indexOf('magazin:') === 0 && capat === 'simple' && inTab === 1
-      && magazin.length === 4 && magazin.every((k) => k.startsWith('magazin:')) && simple.length === 6 && simple.every((k) => !k.startsWith('magazin:'))
+      && magazin.length === 4 && magazin.every((k) => k.startsWith('magazin:')) && blog.length === 3 && blog.every((k) => k.startsWith('blog:'))
+      && simple.length === 6 && simple.every((k) => !dinServer(k))
       && JSON.stringify(cautat) === '["order"]' && iesit === 0 && !dupaEsc.deschis && dupaEsc.focus,
-      JSON.stringify({ dreapta, jos, sus, capat, inTab, magazin, simple, cautat, iesit, dupaEsc }));
+      JSON.stringify({ dreapta, jos, sus, capat, inTab, magazin, blog, simple, cautat, iesit, dupaEsc }));
 
     // G16: pasul 2, previzualizarea mare: aceeași cale ca Desktop / Mobil (cadru izolat nou la fiecare schimbare, 680 / 375 px), înapoi la galerie.
     const sabStare = async () => {
@@ -579,20 +587,20 @@ const indexTip = async (pagina, tip, ultimul) => {
     await pagina.click('#eb-toast-anuleaza').catch(() => {});
     const dupaToast = JSON.stringify(await blocuri(pagina));
     nota('G17 un șablon peste un email cu conținut: întrebarea „Șablonul înlocuiește conținutul de acum. Continui?” în fereastră; Renunță lasă emailul neatins '
-      + '(fereastra rămâne, focusul pe „Folosește”); „Da, înlocuiește” pune exact blocurile de la 163cba7, închide fereastra și spune „Am pus șablonul…” cu Anulează; '
+      + '(fereastra rămâne, focusul pe „Folosește”); „Da, înlocuiește” pune exact blocurile șablonului (EB_STARTERI), închide fereastra și spune „Am pus șablonul…” cu Anulează; '
       + 'Anulează (bara de sus) pune conținutul înapoi, Refă din nou șablonul, „Anulează” din mesaj iar conținutul',
-      starteriVechi && intrebare1 === 'Șablonul înlocuiește conținutul de acum. Continui?' && dupaRenunta.blocuri && dupaRenunta.deschis && dupaRenunta.focus === 'eb-sab-foloseste'
-      && pus === JSON.stringify(starteriVechi.welcome) && !deschisDupa && toast.vizibil && toast.text === 'Am pus șablonul „Bun venit”.'
+      starteri && intrebare1 === 'Șablonul înlocuiește conținutul de acum. Continui?' && dupaRenunta.blocuri && dupaRenunta.deschis && dupaRenunta.focus === 'eb-sab-foloseste'
+      && pus === JSON.stringify(starteri.welcome) && !deschisDupa && toast.vizibil && toast.text === 'Am pus șablonul „Bun venit”.'
       && sabDupaUndo === continutInainte && sabDupaRedo === pus && dupaToast === continutInainte,
-      JSON.stringify({ starteri: !!starteriVechi, intrebare1, dupaRenunta, pusBun: starteriVechi && pus === JSON.stringify(starteriVechi.welcome), toast, deschisDupa,
+      JSON.stringify({ starteri: !!starteri, intrebare1, dupaRenunta, pusBun: starteri && pus === JSON.stringify(starteri.welcome), toast, deschisDupa,
         undo: sabDupaUndo === continutInainte, redo: sabDupaRedo === pus, dinMesaj: dupaToast === continutInainte }));
 
-    // G18: fiecare șablon, ales din fereastră, pune exact ce punea înainte (simplele: blocurile de la 163cba7; ale magazinului: cele de la server).
+    // G18: fiecare șablon, ales din fereastră, pune exact blocurile lui (simplele: EB_STARTERI din builder-script.php; ale magazinului și ale blogului: cele de la server).
     const diferite = [];
     for (const cheie of cheiSabloane) {
       await alege(cheie, 'da');
       const b = JSON.stringify(await blocuri(pagina));
-      const asteptat = cheie.startsWith('magazin:') ? asteptatSab[cheie.slice(8)] : (starteriVechi || {})[cheie];
+      const asteptat = dinServer(cheie) ? asteptatSab[cheieServer(cheie)] : (starteri || {})[cheie];
       if (!asteptat || b !== JSON.stringify(asteptat)) diferite.push(cheie);
     }
     // Emailul unui „Newsletter nou” neatins (doar textul de exemplu) nu are ce pierde: fără întrebare.
@@ -602,9 +610,9 @@ const indexTip = async (pagina, tip, ultimul) => {
       window.ebApplyStarter('magazin:__exemplu');
     });
     const intrebareExemplu = await alege('simple', 'da');
-    const dupaExemplu = JSON.stringify(await blocuri(pagina)) === JSON.stringify(starteriVechi && starteriVechi.simple);
-    nota('G18 fiecare dintre cele 10 șabloane, ales din fereastră, pune exact blocurile de dinainte (simplele: cele de la 163cba7; ale magazinului: '
-      + 'NewsletterSabloane); peste textul de exemplu al unui „Newsletter nou” neatins nu se mai întreabă', diferite.length === 0 && cheiSabloane.length === 10
+    const dupaExemplu = JSON.stringify(await blocuri(pagina)) === JSON.stringify(starteri && starteri.simple);
+    nota('G18 fiecare dintre cele 13 șabloane, ales din fereastră, pune exact blocurile lui (simplele: EB_STARTERI din builder-script.php; ale magazinului '
+      + 'și ale blogului: NewsletterSabloane); peste textul de exemplu al unui „Newsletter nou” neatins nu se mai întreabă', diferite.length === 0 && cheiSabloane.length === 13
       && intrebareExemplu === '' && dupaExemplu, JSON.stringify({ diferite, intrebareExemplu, dupaExemplu }));
 
     // G19: pe un ecran îngust (390 px): fereastra e tot ecranul, două coloane, fără derulare în lateral; previzualizarea pornește pe Mobil și încape.
@@ -690,6 +698,63 @@ const indexTip = async (pagina, tip, ultimul) => {
       && faraMiscare.pasi.every((p) => p.anim === 0) && cuMiscare.rest.ramase === 0 && faraMiscare.rest.ramase === 0 && cuMiscare.rest.formular && faraMiscare.rest.formular
       && cuMiscare.rest.curat && cuMiscare.final === faraMiscare.final,
       JSON.stringify({ cu: cuMiscare.pasi, fara: faraMiscare.pasi.map((p) => [p.ordine, p.anim]), restCu: cuMiscare.rest, restFara: faraMiscare.rest, aceleasi: cuMiscare.final === faraMiscare.final }));
+
+    // G21 (30 nov 2026): pozele de exemplu ale șabloanelor au pe pânză eticheta „Imagine de exemplu”; panoul pozei are „Înlocuiește
+    // imaginea” (fereastra „Alege imagine”), iar poza aleasă o înlocuiește (eticheta dispare); poza „outlook” are pe pânză aceeași lățime
+    // în pixeli ca în email. Blocul „Articole blog” din paletă arată pe pânză aceleași articole, în aceeași ordine, ca emailul randat
+    // de server, și nu repetă un articol spre care emailul are deja un link.
+    await clic(pagina, 'edit');
+    await pagina.evaluate(() => window.ebApplyStarter('welcome'));
+    await pagina.waitForTimeout(150);
+    const insigneInainte = await pagina.$$eval('#eb-canvas .eb-exemplu', (x) => x.length);
+    await pagina.click('#eb-canvas > [data-block-index="1"]', { position: { x: 6, y: 6 } });
+    await pagina.waitForTimeout(100);
+    const panouExemplu = await pagina.evaluate(() => ({ text: document.getElementById('eb-props-body').innerText,
+      buton: !!document.querySelector('#eb-props-body [data-alege-galerie="image_url"].eb-buton-lat') }));
+    await pagina.click('#eb-props-body .eb-buton-lat[data-alege-galerie="image_url"]');
+    await pagina.waitForTimeout(150);
+    const fereastraImg = await pagina.evaluate(() => getComputedStyle(document.getElementById('eb-img-modal')).display !== 'none');
+    await pagina.fill('#eb-img-url-input', '/uploads/demo/ceai-de-menta.png');
+    await pagina.evaluate(() => window.ebConfirmImgUrl());
+    await pagina.waitForTimeout(150);
+    const dupaInlocuire = await pagina.evaluate(() => ({ url: window.ebBuilder.blocuri()[1].image_url, insigne: document.querySelectorAll('#eb-canvas .eb-exemplu').length,
+      panou: document.getElementById('eb-props-body').innerText.includes('imagine de exemplu'),
+      latime: document.querySelector('#eb-canvas > [data-block-index="0"] img').getAttribute('width') }));
+    const emailWelcome = await pagina.evaluate((b) => fetch('/admin/emails/builder/preview', { method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+      body: 'blocks_json=' + encodeURIComponent(JSON.stringify(b)) + '&subject=x' }).then((r) => r.json()), await blocuri(pagina));
+    const latimeEmail = (/alt="Logo-ul tău" width="(\d+)"/.exec(emailWelcome.html || '') || [])[1] || '';
+    nota('G21a pozele de exemplu: eticheta „Imagine de exemplu” pe pânză (5 în „Bun venit”, și în coloane), panoul cu avertismentul și butonul „Înlocuiește '
+      + 'imaginea”, care deschide „Alege imagine”; poza aleasă intră în bloc și eticheta ei dispare; lățimea în pixeli a pozei „outlook” e aceeași pe pânză '
+      + 'și în emailul randat de server', insigneInainte === 5 && panouExemplu.buton && panouExemplu.text.includes('imagine de exemplu') && fereastraImg
+      && dupaInlocuire.url === '/uploads/demo/ceai-de-menta.png' && dupaInlocuire.insigne === 4 && !dupaInlocuire.panou
+      && latimeEmail !== '' && dupaInlocuire.latime === latimeEmail,
+      JSON.stringify({ insigneInainte, panouExemplu: panouExemplu.buton, fereastraImg, dupaInlocuire, latimeEmail }));
+    await pagina.evaluate(() => window.ebApplyStarter('blank'));
+    await pagina.click('#eb-canvas > [data-block-index="0"]', { position: { x: 6, y: 6 } });
+    await pagina.click('.eb-block-btn[data-block-type="articole"]');
+    await pagina.waitForTimeout(150);
+    const titluriPanza = await pagina.$$eval('#eb-canvas [data-block-index="1"] a', (x) => x.map((a) => a.textContent).filter((t) => t && !t.includes('→')));
+    const cereEmail = async () => pagina.evaluate((b) => fetch('/admin/emails/builder/preview', { method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+      body: 'blocks_json=' + encodeURIComponent(JSON.stringify(b)) + '&subject=x' }).then((r) => r.json()), await blocuri(pagina));
+    const titluriDin = (html) => [...String(html || '').matchAll(/text-decoration:none;">([^<]+)<\/a><\/div>/g)].map((m) => m[1])
+      .filter((t) => !t.includes('&rarr;')).map((t) => t.replace(/&quot;/g, '"').replace(/&#039;/g, "'").replace(/&amp;/g, '&'));
+    const emailArticole = await cereEmail();
+    // Un buton spre primul articol, deasupra blocului: pe pânză și în email vine următorul.
+    const primulSlug = await pagina.evaluate(() => (window.EB_DATE.articole || [])[0]?.slug || '');
+    await pagina.evaluate((slug) => {
+      window.EB_DATE.sabloane.__cuLink = [{ type: 'button', label: 'Citește', url: '/blog/' + slug, outlook: 1 }].concat(window.ebBuilder.blocuri().slice(1));
+      window.ebApplyStarter('magazin:__cuLink');
+    }, primulSlug);
+    await pagina.waitForTimeout(150);
+    const titluriPanza2 = await pagina.$$eval('#eb-canvas [data-block-index="1"] a', (x) => x.map((a) => a.textContent).filter((t) => t && !t.includes('→')));
+    const emailArticole2 = await cereEmail();
+    nota('G21b blocul „Articole blog” din paletă: pe pânză cele mai noi 3 articole, aceleași și în aceeași ordine ca în emailul randat de server; cu un link '
+      + 'spre primul articol deasupra, amândouă îl sar și arată următorul', titluriPanza.length === 3
+      && JSON.stringify(titluriPanza) === JSON.stringify(titluriDin(emailArticole.html)) && primulSlug !== ''
+      && titluriPanza2.length === 3 && titluriPanza2[0] === titluriPanza[1] && JSON.stringify(titluriPanza2) === JSON.stringify(titluriDin(emailArticole2.html)),
+      JSON.stringify({ titluriPanza, email: titluriDin(emailArticole.html), titluriPanza2, email2: titluriDin(emailArticole2.html) }));
 
     nota('nicio eroare JavaScript în pagina adminului', erori.length === 0, erori.join(' | '));
   } catch (e) {

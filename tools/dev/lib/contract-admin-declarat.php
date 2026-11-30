@@ -526,20 +526,41 @@ return [
     // atributele data-* ale ferestrei (șabloanele și textele lor de căutare). Ce pun șabloanele verifică test-newsletter.php (G14–G19).
     'builder-sabloane' => [
         'sabloane-date-noi' => ['ce' => 'adaugat', 'cale' => '^/admin/emails/builder', 'rol' => ['adm', 'emailuri'],
-            'rand' => '^data (data\\-cauta \\= anunț scurt logo, titlu, două rânduri și un buton\\. pentru vești rapide\\.|data\\-cauta \\='
-            . ' blank pornești de la zero, doar cu un titlu\\.|data\\-cauta \\= bun venit un titlu, mesajul de bun venit și un b'
-            . 'uton\\.|data\\-cauta \\= email comandă confirmarea comenzii, cu produsele și totalul\\.|data\\-cauta \\= newsletter '
-            . 'salutul, un articol cu buton, separatoare\\.|data\\-cauta \\= noutăți și produse logo, un mesaj scurt, 4 produse '
-            . 'și buton spre magazin\\.|data\\-cauta \\= ofertă \\/ reducere titlu mare cu reducerea, codul de cupon, produse în '
-            . 'ofertă\\.|data\\-cauta \\= promoție titlul ofertei, o imagine, textul și un buton\\.|data\\-cauta \\= sfat \\/ artico'
-            . 'l un sfat util, un citat și link spre blog sau spre un produs\\.|data\\-cauta \\= simplu titlu, text, un separato'
-            . 'r și o notă la final\\.|data\\-grup \\= simple|data\\-mini \\= magazin\\:anunt|data\\-mini \\= magazin\\:noutati|data\\-'
-            . 'mini \\= magazin\\:oferta|data\\-mini \\= magazin\\:sfat|data\\-mini \\= newsletter|data\\-mini \\= order|data\\-mini \\='
-            . ' promo|data\\-mini \\= simple|data\\-mini \\= welcome|data\\-pas \\= galerie|data\\-sab\\-grup \\= magazin|data\\-sab\\-g'
-            . 'rup \\= simple|data\\-sab\\-grup \\= toate|data\\-sab\\-inchide \\=|data\\-sab\\-mod \\= desktop|data\\-sab\\-mod \\= mobil'
-            . 'e|data\\-sablon \\= blank|data\\-sablon \\= magazin\\:anunt|data\\-sablon \\= magazin\\:noutati|data\\-sablon \\= magazi'
-            . 'n\\:oferta|data\\-sablon \\= magazin\\:sfat|data\\-sablon \\= newsletter|data\\-sablon \\= order|data\\-sablon \\= promo'
-            . '|data\\-sablon \\= simple|data\\-sablon \\= welcome|data\\-sectiune \\= magazin|data\\-sectiune \\= simple) ?$',
+            'rand' => '^data (data\\-cauta \\= blank pornești de la zero, doar cu un titlu\\.|data\\-cauta \\= email comandă confirmarea comenzii,'
+            . ' cu produsele și totalul\\.|data\\-grup \\= simple|data\\-mini \\= magazin\\:anunt|data\\-mini \\= magazin\\:noutati|data\\-mini'
+            . ' \\= magazin\\:oferta|data\\-mini \\= magazin\\:sfat|data\\-mini \\= newsletter|data\\-mini \\= order|data\\-mini \\= promo|data\\'
+            . '-mini \\= simple|data\\-mini \\= welcome|data\\-pas \\= galerie|data\\-sab\\-grup \\= magazin|data\\-sab\\-grup \\= simple|data\\-'
+            . 'sab\\-grup \\= toate|data\\-sab\\-inchide \\=|data\\-sab\\-mod \\= desktop|data\\-sab\\-mod \\= mobile|data\\-sablon \\= blank|data'
+            . '\\-sablon \\= magazin\\:anunt|data\\-sablon \\= magazin\\:noutati|data\\-sablon \\= magazin\\:oferta|data\\-sablon \\= magazin\\:s'
+            . 'fat|data\\-sablon \\= newsletter|data\\-sablon \\= order|data\\-sablon \\= promo|data\\-sablon \\= simple|data\\-sablon \\= welc'
+            . 'ome|data\\-sectiune \\= magazin|data\\-sectiune \\= simple) ?$',
             'motiv' => 'atributele data-* ale ferestrei „Alege un șablon” (cardurile cu miniaturi, grupurile, previzualizarea Desktop / Mobil)'],
+    ],
+    // Șabloanele refăcute și cele de blog (30 nov 2026; docs/PLUGINURI.md, „Newsletter”): descrierile noi ale șabloanelor (textul
+    // de căutare al cardurilor), grupul „Blog” al ferestrei „Alege un șablon” (doar cu pluginul Blog pornit), blocul „Articole blog” din
+    // paletă, butonul „Înlocuiește imaginea” din panoul unei poze și celulele șabloanelor JavaScript ale pânzei (cardurile articolelor,
+    // butonul în tabel pentru Outlook). Pagina trimite aceleași cereri; ce pun șabloanele verifică test-newsletter.php (S, G14–G21).
+    'newsletter-sabloane-blog' => [
+        'sabloane-blog-date' => ['ce' => 'adaugat', 'cale' => '^/admin/emails/builder', 'rol' => ['adm', 'emailuri'],
+            'rand' => '^data (data\\-alege\\-galerie \\= image_url|data\\-block\\-type \\= articole|data\\-cauta \\= anunț scurt logo, o poză, titlul'
+            . ', două rânduri și un buton\\. pentru vești rapide\\.|data\\-cauta \\= articol nou pe blog coperta, titlul, rezumatul și bu'
+            . 'tonul spre articol; dedesubt încă două articole, alese la trimitere\\.|data\\-cauta \\= articol recomandat \\+ alte lectur'
+            . 'i un articol mare, ales de tine, și alte trei sub el, alese singure la trimitere\\.|data\\-cauta \\= articole blog blog p'
+            . 'ostari ultimele automat|data\\-cauta \\= articolele lunii ultimele 4 articole de pe blog, alese singure la trimitere, cu'
+            . ' poză, dată, titlu și rezumat\\.|data\\-cauta \\= bun venit locul logo\\-ului, o poză, mesajul de bun venit, trei motive p'
+            . 'e coloane și un buton\\.|data\\-cauta \\= newsletter titlul ediției, un articol cu poză mare, alte două pe coloane și un '
+            . 'citat\\.|data\\-cauta \\= noutăți și produse logo, o poză mare, mesajul lunii, 4 produse pe carduri și buton spre magazin'
+            . '\\.|data\\-cauta \\= ofertă \\/ reducere reducerea mare pe culoarea magazinului, o poză, codul de cupon, produsele în ofer'
+            . 'tă\\.|data\\-cauta \\= promoție oferta pe o bandă închisă, o poză mare, două produse cu preț și un buton\\.|data\\-cauta \\='
+            . ' sfat \\/ articol o poză, un sfat util, un citat, link spre blog și două produse recomandate\\.|data\\-cauta \\= simplu lo'
+            . 'cul logo\\-ului, titlu, text, un buton, un separator și o notă la final\\.|data\\-grup \\= blog|data\\-mini \\= blog\\:artico'
+            . 'l_nou|data\\-mini \\= blog\\:articol_recomandat|data\\-mini \\= blog\\:articolele_lunii|data\\-sab\\-grup \\= blog|data\\-sablon'
+            . ' \\= blog\\:articol_nou|data\\-sablon \\= blog\\:articol_recomandat|data\\-sablon \\= blog\\:articolele_lunii|data\\-sectiune \\'
+            . '= blog) ?$',
+            'motiv' => 'descrierile noi ale șabloanelor, grupul „Blog”, blocul „Articole blog” și butonul „Înlocuiește imaginea” al pozei'],
+        'sabloane-blog-celule' => ['ce' => 'adaugat', 'cale' => '^/admin/emails/builder', 'rol' => ['adm', 'emailuri'],
+            'rand' => '^celula (\\$\\{img\\}|\\$\\{parti\\(a, pe \\=\\=\\= 3\\)\\}|` \\+ \\(img \\? `\\$\\{img\\}` \\: \'\'\\) \\+ `\\$\\{parti\\(a, false\\)\\}` \\+ `|`'
+            . ' \\+ `\\$\\{esc\\(b\\.label \\?\\? \'Buton\'\\)\\}` \\+ `|` \\+ `` \\+ `\\$\\{esc\\(b\\.label \\?\\? \'Buton\'\\)\\}` \\+ `) ?$',
+            'motiv' => 'celulele din șabloanele JavaScript ale pânzei: cardurile blocului „Articole blog” (ca ArticoleEmail::html) și butonul în tabel pentru Outlook'],
     ],
 ];

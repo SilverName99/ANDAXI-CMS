@@ -23,6 +23,18 @@ final class NewsletterService
     /** Randarea de acum lasă semnul de mai sus în locul blocurilor „pe abonat” (doar trimiterea campaniei și testul ei). */
     private static bool $cuSemnePeAbonat = false;
 
+    /**
+     * Lățimea (px) în care stă blocul randat acum: 680 (emailul) sau a coloanei unei secțiuni. Din ea iese lățimea scrisă
+     * în eticheta unei poze „outlook” (30 nov 2026: Outlook pe Windows nu înțelege lățimea în procente).
+     */
+    private static int $latimeCadru = 680;
+
+    /** Sfârșitul tabelului de 680 px pentru Outlook (emailurile cu blocuri „outlook”); subsolul automat intră înaintea lui. */
+    private const MSO_SFARSIT = '<!--[if mso]></td></tr></table><![endif]-->';
+
+    /** @var list<string> articolele de blog spre care emailul randat acum are deja un link (blocul „Articole blog” nu le repetă) */
+    private static array $articoleInEmail = [];
+
     /** @var array<string, mixed>|null datele subsolului (setările firmei), citite o dată pe proces; uitaDateSubsol() le golește */
     private static ?array $dateSubsol = null;
 
@@ -735,14 +747,26 @@ final class NewsletterService
         $normalized = self::normalizeBlocks($blocks);
         $parts = [];
         $inainte = self::$cuSemnePeAbonat;
+        $articoleInainte = self::$articoleInEmail;
         self::$cuSemnePeAbonat = $semnePeAbonat;
+        // Blocul „Articole blog” nu repetă un articol spre care emailul are deja un link (de exemplu cel recomandat sus).
+        $cuArticole = self::areTip($normalized, 'articole');
+        self::$articoleInEmail = $cuArticole
+            ? ArticoleEmail::sluguriDinText((string) json_encode($normalized, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                (string) parse_url(self::appBaseUrl(), PHP_URL_HOST))
+            : [];
         try {
             foreach ($normalized as $block) {
                 $parts[] = self::wrapDeviceHide($block, self::renderBlock($block));
             }
         } finally {
             self::$cuSemnePeAbonat = $inainte;
+            self::$articoleInEmail = $articoleInainte;
         }
+        // Un email cu blocuri „outlook” (șabloanele și blocurile noi, din 30 nov 2026) stă în Outlook pe Windows într-un tabel
+        // de 680 px (Outlook nu înțelege max-width); un comentariu condiționat, deci ceilalți clienți nu-l văd. Emailurile
+        // de dinainte (fără niciun bloc „outlook”) ies octet cu octet ca înainte.
+        $outlook = self::areOutlook($normalized);
         $subjectSafe = self::esc($subject);
 
         // Mobile-first defaults (work even when the client strips <head> media queries,
@@ -761,15 +785,20 @@ final class NewsletterService
             . '.nl-text-mobile{display:block!important;}'
             . '}'
             . '@media only screen and (max-width:600px){.nl-hide-mobile{display:none!important;max-height:0!important;overflow:hidden!important;mso-hide:all;}}'
+            // Cardurile blocului „Articole blog” (2–3 pe rând, ArticoleEmail) pe telefon: cât ecranul, nu cât o coloană de 200–300 px.
+            // Doar în emailurile cu un astfel de bloc (din 30 nov 2026), deci celelalte ies octet cu octet ca înainte.
+            . ($cuArticole ? '@media only screen and (max-width:600px){.nl-art-col{max-width:100%!important;}.nl-art-col img{max-width:100%!important;}}' : '')
             . '@media only screen and (min-width:601px) and (max-width:900px){.nl-hide-tablet{display:none!important;max-height:0!important;overflow:hidden!important;}}'
             . '@media only screen and (min-width:901px){.nl-hide-desktop{display:none!important;max-height:0!important;overflow:hidden!important;}}'
             . '</style><title>'
             . $subjectSafe
             . '</title></head>'
             . '<body class="nl-body" style="margin:0;padding:0;Margin:0;background:#f4f6f8;font-family:Arial,sans-serif;color:#1f2937;">'
+            . ($outlook ? '<!--[if mso]><table role="presentation" align="center" width="680" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->' : '')
             . '<div class="nl-card" style="max-width:680px;margin:0 auto;background:#ffffff;">'
             . implode('', $parts)
             . '</div>'
+            . ($outlook ? self::MSO_SFARSIT : '')
             . '</body></html>';
 
         return $cuFooterDezabonare ? self::withNewsletterFooter($html) : $html;
@@ -806,6 +835,10 @@ final class NewsletterService
 
         $closingBodyPos = strripos($html, '</body>');
         if ($closingBodyPos !== false) {
+            // Un email cu tabelul pentru Outlook (blocuri „outlook”): subsolul stă în tabel, la aceeași lățime ca emailul.
+            if (str_ends_with(substr($html, 0, $closingBodyPos), self::MSO_SFARSIT)) {
+                $closingBodyPos -= strlen(self::MSO_SFARSIT);
+            }
             return substr($html, 0, $closingBodyPos) . $footer . substr($html, $closingBodyPos);
         }
 
@@ -2393,6 +2426,44 @@ final class NewsletterService
         return $decoded === false ? null : $decoded;
     }
 
+    /** Emailul are un bloc de tipul dat (și într-o coloană)? */
+    private static function areTip(array $blocuri, string $tip): bool
+    {
+        foreach ($blocuri as $bloc) {
+            if (!is_array($bloc)) {
+                continue;
+            }
+            if (($bloc['type'] ?? '') === $tip) {
+                return true;
+            }
+            foreach (is_array($bloc['columns'] ?? null) ? $bloc['columns'] : [] as $coloana) {
+                if (is_array($coloana) && self::areTip($coloana, $tip)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Emailul are o poză sau un buton „outlook” (cheia `outlook` = 1, pusă de șabloane și de blocurile noi)? */
+    private static function areOutlook(array $blocuri): bool
+    {
+        foreach ($blocuri as $bloc) {
+            if (!is_array($bloc)) {
+                continue;
+            }
+            if (!empty($bloc['outlook']) && in_array($bloc['type'] ?? '', ['image', 'button'], true)) {
+                return true;
+            }
+            foreach (is_array($bloc['columns'] ?? null) ? $bloc['columns'] : [] as $coloana) {
+                if (is_array($coloana) && self::areOutlook($coloana)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private static function wrapDeviceHide(array $block, string $html): string
     {
         $classes = [];
@@ -2459,7 +2530,9 @@ final class NewsletterService
             $imgWidth  = min(100, max(10, (int) ($block['width'] ?? 100)));
             $imgAlign  = self::esc((string) ($block['align'] ?? 'center'));
             $imgRadius = max(0, (int) ($block['border_radius'] ?? 0));
-            $imgTag = '<img src="' . self::esc($url) . '" alt="' . self::esc((string) ($block['alt'] ?? '')) . '" style="width:' . $imgWidth . '%;max-width:100%;height:auto;border-radius:' . $imgRadius . 'px;border:none;display:inline-block;vertical-align:top;">';
+            // O poză „outlook” are și lățimea în pixeli în etichetă (lățimea cadrului fără margini, cât arată procentul).
+            $latimeOutlook = !empty($block['outlook']) ? ' width="' . max(1, (int) floor(max(0, self::$latimeCadru - $pl - $pr) * $imgWidth / 100)) . '"' : '';
+            $imgTag = '<img src="' . self::esc($url) . '" alt="' . self::esc((string) ($block['alt'] ?? '')) . '"' . $latimeOutlook . ' style="width:' . $imgWidth . '%;max-width:100%;height:auto;border-radius:' . $imgRadius . 'px;border:none;display:inline-block;vertical-align:top;">';
             $imgLink = self::normalizeLinkUrl((string) ($block['link_url'] ?? ''));
             if ($imgLink !== '') {
                 $imgTag = '<a href="' . self::esc($imgLink) . '" target="_blank" style="text-decoration:none;border:none;">' . $imgTag . '</a>';
@@ -2470,6 +2543,20 @@ final class NewsletterService
             $fontSize = self::normalizeFontSize((int) ($block['font_size'] ?? 0), 16);
             $padV = min(40, max(2, (int) ($block['btn_pad_v'] ?? 11)));
             $padH = min(80, max(4, (int) ($block['btn_pad_h'] ?? 22)));
+            if (!empty($block['outlook'])) {
+                // Butonul „outlook” (30 nov 2026): același buton, într-un tabel; Outlook pe Windows nu pune spațiu în jurul unui
+                // link, deci culoarea și spațiul le dă celula (bgcolor, mso-padding-alt). Ceilalți clienți îl văd ca înainte.
+                $culoareButon = self::esc(self::culoareSigura((string) ($block['button_color'] ?? ''), '#2d7d5f'));
+                $raza = max(0, (int) ($block['border_radius'] ?? $block['radius'] ?? 6));
+                return '<div style="' . $vPad . $hPad . self::fundal($block) . $bgStyle . '">'
+                    . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="' . self::esc(self::aliniere((string) ($block['align'] ?? 'center'))) . '">'
+                    . '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr>'
+                    . '<td bgcolor="' . $culoareButon . '" style="background:' . $culoareButon . ';border-radius:' . $raza . 'px;mso-padding-alt:' . $padV . 'px ' . $padH . 'px;">'
+                    . '<a href="' . self::esc(self::linkButon((string) ($block['url'] ?? '#'))) . '" target="_blank" style="display:inline-block;background:' . $culoareButon . ';color:'
+                    . self::esc(self::culoareSigura((string) ($block['text_color'] ?? ''), '#ffffff')) . ';padding:' . $padV . 'px ' . $padH . 'px;border-radius:' . $raza
+                    . 'px;text-decoration:none;font-weight:700;font-size:' . $fontSize . 'px;' . $fontStyle . '">' . self::esc((string) ($block['label'] ?? 'Buton')) . '</a>'
+                    . '</td></tr></table></td></tr></table></div>';
+            }
             return '<div style="text-align:' . self::esc((string) ($block['align'] ?? 'center')) . ';' . $vPad . $hPad . self::fundal($block) . $bgStyle . '"><a href="' . self::esc(self::linkButon((string) ($block['url'] ?? '#'))) . '" style="display:inline-block;background:' . self::esc((string) ($block['button_color'] ?? '#2d7d5f')) . ';color:' . self::esc((string) ($block['text_color'] ?? '#ffffff')) . ';padding:' . $padV . 'px ' . $padH . 'px;border-radius:' . max(0, (int) ($block['border_radius'] ?? $block['radius'] ?? 6)) . 'px;text-decoration:none;font-weight:700;font-size:' . $fontSize . 'px;">' . self::esc((string) ($block['label'] ?? 'Buton')) . '</a></div>';
         }
         if ($type === 'divider') {
@@ -2645,6 +2732,26 @@ final class NewsletterService
             }
             return self::randeazaProduse($block, ProduseEmail::rezolva($db instanceof PDO ? $db : null, $block, null));
         }
+        if ($type === 'articole') {
+            // Blocul „Articole blog” (30 nov 2026): ultimele articole publicate, alese acum (la fiecare lot al trimiterii).
+            $db = null;
+            try {
+                $config = require __DIR__ . '/../../config/app.php';
+                $db = Database::connection($config['db']);
+            } catch (Throwable) {
+                $db = null;
+            }
+            $carduri = ArticoleEmail::html($block, ArticoleEmail::rezolva($db instanceof PDO ? $db : null, $block, self::$articoleInEmail), self::appBaseUrl());
+            if ($carduri === '') {
+                return '';
+            }
+            $titlu = trim((string) ($block['title'] ?? ''));
+            return '<div style="' . self::fundal($block) . $bgStyle . $hPad . $vPad . 'text-align:center;">'
+                . ($titlu !== '' ? '<div style="' . ($fontStack !== '' ? 'font-family:' . $fontStack . ';' : '') . 'font-size:20px;font-weight:700;line-height:1.3;color:'
+                    . self::esc(self::culoareSigura((string) ($block['title_color'] ?? ''), '#1f2937')) . ';padding:4px 12px 10px;">' . self::esc($titlu) . '</div>' : '')
+                . '<div style="font-size:0;text-align:center;">' . $carduri . '</div>'
+                . '</div>';
+        }
         if (in_array($type, ['columns_2','columns_2_6040','columns_2_4060','columns_2_7030','columns_2_3070','columns_3'])) {
             // Prefer 'columns' (JS key, always updated) over 'columns_content' (normalized legacy)
             $colsRaw = $block['columns'] ?? null;
@@ -2665,12 +2772,19 @@ final class NewsletterService
             for ($index = 0; $index < $columns; $index++) {
                 $defaultText = 'Coloana ' . ($index + 1);
                 $columnBlocks = self::normalizeColumnBlocks($contents[$index] ?? null, $defaultText);
-                $childHtml = '';
-                foreach ($columnBlocks as $columnBlock) {
-                    $childHtml .= self::wrapDeviceHide($columnBlock, self::renderBlock($columnBlock));
-                }
                 $w = $widths2[$index];
                 $maxW = max(120, (int) round($reference * $w / 100));
+                $childHtml = '';
+                // Pozele „outlook” din coloană: lățimea coloanei fără cei 10 px de jur împrejur.
+                $cadruInainte = self::$latimeCadru;
+                self::$latimeCadru = $maxW - 20;
+                try {
+                    foreach ($columnBlocks as $columnBlock) {
+                        $childHtml .= self::wrapDeviceHide($columnBlock, self::renderBlock($columnBlock));
+                    }
+                } finally {
+                    self::$latimeCadru = $cadruInainte;
+                }
                 $inner = '<div style="' . $colBg . 'color:' . $colText . ';padding:10px;line-height:1.55;">'
                     . $childHtml
                     . '</div>';
@@ -2862,6 +2976,10 @@ final class NewsletterService
             $row['align']     = (string) ($block['align'] ?? 'center');
             $row['border_radius'] = max(0, (int) ($block['border_radius'] ?? 0));
             $row['link_url']  = (string) ($block['link_url'] ?? '');
+            // Doar când blocul o are (șabloanele și blocurile noi): blocurile de dinainte rămân aceleași.
+            if (array_key_exists('outlook', $block)) {
+                $row['outlook'] = !empty($block['outlook']) ? 1 : 0;
+            }
             return $row;
         }
         if ($type === 'video') {
@@ -2892,6 +3010,9 @@ final class NewsletterService
             $row['text_color'] = (string) ($block['text_color'] ?? '#ffffff');
             $row['btn_pad_v'] = min(40, max(2, (int) ($block['btn_pad_v'] ?? 11)));
             $row['btn_pad_h'] = min(80, max(4, (int) ($block['btn_pad_h'] ?? 22)));
+            if (array_key_exists('outlook', $block)) {
+                $row['outlook'] = !empty($block['outlook']) ? 1 : 0;
+            }
             return $row;
         }
         if ($type === 'divider') {
@@ -2989,6 +3110,17 @@ final class NewsletterService
                 'button_label' => mb_substr((string) ($block['button_label'] ?? 'Vezi produsul'), 0, 60),
                 'show_price' => (int) ($block['show_price'] ?? 1) === 1 ? 1 : 0,
                 'show_button' => (int) ($block['show_button'] ?? 1) === 1 ? 1 : 0,
+            ];
+            return $row;
+        }
+        if ($type === 'articole') {
+            $row += ArticoleEmail::setari($block) + [
+                'title' => mb_substr((string) ($block['title'] ?? ''), 0, 190),
+                'title_color' => (string) ($block['title_color'] ?? '#1f2937'),
+                'card_background' => (string) ($block['card_background'] ?? '#ffffff'),
+                'excerpt_color' => (string) ($block['excerpt_color'] ?? '#4b5563'),
+                'button_color' => (string) ($block['button_color'] ?? '#2d7d5f'),
+                'button_label' => mb_substr((string) ($block['button_label'] ?? 'Citește articolul'), 0, 60),
             ];
             return $row;
         }

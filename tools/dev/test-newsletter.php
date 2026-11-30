@@ -30,6 +30,12 @@ declare(strict_types=1);
  *    afara subsolului; subsolul cu datele firmei, linkul de dezabonare și politica de confidențialitate; blocurile noi (logo, meniu,
  *    cod, produse); produsele „Automat” față de interogări scrise separat; recomandările pe abonat la o trimitere adevărată; curățarea
  *    textului; ruta produselor; încărcarea pozelor din builder (CSRF, doar poze); paleta; Setări site → Datele firmei.
+ * S. Șabloanele refăcute (30 nov 2026): fiecare șablon din „Alege un șablon” (ale magazinului, ale blogului, cele simple) se
+ *    randează fără erori (în proces și prin ruta previzualizării), cu subsolul de dezabonare o singură dată, fără scripturi, cu
+ *    text alternativ la poze; pozele de exemplu (fișierele, PNG, mici) și avertismentul „Ai lăsat imagini de exemplu”; poza și
+ *    butonul „outlook” (lățimea în pixeli, tabelul, tabelul de 680 px doar cu ele); blocul „Articole blog” (cele mai noi
+ *    publicate, categoria, fără ciorne, viitoare, șterse, doar pentru membri, fără articolul cu link deja în email; pluginul blog
+ *    oprit: nimic); grupul „Blog” și blocul din paletă doar cu pluginul blog.
  * G. Builderul în Chromium (tools/dev/newsletter-builder-browser.cjs), pe un newsletter nou, nesalvat: Desktop → Mobil → Editez →
  *    Desktop → Mobil → Desktop arată de fiecare dată emailul (680 / 375 px), într-un cadru izolat nou; înălțimea e a emailului; doar
  *    ultimul clic se pune; o eroare se spune; titlul pus într-o coloană se vede, cu eticheta lui; pânza e lipită și de aceeași înălțime
@@ -963,6 +969,210 @@ $verifica('H12 Setări site → Datele firmei: salvează denumirea (spațiile st
     && str_contains($paginaSetari, 'name="gdpr_operator_regcom" maxlength="190" value="J40/1/2020"'), (string) $salvareFirma['cod']);
 $setare('gdpr_operator_nume', 'Firma Demo SRL');
 $ns::uitaDateSubsol();
+
+// =====================================================================
+$scrie('');
+$scrie('== S. Șabloanele refăcute, pozele de exemplu, blocul „Articole blog” (30 nov 2026)');
+$nsab = \App\Support\NewsletterSabloane::class;
+// Șabloanele simple stau în scriptul builderului (EB_STARTERI): obiectul citit cu Node, ca JSON.
+$starteriJson = (string) shell_exec('node -e ' . escapeshellarg('const s=require("fs").readFileSync(process.argv[1],"utf8");'
+    . 'const a=s.indexOf("const EB_STARTERI = {");const b=s.indexOf("\n};",a);'
+    . 'process.stdout.write(JSON.stringify((0,eval)("("+s.slice(a+"const EB_STARTERI = ".length,b+2)+")")));')
+    . ' ' . escapeshellarg($radacina . '/views/admin/emails/builder-script.php') . ' 2>/dev/null');
+$starteri = json_decode($starteriJson, true);
+$sabloaneServer = $nsab::lista($db, Settings::all($db));
+$toateSabloanele = [];
+foreach ($sabloaneServer as $cheie => $sablon) {
+    $toateSabloanele[(string) ($sablon['grup'] ?? 'magazin') . ':' . $cheie] = $sablon['blocks'];
+}
+foreach (is_array($starteri) ? $starteri : [] as $cheie => $blocuri) {
+    $toateSabloanele[$cheie] = $blocuri;
+}
+$probleme = [];
+$pozeFolosite = [];
+foreach ($toateSabloanele as $cheie => $blocuri) {
+    try {
+        $html = $ns::renderHtmlFromBlocks($blocuri, 'Șablon ' . $cheie);
+    } catch (Throwable $e) {
+        $probleme[] = $cheie . ': ' . $e->getMessage();
+        continue;
+    }
+    preg_match_all('/<img\s[^>]*>/i', $html, $poze);
+    $faraAlt = array_filter($poze[0], static fn (string $img): bool => preg_match('/\salt="[^"]+"/', $img) !== 1);
+    preg_match_all('#/assets/img/newsletter/(exemplu-[a-z0-9-]+\.png)#', $html, $ex);
+    $pozeFolosite = array_merge($pozeFolosite, $ex[1]);
+    if (substr_count($html, 'newsletter-unsubscribe-footer:start') !== 1 || stripos($html, '<script') !== false || $faraAlt !== []
+        || strlen($html) > 102 * 1024 || !str_contains($html, 'max-width:680px')) {
+        $probleme[] = $cheie . ' (subsol ' . substr_count($html, 'newsletter-unsubscribe-footer:start') . ', poze fără alt ' . count($faraAlt) . ', ' . strlen($html) . ' octeți)';
+    }
+}
+$cheiAsteptate = ['magazin:noutati', 'magazin:oferta', 'magazin:sfat', 'magazin:anunt', 'blog:articol_nou', 'blog:articolele_lunii',
+    'blog:articol_recomandat', 'blank', 'welcome', 'promo', 'newsletter', 'order', 'simple'];
+$verifica('S1 fiecare dintre cele ' . count($toateSabloanele) . ' șabloane (4 ale magazinului, 3 ale blogului, 6 simple) se randează fără erori, '
+    . 'cu subsolul de dezabonare o singură dată, fără scripturi, cu text alternativ la fiecare poză, sub 102 KB, în cartela de 680 px',
+    array_keys($toateSabloanele) === $cheiAsteptate && $probleme === [], json_encode(['chei' => array_keys($toateSabloanele), 'probleme' => $probleme], JSON_UNESCAPED_UNICODE));
+// Rândul de contact din finalul șabloanelor: o adresă validă cu `'` sau `&` ar ieși, scăpată în blocul Text, ca etichetă afișată.
+$contactCiudat = $nsab::contactSite(['contact_email' => "o'brien@exemplu.ro", 'contact_phone' => '0700 000 000']);
+$contactBun = $nsab::contactSite(['contact_email' => 'contact@exemplu.ro', 'contact_phone' => '']);
+$verifica('S1 rândul de contact: o adresă cu „\'” sau „&” (validă, dar stricată de scăparea blocului Text) e lăsată deoparte, telefonul rămâne; '
+    . 'o adresă obișnuită rămâne', $contactCiudat['email'] === '' && $contactCiudat['telefon'] === '0700 000 000'
+    && $contactBun['email'] === 'contact@exemplu.ro', json_encode([$contactCiudat, $contactBun], JSON_UNESCAPED_UNICODE));
+// Aceeași cale ca builderul (miniaturile, Desktop / Mobil): ruta previzualizării, pentru fiecare șablon.
+$rutaRea = [];
+foreach ($toateSabloanele as $cheie => $blocuri) {
+    $r = json_decode($cerere('POST', '/admin/emails/builder/preview', $jarAdmin, ['blocks_json' => json_encode($blocuri), 'subject' => 'Șablon ' . $cheie])['corp'], true);
+    if (!is_array($r) || ($r['ok'] ?? false) !== true || substr_count((string) ($r['html'] ?? ''), 'newsletter-unsubscribe-footer:start') !== 1) {
+        $rutaRea[] = $cheie;
+    }
+}
+$verifica('S2 ruta previzualizării (POST /admin/emails/builder/preview) randează fiecare șablon, cu subsolul de dezabonare', $rutaRea === [],
+    json_encode($rutaRea));
+// Pozele de exemplu: fișierele există, sunt PNG (Gmail nu arată SVG), mici; fiecare e folosită.
+$dosarPoze = $radacina . '/public/assets/img/newsletter';
+$fisierePoze = array_map('basename', glob($dosarPoze . '/exemplu-*.png') ?: []);
+$pozeRele = [];
+foreach ($fisierePoze as $f) {
+    $info = @getimagesize($dosarPoze . '/' . $f);
+    if (!is_array($info) || $info[2] !== IMAGETYPE_PNG || $info[0] < 300 || filesize($dosarPoze . '/' . $f) > 30 * 1024) {
+        $pozeRele[] = $f;
+    }
+}
+$pozeFolosite = array_values(array_unique($pozeFolosite));
+sort($pozeFolosite);
+$verifica('S3 pozele de exemplu (' . count($fisierePoze) . '): PNG de cel puțin 300 px, sub 30 KB fiecare, toate folosite de șabloane și niciuna lipsă; '
+    . 'recunoscute ca poze de exemplu (relative sau complete), altele nu', count($fisierePoze) >= 6 && $pozeRele === []
+    && $pozeFolosite === array_values(array_intersect($fisierePoze, $pozeFolosite)) && array_diff($fisierePoze, $pozeFolosite) === []
+    && $nsab::estePozaExemplu('/assets/img/newsletter/exemplu-banner.png') && $nsab::estePozaExemplu($baza . '/assets/img/newsletter/exemplu-mic-1.png')
+    && !$nsab::estePozaExemplu('/uploads/gallery/exemplu-banner.png') && !$nsab::estePozaExemplu('/assets/img/newsletter/exemplu-banner.svg'),
+    json_encode(['fisiere' => $fisierePoze, 'rele' => $pozeRele, 'folosite' => $pozeFolosite]));
+// Lista de verificare dinaintea trimiterii: „Ai lăsat imagini de exemplu” cât rămân, nimic după ce sunt înlocuite.
+$verificaBlocuri = static fn (array $blocuri): array => \App\Support\NewsletterVerificare::verifica($db, Settings::all($db), $blocuri, 'Noutățile lunii de test', [$listaTest], false);
+$cuExemple = $verificaBlocuri($starteri['welcome'] ?? []);
+$inlocuite = json_decode((string) preg_replace('#/assets/img/newsletter/exemplu-[a-z0-9-]+\.png#', '/uploads/demo/ceai-de-menta.png', (string) json_encode($starteri['welcome'] ?? [], JSON_UNESCAPED_SLASHES)), true);
+$faraExemple = $verificaBlocuri(is_array($inlocuite) ? $inlocuite : []);
+$punctExemple = array_values(array_filter($cuExemple['puncte'], static fn (array $p): bool => $p['cheie'] === 'poze_exemplu'))[0] ?? null;
+$punctTexte = array_values(array_filter($cuExemple['puncte'], static fn (array $p): bool => $p['cheie'] === 'texte'))[0] ?? null;
+$verifica('S4 lista de verificare: „Ai lăsat imagini de exemplu” (avertisment, nu oprește trimiterea; 5 în „Bun venit”, și cele din coloane), '
+    . 'și textele de exemplu; după înlocuirea pozelor punctul dispare', $punctExemple !== null && $punctExemple['stare'] === 'avertisment'
+    && $punctExemple['titlu'] === 'Ai lăsat imagini de exemplu' && str_starts_with((string) ($punctExemple['detalii'][0] ?? ''), '5 imagini de exemplu')
+    && $punctTexte !== null && $punctTexte['stare'] === 'avertisment' && $nsab::pozeDeExemplu($starteri['welcome'] ?? []) === 5
+    && array_filter($faraExemple['puncte'], static fn (array $p): bool => $p['cheie'] === 'poze_exemplu') === [],
+    json_encode([$punctExemple, $punctTexte['detalii'] ?? null], JSON_UNESCAPED_UNICODE));
+// Poza și butonul „outlook”: lățimea în pixeli (cadrul fără margini, cât arată procentul; în coloană, coloana), butonul în tabel,
+// tabelul de 680 px al emailului doar cu ele; fără cheie (emailurile de dinainte) nimic nou, nici în blocurile normalizate.
+$htmlOutlook = $ns::renderHtmlFromBlocks([
+    ['type' => 'image', 'image_url' => '/uploads/demo/ceai-de-menta.png', 'alt' => 'Ceai', 'width' => 100, 'outlook' => 1],
+    ['type' => 'image', 'image_url' => '/uploads/demo/ceai-de-menta.png', 'alt' => 'Ceai', 'width' => 50, 'padding_left' => 40, 'padding_right' => 40, 'outlook' => 1],
+    ['type' => 'columns_2', 'columns' => [[['type' => 'image', 'image_url' => '/uploads/demo/ceai-de-tei.png', 'alt' => 'Tei', 'width' => 100, 'outlook' => 1]], []]],
+    ['type' => 'button', 'label' => 'Cumpără', 'url' => '/magazin', 'button_color' => '#9a3412', 'btn_pad_v' => 14, 'btn_pad_h' => 32, 'border_radius' => 8, 'align' => 'center', 'outlook' => 1],
+], 'Outlook', false);
+$htmlFaraOutlook = $ns::renderHtmlFromBlocks([['type' => 'image', 'image_url' => '/uploads/demo/ceai-de-menta.png', 'alt' => 'Ceai'],
+    ['type' => 'button', 'label' => 'Cumpără', 'url' => '/magazin']], 'Fără', false);
+$verifica('S5 poza „outlook” are lățimea în pixeli (680; 300 = 50% din 680 − 80; 280 în coloana de 300), butonul „outlook” e în tabel '
+    . '(bgcolor, mso-padding-alt, colțurile), emailul cu ele stă în tabelul de 680 px pentru Outlook; fără cheia `outlook` nimic din toate '
+    . 'astea, iar blocurile normalizate nu primesc cheia', str_contains($htmlOutlook, 'alt="Ceai" width="680" style="width:100%;')
+    && str_contains($htmlOutlook, 'alt="Ceai" width="300" style="width:50%;') && str_contains($htmlOutlook, 'alt="Tei" width="280" style=')
+    && str_contains($htmlOutlook, '<td bgcolor="#9a3412" style="background:#9a3412;border-radius:8px;mso-padding-alt:14px 32px;">')
+    && str_contains($htmlOutlook, 'href="' . $baza . '/magazin" target="_blank" style="display:inline-block;background:#9a3412;')
+    && substr_count($htmlOutlook, '<!--[if mso]><table role="presentation" align="center" width="680"') === 1
+    && !str_contains($htmlFaraOutlook, 'width="680"') && !str_contains($htmlFaraOutlook, 'mso-padding-alt') && !str_contains($htmlFaraOutlook, 'align="center" width="680"')
+    && !str_contains((string) json_encode($ns::normalizeBlocks([['type' => 'image', 'image_url' => '/x.png'], ['type' => 'button']])), 'outlook')
+    && str_contains((string) json_encode($ns::normalizeBlocks([['type' => 'image', 'image_url' => '/x.png', 'outlook' => 1]])), '"outlook":1'),
+    mb_substr($htmlOutlook, 0, 1500));
+// Subsolul automat (dezabonarea) intră în tabelul de 680 px pentru Outlook, înaintea închiderii lui; fără tabel, ca înainte.
+$cuSubsol = $ns::withNewsletterFooter($htmlOutlook, $baza . '/newsletter/unsubscribe/test', true);
+$faraSubsolMso = $ns::withNewsletterFooter($htmlFaraOutlook, $baza . '/newsletter/unsubscribe/test', true);
+$mso = '<!--[if mso]></td></tr></table><![endif]-->';
+$verifica('S5 subsolul automat stă în tabelul pentru Outlook (înaintea închiderii lui, chiar înainte de </body>); un email fără blocuri '
+    . '„outlook” îl primește ca înainte, chiar înainte de </body>', substr_count($cuSubsol, $mso) === 1
+    && strpos($cuSubsol, '<!-- newsletter-unsubscribe-footer:start -->') < strpos($cuSubsol, $mso)
+    && str_contains($cuSubsol, '<!-- newsletter-unsubscribe-footer:end -->' . $mso . '</body></html>') && !str_contains($faraSubsolMso, $mso)
+    && preg_match('#newsletter-unsubscribe-footer:end -->\s*</body>#', $faraSubsolMso) === 1, mb_substr($cuSubsol, -900));
+// Blocul „Articole blog”: cele mai noi articole publicate, alese la randare.
+$publicate = static fn (string $unde = '1 = 1', int $cate = 3): array => array_map('intval', $db->query("SELECT p.id FROM blog_posts p
+    WHERE p.deleted_at IS NULL AND p.is_published = 1 AND p.published_at <= NOW() AND p.requires_active_account = 0 AND " . $unde
+    . " ORDER BY p.published_at DESC, p.id DESC LIMIT " . $cate)->fetchAll(PDO::FETCH_COLUMN) ?: []);
+$titluri = static fn (array $ids): array => array_map(static fn (int $id): string => (string) $unu('SELECT title FROM blog_posts WHERE id = ?', [$id]), $ids);
+$inainteArticole = $publicate('1 = 1', 4);
+// Un articol din viitor, unul șters, unul doar pentru membri, o ciornă: niciunul nu intră.
+$db->exec("INSERT INTO blog_posts (title, slug, excerpt, content, published_at, is_published) VALUES
+    ('Articol din viitor (test)', 'articol-din-viitor-test', '', 'x', DATE_ADD(NOW(), INTERVAL 3 DAY), 1),
+    ('Articol șters (test)', 'articol-sters-test', '', 'x', NOW(), 1),
+    ('Articol pentru membri (test)', 'articol-membri-test', '', 'x', NOW(), 1),
+    ('Ciornă (test)', 'ciorna-test', '', 'x', NOW(), 0)");
+$db->exec("UPDATE blog_posts SET deleted_at = NOW() WHERE slug = 'articol-sters-test'");
+$db->exec("UPDATE blog_posts SET requires_active_account = 1 WHERE slug = 'articol-membri-test'");
+$bloc = ['type' => 'articole', 'numar' => 3, 'pe_rand' => 3, 'title' => 'Din blog'];
+$htmlArticole = $ns::renderHtmlFromBlocks([$bloc], 'Articole', false);
+$asteptate = $publicate('1 = 1', 3);
+$cuLink = $ns::renderHtmlFromBlocks([['type' => 'button', 'label' => 'Citește', 'url' => '/blog/' . $unu('SELECT slug FROM blog_posts WHERE id = ?', [$asteptate[0]])], $bloc], 'Articole', false);
+$categorie = (int) $unu('SELECT category_id FROM blog_posts WHERE id = ?', [$asteptate[0]]);
+$dinCategorie = \App\Support\ArticoleEmail::rezolva($db, ['numar' => 6, 'categorie_id' => $categorie]);
+$asteptateCategorie = $publicate('(p.category_id = ' . $categorie . ' OR EXISTS (SELECT 1 FROM blog_post_categories c WHERE c.post_id = p.id AND c.category_id = ' . $categorie . '))', 6);
+$lista = $ns::renderHtmlFromBlocks([$bloc + ['pe_rand' => 1, 'arata_data' => 1]], 'Lista', false);
+$ordine = static function (string $html, array $titluri): bool {
+    $poz = -1;
+    foreach ($titluri as $t) {
+        $p = strpos($html, '>' . htmlspecialchars($t, ENT_QUOTES) . '</a>');
+        if ($p === false || $p < $poz) {
+            return false;
+        }
+        $poz = $p;
+    }
+    return true;
+};
+$verifica('S6 blocul „Articole blog”: cele mai noi 3 articole publicate (ordinea, titlul ca link complet, coperta, rezumatul, „Citește articolul”), '
+    . 'fără ciornă, articol din viitor, șters sau doar pentru membri; un articol cu link deja în email nu se repetă (vine următorul); '
+    . 'categoria; lista cu data în română; în HTML de email (tabele, fără script); pe telefon cardurile cât ecranul (regula `nl-art-col`, doar în '
+    . 'emailurile cu bloc)', count($asteptate) === 3 && $ordine($htmlArticole, $titluri($asteptate))
+    && str_contains($htmlArticole, '.nl-art-col{max-width:100%!important;}') && substr_count($htmlArticole, 'class="nl-col-div nl-art-col"') === 3
+    && !str_contains($htmlFaraOutlook, 'nl-art-col') && !str_contains($htmlOutlook, 'nl-art-col')
+    && str_contains($htmlArticole, 'href="' . $baza . '/blog/') && str_contains($htmlArticole, 'Citește articolul &rarr;')
+    && !preg_match('/\(test\)/', $htmlArticole) && !str_contains($htmlArticole, '<script') && str_contains($htmlArticole, '<table role="presentation"')
+    && !str_contains($cuLink, '>' . htmlspecialchars($titluri([$asteptate[0]])[0], ENT_QUOTES) . '</a>')
+    && $ordine($cuLink, $titluri(array_slice($publicate('1 = 1', 4), 1, 3)))
+    && array_map(static fn (array $a): int => $a['id'], $dinCategorie) === $asteptateCategorie
+    && preg_match('/\d{1,2} (ianuarie|februarie|martie|aprilie|mai|iunie|iulie|august|septembrie|octombrie|noiembrie|decembrie) \d{4}/u', $lista) === 1,
+    json_encode(['asteptate' => $asteptate, 'categorie' => [$categorie, $asteptateCategorie, array_column($dinCategorie, 'id')], 'inainte' => $inainteArticole]));
+// Ce leagă deja emailul: doar /blog/<slug> relativ (nu în mijlocul altei căi) sau cu gazda site-ului; rezumatul gol după etichete ia
+// începutul textului; o copertă //cdn… primește https:, una relativă adresa site-ului; un articol fără titlu nu ia locul altuia.
+$ae = \App\Support\ArticoleEmail::class;
+$gazdaTest = (string) parse_url($baza, PHP_URL_HOST);
+$db->exec("INSERT INTO blog_posts (title, slug, excerpt, content, published_at, is_published) VALUES ('', 'fara-titlu-test', '', 'x', NOW(), 1)");
+$faraTitlu = array_column($ae::rezolva($db, ['numar' => 3]), 'id');
+$db->exec("DELETE FROM blog_posts WHERE slug = 'fara-titlu-test'");
+$cardCdn = $ae::html(['numar' => 2, 'pe_rand' => 2], [['title' => 'A', 'url' => '/blog/a', 'image_url' => '//cdn.exemplu.ro/a.jpg', 'excerpt' => '', 'date' => ''],
+    ['title' => 'B', 'url' => '/blog/b', 'image_url' => 'uploads/b.jpg', 'excerpt' => '', 'date' => '']], 'https://site.exemplu.ro');
+$verifica('S6 ce leagă deja emailul: /blog/<slug> relativ sau cu gazda site-ului (și www.), nu blogul altui site, nu /uploads/blog/…; '
+    . 'rezumatul „<p>&nbsp;</p>” ia începutul textului; coperta //cdn… cu https:, cea relativă cu adresa site-ului; un articol fără titlu '
+    . 'nu micșorează blocul', $ae::sluguriDinText('{"url":"/blog/unu","c":"<a href=\\"https://www.' . $gazdaTest . '/blog/doi\\">x</a> '
+    . 'https://alt-site.ro/blog/trei //alt-site.ro/blog/patru /uploads/blog/cinci.jpg /x/blog/sase /blog/categorie/ceaiuri"}', $gazdaTest) === ['unu', 'doi']
+    && $ae::sluguriDinText('https://' . $gazdaTest . '/blog/unu', '') === []
+    && $ae::rezumat('<p>&nbsp;</p>', '<p>Textul articolului, pe larg.</p>') === 'Textul articolului, pe larg.'
+    && $ae::rezumat('Rezumatul scris', 'Altceva') === 'Rezumatul scris'
+    // Revizuirea din 30 nov: paragrafele nu se lipesc, textul scripturilor nu intră, entitățile decodate nu fac etichete.
+    && $ae::rezumat('', '<p>Primul paragraf.</p><script>evil()</script><p>Al doilea&nbsp;paragraf.</p>') === 'Primul paragraf. Al doilea paragraf.'
+    && !str_contains($ae::rezumat('&lt;a href=&quot;https://x.ro&quot;&gt;Link&lt;/a&gt; și text', ''), '<')
+    && str_contains($cardCdn, 'src="https://cdn.exemplu.ro/a.jpg"') && str_contains($cardCdn, 'src="https://site.exemplu.ro/uploads/b.jpg"')
+    && $faraTitlu === array_slice($publicate("TRIM(p.title) <> ''", 3), 0, 3), json_encode(['faraTitlu' => $faraTitlu, 'gazda' => $gazdaTest,
+    'sluguri' => $ae::sluguriDinText('/blog/unu https://alt-site.ro/blog/trei /uploads/blog/cinci.jpg', $gazdaTest)]));
+$db->exec("DELETE FROM blog_posts WHERE slug IN ('articol-din-viitor-test', 'articol-sters-test', 'articol-membri-test', 'ciorna-test')");
+// Grupul „Blog” din „Alege un șablon” și blocul din paletă: doar cu pluginul blog; nu în emailurile comenzilor.
+$cuBlog = $cerere('GET', '/admin/emails/builder?type=campaign&id=' . $cH, $jarAdmin)['corp'];
+$comanda = $cerere('GET', '/admin/emails/builder?type=ecommerce&ref=new_order', $jarAdmin)['corp'];
+$licenta('toate', 'blog=oprit');
+$faraBlog = $cerere('GET', '/admin/emails/builder?type=campaign&id=' . $cH, $jarAdmin)['corp'];
+$previzFaraBlog = json_decode($cerere('POST', '/admin/emails/builder/preview', $jarAdmin, ['blocks_json' => json_encode([['type' => 'text', 'content' => 'Sus'], $bloc]), 'subject' => 'x'])['corp'], true);
+$licenta('toate');
+$verifica('S7 cu pluginul blog: tabul „Blog 3”, cele trei carduri ale blogului, „Toate 13”, blocul „Articole blog” în paletă, articolele recente '
+    . 'în datele pânzei (fără ciorne), și cele mai noi din fiecare categorie; fără pluginul blog: nici tabul, nici cardurile, nici blocul, iar blocul dintr-un email nu mai arată nimic; '
+    . 'emailurile comenzilor fără bloc', str_contains($cuBlog, 'data-sab-grup="blog"') && str_contains($cuBlog, 'Blog <span>3</span>')
+    && str_contains($cuBlog, 'Toate <span>13</span>') && substr_count($cuBlog, 'data-sablon="blog:') === 3 && str_contains($cuBlog, 'data-block-type="articole"')
+    && str_contains($cuBlog, '"articole":[{"id":') && !str_contains($cuBlog, 'articol-in-lucru-ciorna') && str_contains($cuBlog, '"articolePeCategorie":{"c')
+    && !str_contains($faraBlog, 'data-sab-grup="blog"') && !str_contains($faraBlog, 'data-sablon="blog:') && !str_contains($faraBlog, 'data-block-type="articole"')
+    && str_contains($faraBlog, 'Toate <span>10</span>') && is_array($previzFaraBlog) && ($previzFaraBlog['ok'] ?? false) === true
+    && !str_contains((string) $previzFaraBlog['html'], '/blog/') && $comanda !== '' && !str_contains($comanda, 'data-block-type="articole"'),
+    json_encode([strlen($cuBlog), strlen($faraBlog), strlen($comanda)]));
 
 // =====================================================================
 if (!$faraBrowser) {
