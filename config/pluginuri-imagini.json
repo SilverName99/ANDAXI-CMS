@@ -1,0 +1,318 @@
+{
+  "format": 1,
+  "generat_la": "2026-11-30T11:46:17Z",
+  "latime": 1200,
+  "inaltime": 750,
+  "pluginuri": {
+    "catalog": [
+      {
+        "fisier": "catalog-1.webp",
+        "titlu": "Lista produselor din admin, cu poze, prețuri și stoc"
+      },
+      {
+        "fisier": "catalog-2.webp",
+        "titlu": "O categorie de produse pe site, cu filtre și sortare"
+      }
+    ],
+    "magazin": [
+      {
+        "fisier": "magazin-1.webp",
+        "titlu": "Coșul de cumpărături, cu produsele alese de client"
+      },
+      {
+        "fisier": "magazin-2.webp",
+        "titlu": "Comenzile primite, cu plata și livrarea fiecăreia"
+      },
+      {
+        "fisier": "magazin-3.webp",
+        "titlu": "Finalizarea comenzii: datele clientului, livrarea și plata"
+      }
+    ],
+    "livrare_fan": [
+      {
+        "fisier": "livrare_fan-1.webp",
+        "titlu": "La comandă, clientul alege livrarea la adresă sau la un FANbox"
+      },
+      {
+        "fisier": "livrare_fan-2.webp",
+        "titlu": "Setările livrării: transport gratuit, prețuri și FANbox"
+      }
+    ],
+    "plata_stripe": [
+      {
+        "fisier": "plata_stripe-1.webp",
+        "titlu": "La comandă, clientul poate plăti cu cardul prin Stripe"
+      },
+      {
+        "fisier": "plata_stripe-2.webp",
+        "titlu": "Setările plății cu cardul prin Stripe"
+      }
+    ],
+    "plata_euplatesc": [
+      {
+        "fisier": "plata_euplatesc-1.webp",
+        "titlu": "La comandă, clientul plătește cu cardul prin EuPlătesc"
+      },
+      {
+        "fisier": "plata_euplatesc-2.webp",
+        "titlu": "Setările plății cu cardul prin EuPlătesc"
+      }
+    ],
+    "plata_bt": [
+      {
+        "fisier": "plata_bt-1.webp",
+        "titlu": "Plata prin BT: încasarea la aprobarea comenzii sau singură, după 4 zile"
+      },
+      {
+        "fisier": "plata_bt-2.webp",
+        "titlu": "O comandă plătită prin BT: suma e blocată pe card până o aprobi"
+      }
+    ],
+    "link_plata": [
+      {
+        "fisier": "link_plata-1.webp",
+        "titlu": "Pagina pe care clientul plătește cu cardul diferența"
+      },
+      {
+        "fisier": "link_plata-2.webp",
+        "titlu": "Linkul de plată, trimis clientului din comanda lui"
+      }
+    ],
+    "erp": [
+      {
+        "fisier": "erp-1.webp",
+        "titlu": "Legătura cu ERP-ul: comenzile trimise, în așteptare și eșuate"
+      },
+      {
+        "fisier": "erp-2.webp",
+        "titlu": "O comandă trimisă în ERP, cu factura făcută acolo"
+      }
+    ],
+    "cupoane": [
+      {
+        "fisier": "cupoane-1.webp",
+        "titlu": "Codurile de reducere, cu valoarea și perioada lor"
+      },
+      {
+        "fisier": "cupoane-2.webp",
+        "titlu": "Coșul cu un cod de reducere aplicat"
+      }
+    ],
+    "fidelitate": [
+      {
+        "fisier": "fidelitate-1.webp",
+        "titlu": "Punctele de fidelitate ale fiecărui client"
+      },
+      {
+        "fisier": "fidelitate-2.webp",
+        "titlu": "În coș, clientul își folosește punctele ca reducere"
+      }
+    ],
+    "recenzii": [
+      {
+        "fisier": "recenzii-1.webp",
+        "titlu": "Stelele și părerile clienților, pe pagina produsului"
+      },
+      {
+        "fisier": "recenzii-2.webp",
+        "titlu": "Recenziile noi, de aprobat sau de respins, în admin"
+      }
+    ],
+    "precomenzi": [
+      {
+        "fisier": "precomenzi-1.webp",
+        "titlu": "Un produs fără stoc, pe care clientul îl poate precomanda"
+      },
+      {
+        "fisier": "precomenzi-2.webp",
+        "titlu": "Precomenzile care așteaptă sosirea mărfii"
+      }
+    ],
+    "oferte_bbd": [
+      {
+        "fisier": "oferte_bbd-1.webp",
+        "titlu": "Clientul alege lotul cu termen apropiat, la preț redus"
+      },
+      {
+        "fisier": "oferte_bbd-2.webp",
+        "titlu": "Panoul „Oferte” de pe site, cu loturile la preț redus"
+      },
+      {
+        "fisier": "oferte_bbd-3.webp",
+        "titlu": "Loturile cu termen apropiat, cu prețul și stocul lor"
+      }
+    ],
+    "produse_promo": [
+      {
+        "fisier": "produse_promo-1.webp",
+        "titlu": "Mostrele și cadourile pe care le pui în colete"
+      },
+      {
+        "fisier": "produse_promo-2.webp",
+        "titlu": "O comandă cu o mostră adăugată din admin"
+      }
+    ],
+    "pachete_produse": [
+      {
+        "fisier": "pachete_produse-1.webp",
+        "titlu": "Pagina pachetului, cu produsele pe care le conține"
+      },
+      {
+        "fisier": "pachete_produse-2.webp",
+        "titlu": "În coș, clientul vede pachetul și trece la el dintr-un clic"
+      }
+    ],
+    "conturi_clienti": [
+      {
+        "fisier": "conturi_clienti-1.webp",
+        "titlu": "Contul clientului: comenzile lui, adresele și punctele"
+      },
+      {
+        "fisier": "conturi_clienti-2.webp",
+        "titlu": "Lista clienților din admin, cu comenzile și punctele lor"
+      }
+    ],
+    "blog": [
+      {
+        "fisier": "blog-1.webp",
+        "titlu": "Lista articolelor de pe site, cu căutare și categorii"
+      },
+      {
+        "fisier": "blog-2.webp",
+        "titlu": "Un articol de blog, așa cum îl citesc vizitatorii"
+      },
+      {
+        "fisier": "blog-3.webp",
+        "titlu": "Articolele din admin, publicate și în lucru"
+      }
+    ],
+    "newsletter": [
+      {
+        "fisier": "newsletter-1.webp",
+        "titlu": "Campaniile de email trimise și cele în lucru"
+      },
+      {
+        "fisier": "newsletter-2.webp",
+        "titlu": "Câți abonați au deschis și au apăsat în fiecare email"
+      },
+      {
+        "fisier": "newsletter-3.webp",
+        "titlu": "Formularele de abonare la newsletter, în admin"
+      }
+    ],
+    "automatizari": [
+      {
+        "fisier": "automatizari-1.webp",
+        "titlu": "Automatizările: bun venit, coș abandonat, mulțumire după comandă"
+      },
+      {
+        "fisier": "automatizari-2.webp",
+        "titlu": "Pașii unei automatizări: email, pauză și „Dacă / altfel”"
+      }
+    ],
+    "chat_live": [
+      {
+        "fisier": "chat_live-1.webp",
+        "titlu": "Setările chatului live de pe site"
+      },
+      {
+        "fisier": "chat_live-2.webp",
+        "titlu": "Chatul pornește doar după ce vizitatorul acceptă cookie-urile"
+      }
+    ],
+    "donatii": [
+      {
+        "fisier": "donatii-1.webp",
+        "titlu": "Fereastra de donație de pe site, o dată sau lunar"
+      },
+      {
+        "fisier": "donatii-2.webp",
+        "titlu": "Donațiile primite, în admin"
+      }
+    ],
+    "membri": [
+      {
+        "fisier": "membri-1.webp",
+        "titlu": "Cererile de membru, de aprobat în admin"
+      },
+      {
+        "fisier": "membri-2.webp",
+        "titlu": "Contul unui membru: tipul de membru, cotizația și codul lui"
+      }
+    ],
+    "cereri_oferta": [
+      {
+        "fisier": "cereri_oferta-1.webp",
+        "titlu": "Butonul „Cere ofertă” pe pagina produsului"
+      },
+      {
+        "fisier": "cereri_oferta-2.webp",
+        "titlu": "Cererile de ofertă primite, în admin"
+      }
+    ],
+    "fisiere_cloud": [
+      {
+        "fisier": "fisiere_cloud-1.webp",
+        "titlu": "Fișierele firmei în cloud, pe foldere, gata de preluat pentru editare"
+      },
+      {
+        "fisier": "fisiere_cloud-2.webp",
+        "titlu": "Aplicația pentru Windows și calculatoarele conectate"
+      }
+    ],
+    "concurenta": [
+      {
+        "fisier": "concurenta-1.webp",
+        "titlu": "Prețurile concurenților lângă ale tale, produs cu produs"
+      },
+      {
+        "fisier": "concurenta-2.webp",
+        "titlu": "Concurenții urmăriți, cu campaniile lor de reduceri"
+      }
+    ],
+    "manechin": [
+      {
+        "fisier": "manechin-1.webp",
+        "titlu": "Manechinul de pe site: clientul alege zona și vede produsele"
+      },
+      {
+        "fisier": "manechin-2.webp",
+        "titlu": "Zonele manechinului și produsele alese pentru fiecare"
+      }
+    ],
+    "acorduri_gdpr": [
+      {
+        "fisier": "acorduri_gdpr-1.webp",
+        "titlu": "Formularul de acord, completat și semnat online"
+      },
+      {
+        "fisier": "acorduri_gdpr-2.webp",
+        "titlu": "Acordurile semnate, cu datele și semnătura fiecăruia"
+      }
+    ],
+    "campanii": [
+      {
+        "fisier": "campanii-1.webp",
+        "titlu": "Campaniile programate, cu datele de început și de sfârșit"
+      },
+      {
+        "fisier": "campanii-2.webp",
+        "titlu": "Bannerul de sus și insignele campaniei, pe produse"
+      },
+      {
+        "fisier": "campanii-3.webp",
+        "titlu": "Pagina campaniei, arătată o dată pe vizită"
+      }
+    ],
+    "statistici": [
+      {
+        "fisier": "statistici-1.webp",
+        "titlu": "Vizitatorii, paginile și comenzile, fără cookie-uri"
+      },
+      {
+        "fisier": "statistici-2.webp",
+        "titlu": "De unde vin vizitatorii și ce vânzări aduce fiecare sursă"
+      }
+    ]
+  }
+}
