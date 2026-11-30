@@ -583,7 +583,9 @@ final class NewsletterSabloane
         if ($email === '' && preg_match('#href\s*=\s*["\']mailto:([^"\'?\s]+)#i', $html, $m) === 1) {
             $email = trim(rawurldecode($m[1]));
         }
-        if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+        // O adresă validă poate avea `'` sau `&` (o'brien@…): scăpate în blocul Text, linkul `mailto:` nu mai e recunoscut și
+        // emailul ar arăta eticheta ca text (și un `</a>` fără pereche). Atunci rândul de contact rămâne doar cu telefonul.
+        if (filter_var($email, FILTER_VALIDATE_EMAIL) === false || preg_match('/[\'"&<>]/', $email) === 1) {
             $email = '';
         }
         $telefon = trim((string) ($settings['contact_phone'] ?? ''));

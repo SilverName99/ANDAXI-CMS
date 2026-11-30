@@ -1185,7 +1185,8 @@ dispar, iar linkurile spre el se scot din pagini.
   - **Șabloanele refăcute și cele de blog** (30 nov 2026): aceleași chei și aceleași blocuri ale builderului, doar așezate altfel:
     logo-ul sus, o poză mare, eticheta mică deasupra titlului, titluri mari, butoane rotunjite, produsele pe carduri albe pe fundalul
     deschis al temei, citate, separatoare și un final cu „Cu drag, Echipa <magazin>”, rândul de contact (`contact_email`,
-    `contact_phone`, altfel adresele `mailto:` / `tel:` din antetul, meniul sau subsolul site-ului) și profilurile sociale ale
+    `contact_phone`, altfel adresele `mailto:` / `tel:` din antetul, meniul sau subsolul site-ului; o adresă cu `'` sau `&` e
+    lăsată deoparte, fiindcă blocul Text n-ar mai face din ea un link) și profilurile sociale ale
     site-ului (aceleași ca în JSON-LD, `JsonLd::profiluriSociale`; fără ele rândul lipsește, nu rămân linkuri goale). Magazinul
     (cu logo-ul și culorile din tema pachetului): Noutăți și produse (sub logo meniul cu cele 4 categorii cu cele mai multe produse
     vizibile, fără categoriile goale), Ofertă / reducere, Sfat / articol, Anunț scurt. **Blog** (doar
@@ -1207,12 +1208,14 @@ dispar, iar linkurile spre el se scot din pagini.
     categorie (principală sau suplimentară), alese **la trimitere** (la fiecare lot, ca produsele „Automat”; previzualizarea și
     pânza arată ce s-ar alege acum; pânza alege din cele mai noi 40 de articole și din cele mai noi 12 ale fiecărei categorii,
     primite cu pagina, fără o rută nouă); 1 pe rând
-    (listă: poza în stânga, textul în dreapta) sau 2–3 pe rând (carduri; pe telefon unul sub altul, tabel pentru Outlook); poza,
+    (listă: poza în stânga, textul în dreapta) sau 2–3 pe rând (carduri; pe telefon unul sub altul și cât ecranul — regula `nl-art-col` din capul emailului, pusă doar în emailurile cu acest bloc —,
+    tabel pentru Outlook); poza,
     data și rezumatul (`excerpt`, altfel începutul textului) se pot ascunde, textul linkului „Citește articolul →” se schimbă (gol =
     fără). Intră doar articolele publicate, cu data publicării trecută, neșterse și **fără cele doar pentru membri** (newsletterul îl
     primesc toți abonații) și fără articolele fără titlu; un articol spre care emailul are deja un link (`/blog/<slug>` relativ sau
-    cu gazda site-ului, de exemplu cel recomandat deasupra; un link spre blogul altui site nu contează) nu se repetă. Rezumatul gol
-    după etichete (`<p>&nbsp;</p>` din importuri) ia începutul textului; coperta `//…` primește `https:`, una relativă adresa site-ului. Fără articole, blocul nu apare; cu blogul oprit nu mai e în paletă și un bloc salvat nu desenează nimic (linkurile ar
+    cu gazda site-ului, de exemplu cel recomandat deasupra; un link spre blogul altui site nu contează) nu se repetă. Rezumatul e text simplu, ca în
+    listele blogului (`PlainText`: paragrafele despărțite de un spațiu, fără textul scripturilor și al stilurilor, entitățile decodate
+    nu devin etichete); gol după etichete (`<p>&nbsp;</p>` din importuri), ia începutul textului; coperta `//…` primește `https:`, una relativă adresa site-ului. Fără articole, blocul nu apare; cu blogul oprit nu mai e în paletă și un bloc salvat nu desenează nimic (linkurile ar
     duce la 404).
     **Outlook** (cheia `outlook` a blocurilor Imagine și Buton, pusă de blocurile noi și de șabloane): poza primește și lățimea în
     pixeli (`width="…"`, din lățimea emailului sau a coloanei și din procentul ei; Outlook pe Windows ignoră lățimea din stil), iar

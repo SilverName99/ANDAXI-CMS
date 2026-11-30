@@ -11,7 +11,8 @@ use Throwable;
  * Blocul „Articole blog” al builderului de newsletter (30 nov 2026): ultimele N articole publicate ale blogului, alese
  * când pleacă emailul (la fiecare lot al trimiterii, ca produsele „Automat”), opțional dintr-o categorie. Aici stau,
  * într-un singur loc, alegerea articolelor și cardurile lor în HTML de email (tabele, stiluri pe elemente, coloane
- * „spongioase” care trec una sub alta pe telefon, tabel pentru Outlook).
+ * „spongioase” care trec una sub alta pe telefon, tabel pentru Outlook). Cardurile au clasa `nl-art-col`: pe telefon iau
+ * toată lățimea (regula din capul emailului, pusă de NewsletterService doar când emailul are acest bloc), nu 200–300 px.
  *
  * Setările blocului: `numar` (1–6), `categorie_id` (0 = toate), `pe_rand` (1 = listă: poza în stânga, textul în dreapta;
  * 2 sau 3 = carduri), `arata_imagine`, `arata_rezumat`, `arata_data`, `button_label` (gol = fără link „Citește”), `title`
@@ -196,10 +197,17 @@ final class ArticoleEmail
         }
     }
 
-    /** Rezumatul scris al articolului, altfel începutul textului (fără etichete), cel mult 160 de caractere, tăiat la cuvânt. */
+    /**
+     * Rezumatul scris al articolului, altfel începutul textului (fără etichete), cel mult 160 de caractere, tăiat la cuvânt.
+     * Textul trece prin PlainText (ca rezumatele din listele blogului): sfârșitul unui paragraf e un spațiu (altfel „…primul
+     * paragraf.Al doilea…”), `&nbsp;` e spațiu, iar entitățile decodate nu devin etichete (rezumatul ajunge și într-un bloc
+     * Text al șablonului de blog); textul scripturilor și al stilurilor din articol nu intră.
+     */
     public static function rezumat(string $rezumat, string $continut): string
     {
-        $curat = static fn (string $html): string => trim((string) preg_replace('/[\s\x{00A0}]+/u', ' ', html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+        $curat = static fn (string $html): string => PlainText::fromHtmlNoTags(
+            (string) preg_replace('#<(script|style)\b[^>]*>.*?</\1\s*>#is', ' ', $html)
+        );
         // Un rezumat doar cu etichete sau spații (`<p>&nbsp;</p>`, din importuri) e gol: atunci începutul textului.
         $text = $curat($rezumat);
         if ($text === '') {
@@ -317,7 +325,7 @@ final class ArticoleEmail
         foreach (array_values($articole) as $k => $a) {
             $celule .= ($k % $perRand === 0 && $k > 0 ? '<!--[if mso]></tr><tr><![endif]-->' : '')
                 . '<!--[if mso]><td width="' . (int) floor(100 / $perRand) . '%" valign="top"><![endif]-->'
-                . '<div class="nl-col-div" style="display:inline-block;vertical-align:top;width:100%;max-width:' . $latimeMax . 'px;text-align:left;">'
+                . '<div class="nl-col-div nl-art-col" style="display:inline-block;vertical-align:top;width:100%;max-width:' . $latimeMax . 'px;text-align:left;">'
                 . '<div style="padding:8px;">'
                 . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;background:' . $fundalCard . ';border-radius:10px;">'
                 . (($img = $poza($a, $latimeMax - 16, 10)) !== '' ? '<tr><td style="padding:0;">' . $img . '</td></tr>' : '')

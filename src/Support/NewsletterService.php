@@ -750,7 +750,8 @@ final class NewsletterService
         $articoleInainte = self::$articoleInEmail;
         self::$cuSemnePeAbonat = $semnePeAbonat;
         // Blocul „Articole blog” nu repetă un articol spre care emailul are deja un link (de exemplu cel recomandat sus).
-        self::$articoleInEmail = self::areTip($normalized, 'articole')
+        $cuArticole = self::areTip($normalized, 'articole');
+        self::$articoleInEmail = $cuArticole
             ? ArticoleEmail::sluguriDinText((string) json_encode($normalized, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 (string) parse_url(self::appBaseUrl(), PHP_URL_HOST))
             : [];
@@ -784,6 +785,9 @@ final class NewsletterService
             . '.nl-text-mobile{display:block!important;}'
             . '}'
             . '@media only screen and (max-width:600px){.nl-hide-mobile{display:none!important;max-height:0!important;overflow:hidden!important;mso-hide:all;}}'
+            // Cardurile blocului „Articole blog” (2–3 pe rând, ArticoleEmail) pe telefon: cât ecranul, nu cât o coloană de 200–300 px.
+            // Doar în emailurile cu un astfel de bloc (din 30 nov 2026), deci celelalte ies octet cu octet ca înainte.
+            . ($cuArticole ? '@media only screen and (max-width:600px){.nl-art-col{max-width:100%!important;}.nl-art-col img{max-width:100%!important;}}' : '')
             . '@media only screen and (min-width:601px) and (max-width:900px){.nl-hide-tablet{display:none!important;max-height:0!important;overflow:hidden!important;}}'
             . '@media only screen and (min-width:901px){.nl-hide-desktop{display:none!important;max-height:0!important;overflow:hidden!important;}}'
             . '</style><title>'

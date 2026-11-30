@@ -1011,6 +1011,12 @@ $cheiAsteptate = ['magazin:noutati', 'magazin:oferta', 'magazin:sfat', 'magazin:
 $verifica('S1 fiecare dintre cele ' . count($toateSabloanele) . ' șabloane (4 ale magazinului, 3 ale blogului, 6 simple) se randează fără erori, '
     . 'cu subsolul de dezabonare o singură dată, fără scripturi, cu text alternativ la fiecare poză, sub 102 KB, în cartela de 680 px',
     array_keys($toateSabloanele) === $cheiAsteptate && $probleme === [], json_encode(['chei' => array_keys($toateSabloanele), 'probleme' => $probleme], JSON_UNESCAPED_UNICODE));
+// Rândul de contact din finalul șabloanelor: o adresă validă cu `'` sau `&` ar ieși, scăpată în blocul Text, ca etichetă afișată.
+$contactCiudat = $nsab::contactSite(['contact_email' => "o'brien@exemplu.ro", 'contact_phone' => '0700 000 000']);
+$contactBun = $nsab::contactSite(['contact_email' => 'contact@exemplu.ro', 'contact_phone' => '']);
+$verifica('S1 rândul de contact: o adresă cu „\'” sau „&” (validă, dar stricată de scăparea blocului Text) e lăsată deoparte, telefonul rămâne; '
+    . 'o adresă obișnuită rămâne', $contactCiudat['email'] === '' && $contactCiudat['telefon'] === '0700 000 000'
+    && $contactBun['email'] === 'contact@exemplu.ro', json_encode([$contactCiudat, $contactBun], JSON_UNESCAPED_UNICODE));
 // Aceeași cale ca builderul (miniaturile, Desktop / Mobil): ruta previzualizării, pentru fiecare șablon.
 $rutaRea = [];
 foreach ($toateSabloanele as $cheie => $blocuri) {
@@ -1117,7 +1123,10 @@ $ordine = static function (string $html, array $titluri): bool {
 };
 $verifica('S6 blocul „Articole blog”: cele mai noi 3 articole publicate (ordinea, titlul ca link complet, coperta, rezumatul, „Citește articolul”), '
     . 'fără ciornă, articol din viitor, șters sau doar pentru membri; un articol cu link deja în email nu se repetă (vine următorul); '
-    . 'categoria; lista cu data în română; în HTML de email (tabele, fără script)', count($asteptate) === 3 && $ordine($htmlArticole, $titluri($asteptate))
+    . 'categoria; lista cu data în română; în HTML de email (tabele, fără script); pe telefon cardurile cât ecranul (regula `nl-art-col`, doar în '
+    . 'emailurile cu bloc)', count($asteptate) === 3 && $ordine($htmlArticole, $titluri($asteptate))
+    && str_contains($htmlArticole, '.nl-art-col{max-width:100%!important;}') && substr_count($htmlArticole, 'class="nl-col-div nl-art-col"') === 3
+    && !str_contains($htmlFaraOutlook, 'nl-art-col') && !str_contains($htmlOutlook, 'nl-art-col')
     && str_contains($htmlArticole, 'href="' . $baza . '/blog/') && str_contains($htmlArticole, 'Citește articolul &rarr;')
     && !preg_match('/\(test\)/', $htmlArticole) && !str_contains($htmlArticole, '<script') && str_contains($htmlArticole, '<table role="presentation"')
     && !str_contains($cuLink, '>' . htmlspecialchars($titluri([$asteptate[0]])[0], ENT_QUOTES) . '</a>')
@@ -1141,6 +1150,9 @@ $verifica('S6 ce leagă deja emailul: /blog/<slug> relativ sau cu gazda site-ulu
     && $ae::sluguriDinText('https://' . $gazdaTest . '/blog/unu', '') === []
     && $ae::rezumat('<p>&nbsp;</p>', '<p>Textul articolului, pe larg.</p>') === 'Textul articolului, pe larg.'
     && $ae::rezumat('Rezumatul scris', 'Altceva') === 'Rezumatul scris'
+    // Revizuirea din 30 nov: paragrafele nu se lipesc, textul scripturilor nu intră, entitățile decodate nu fac etichete.
+    && $ae::rezumat('', '<p>Primul paragraf.</p><script>evil()</script><p>Al doilea&nbsp;paragraf.</p>') === 'Primul paragraf. Al doilea paragraf.'
+    && !str_contains($ae::rezumat('&lt;a href=&quot;https://x.ro&quot;&gt;Link&lt;/a&gt; și text', ''), '<')
     && str_contains($cardCdn, 'src="https://cdn.exemplu.ro/a.jpg"') && str_contains($cardCdn, 'src="https://site.exemplu.ro/uploads/b.jpg"')
     && $faraTitlu === array_slice($publicate("TRIM(p.title) <> ''", 3), 0, 3), json_encode(['faraTitlu' => $faraTitlu, 'gazda' => $gazdaTest,
     'sluguri' => $ae::sluguriDinText('/blog/unu https://alt-site.ro/blog/trei /uploads/blog/cinci.jpg', $gazdaTest)]));
