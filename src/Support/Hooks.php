@@ -59,7 +59,11 @@ namespace App\Support;
  *    DeclansatoareServicii), fiecare chemat o singură dată pe o schimbare reală de stare și învelit la chemare într-un
  *    try/catch: `membri.decizie($db, $idCerere, $idUtilizator, $decizie)` (MembriController::decizie, după ce cererea a trecut
  *    din „pending” în decizie), `membri.cotizatie($db, $idActivare, $idUtilizator, 'platita'|'gratuita')` (plata cotizației
- *    notată o dată, din webhook sau din întoarcerea de la Stripe; „Prelungește fără plată” din admin).
+ *    notată o dată, din webhook sau din întoarcerea de la Stripe; „Prelungește fără plată” din admin);
+ *    `donatii.platita($db, $idDonatie)` (DonatiiController: o donație trecută în „paid”, prima lună sau una din lunile
+ *    următoare, o singură dată pe rând), `donatii.luna_esuata($db, $idDonatie, $urlFactura)` (`invoice.payment_failed`, doar
+ *    pe un rând nou), `donatii.abonament_oprit($db, $idAbonament, 'cerere'|'plata')` (oprirea din cont sau încheierea în
+ *    Stripe, doar când abonamentul trece în „oprit”; nu și la ștergerea contului).
  */
 final class Hooks
 {
@@ -80,8 +84,8 @@ final class Hooks
         'cont.stare',
         // Pluginul automatizari (26 nov 2026): evenimentele care pornesc un flux.
         'newsletter.abonare_confirmata', 'newsletter.eticheta_adaugata', 'cont.creat', 'comanda.plasata', 'comanda.status',
-        // Pluginul automatizari (30 nov 2026): evenimentele membrilor care pornesc un flux de serviciu.
-        'membri.decizie', 'membri.cotizatie',
+        // Pluginul automatizari (30 nov 2026): evenimentele membrilor și ale donațiilor care pornesc un flux de serviciu.
+        'membri.decizie', 'membri.cotizatie', 'donatii.platita', 'donatii.luna_esuata', 'donatii.abonament_oprit',
     ];
 
     /** @var array<string, list<array{plugin: string, fn: callable, stare: string}>>|null */

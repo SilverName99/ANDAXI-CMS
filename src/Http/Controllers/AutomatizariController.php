@@ -189,6 +189,9 @@ final class AutomatizariController
             // Plata cotizației înainte de expirare (setarea membrilor; 0 = doar după expirare): avertismentul „Cotizația expiră curând”.
             'plata_inainte_zile' => (int) ($setari['account_activation_renew_days'] ?? 0),
             'opriri' => Servicii::numarOpriri($db, (string) $automatizare['declansator']),
+            // Destinațiile donațiilor (Setări donații), pentru filtrul „Doar pentru destinațiile”.
+            'destinatii_donatii' => Plugins::vizibil('donatii')
+                ? array_values(array_map('strval', (array) (\App\Support\DonationService::config($setari)['designations'] ?? []))) : [],
             'liste' => $liste,
             'etichete' => NewsletterEtichete::lista($db),
             'categorii' => $categorii,

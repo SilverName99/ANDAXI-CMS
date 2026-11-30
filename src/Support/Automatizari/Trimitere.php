@@ -47,6 +47,11 @@ final class Trimitere
             '{{data_expirarii}}' => (string) ($context['data_expirarii'] ?? ''),
             '{{zile_ramase}}' => (string) ($context['zile_ramase'] ?? ''),
             '{{link_cotizatie}}' => (string) ($context['link_cotizatie'] ?? ''),
+            '{{suma_donatiei}}' => (string) ($context['suma_donatiei'] ?? ''),
+            '{{destinatia}}' => (string) ($context['destinatia'] ?? ''),
+            '{{link_doneaza}}' => (string) ($context['link_doneaza'] ?? ''),
+            '{{link_donatii_cont}}' => (string) ($context['link_donatii_cont'] ?? ''),
+            '{{link_plata_lunii}}' => (string) ($context['link_plata_lunii'] ?? ''),
         ];
     }
 
@@ -205,6 +210,7 @@ final class Trimitere
             . '<p>' . $e(($serviciu ? 'Persoana: ' : 'Abonat: ') . (string) $rulare['email']) . '</p>'
             . ((string) ($valori['{{numar_comanda}}'] ?? '') !== '' ? '<p>' . $e('Comanda: ' . $valori['{{numar_comanda}}']) . '</p>' : '')
             . ((string) ($valori['{{cod_membru}}'] ?? '') !== '' ? '<p>' . $e('Codul de membru: ' . $valori['{{cod_membru}}']) . '</p>' : '')
+            . ((string) ($valori['{{suma_donatiei}}'] ?? '') !== '' ? '<p>' . $e('Donația: ' . $valori['{{suma_donatiei}}']) . '</p>' : '')
             . ($mesaj !== '' ? '<p>' . nl2br($e(self::faraCoduriRamase(self::inlocuiesteCodurile($mesaj, $valori, false)))) . '</p>' : '');
         // Documentul întreg, cu titlul scăpat: altfel OrderMailer::sendCustom pune subiectul ca atare în <title>, iar subiectul
         // poate avea date venite de la vizitator ({{prenume}} din coș sau din comandă) — HTML străin în emailul adminului.

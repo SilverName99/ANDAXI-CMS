@@ -316,6 +316,10 @@ Pluginul `automatizari` ([PLUGINURI.md](PLUGINURI.md), „Automatizări newslett
   fiecare pagină pornește sesiunea, deci și aceasta). Un link nesemnat sau stricat primește răspunsul site-ului pentru o adresă
   necunoscută (GET: pagina 404, prin aceeași gardă a pluginurilor; POST: textul 404 al routerului), același pentru orice tip,
   amprentă sau semnătură, deci adresa nu spune nimic în plus (nici dacă un declanșator există).
+- **Linkul facturii Stripe** (`{{link_plata_lunii}}`, „Plata lunară a eșuat”): `hosted_invoice_url` din webhook-ul semnat se
+  păstrează în contextul rulării doar dacă e `https`, fără utilizator și parolă, pe `stripe.com` sau un subdomeniu al lui
+  (`Servicii::urlFacturaStripe`; altfel linkul duce la donațiile din cont). E un link „la purtător” al facturii (cine îl are o poate
+  plăti), deci la fel de sensibil ca `donations.receipt_url`; pleacă doar la adresa donatorului.
 - **Păstrarea datelor**: rulările țin adresa de email (acum și a celor care nu sunt abonați), iar ștergerea unui cont nu le șterge:
   rularea iese la pasul următor (`cont_sters`), fără email, dar rândul rămâne cu adresa (golul exista și la abonați, acum e mai
   larg). `automatizari_opriri` ține doar amprenta adresei.

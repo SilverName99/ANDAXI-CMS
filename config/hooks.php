@@ -74,4 +74,8 @@ return [
     // 30 nov 2026: evenimentele membrilor pentru fluxurile de serviciu (fiecare cere și pluginul sursă pornit, în agățare).
     ['punct' => 'membri.decizie', 'plugin' => 'automatizari', 'fn' => [DeclansatoareServicii::class, 'laDecizieMembru'], 'stare' => 'activ'],
     ['punct' => 'membri.cotizatie', 'plugin' => 'automatizari', 'fn' => [DeclansatoareServicii::class, 'laCotizatie'], 'stare' => 'activ'],
+    // Evenimentele donațiilor (o donație plătită, o lună neîncasată, o donație lunară oprită).
+    ['punct' => 'donatii.platita', 'plugin' => 'automatizari', 'fn' => [DeclansatoareServicii::class, 'laDonatiePlatita'], 'stare' => 'activ'],
+    ['punct' => 'donatii.luna_esuata', 'plugin' => 'automatizari', 'fn' => [DeclansatoareServicii::class, 'laLunaEsuata'], 'stare' => 'activ'],
+    ['punct' => 'donatii.abonament_oprit', 'plugin' => 'automatizari', 'fn' => [DeclansatoareServicii::class, 'laAbonamentOprit'], 'stare' => 'activ'],
 ];

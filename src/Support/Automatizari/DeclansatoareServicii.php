@@ -13,8 +13,10 @@ use Throwable;
  * Declanșatorii membrilor, ai donațiilor și ai conturilor de clienți (docs/PLUGINURI.md, „Automatizări newsletter”):
  *
  *  - din codul pluginurilor, prin punctele App\Support\Hooks (config/hooks.php, doar cu `automatizari` pornit): cererea de
- *    membru aprobată (`membri.decizie`), cotizația plătită sau prelungită (`membri.cotizatie`);
- *  - din cron (Motor, cel mult o dată pe oră): cotizațiile care expiră curând și cele expirate.
+ *    membru aprobată (`membri.decizie`), cotizația plătită sau prelungită (`membri.cotizatie`), o donație plătită
+ *    (`donatii.platita`), o lună neîncasată a unei donații lunare (`donatii.luna_esuata`), o donație lunară oprită
+ *    (`donatii.abonament_oprit`);
+ *  - din cron (Motor, cel mult o dată pe oră): cotizațiile care expiră curând și cele expirate, donatorii inactivi.
  *
  * Fiecare intrare cere și pluginul sursă pornit (o intrare într-un flux e „ceva nou”; cât pluginul se oprește nu mai intră
  * nimeni). O agățare nu aruncă niciodată: o greșeală aici nu are voie să oprească o decizie din admin sau un webhook Stripe
@@ -27,8 +29,11 @@ final class DeclansatoareServicii
     /** Fereastra „a expirat de X zile”: doar cine a trecut pragul în ultimele 30 de zile (nu toți membrii vechi deodată). */
     public const ZILE_FEREASTRA_EXPIRAT = 30;
 
+    /** Fereastra donatorului inactiv: doar cine a trecut pragul în ultimele 30 de zile (ca la clienții inactivi). */
+    public const ZILE_FEREASTRA_INACTIV = Declansatoare::ZILE_FEREASTRA_INACTIV;
+
     /** Declanșatorii pe care îi caută cronul (scaneaza). */
-    public const DIN_CRON = ['cotizatie_expira', 'cotizatie_expirata'];
+    public const DIN_CRON = ['cotizatie_expira', 'cotizatie_expirata', 'donator_inactiv'];
 
     private static function sigur(callable $fn): void
     {
@@ -118,6 +123,125 @@ final class DeclansatoareServicii
         });
     }
 
+    // ── Donațiile ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Punctul `donatii.platita` (DonatiiController: o donație trecută acum în „paid”, prima plată sau o lună următoare a unei
+     * donații lunare; o singură dată pe rând).
+     */
+    public static function laDonatiePlatita(PDO $db, int $idDonatie): void
+    {
+        self::sigur(static function () use ($db, $idDonatie): void {
+            if ($idDonatie <= 0 || !self::sursaPornita('donatii') || !Flux::disponibil($db)) {
+                return;
+            }
+            $automatizari = Flux::activeCu($db, 'donatie_noua');
+            $donatie = $automatizari !== [] ? self::donatie($db, $idDonatie) : null;
+            if ($donatie === null || (string) $donatie['status'] !== 'paid') {
+                return;
+            }
+            $abonament = trim((string) ($donatie['stripe_subscription_id'] ?? ''));
+            $lunaUrmatoare = false;
+            if ($abonament !== '') {
+                $stmt = $db->prepare('SELECT 1 FROM donations WHERE stripe_subscription_id = :s AND id < :id LIMIT 1');
+                $stmt->execute(['s' => $abonament, 'id' => $idDonatie]);
+                $lunaUrmatoare = (bool) $stmt->fetchColumn();
+            }
+            $lunara = (string) ($donatie['frequency'] ?? '') === 'monthly';
+            foreach ($automatizari as $a) {
+                $s = $a['setari'];
+                $frecventa = (string) ($s['frecventa'] ?? 'oricare');
+                if (($frecventa === 'unica' && $lunara) || ($frecventa === 'lunara' && !$lunara)) {
+                    continue;
+                }
+                if ($lunaUrmatoare && empty($s['lunile_urmatoare'])) {
+                    continue;
+                }
+                if ((int) $donatie['amount_cents'] < (int) ($s['suma_minima'] ?? 0) * 100) {
+                    continue;
+                }
+                $destinatii = (array) ($s['destinatii'] ?? []);
+                if ($destinatii !== [] && !in_array(trim((string) ($donatie['designation'] ?? '')), $destinatii, true)) {
+                    continue;
+                }
+                if (!empty($s['doar_prima'])) {
+                    $anterior = $db->prepare("SELECT 1 FROM donations WHERE LOWER(donor_email) = :e AND status IN ('paid', 'refunded') AND id < :id LIMIT 1");
+                    $anterior->execute(['e' => $donatie['email'], 'id' => $idDonatie]);
+                    if ($anterior->fetchColumn()) {
+                        continue;
+                    }
+                }
+                Rulari::intra($db, $a, $donatie['email'], self::contextDonatie($donatie), 'donatie:' . $idDonatie, $donatie['user_id']);
+            }
+        });
+    }
+
+    /**
+     * Punctul `donatii.luna_esuata` (`invoice.payment_failed`, un rând nou „failed”): doar o lună de după prima (pe rândurile
+     * abonamentului e deja o plată), a unei donații lunare încă neoprite. Linkul facturii Stripe se păstrează doar dacă e
+     * https pe stripe.com (Servicii::urlFacturaStripe).
+     */
+    public static function laLunaEsuata(PDO $db, int $idDonatie, string $urlFactura): void
+    {
+        self::sigur(static function () use ($db, $idDonatie, $urlFactura): void {
+            if ($idDonatie <= 0 || !self::sursaPornita('donatii') || !Flux::disponibil($db)) {
+                return;
+            }
+            $automatizari = Flux::activeCu($db, 'donatie_esuata');
+            $donatie = $automatizari !== [] ? self::donatie($db, $idDonatie) : null;
+            $abonament = trim((string) ($donatie['stripe_subscription_id'] ?? ''));
+            if ($donatie === null || (string) $donatie['status'] !== 'failed' || (string) ($donatie['frequency'] ?? '') !== 'monthly'
+                || $abonament === '' || Servicii::abonamentOprit($db, $abonament)) {
+                return;
+            }
+            $platit = $db->prepare("SELECT 1 FROM donations WHERE stripe_subscription_id = :s AND id <> :id AND status IN ('paid', 'refunded') LIMIT 1");
+            $platit->execute(['s' => $abonament, 'id' => $idDonatie]);
+            if (!$platit->fetchColumn()) {
+                return;
+            }
+            $context = self::contextDonatie($donatie) + ['abonament' => $abonament, 'url_factura' => Servicii::urlFacturaStripe($urlFactura)];
+            foreach ($automatizari as $a) {
+                Rulari::intra($db, $a, $donatie['email'], $context, 'esuata:' . $idDonatie, $donatie['user_id']);
+            }
+        });
+    }
+
+    /**
+     * Punctul `donatii.abonament_oprit` (oprirea din cont, `cerere`; încheierea în Stripe, `cerere` sau `plata` după plăți
+     * eșuate; doar când abonamentul trece acum în „oprit”). Nu și ștergerea unui cont (regula: niciun email unui cont șters).
+     * Doar un abonament plătit măcar o dată; adresa și contul sunt ale primului rând, donația e ultima plătită.
+     */
+    public static function laAbonamentOprit(PDO $db, string $idAbonament, string $sursa): void
+    {
+        self::sigur(static function () use ($db, $idAbonament, $sursa): void {
+            $idAbonament = trim($idAbonament);
+            if ($idAbonament === '' || !self::sursaPornita('donatii') || !Flux::disponibil($db)) {
+                return;
+            }
+            $automatizari = Flux::activeCu($db, 'donatie_oprita');
+            if ($automatizari === []) {
+                return;
+            }
+            $stmt = $db->prepare('SELECT id FROM donations WHERE stripe_subscription_id = :s ORDER BY id ASC LIMIT 1');
+            $stmt->execute(['s' => $idAbonament]);
+            $primul = self::donatie($db, (int) ($stmt->fetchColumn() ?: 0));
+            $stmt = $db->prepare("SELECT MAX(id) FROM donations WHERE stripe_subscription_id = :s AND status IN ('paid', 'refunded')");
+            $stmt->execute(['s' => $idAbonament]);
+            $ultima = (int) ($stmt->fetchColumn() ?: 0);
+            if ($primul === null || $ultima <= 0) {
+                return;
+            }
+            $context = array_merge(self::contextDonatie($primul), ['donatie_id' => $ultima, 'abonament' => $idAbonament, 'sursa' => $sursa]);
+            foreach ($automatizari as $a) {
+                $deCine = (string) ($a['setari']['de_cine'] ?? 'oricine');
+                if ($deCine !== 'oricine' && $deCine !== $sursa) {
+                    continue;
+                }
+                Rulari::intra($db, $a, $primul['email'], $context, 'oprita:' . $idAbonament, $primul['user_id']);
+            }
+        });
+    }
+
     // ── Cronul ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
     /**
@@ -148,6 +272,53 @@ final class DeclansatoareServicii
             }
             foreach ($active['cotizatie_expirata'] as $a) {
                 $intrate += self::scanCotizatie($db, $a, false);
+            }
+        }
+        if (self::sursaPornita('donatii')) {
+            foreach ($active['donator_inactiv'] as $a) {
+                $intrate += self::scanDonatorInactiv($db, $a);
+            }
+        }
+        return $intrate;
+    }
+
+    /**
+     * Donatorii a căror ultimă donație plătită a trecut de X zile, dar de cel mult X + 30 (doar cine a trecut pragul recent),
+     * abonați activi ai newsletterului (un flux de marketing: Rulari::intra verifică din nou abonatul). O rulare pe ultima
+     * donație (cu reintrarea) sau pe adresă, și niciuna dacă adresa a intrat deja după ultima donație.
+     */
+    private static function scanDonatorInactiv(PDO $db, array $a, int $limita = 200): int
+    {
+        $acum = Ceas::acum();
+        $zile = (int) ($a['setari']['zile'] ?? 365);
+        $cheieSql = !empty($a['permite_reintrarea']) ? "SHA2(CONCAT(d.email, '|donator:', d.ultima_id), 256)" : 'SHA2(d.email, 256)';
+        $stmt = $db->prepare(
+            "SELECT d.email, d.ultima_id, d.ultima FROM (
+                 SELECT LOWER(x.donor_email) AS email, MAX(x.paid_at) AS ultima, MAX(x.id) AS ultima_id
+                 FROM donations x
+                 WHERE x.status = 'paid' AND x.paid_at IS NOT NULL AND x.donor_email IS NOT NULL AND x.donor_email <> ''
+                 GROUP BY LOWER(x.donor_email)
+             ) d
+             JOIN newsletter_subscribers s ON s.email = d.email AND s.status = 'active'
+             WHERE d.ultima <= :prag AND d.ultima > :fereastra
+               AND NOT EXISTS (SELECT 1 FROM automatizari_rulari r WHERE r.automatizare_id = :a AND r.cheie_unica = {$cheieSql})
+               AND NOT EXISTS (SELECT 1 FROM automatizari_rulari r2 WHERE r2.automatizare_id = :a2 AND r2.email = d.email
+                   AND r2.intrata_la >= d.ultima)
+             ORDER BY d.ultima ASC
+             LIMIT {$limita}"
+        );
+        $stmt->execute([
+            'prag' => Ceas::sql($acum->modify('-' . $zile . ' days')),
+            'fereastra' => Ceas::sql($acum->modify('-' . ($zile + self::ZILE_FEREASTRA_INACTIV) . ' days')),
+            'a' => (int) $a['id'],
+            'a2' => (int) $a['id'],
+        ]);
+        $intrate = 0;
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $d) {
+            $donatie = self::donatie($db, (int) $d['ultima_id']);
+            $context = $donatie !== null ? self::contextDonatie($donatie) : ['donatie_id' => (int) $d['ultima_id']];
+            if (Rulari::intra($db, $a, (string) $d['email'], $context, 'donator:' . (int) $d['ultima_id']) !== null) {
+                $intrate++;
             }
         }
         return $intrate;
@@ -202,6 +373,31 @@ final class DeclansatoareServicii
     }
 
     // ── Ajutoare ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+    /** Rândul unei donații, cu adresa donatorului (litere mici) și contul (sau null). @return array<string, mixed>|null */
+    private static function donatie(PDO $db, int $id): ?array
+    {
+        if ($id <= 0) {
+            return null;
+        }
+        $stmt = $db->prepare('SELECT * FROM donations WHERE id = :id LIMIT 1');
+        $stmt->execute(['id' => $id]);
+        $d = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($d) || trim((string) ($d['donor_email'] ?? '')) === '') {
+            return null;
+        }
+        $d['email'] = strtolower(trim((string) $d['donor_email']));
+        $d['user_id'] = ($d['user_id'] ?? null) !== null && (int) $d['user_id'] > 0 ? (int) $d['user_id'] : null;
+        return $d;
+    }
+
+    /** Contextul unei rulări de donație: prenumele și numele din numele donatorului, donația. @return array<string, mixed> */
+    private static function contextDonatie(array $donatie): array
+    {
+        $parti = preg_split('/\s+/u', trim((string) ($donatie['donor_name'] ?? ''))) ?: [];
+        $parti = array_values(array_filter($parti, static fn (string $p): bool => $p !== ''));
+        return ['prenume' => (string) ($parti[0] ?? ''), 'nume' => implode(' ', array_slice($parti, 1)), 'donatie_id' => (int) $donatie['id']];
+    }
 
     /** @return array{email: string, prenume: string, profession_id: ?int}|null */
     private static function utilizator(PDO $db, int $id): ?array

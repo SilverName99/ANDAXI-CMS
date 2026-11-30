@@ -159,13 +159,23 @@ final class Servicii
             return 'oprit_de_destinatar';
         }
         if ($utilizatorId !== null && $utilizatorId > 0) {
-            return self::motivCont($db, $utilizatorId, $email);
+            return self::motivCont($db, $utilizatorId, $email, self::siAdresaContului($declansator));
         }
         return null;
     }
 
-    /** Contul nu mai există (`cont_sters`) sau are altă adresă (`cont_schimbat`)? null = contul e bun. */
-    private static function motivCont(PDO $db, int $utilizatorId, string $email): ?string
+    /**
+     * Rularea cere ca adresa contului să fie aceeași (altfel `cont_schimbat`)? Da la membri și la conturi (emailul pleacă la
+     * adresa contului); nu la donații: emailul pleacă la adresa scrisă în donație, iar contul contează doar ca să nu scriem unui
+     * cont șters.
+     */
+    private static function siAdresaContului(string $declansator): bool
+    {
+        return Catalog::pluginSursa($declansator) !== 'donatii';
+    }
+
+    /** Contul nu mai există (`cont_sters`) sau are altă adresă (`cont_schimbat`, cu `$siAdresa`)? null = contul e bun. */
+    private static function motivCont(PDO $db, int $utilizatorId, string $email, bool $siAdresa = true): ?string
     {
         $stmt = $db->prepare('SELECT email FROM users WHERE id = :id LIMIT 1');
         $stmt->execute(['id' => $utilizatorId]);
@@ -173,7 +183,7 @@ final class Servicii
         if ($adresa === false) {
             return 'cont_sters';
         }
-        return strtolower(trim((string) $adresa)) === strtolower(trim($email)) ? null : 'cont_schimbat';
+        return !$siAdresa || strtolower(trim((string) $adresa)) === strtolower(trim($email)) ? null : 'cont_schimbat';
     }
 
     /**
@@ -190,7 +200,7 @@ final class Servicii
         $context = (array) ($rulare['context'] ?? []);
         $utilizator = ($rulare['utilizator_id'] ?? null) !== null ? (int) $rulare['utilizator_id'] : 0;
         if ($utilizator > 0) {
-            $motiv = self::motivCont($db, $utilizator, (string) $rulare['email']);
+            $motiv = self::motivCont($db, $utilizator, (string) $rulare['email'], self::siAdresaContului($declansator));
             if ($motiv !== null) {
                 return $motiv;
             }
@@ -212,8 +222,64 @@ final class Servicii
                     return 'rambursata';
                 }
                 return null;
+            case 'donatie_noua':
+                return self::stareDonatie($db, (int) ($context['donatie_id'] ?? 0)) === 'refunded' ? 'rambursata' : null;
+            case 'donatie_oprita':
+                // A donat din nou după ce a intrat în flux, sau abonamentul a pornit iar (markSubscriptionActive).
+                $stmt = $db->prepare("SELECT 1 FROM donations WHERE LOWER(donor_email) = :e AND status = 'paid' AND paid_at >= :la LIMIT 1");
+                $stmt->execute(['e' => strtolower(trim((string) $rulare['email'])), 'la' => (string) ($rulare['intrata_la'] ?? '')]);
+                if ($stmt->fetchColumn()) {
+                    return 'a_donat';
+                }
+                return self::abonamentOprit($db, (string) ($context['abonament'] ?? '')) ? null : 'reactivata';
+            case 'donatie_esuata':
+                if (in_array(self::stareDonatie($db, (int) ($context['donatie_id'] ?? 0)), ['paid', 'refunded'], true)) {
+                    return 'a_platit';
+                }
+                return self::abonamentOprit($db, (string) ($context['abonament'] ?? '')) ? 'donatie_oprita' : null;
+            case 'donator_inactiv':
+                $stmt = $db->prepare("SELECT 1 FROM donations WHERE LOWER(donor_email) = :e AND status = 'paid' AND id > :id LIMIT 1");
+                $stmt->execute(['e' => strtolower(trim((string) $rulare['email'])), 'id' => (int) ($context['donatie_id'] ?? 0)]);
+                return $stmt->fetchColumn() ? 'a_donat' : null;
         }
         return null;
+    }
+
+    private static function stareDonatie(PDO $db, int $id): string
+    {
+        $stmt = $db->prepare('SELECT status FROM donations WHERE id = :id LIMIT 1');
+        $stmt->execute(['id' => $id]);
+        return (string) ($stmt->fetchColumn() ?: '');
+    }
+
+    /** Un rând al abonamentului are `cancelled_at` (donația lunară e oprită)? */
+    public static function abonamentOprit(PDO $db, string $abonament): bool
+    {
+        if ($abonament === '') {
+            return false;
+        }
+        $stmt = $db->prepare('SELECT 1 FROM donations WHERE stripe_subscription_id = :s AND cancelled_at IS NOT NULL LIMIT 1');
+        $stmt->execute(['s' => $abonament]);
+        return (bool) $stmt->fetchColumn();
+    }
+
+    /** Suma unei donații ca text: „50,00 lei” (sau „50,00 EUR”). */
+    public static function textSuma(int $bani, string $moneda): string
+    {
+        $moneda = strtolower(trim($moneda));
+        return number_format($bani / 100, 2, ',', '.') . ($moneda === '' || $moneda === 'ron' ? ' lei' : ' ' . strtoupper($moneda));
+    }
+
+    /** Linkul Stripe al facturii neplătite, păstrat doar dacă e https pe stripe.com (altfel gol). */
+    public static function urlFacturaStripe(string $url): string
+    {
+        $url = trim($url);
+        $parti = parse_url($url);
+        if (!is_array($parti) || strtolower((string) ($parti['scheme'] ?? '')) !== 'https' || isset($parti['user']) || isset($parti['pass'])) {
+            return '';
+        }
+        $gazda = strtolower((string) ($parti['host'] ?? ''));
+        return $gazda === 'stripe.com' || str_ends_with($gazda, '.stripe.com') ? $url : '';
     }
 
     /** Textul „de ce primești acest email” din subsolul unui email de serviciu. */
@@ -266,6 +332,19 @@ final class Servicii
                 }
                 $valori['link_cotizatie'] = AppUrl::absolut('/contul-meu?section=activare');
             }
+            if (Catalog::pluginSursa($declansator) === 'donatii') {
+                $stmt = $db->prepare('SELECT amount_cents, currency, designation FROM donations WHERE id = :id LIMIT 1');
+                $stmt->execute(['id' => (int) ($context['donatie_id'] ?? 0)]);
+                $donatie = $stmt->fetch(PDO::FETCH_ASSOC);
+                if (is_array($donatie)) {
+                    $valori['suma_donatiei'] = self::textSuma((int) $donatie['amount_cents'], (string) ($donatie['currency'] ?? 'ron'));
+                    $valori['destinatia'] = trim((string) ($donatie['designation'] ?? ''));
+                }
+                $valori['link_doneaza'] = AppUrl::absolut('/');
+                $valori['link_donatii_cont'] = AppUrl::absolut('/contul-meu?section=donations');
+                $factura = self::urlFacturaStripe((string) ($context['url_factura'] ?? ''));
+                $valori['link_plata_lunii'] = $factura !== '' ? $factura : $valori['link_donatii_cont'];
+            }
         } catch (Throwable) {
             // Un cod fără valoare iese gol; emailul pleacă oricum.
         }
@@ -306,6 +385,9 @@ final class Servicii
         return ['prenume' => 'Ana', 'nume' => 'Popescu', 'numar_comanda' => '100001', 'total_comanda' => 149.9,
             'cod_reducere' => ['cod' => 'EXEMPLU10', 'valoare_text' => '10%', 'expira_text' => date('d.m.Y', time() + 14 * 86400)],
             'cod_membru' => 'M-0042', 'categoria' => 'Membru titular', 'data_expirarii' => date('d.m.Y', time() + 14 * 86400), 'zile_ramase' => '14',
-            'link_cotizatie' => AppUrl::absolut('/contul-meu?section=activare')];
+            'link_cotizatie' => AppUrl::absolut('/contul-meu?section=activare'), 'suma_donatiei' => '50,00 lei',
+            'destinatia' => 'Unde e nevoie mai mult', 'link_doneaza' => AppUrl::absolut('/'),
+            'link_donatii_cont' => AppUrl::absolut('/contul-meu?section=donations'),
+            'link_plata_lunii' => AppUrl::absolut('/contul-meu?section=donations')];
     }
 }

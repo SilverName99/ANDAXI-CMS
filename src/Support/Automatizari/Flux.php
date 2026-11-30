@@ -450,7 +450,7 @@ final class Flux
             )->execute([
                 'n' => mb_substr(trim($nume) !== '' ? trim($nume) : 'Automatizare fără nume', 0, 190),
                 'd' => $declansator,
-                's' => (string) json_encode(Catalog::setariDeclansator($declansator, $setari), JSON_UNESCAPED_UNICODE),
+                's' => (string) json_encode(self::setariSalvate($db, $declansator, $setari), JSON_UNESCAPED_UNICODE),
                 'r' => $permiteReintrarea || Catalog::reintrareMereu($declansator) ? 1 : 0,
                 'id' => $id,
             ]);
@@ -463,6 +463,25 @@ final class Flux
             throw $e;
         }
         return [];
+    }
+
+    /**
+     * Setările declanșatorului de salvat din editor: curățate (Catalog::setariDeclansator), iar destinațiile unei donații doar
+     * cele din setările donațiilor de acum (o destinație scoasă din setări nu rămâne în filtru).
+     */
+    private static function setariSalvate(PDO $db, string $declansator, array $setari): array
+    {
+        $curate = Catalog::setariDeclansator($declansator, $setari);
+        if (isset($curate['destinatii']) && $curate['destinatii'] !== []) {
+            try {
+                $valide = (array) (\App\Support\DonationService::config(\App\Support\Settings::all($db))['designations'] ?? []);
+            } catch (Throwable) {
+                $valide = [];
+            }
+            $curate['destinatii'] = array_values(array_filter($curate['destinatii'],
+                static fn (string $d): bool => in_array($d, array_map('strval', $valide), true)));
+        }
+        return $curate;
     }
 
     /** Pornește („activa”) sau oprește („oprita”) automatizarea. Pornirea cere un flux complet. @return list<string> */

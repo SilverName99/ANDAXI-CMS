@@ -36,6 +36,10 @@ final class Sabloane
                 'declansator' => 'cotizatie_platita'],
             'reamintire_cotizatie' => ['titlu' => 'Reamintire cotizație', 'descriere' => 'Cu 14 zile înainte de expirare → amintire; după 7 zile, încă una (iese dacă plătește).',
                 'declansator' => 'cotizatie_expira'],
+            'multumire_donatie' => ['titlu' => 'Mulțumire donație', 'descriere' => 'Prima donație → după 2 zile, un mulțumesc personal (pe lângă chitanță).',
+                'declansator' => 'donatie_noua'],
+            'plata_donatie_esuata' => ['titlu' => 'Plata donației a eșuat',
+                'descriere' => 'Plata unei luni nu trece → după o zi, linkul de plată cu alt card (iese dacă plata trece).', 'declansator' => 'donatie_esuata'],
         ];
         $disponibile = Catalog::declansatoareDisponibile();
         return array_filter($toate, static fn (array $s): bool => array_key_exists($s['declansator'], $disponibile));
@@ -114,6 +118,33 @@ final class Sabloane
                         ['cheie' => 'p1', 'tip' => 'email', 'setari' => ['email' => 'e1']],
                         ['cheie' => 'p2', 'tip' => 'asteapta', 'setari' => ['cat' => 7, 'unitate' => 'zile'] + $ziua],
                         ['cheie' => 'p3', 'tip' => 'email', 'setari' => ['email' => 'e2']],
+                    ],
+                ];
+            case 'multumire_donatie':
+                return [
+                    'nume' => 'Mulțumire donație', 'declansator' => 'donatie_noua', 'setari' => ['doar_prima' => true, 'frecventa' => 'oricare'],
+                    'permite_reintrarea' => true,
+                    'emailuri' => [
+                        'e1' => $email('Mulțumire donație', 'Mulțumim, {{prenume}}!', 'Mulțumim pentru sprijin',
+                            "Salut, {{prenume}}!\n\nÎți mulțumim încă o dată pentru donația de {{suma_donatiei}}. Datorită oamenilor ca tine putem continua ce facem.",
+                            'Vizitează site-ul', '{{link_doneaza}}'),
+                    ],
+                    'pasi' => [
+                        ['cheie' => 'p1', 'tip' => 'asteapta', 'setari' => ['cat' => 2, 'unitate' => 'zile'] + $ziua],
+                        ['cheie' => 'p2', 'tip' => 'email', 'setari' => ['email' => 'e1']],
+                    ],
+                ];
+            case 'plata_donatie_esuata':
+                return [
+                    'nume' => 'Plata donației a eșuat', 'declansator' => 'donatie_esuata', 'setari' => [], 'permite_reintrarea' => true,
+                    'emailuri' => [
+                        'e1' => $email('Plata donației a eșuat', 'Plata donației tale lunare nu a trecut', 'Plata nu a trecut',
+                            "Salut, {{prenume}}!\n\nPlata de {{suma_donatiei}} pentru donația ta lunară nu a trecut. Poate cardul a expirat sau nu au fost destui bani în cont.\n\nPoți plăti luna aceasta cu alt card, pe pagina de mai jos. Dacă plata trece între timp, nu mai primești alte emailuri despre ea.",
+                            'Plătește luna aceasta', '{{link_plata_lunii}}'),
+                    ],
+                    'pasi' => [
+                        ['cheie' => 'p1', 'tip' => 'asteapta', 'setari' => ['cat' => 1, 'unitate' => 'zile']],
+                        ['cheie' => 'p2', 'tip' => 'email', 'setari' => ['email' => 'e1']],
                     ],
                 ];
             case 'gol':

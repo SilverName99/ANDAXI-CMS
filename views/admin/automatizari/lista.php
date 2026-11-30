@@ -30,6 +30,8 @@ $descriereDeclansator = static function (array $a) use ($zile): string {
         'cotizatie_expira' => 'Cotizația expiră în ' . $zile((int) ($s['zile'] ?? 14)),
         'cotizatie_expirata' => 'Cotizația a expirat de ' . $zile((int) ($s['zile'] ?? 3)),
         'cotizatie_platita' => $text . (!empty($s['doar_prima']) ? ' (doar prima cotizație)' : ''),
+        'donatie_noua' => $text . (!empty($s['doar_prima']) ? ' (doar prima donație)' : ''),
+        'donator_inactiv' => 'Donator fără donație de ' . $zile((int) ($s['zile'] ?? 365)),
         default => $text,
     };
 };

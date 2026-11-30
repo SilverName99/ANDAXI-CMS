@@ -61,6 +61,10 @@
     decl_cotizatie_expira: '<circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path>',
     decl_cotizatie_expirata: '<circle cx="12" cy="12" r="9"></circle><path d="M12 7v5"></path><path d="M12 16h.01"></path>',
     decl_cotizatie_platita: '<rect x="2" y="5" width="20" height="14" rx="2"></rect><path d="M2 10h20"></path><path d="M7 15h4"></path>',
+    decl_donatie_noua: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"></path>',
+    decl_donatie_oprita: '<circle cx="12" cy="12" r="9"></circle><path d="M9 9v6"></path><path d="M15 9v6"></path>',
+    decl_donatie_esuata: '<rect x="2" y="5" width="20" height="14" rx="2"></rect><path d="M2 10h20"></path><path d="M14 14l4 4"></path><path d="M18 14l-4 4"></path>',
+    decl_donator_inactiv: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"></path><path d="M12 9v4l2 1"></path>',
     asteapta: '<circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path>',
     daca: '<path d="M12 3v6"></path><path d="M12 9L6 15v6"></path><path d="M12 9l6 6v6"></path>',
     email: '<rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M3 7l9 6 9-6"></path>',
@@ -184,6 +188,15 @@
       case 'cotizatie_expira': sub = 'cu ' + durata(s.zile || 14, 'zile') + ' înainte · ' + textCategorii(s); break;
       case 'cotizatie_expirata': sub = 'de ' + durata(s.zile || 3, 'zile') + ' · ' + textCategorii(s); break;
       case 'cotizatie_platita': sub = (s.doar_prima ? 'doar prima cotizație' : 'fiecare cotizație') + (s.si_gratuita ? ' (și prelungirile fără plată)' : ''); break;
+      case 'donatie_noua': {
+        const fel = { oricare: 'orice donație', unica: 'donațiile făcute o dată', lunara: 'donațiile lunare' }[s.frecventa || 'oricare'];
+        sub = fel + (Number(s.suma_minima) > 0 ? ' de cel puțin ' + s.suma_minima + ' lei' : '') + (s.doar_prima ? ' · doar prima donație' : '')
+          + ((s.destinatii || []).length ? ' · „' + s.destinatii.join('”, „') + '”' : '');
+        break;
+      }
+      case 'donatie_oprita': sub = { oricine: 'oricum s-a oprit', cerere: 'oprită la cerere', plata: 'oprită după plăți eșuate' }[s.de_cine || 'oricine']; break;
+      case 'donatie_esuata': sub = 'plata unei luni nu trece'; break;
+      case 'donator_inactiv': sub = durata(s.zile || 365, 'zile') + ' fără donație'; break;
     }
     const mereu = (D.reintrare_mereu || []).includes(S.declansator);
     return [d.eticheta, sub + (S.permite_reintrarea && !mereu ? ' · cu reintrare' : '')];
@@ -202,6 +215,7 @@
         if (s.conditie === 'total_minim') t = 'Comanda are cel puțin ' + (s.valoare || 0) + ' lei';
         if (s.conditie === 'a_cumparat') t = 'A cumpărat ' + filtruProduse(s) + (s.de_la_intrare ? ' de la intrare' : '');
         if (s.conditie === 'categorie_membru') t = 'Categoria de membru este ' + ((s.categorii || []).length ? '„' + s.categorii.map(numeCategorieMembru).join('” sau „') + '”' : '…');
+        if (s.conditie === 'a_donat') t = 'A donat' + (s.perioada === 'zile' ? ' în ultimele ' + durata(s.zile || 30, 'zile') : '');
         return ['Dacă', t + '?', '', ''];
       }
       case 'email': {
@@ -583,6 +597,43 @@
           bifa('Și când prelungești contul fără plată (din admin)', s.si_gratuita, (v) => seteaza(s, 'si_gratuita', v)), ...bifeCategorii(s, 'Doar pentru categoriile'),
           nota('Pornește la fiecare cotizație plătită prin Stripe. Emailul de confirmare a plății pleacă oricum, ca până acum; fluxul vine în plus. Dacă plata e rambursată, omul iese din flux.'));
         break;
+      case 'donatie_noua': {
+        if (!s.frecventa) s.frecventa = 'oricare';
+        bucati.push(camp('Ce donații', select(s.frecventa, [['oricare', 'oricare'], ['unica', 'doar cele făcute o dată'], ['lunara', 'doar cele lunare']],
+          (v) => { seteaza(s, 'frecventa', v); panou(); })));
+        if (s.frecventa !== 'unica') {
+          bucati.push(bifa('Și la fiecare lună plătită a unei donații lunare', s.lunile_urmatoare, (v) => seteaza(s, 'lunile_urmatoare', v)),
+            nota('Altfel, la o donație lunară contează doar prima lună.'));
+        }
+        bucati.push(camp('Suma minimă (lei)', numar(s.suma_minima || 0, 0, 100000, (v) => seteaza(s, 'suma_minima', v)), '0 = orice sumă.'));
+        s.destinatii = s.destinatii || [];
+        const lista = h('div', { class: 'af-lista-bife', role: 'group', 'aria-label': 'Doar pentru destinațiile' });
+        (D.destinatii_donatii || []).forEach((d) => {
+          const i = h('input', { type: 'checkbox', onchange: (ev) => {
+            s.destinatii = ev.target.checked ? s.destinatii.concat([d]) : s.destinatii.filter((x) => x !== d);
+            schimbat(); deseneaza(false);
+          } });
+          i.checked = s.destinatii.includes(d);
+          lista.appendChild(h('label', null, i, d));
+        });
+        bucati.push(h('div', { class: 'af-camp' }, 'Doar pentru destinațiile', (D.destinatii_donatii || []).length ? lista : nota('Nu e nicio destinație în setările donațiilor.'),
+          nota('Nicio destinație bifată = orice destinație.')));
+        bucati.push(bifa('Doar la prima donație a omului', s.doar_prima, (v) => seteaza(s, 'doar_prima', v)),
+          nota('Chitanța de mulțumire pleacă oricum, ca până acum; fluxul vine în plus. Dacă donația e rambursată, omul iese din flux.'));
+        break;
+      }
+      case 'donatie_oprita':
+        bucati.push(camp('Oprită', select(s.de_cine || 'oricine', [['oricine', 'oricum'], ['cerere', 'doar când omul a cerut oprirea (din cont sau prin noi)'],
+          ['plata', 'doar când Stripe a oprit-o după plăți eșuate']], (v) => seteaza(s, 'de_cine', v))),
+        nota('Nu pornește când cineva își șterge contul. Dacă omul donează din nou, iese din flux.'));
+        break;
+      case 'donatie_esuata':
+        bucati.push(nota('Pornește când plata unei luni nu trece (de la a doua lună încolo). Stripe mai încearcă plata câteva zile; dacă trece, omul iese din flux. Pune o așteptare de o zi înainte de primul email. Linkul {{link_plata_lunii}} duce la pagina Stripe unde poate plăti luna cu alt card. Dacă în Stripe ai pornit și emailurile lui despre plăți eșuate, omul le primește pe amândouă.'));
+        break;
+      case 'donator_inactiv':
+        bucati.push(camp('Zile fără donație', numar(s.zile || 365, 30, 1095, (v) => seteaza(s, 'zile', v))),
+          nota('Intră doar donatorii abonați la newsletter, a căror ultimă donație a trecut de atâtea zile (doar cine a trecut pragul în ultimele 30 de zile). Dacă donează din nou, iese din flux. Se verifică o dată pe oră.'));
+        break;
     }
     if ((D.reintrare_mereu || []).includes(S.declansator)) {
       S.permite_reintrarea = true;
@@ -655,6 +706,10 @@
           b.push(nota('Cererea aprobată și cotizația plătită până azi.'));
         } else if (s.conditie === 'categorie_membru') {
           b.push(...bifeCategorii(s, 'Categoriile'));
+        } else if (s.conditie === 'a_donat') {
+          b.push(camp('Când', select(s.perioada || 'oricand', [['oricand', 'oricând'], ['zile', 'în ultimele … zile']], (v) => { seteaza(s, 'perioada', v); panou(); })));
+          if (s.perioada === 'zile') b.push(camp('Zile', numar(s.zile || 30, 1, 3650, (v) => seteaza(s, 'zile', v))));
+          b.push(nota('Nu se numără donația care a pornit fluxul și nici donațiile rambursate.'));
         }
         if ((s.conditie === 'a_deschis' || s.conditie === 'a_dat_clic') && eServiciu()) {
           b.push(nota('Pentru cine nu e abonat la newsletter (sau a refuzat urmărirea) nu știm dacă a deschis emailul: condiția e „Nu”.'));

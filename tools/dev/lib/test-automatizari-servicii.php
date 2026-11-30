@@ -7,9 +7,11 @@ declare(strict_types=1);
  * membrilor, ai donațiilor și ai conturilor), incluse de tools/dev/test-automatizari.php înaintea secțiunii H, în același
  * domeniu (aceleași ajutoare: $db, $cerere, $verifica, $automatizare, $tura, $emailuriNoi…; baza pusă la loc la final):
  *
- *   A2 regulile, fără server; B2 declanșatorii prin căile lor adevărate (decizia din admin, webhook-ul Stripe și întoarcerea
- *   de la Stripe pe un server al testului cu un Stripe fals, prelungirea din admin, scanările); C2 emailurile de serviciu;
- *   D2 linkul de oprire; D3 publicul; E2 bugetul și căderea; F2 stările pluginurilor; G2 adminul; K fără automatizări.
+ *   A2 regulile, fără server; B2 declanșatorii membrilor prin căile lor adevărate (decizia din admin, webhook-ul Stripe și
+ *   întoarcerea de la Stripe pe un server al testului cu un Stripe fals, prelungirea din admin, scanările); C2 emailurile de
+ *   serviciu; D2 linkul de oprire; D3 publicul; E2 bugetul și căderea; F2 stările pluginurilor; B3 declanșatorii donațiilor
+ *   (webhook-urile Stripe și reluările lor, ștergerea contului, donatorul inactiv, condiția „A donat…”); G2 adminul; K fără
+ *   automatizări.
  *
  * Toate datele sunt inventate (adrese @exemplu.ro).
  */
@@ -100,6 +102,20 @@ $verifica('codurile membrilor la trimitere: data expirării (d.m.Y), zilele răm
     && ($valoriMembru['nume'] ?? '') === 'Popescu' && str_ends_with((string) ($valoriMembru['link_cotizatie'] ?? ''), '/contul-meu?section=activare'),
     json_encode($valoriMembru));
 Ceas::fixeaza(null);
+$verifica('donațiile, regulile: linkul facturii doar https pe stripe.com, suma ca „50,00 lei” / „1.234,56 EUR”, setările curățate',
+    Servicii::urlFacturaStripe('https://invoice.stripe.com/i/acct_x/test') === 'https://invoice.stripe.com/i/acct_x/test'
+    && Servicii::urlFacturaStripe('http://invoice.stripe.com/i/x') === '' && Servicii::urlFacturaStripe('https://stripe.com.exemplu.ro/x') === ''
+    && Servicii::urlFacturaStripe('https://faux-stripe.com/x') === '' && Servicii::urlFacturaStripe('https://u:p@invoice.stripe.com/x') === ''
+    && Servicii::textSuma(5000, 'ron') === '50,00 lei' && Servicii::textSuma(123456, 'eur') === '1.234,56 EUR'
+    && Catalog::setariDeclansator('donatie_noua', ['frecventa' => 'x', 'suma_minima' => 999999, 'destinatii' => ['A', 'A', '', ['B']], 'doar_prima' => '1'])
+        === ['frecventa' => 'oricare', 'lunile_urmatoare' => false, 'suma_minima' => 100000, 'destinatii' => ['A'], 'doar_prima' => true]
+    && Catalog::setariDeclansator('donator_inactiv', ['zile' => 5]) === ['zile' => 30]
+    && Catalog::setariDeclansator('donatie_oprita', ['de_cine' => 'altcineva']) === ['de_cine' => 'oricine']);
+$verifica('donațiile, codurile din builder: suma și destinația la donații, linkul plății lunii doar la „Plata lunară a eșuat”, codul de reducere doar la donatorul inactiv (marketing)',
+    in_array('{{link_plata_lunii}}', Catalog::coduriPentru('donatie_esuata'), true) && !in_array('{{link_plata_lunii}}', Catalog::coduriPentru('donatie_noua'), true)
+    && in_array('{{suma_donatiei}}', Catalog::coduriPentru('donatie_oprita'), true) && !in_array('{{cod_reducere}}', Catalog::coduriPentru('donatie_noua'), true)
+    && in_array('{{cod_reducere}}', Catalog::coduriPentru('donator_inactiv'), true) && !in_array('{{numar_comanda}}', Catalog::coduriPentru('donator_inactiv'), true)
+    && !isset(Catalog::pasiDisponibili('donatie_esuata')['cod_reducere']) && Catalog::eServiciu('donatie_oprita') && !Catalog::eServiciu('donator_inactiv'));
 
 // ── Pregătirea: categoriile de membru, Stripe-ul fals și un server al testului care vorbește cu el ─────────────────
 $acumS = static fn (string $cu = ''): string => date('Y-m-d H:i:s', $cu === '' ? time() : (int) strtotime($cu));
@@ -515,13 +531,253 @@ $verifica('condiția „Categoria de membru este…”: da pentru categoria lui,
     && !Conditii::adevarata($db, ['email' => 'stari.membri1@exemplu.ro', 'utilizator_id' => $uSt1, 'id' => 0], ['conditie' => 'categorie_membru', 'categorii' => []]));
 Flux::schimbaStarea($db, $aStari2, 'oprita');
 
+// ── B3. Declanșatorii donațiilor, din webhook-urile Stripe ───────────────────────────────────────────────────────
+$scrie('');
+$scrie('== B3. Declanșatorii donațiilor, din webhook-urile Stripe (și reluările lor)');
+Ceas::fixeaza($acumS());
+$nrDon = 0;
+/** O donație inventată (rândul din `donations`, ca după sertar). */
+$donatieRand = static function (string $email, string $nume, int $lei, string $frecventa = 'once', string $stare = 'pending', ?string $abonament = null,
+    ?int $cont = null, string $destinatie = 'Cercetare', ?string $platitLa = null, ?string $factura = null) use ($db, &$nrDon): int {
+    $nrDon++;
+    $db->prepare('INSERT INTO donations (reference, user_id, donor_name, donor_email, amount_cents, currency, frequency, designation, consent, status,
+            stripe_payment_intent_id, stripe_subscription_id, stripe_invoice_id, paid_at)
+        VALUES (:r, :u, :n, :e, :s, \'ron\', :f, :d, 1, :st, :pi, :sub, :inv, :p)')->execute([
+        'r' => 'DON-T' . getmypid() . '-' . $nrDon, 'u' => $cont, 'n' => $nume, 'e' => $email, 's' => $lei * 100, 'f' => $frecventa, 'd' => $destinatie,
+        'st' => $stare, 'pi' => 'pi_aut_' . getmypid() . '_' . $nrDon, 'sub' => $abonament, 'inv' => $factura, 'p' => $platitLa]);
+    return (int) $db->lastInsertId();
+};
+$plataDonatie = static fn (int $id): array => ['id' => 'pi_aut_' . getmypid() . '_x' . $id, 'object' => 'payment_intent',
+    'metadata' => ['type' => 'donation', 'donation_id' => (string) $id]];
+$factura = static fn (string $id, string $abonament, array $extra = []): array => array_merge(['id' => $id, 'object' => 'invoice',
+    'subscription' => $abonament, 'amount_paid' => 5000, 'amount_due' => 5000, 'total' => 5000], $extra);
+$emailDon = static fn (string $subiect): array => ['e1' => [$subiect,
+    'Salut {{prenume}} {{nume}}: donația de {{suma_donatiei}} pentru {{destinatia}}. Plătește: {{link_plata_lunii}} Cont: {{link_donatii_cont}} Site: {{link_doneaza}}']];
+
+// Donație nouă: o singură dată pe plată, cu filtrele.
+$aDon = $automatizare('donatie_noua', [], $pasEmail, $emailDon('Mulțumim, {{prenume}}'));
+$aDonLunar = $automatizare('donatie_noua', ['frecventa' => 'lunara', 'lunile_urmatoare' => true], $pasEmail, $emailDon('Lunară'));
+$aDonUnica = $automatizare('donatie_noua', ['frecventa' => 'unica', 'suma_minima' => 100], $pasEmail, $emailDon('Unică de cel puțin 100'));
+$aDonDest = $automatizare('donatie_noua', ['destinatii' => ['Educația pacienților']], $pasEmail, $emailDon('Destinație'));
+$aDonPrima = $automatizare('donatie_noua', ['doar_prima' => true], $pasEmail, $emailDon('Prima donație'));
+$dUnica = $donatieRand('donator.unic@exemplu.ro', 'Paula Donescu', 150, 'once', 'pending', null, null, 'Educația pacienților');
+$evDon = 'evt_aut_donatie_' . getmypid();
+$r1 = $webhook('payment_intent.succeeded', $plataDonatie($dUnica), $evDon);
+$r2 = $webhook('payment_intent.succeeded', $plataDonatie($dUnica), $evDon);
+$r3 = $webhook('payment_intent.succeeded', $plataDonatie($dUnica));
+$rDon = $rulari($aDon);
+$verifica('donație plătită (payment_intent.succeeded): o rulare, fără abonat, cu prenumele din numele donatorului; reluarea „duplicate”, alt eveniment pentru aceeași plată nimic',
+    $r1['cod'] === 200 && str_contains($r2['corp'], 'duplicate') && $r3['cod'] === 200 && count($rDon) === 1 && $rDon[0]['abonat_id'] === null
+    && (json_decode((string) $rDon[0]['context_json'], true)['prenume'] ?? '') === 'Paula'
+    && $rDon[0]['cheie_unica'] === Rulari::amprenta('donator.unic@exemplu.ro', 'donatie:' . $dUnica), json_encode([$r1, $r2['corp'], $rDon]));
+$verifica('filtrele: „doar cele făcute o dată” de cel puțin 100 lei da, „doar lunare” nu, destinația aleasă da, „doar prima donație” da',
+    count($rulari($aDonUnica)) === 1 && $rulari($aDonLunar) === [] && count($rulari($aDonDest)) === 1 && count($rulari($aDonPrima)) === 1);
+$dMica = $donatieRand('donator.unic@exemplu.ro', 'Paula Donescu', 50);
+$webhook('payment_intent.succeeded', $plataDonatie($dMica));
+$verifica('a doua donație (50 lei, altă destinație): în „orice donație” intră din nou (reintrarea e mereu pornită); nu sub suma minimă, nu altă destinație, nu „doar prima”',
+    count($rulari($aDon)) === 2 && count($rulari($aDonUnica)) === 1 && count($rulari($aDonDest)) === 1 && count($rulari($aDonPrima)) === 1);
+$dEsuata = $donatieRand('donator.esuat@exemplu.ro', 'Ion', 80);
+$rF = $webhook('payment_intent.payment_failed', $plataDonatie($dEsuata));
+$verifica('o plată eșuată (payment_intent.payment_failed): nicio rulare', $rF['cod'] === 200 && $rulareCu($aDon, 'donator.esuat@exemplu.ro') === null);
+
+// Donația lunară: prima lună, lunile următoare (invoice.paid / invoice.payment_succeeded pentru aceeași factură).
+$sub = 'sub_aut_' . getmypid();
+$dLunar = $donatieRand('donator.lunar@exemplu.ro', 'Luca Lunar', 50, 'monthly', 'pending', $sub);
+$rL1 = $webhook('invoice.paid', $factura('in_aut_' . getmypid() . '_1', $sub));
+$verifica('prima lună (invoice.paid pe rândul donației): intră în „orice donație” și în „doar lunare”', $rL1['cod'] === 200
+    && $rulareCu($aDon, 'donator.lunar@exemplu.ro') !== null && $rulareCu($aDonLunar, 'donator.lunar@exemplu.ro') !== null
+    && $unu('SELECT status FROM donations WHERE id = :id', ['id' => $dLunar]) === 'paid', json_encode($rL1));
+$rL2 = $webhook('invoice.paid', $factura('in_aut_' . getmypid() . '_2', $sub));
+$rL2b = $webhook('invoice.payment_succeeded', $factura('in_aut_' . getmypid() . '_2', $sub));
+$luna2 = (int) $unu('SELECT id FROM donations WHERE stripe_invoice_id = :i', ['i' => 'in_aut_' . getmypid() . '_2']);
+$verifica('luna a doua (invoice.paid, apoi invoice.payment_succeeded pentru aceeași factură): un rând nou; „Și la fiecare lună” intră o dată, „orice donație” (fără bifă) nu',
+    $rL2['cod'] === 200 && $rL2b['cod'] === 200 && $luna2 > 0
+    && (int) $unu('SELECT COUNT(*) FROM automatizari_rulari WHERE automatizare_id = :a AND email = :e', ['a' => $aDonLunar, 'e' => 'donator.lunar@exemplu.ro']) === 2
+    && (int) $unu('SELECT COUNT(*) FROM automatizari_rulari WHERE automatizare_id = :a AND email = :e', ['a' => $aDon, 'e' => 'donator.lunar@exemplu.ro']) === 1);
+
+// Plata lunară eșuată: doar de la a doua lună, o dată pe factură, cu linkul Stripe; iese când luna se încasează.
+$aEsuata = $automatizare('donatie_esuata', [], [['cheie' => 'p1', 'tip' => 'asteapta', 'setari' => ['cat' => 1, 'unitate' => 'zile']],
+    ['cheie' => 'p2', 'tip' => 'email', 'setari' => ['email' => 'e1']]], $emailDon('Plata donației tale lunare nu a trecut'));
+$aEsuataImediat = $automatizare('donatie_esuata', [], $pasEmail, $emailDon('Plata nu a trecut (imediat)'));
+$inv3 = 'in_aut_' . getmypid() . '_3';
+$rE1 = $webhook('invoice.payment_failed', $factura($inv3, $sub, ['hosted_invoice_url' => 'https://invoice.stripe.com/i/aut_' . getmypid()]));
+$rE2 = $webhook('invoice.payment_failed', $factura($inv3, $sub, ['hosted_invoice_url' => 'https://invoice.stripe.com/i/aut_' . getmypid()]));
+$rEs = $rulari($aEsuata);
+$ctxEs = json_decode((string) ($rEs[0]['context_json'] ?? '{}'), true);
+$verifica('luna a treia neplătită (invoice.payment_failed, apoi reîncercarea lui Stripe pentru aceeași factură): o rulare, cu linkul facturii Stripe păstrat',
+    $rE1['cod'] === 200 && $rE2['cod'] === 200 && count($rEs) === 1 && ($ctxEs['url_factura'] ?? '') === 'https://invoice.stripe.com/i/aut_' . getmypid()
+    && ($ctxEs['abonament'] ?? '') === $sub, json_encode([$rE1, $rEs]));
+$sub0 = 'sub_aut_prima_' . getmypid();
+$donatieRand('donator.prima.esuata@exemplu.ro', 'Mara', 40, 'monthly', 'pending', $sub0);
+$webhook('invoice.payment_failed', $factura('in_aut_prima_' . getmypid(), $sub0, ['hosted_invoice_url' => 'https://invoice.stripe.com/i/x']));
+$verifica('prima lună neplătită (donatorul o vede pe ecran): nicio rulare', $rulareCu($aEsuata, 'donator.prima.esuata@exemplu.ro') === null);
+$sub4 = 'sub_aut_link_' . getmypid();
+$donatieRand('donator.link@exemplu.ro', 'Nae', 40, 'monthly', 'paid', $sub4, null, 'Cercetare', $acumS('-40 days'), 'in_aut_link0_' . getmypid());
+$webhook('invoice.payment_failed', $factura('in_aut_link1_' . getmypid(), $sub4, ['hosted_invoice_url' => 'https://phishing.exemplu.ro/stripe.com']));
+// Rulările făcute de serverul testului au ora lui (cea reală): ceasul motorului trece de ea.
+Ceas::fixeaza($acumS('+2 seconds'));
+$mesajeEsuat = $emailuriNoi(static function () use ($tura): void {
+    $tura();
+});
+$mesajLink = '';
+foreach ($mesajeEsuat as $m) {
+    if (str_contains($m, 'donator.link@exemplu.ro') && str_contains($m, 'Plata nu a trecut (imediat)')) {
+        $mesajLink = $m;
+    }
+}
+$verifica('un link de factură care nu e pe stripe.com nu se păstrează: emailul duce la donațiile din cont; suma lunii neîncasate (a facturii) ca „50,00 lei”',
+    $mesajLink !== '' && !str_contains($mesajLink, 'phishing.exemplu.ro') && str_contains($mesajLink, '/contul-meu?section=donations')
+    && str_contains($mesajLink, '50,00 lei'), substr($mesajLink, 0, 300));
+$rWin = $webhook('invoice.paid', $factura($inv3, $sub));
+Ceas::avanseaza('+1 day +1 minute');
+$tura();
+$rEsIes = $rulareCu($aEsuata, 'donator.lunar@exemplu.ro');
+$verifica('luna încasată la reîncercare (invoice.paid pentru aceeași factură): rularea iese („a_platit”) înaintea emailului', $rWin['cod'] === 200
+    && ($rEsIes['motiv_iesire'] ?? '') === 'a_platit'
+    && $unu('SELECT COUNT(*) FROM automatizari_trimiteri WHERE rulare_id = :r', ['r' => (int) ($rEsIes['id'] ?? 0)]) === '0', json_encode($rEsIes));
+
+// Donația lunară oprită: doar trecerea în „oprit”, felul opririi, niciodată la ștergerea contului.
+$aOprita = $automatizare('donatie_oprita', [], [['cheie' => 'p1', 'tip' => 'asteapta', 'setari' => ['cat' => 1, 'unitate' => 'zile']],
+    ['cheie' => 'p2', 'tip' => 'email', 'setari' => ['email' => 'e1']]], $emailDon('Donația ta lunară s-a oprit'));
+$aOpritaPlata = $automatizare('donatie_oprita', ['de_cine' => 'plata'], $pasEmail, $emailDon('Oprită după plăți eșuate'));
+$aOpritaCerere = $automatizare('donatie_oprita', ['de_cine' => 'cerere'], $pasEmail, $emailDon('Oprită la cerere'));
+sleep(1); // ultima plată a abonamentului cade înainte de intrare (ieșirea „a_donat” cere o plată de la intrare încolo)
+$rS1 = $webhook('customer.subscription.deleted', ['id' => $sub, 'object' => 'subscription', 'status' => 'canceled',
+    'cancellation_details' => ['reason' => 'payment_failed']]);
+$rS2 = $webhook('customer.subscription.deleted', ['id' => $sub, 'object' => 'subscription', 'status' => 'canceled']);
+$rS3 = $webhook('customer.subscription.updated', ['id' => $sub, 'object' => 'subscription', 'status' => 'canceled']);
+$rOp = $rulari($aOprita);
+$verifica('abonament încheiat de Stripe după plăți eșuate (customer.subscription.deleted): o rulare, „plata” da, „cerere” nu; reluările (deleted, updated) nimic',
+    $rS1['cod'] === 200 && $rS2['cod'] === 200 && $rS3['cod'] === 200 && count($rOp) === 1 && count($rulari($aOpritaPlata)) === 1 && $rulari($aOpritaCerere) === []
+    && (int) (json_decode((string) $rOp[0]['context_json'], true)['donatie_id'] ?? 0)
+        === (int) $unu("SELECT MAX(id) FROM donations WHERE stripe_subscription_id = :s AND status IN ('paid', 'refunded')", ['s' => $sub]),
+    json_encode([$rS1, $rOp]));
+$verifica('DonationService::markSubscriptionCancelled: true doar la trecerea în „oprit”, momentul opririi neschimbat la a doua chemare',
+    \App\Support\DonationService::markSubscriptionCancelled($db, $sub) === false
+    && $unu('SELECT COUNT(*) FROM donations WHERE stripe_subscription_id = :s AND cancelled_at IS NULL', ['s' => $sub]) === '0');
+$rReact = $webhook('customer.subscription.updated', ['id' => $sub, 'object' => 'subscription', 'status' => 'active']);
+Ceas::avanseaza('+1 day +1 minute');
+$tura();
+$rOpIes = $rulareCu($aOprita, 'donator.lunar@exemplu.ro');
+$verifica('abonamentul pornit din nou (customer.subscription.updated „active”): rularea iese („reactivata”), fără email', $rReact['cod'] === 200
+    && ($rOpIes['motiv_iesire'] ?? '') === 'reactivata' && $trimise($aOprita) === 0, json_encode($rOpIes));
+$subNeplatit = 'sub_aut_neplatit_' . getmypid();
+$donatieRand('donator.neplatit@exemplu.ro', 'Olga', 30, 'monthly', 'failed', $subNeplatit);
+$webhook('customer.subscription.updated', ['id' => $subNeplatit, 'object' => 'subscription', 'status' => 'incomplete_expired']);
+$verifica('un abonament niciodată plătit (incomplete_expired): nicio rulare', $rulareCu($aOprita, 'donator.neplatit@exemplu.ro') === null);
+// Ștergerea contului (Admin → Utilizatori): donația lunară se oprește în Stripe, dar fluxul nu pornește (nici la webhook-ul de după).
+$db->prepare("INSERT INTO users (first_name, last_name, email, password_hash, created_at) VALUES ('Petra', 'Cont', 'donator.cont@exemplu.ro', 'x', NOW())")->execute();
+$uDon = (int) $db->lastInsertId();
+$subCont = 'sub_aut_cont_' . getmypid();
+$donatieRand('donator.cont@exemplu.ro', 'Petra Cont', 60, 'monthly', 'paid', $subCont, $uDon, 'Cercetare', $acumS('-10 days'), 'in_aut_cont_' . getmypid());
+$raspunsStripe(['DELETE /v1/subscriptions/' . $subCont => ['cod' => 200, 'corp' => ['id' => $subCont, 'object' => 'subscription', 'status' => 'canceled']]]);
+$csrfUtil = $jeton($cerere('GET', $bazaS . '/admin/users', $jarAdmin)['corp']);
+$rDel = $cerere('POST', $bazaS . '/admin/users/delete-selected', $jarAdmin, ['_csrf' => $csrfUtil, 'user_ids' => [(string) $uDon]]);
+$webhook('customer.subscription.deleted', ['id' => $subCont, 'object' => 'subscription', 'status' => 'canceled']);
+$verifica('contul șters din admin: donația lunară oprită (Stripe), dar nicio rulare „Donație lunară oprită” (nici după webhook)', in_array($rDel['cod'], [200, 302], true)
+    && $unu('SELECT COUNT(*) FROM users WHERE id = :id', ['id' => $uDon]) === '0'
+    && $unu('SELECT COUNT(*) FROM donations WHERE stripe_subscription_id = :s AND cancelled_at IS NULL', ['s' => $subCont]) === '0'
+    && $rulareCu($aOprita, 'donator.cont@exemplu.ro') === null, $rDel['cod'] . ' ' . $rDel['location']);
+
+// Donația din cont: contul șters între timp → iese; o adresă de donație diferită de a contului nu oprește fluxul.
+$db->prepare("INSERT INTO users (first_name, last_name, email, password_hash, created_at) VALUES ('Rita', 'Cont', 'rita.cont@exemplu.ro', 'x', NOW())")->execute();
+$uRita = (int) $db->lastInsertId();
+$aDonAsteapta = $automatizare('donatie_noua', [], [['cheie' => 'p1', 'tip' => 'asteapta', 'setari' => ['cat' => 1, 'unitate' => 'ore']],
+    ['cheie' => 'p2', 'tip' => 'email', 'setari' => ['email' => 'e1']]], $emailDon('Mulțumim (după o oră)'));
+$dRita = $donatieRand('rita.alta@exemplu.ro', 'Rita Cont', 70, 'once', 'pending', null, $uRita);
+$webhook('payment_intent.succeeded', $plataDonatie($dRita));
+$verifica('o donație din cont cu altă adresă decât a contului: intră (emailul pleacă la adresa donației)', $rulareCu($aDonAsteapta, 'rita.alta@exemplu.ro') !== null);
+$db->prepare('DELETE FROM users WHERE id = :id')->execute(['id' => $uRita]);
+Ceas::avanseaza('+2 hours');
+$tura();
+$verifica('contul șters între timp: rularea iese („cont_sters”), fără email', ($rulareCu($aDonAsteapta, 'rita.alta@exemplu.ro')['motiv_iesire'] ?? '') === 'cont_sters');
+
+// Donatorul inactiv (marketing): cronul, fereastra, doar abonații; iese dacă donează din nou.
+Ceas::fixeaza($acumS());
+$aInactiv = $automatizare('donator_inactiv', ['zile' => 365], [['cheie' => 'p1', 'tip' => 'asteapta', 'setari' => ['cat' => 1, 'unitate' => 'zile']],
+    ['cheie' => 'p2', 'tip' => 'email', 'setari' => ['email' => 'e1']]], $emailDon('Ne e dor de tine, {{prenume}}'));
+$tI = static fn (string $cu): string => Ceas::sql(Ceas::acum()->modify($cu));
+foreach (['inactiv.inauntru' => '-365 days -1 minute', 'inactiv.recent' => '-365 days +1 minute', 'inactiv.vechi' => '-395 days -1 minute',
+    'inactiv.neabonat' => '-366 days'] as $cine => $cand) {
+    $donatieRand($cine . '@exemplu.ro', 'Sanda ' . $cine, 50, 'once', 'paid', null, null, 'Cercetare', $tI($cand));
+    if ($cine !== 'inactiv.neabonat') {
+        $db->prepare("INSERT INTO newsletter_subscribers (email, name, status, confirmed_at) VALUES (:e, 'Sanda', 'active', NOW())")->execute(['e' => $cine . '@exemplu.ro']);
+    }
+}
+$nI = DeclansatoareServicii::scaneaza($db, true);
+$emailuriI = array_column($rulari($aInactiv), 'email');
+$verifica('„Donator inactiv” (365 de zile): intră abonatul cu ultima donație de 365 de zile + 1 minut; nu cel mai recent, nu cel vechi (peste fereastră), nu cel neabonat',
+    $emailuriI === ['inactiv.inauntru@exemplu.ro'] && $nI === 1, $nI . ' ' . json_encode($emailuriI));
+$verifica('„Donator inactiv” e marketing: rularea are abonatul; o scanare din nou nu dublează', $rulari($aInactiv)[0]['abonat_id'] !== null
+    && DeclansatoareServicii::scaneaza($db, true) === 0);
+$donatieRand('inactiv.inauntru@exemplu.ro', 'Sanda', 25, 'once', 'paid', null, null, 'Cercetare', $tI('-1 minute'));
+Ceas::avanseaza('+1 day +1 minute');
+$tura();
+$verifica('donatorul inactiv donează din nou: iese („a_donat”) înaintea emailului', ($rulareCu($aInactiv, 'inactiv.inauntru@exemplu.ro')['motiv_iesire'] ?? '') === 'a_donat'
+    && $trimise($aInactiv) === 0);
+
+// Condiția „A donat…”: nu se numără donația care a pornit fluxul, nici una rambursată; „în ultimele zile”.
+$rC = ['email' => 'donator.unic@exemplu.ro', 'id' => 0, 'context' => ['donatie_id' => $dUnica]];
+$verifica('condiția „A donat…”: da (are și altă donație plătită), nu doar cu donația fluxului, nu cu una rambursată, „în ultimele 30 de zile” după data plății',
+    Conditii::adevarata($db, $rC, ['conditie' => 'a_donat', 'perioada' => 'oricand'])
+    && !Conditii::adevarata($db, ['email' => 'donator.esuat@exemplu.ro', 'id' => 0, 'context' => ['donatie_id' => $dEsuata]], ['conditie' => 'a_donat'])
+    && (static function () use ($db, $donatieRand, $tI): bool {
+        $id = $donatieRand('donator.rambursat@exemplu.ro', 'Vali', 20, 'once', 'refunded', null, null, 'Cercetare', $tI('-2 days'));
+        $vechi = $donatieRand('donator.rambursat@exemplu.ro', 'Vali', 20, 'once', 'paid', null, null, 'Cercetare', $tI('-90 days'));
+        $r = ['email' => 'donator.rambursat@exemplu.ro', 'id' => 0, 'context' => ['donatie_id' => 0]];
+        return Conditii::adevarata($db, $r, ['conditie' => 'a_donat'])
+            && !Conditii::adevarata($db, $r, ['conditie' => 'a_donat', 'perioada' => 'zile', 'zile' => 30])
+            && !Conditii::adevarata($db, ['email' => 'donator.rambursat@exemplu.ro', 'id' => 0, 'context' => ['donatie_id' => $vechi]], ['conditie' => 'a_donat'])
+            && $id > 0;
+    })());
+
+// Emailul donației: codurile, subsolul de serviciu cu „ai donat”.
+Ceas::fixeaza($acumS());
+$aDonEmail = $automatizare('donatie_noua', ['destinatii' => ['Evenimente și conferințe']], $pasEmail, $emailDon('Mulțumim pentru donația de {{suma_donatiei}}'));
+$dEmail = $donatieRand('donator.email@exemplu.ro', 'Tudor Mihai Pop', 75, 'once', 'pending', null, null, 'Evenimente și conferințe');
+$webhook('payment_intent.succeeded', $plataDonatie($dEmail));
+Ceas::fixeaza($acumS('+2 seconds'));
+$mesajeDon = $emailuriNoi(static function () use ($tura): void {
+    $tura();
+});
+$mesajDon = '';
+foreach ($mesajeDon as $m) {
+    if (str_contains($m, 'donator.email@exemplu.ro')) {
+        $mesajDon = $m;
+    }
+}
+$verifica('emailul donației: suma, destinația, prenumele și numele, linkurile; subsolul „ai donat” și linkul de oprire; nu e urmărit (neabonat)',
+    str_contains($mesajDon, '75,00 lei') && str_contains($mesajDon, 'Evenimente și conferințe') && str_contains($mesajDon, 'Salut Tudor Mihai Pop')
+    && str_contains($mesajDon, 'ai donat pentru') && str_contains($mesajDon, '/automatizari/oprire/donatie_noua/') && !str_contains($mesajDon, '/automatizari/d/'),
+    substr($mesajDon, 0, 400));
+
+// Stările pluginului donatii.
+$dSeOpreste = $donatieRand('donatii.se.opreste@exemplu.ro', 'Uca', 60);
+$db->prepare("UPDATE donations SET status = 'paid', paid_at = NOW() WHERE id = :id")->execute(['id' => $dSeOpreste]);
+Plugins::folosesteStari(array_merge($stariToate, ['donatii' => Plugins::SE_OPRESTE]));
+Hooks::ruleaza('donatii.platita', $db, $dSeOpreste);
+Plugins::folosesteStari($stariToate);
+$verifica('donatii „se oprește”: o donație plătită nu pornește nimic', $rulareCu($aDon, 'donatii.se.opreste@exemplu.ro') === null);
+Hooks::ruleaza('donatii.platita', $db, $dSeOpreste);
+Plugins::folosesteStari(array_merge($stariToate, ['donatii' => Plugins::OPRIT]));
+Ceas::avanseaza('+2 hours');
+$tura();
+$rDonOprit = $rulareCu($aDonAsteapta, 'donatii.se.opreste@exemplu.ro');
+Plugins::folosesteStari($stariToate);
+$verifica('donatii oprit: rularea iese („plugin_oprit”), fără email', ($rDonOprit['motiv_iesire'] ?? '') === 'plugin_oprit', json_encode($rDonOprit));
+foreach ([$aDon, $aDonLunar, $aDonUnica, $aDonDest, $aDonPrima, $aEsuata, $aEsuataImediat, $aOprita, $aOpritaPlata, $aOpritaCerere, $aDonAsteapta,
+    $aInactiv, $aDonEmail] as $idA) {
+    Flux::schimbaStarea($db, $idA, 'oprita');
+}
+$raspunsStripe([]);
+
 // ── G2. Adminul ───────────────────────────────────────────────────────────────────────────────────────────────────
 $scrie('');
 $scrie('== G2. Adminul: editorul, salvarea, builderul, șabloanele, lista');
 $lista2 = $cerere('GET', '/admin/automatizari', $jarAdmin);
 $csrf2 = $jeton($lista2['corp']);
 $sabloaneCreate = [];
-foreach (['bun_venit_membru', 'reamintire_cotizatie'] as $sab) {
+foreach (['bun_venit_membru', 'reamintire_cotizatie', 'multumire_donatie', 'plata_donatie_esuata'] as $sab) {
     $r = $cerere('POST', '/admin/automatizari/noua', $jarAdmin, ['_csrf' => $csrf2, 'sablon' => $sab]);
     $idSab = (int) $unu('SELECT MAX(id) FROM automatizari');
     $a = Flux::citeste($db, $idSab);
@@ -530,8 +786,10 @@ foreach (['bun_venit_membru', 'reamintire_cotizatie'] as $sab) {
 }
 $idReamintire = (int) $unu("SELECT MAX(id) FROM automatizari WHERE sablon = 'reamintire_cotizatie'");
 $blocuriReamintire = (string) $unu('SELECT blocks_json FROM automatizari_emailuri WHERE automatizare_id = :a ORDER BY id LIMIT 1', ['a' => $idReamintire]);
-$verifica('șabloanele „Bun venit membru” și „Reamintire cotizație”: ciorne complete, cu reintrarea, butonul cu {{link_cotizatie}}', !in_array(false, $sabloaneCreate, true)
-    && str_contains($blocuriReamintire, '{{link_cotizatie}}'), json_encode($sabloaneCreate));
+$blocuriEsuata = (string) $unu("SELECT e.blocks_json FROM automatizari_emailuri e JOIN automatizari a ON a.id = e.automatizare_id WHERE a.sablon = 'plata_donatie_esuata' ORDER BY e.id DESC LIMIT 1");
+$verifica('șabloanele „Bun venit membru”, „Reamintire cotizație”, „Mulțumire donație”, „Plata donației a eșuat”: ciorne complete, cu reintrarea, butoanele cu {{link_cotizatie}} / {{link_plata_lunii}}',
+    !in_array(false, $sabloaneCreate, true) && str_contains($blocuriReamintire, '{{link_cotizatie}}') && str_contains($blocuriEsuata, '{{link_plata_lunii}}'),
+    json_encode($sabloaneCreate));
 $ed = $cerere('GET', '/admin/automatizari/' . $idReamintire, $jarAdmin);
 $verifica('editorul: declanșatorii pe grupuri, categoriile de membru, reintrarea forțată, avertismentul plății (0 zile)', $ed['cod'] === 200
     && str_contains($ed['corp'], '"grup":"Membri"') && str_contains($ed['corp'], 'Membru titular test') && str_contains($ed['corp'], '"reintrare_mereu":["cotizatie_expira"')
@@ -550,7 +808,18 @@ $verifica('builderul: codurile acestui flux (ale membrilor, fără cod de reduce
 $listaDupa = $cerere('GET', '/admin/automatizari', $jarAdmin);
 $verifica('lista: descrierile („Cotizația a expirat de 365 de zile”, „Cotizația expiră în 14 zile”, „(doar prima cotizație)”)',
     str_contains($listaDupa['corp'], 'Cotizația a expirat de 365 de zile') && str_contains($listaDupa['corp'], 'Cotizația expiră în 14 zile')
-    && str_contains($listaDupa['corp'], 'Cotizație plătită (doar prima cotizație)'));
+    && str_contains($listaDupa['corp'], 'Cotizație plătită (doar prima cotizație)') && str_contains($listaDupa['corp'], 'Donator fără donație de 365 de zile')
+    && str_contains($listaDupa['corp'], 'Donație nouă (doar prima donație)'));
+$idMultumire = (int) $unu("SELECT MAX(id) FROM automatizari WHERE sablon = 'multumire_donatie'");
+$edDon = $cerere('GET', '/admin/automatizari/' . $idMultumire, $jarAdmin);
+$fluxDon = ['nume' => 'Donație salvată', 'declansator' => 'donatie_noua', 'setari' => ['frecventa' => 'lunara', 'destinatii' => ['Cercetare', 'Nu există'], 'suma_minima' => 20],
+    'permite_reintrarea' => false, 'pasi' => json_decode(json_encode(Flux::arbore(Flux::pasi($db, $idMultumire))), true)];
+$r = $cerere('POST', '/admin/automatizari/' . $idMultumire . '/salveaza', $jarAdmin, ['_csrf' => $jeton($edDon['corp']), 'flux' => json_encode($fluxDon)]);
+$donSalvata = Flux::citeste($db, $idMultumire);
+$verifica('editorul donațiilor: grupul „Donații”, destinațiile din setări; la salvare rămân doar destinațiile din setările donațiilor', $edDon['cod'] === 200
+    && (str_contains($edDon['corp'], '"grup":"Donații"') || str_contains($edDon['corp'], '"grup":"Dona\u021bii"'))
+    && str_contains($edDon['corp'], '"destinatii_donatii":["') && $r['cod'] === 200
+    && ($donSalvata['setari']['destinatii'] ?? null) === ['Cercetare'] && ($donSalvata['setari']['suma_minima'] ?? 0) === 20, $r['corp'] . ' ' . json_encode($donSalvata['setari'] ?? null));
 $aConditie = Flux::creeaza($db, 'Condiție fără categorie', 'cotizatie_platita', [], [['cheie' => 'p1', 'tip' => 'daca', 'setari' => ['conditie' => 'categorie_membru'], 'da' => [], 'nu' => []]]);
 $verifica('„Dacă” cu „Categoria de membru este…” fără categorie: fluxul nu poate porni', in_array('Alege categoria în pasul „Dacă”.', Flux::schimbaStarea($db, $aConditie, 'activa'), true));
 
@@ -561,6 +830,9 @@ $numaraK = static fn (): array => array_map('intval', [$unu('SELECT COUNT(*) FRO
     $unu('SELECT COUNT(*) FROM automatizari_jurnal'), $unu('SELECT COUNT(*) FROM automatizari_opriri')]);
 $aK = $automatizare('cotizatie_platita', ['si_gratuita' => true], $pasEmail, $emailFlux('K'));
 $aKExpira = $automatizare('cotizatie_expira', ['zile' => 60], $pasEmail, $emailFlux('K expira'));
+$aKDon = $automatizare('donatie_noua', [], $pasEmail, $emailDon('K donație'));
+$aKOprita = $automatizare('donatie_oprita', [], $pasEmail, $emailDon('K oprită'));
+$aKEsuata = $automatizare('donatie_esuata', [], $pasEmail, $emailDon('K eșuată'));
 $db->exec("DELETE FROM settings WHERE `key` = 'automatizari_scanare_servicii'");
 $inainteK = $numaraK();
 $tipuriInainteK = $unu("SELECT COUNT(*) FROM email_send_history WHERE email_type LIKE '%automatizare%'");
@@ -572,15 +844,27 @@ $acK = $activare($uK, 'pending', 'cs_test_aut_k' . getmypid());
 $rKw = $webhook('checkout.session.completed', $sesiunePlatita('cs_test_aut_k' . getmypid(), $acK));
 $rKe = $cerere('POST', '/admin/accounts/verifications/' . $vK . '/extend', $jarAdmin, ['_csrf' => $csrfAdminCerere($vK), 'months' => '1', 'motiv' => 'k']);
 Hooks::ruleaza('membri.cotizatie', $db, $acK, $uK, 'platita');
+$dK = $donatieRand('k.donator@exemplu.ro', 'Kora', 40);
+$rKd = $webhook('payment_intent.succeeded', $plataDonatie($dK));
+$subK = 'sub_aut_k_' . getmypid();
+$donatieRand('k.lunar@exemplu.ro', 'Kora', 40, 'monthly', 'paid', $subK, null, 'Cercetare', $acumS('-40 days'), 'in_aut_k0_' . getmypid());
+$rKf = $webhook('invoice.payment_failed', $factura('in_aut_k1_' . getmypid(), $subK, ['hosted_invoice_url' => 'https://invoice.stripe.com/i/k']));
+$rKs = $webhook('customer.subscription.deleted', ['id' => $subK, 'object' => 'subscription', 'status' => 'canceled']);
 $raportK = $tura();
 $licenta('toate');
 Plugins::folosesteStari($stariToate);
-$verifica('K: decizia, plata prin webhook, prelungirea și cronul cu automatizările oprite: 0 rânduri noi în rulări, trimiteri, jurnal, opriri',
-    $rK['cod'] === 302 && $rKw['cod'] === 200 && $rKe['cod'] === 302 && $numaraK() === $inainteK && $raportK['rulari'] === 0
+$verifica('K: decizia, plata cotizației, prelungirea, donația plătită, luna eșuată, abonamentul oprit și cronul cu automatizările oprite: 0 rânduri noi în rulări, trimiteri, jurnal, opriri',
+    $rK['cod'] === 302 && $rKw['cod'] === 200 && $rKe['cod'] === 302 && $rKd['cod'] === 200 && $rKf['cod'] === 200 && $rKs['cod'] === 200
+    && $unu('SELECT status FROM donations WHERE id = :id', ['id' => $dK]) === 'paid'
+    && $unu('SELECT COUNT(*) FROM donations WHERE stripe_subscription_id = :s AND cancelled_at IS NULL', ['s' => $subK]) === '0'
+    && $numaraK() === $inainteK && $raportK['rulari'] === 0
     && $unu('SELECT status FROM account_activations WHERE id = :id', ['id' => $acK]) === 'paid'
     && $unu("SELECT COUNT(*) FROM email_send_history WHERE email_type LIKE '%automatizare%'") === $tipuriInainteK, json_encode([$numaraK(), $inainteK, $raportK]));
 $verifica('K: scanarea nu a rulat (setarea automatizari_scanare_servicii lipsește)', $unu("SELECT COUNT(*) FROM settings WHERE `key` = 'automatizari_scanare_servicii'") === '0');
 Flux::schimbaStarea($db, $aK, 'oprita');
 Flux::schimbaStarea($db, $aKExpira, 'oprita');
+foreach ([$aKDon, $aKOprita, $aKEsuata] as $idA) {
+    Flux::schimbaStarea($db, $idA, 'oprita');
+}
 $opresteServerele();
 Ceas::fixeaza(null);

@@ -258,20 +258,27 @@ final class DonationService
         }
     }
 
-    /** Marchează un abonament ca oprit, indiferent de unde a fost anulat. */
-    public static function markSubscriptionCancelled(PDO $db, string $subscriptionId): void
+    /**
+     * Marchează un abonament ca oprit, indiferent de unde a fost anulat. Întoarce true doar când a trecut acum în „oprit” (măcar
+     * un rând fără `cancelled_at`): o oprire repetată (webhook-ul după oprirea din cont, o livrare reluată) întoarce false.
+     * Starea din bază e aceeași ca înainte (rândurile deja oprite își păstrează momentul).
+     */
+    public static function markSubscriptionCancelled(PDO $db, string $subscriptionId): bool
     {
         $subscriptionId = trim($subscriptionId);
         if ($subscriptionId === '') {
-            return;
+            return false;
         }
 
         try {
-            $db->prepare(
-                'UPDATE donations SET cancelled_at = COALESCE(cancelled_at, NOW())
-                 WHERE stripe_subscription_id = :sub'
-            )->execute(['sub' => $subscriptionId]);
+            $stmt = $db->prepare(
+                'UPDATE donations SET cancelled_at = NOW()
+                 WHERE stripe_subscription_id = :sub AND cancelled_at IS NULL'
+            );
+            $stmt->execute(['sub' => $subscriptionId]);
+            return $stmt->rowCount() > 0;
         } catch (Throwable) {
+            return false;
         }
     }
 

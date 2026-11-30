@@ -56,6 +56,17 @@ final class Conditii
                 $categorii = Catalog::iduri($cfg['categorii'] ?? []);
                 $membru = self::membru($db, $rulare);
                 return $categorii !== [] && $membru !== null && $membru['categorie'] !== null && in_array($membru['categorie'], $categorii, true);
+            case 'a_donat':
+                // O donație plătită a aceleiași adrese, alta decât cea care a pornit fluxul (o donație rambursată nu se numără).
+                $sql = "SELECT 1 FROM donations WHERE LOWER(donor_email) = :e AND status = 'paid' AND id <> :d";
+                $parametri = ['e' => strtolower(trim((string) ($rulare['email'] ?? ''))), 'd' => (int) ($rulare['context']['donatie_id'] ?? 0)];
+                if (($cfg['perioada'] ?? 'oricand') === 'zile') {
+                    $sql .= ' AND paid_at >= :de';
+                    $parametri['de'] = Ceas::sql(Ceas::acum()->modify('-' . max(1, min(3650, (int) ($cfg['zile'] ?? 30))) . ' days'));
+                }
+                $stmt = $db->prepare($sql . ' LIMIT 1');
+                $stmt->execute($parametri);
+                return (bool) $stmt->fetchColumn();
         }
         return false;
     }
