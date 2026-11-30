@@ -410,8 +410,8 @@ foreach ($argv as $argument) {
 }
 $manifestReal = $radacinaImagini . '/config/pluginuri-imagini.json';
 if (!is_file($manifestReal)) {
-    $scrie('  SARIT config/pluginuri-imagini.json nu există încă (vine din branch-ul capturilor, claude/capturi-pluginuri): '
-        . 'verificarea pozelor se face după unire.');
+    $scrie('  SARIT config/pluginuri-imagini.json nu există (îl face tools/dev/capturi-pluginuri.cjs, docs/ui/pluginuri-imagini.md): '
+        . 'verificarea pozelor adevărate e sărită.');
 } else {
     $date = json_decode((string) file_get_contents($manifestReal), true);
     $probleme = [];
