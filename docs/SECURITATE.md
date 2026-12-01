@@ -336,7 +336,9 @@ Pluginul `automatizari` ([PLUGINURI.md](PLUGINURI.md), „Automatizări newslett
 ## Pagina „Pluginuri”: prețurile, abonamentul și cererea unui plugin (30 noiembrie 2026)
 
 Pagina `/admin/pluginuri` ([PLUGINURI.md](PLUGINURI.md), „Pagina Pluginuri”) aduce două cereri noi ale site-ului spre CRM, cu
-aceeași adresă de bază și aceeași cheie ca licența (`LICENTA_URL`, `LICENTA_CHEIE`; nicio variabilă nouă):
+aceeași adresă de bază și aceeași cheie ca licența (`LICENTA_URL`, `LICENTA_CHEIE`; nicio variabilă nouă). Pagina se vede doar cu
+comutatorul ei pornit în CRM (`pagina_pluginuri: true`, oprit implicit); altfel toate trei adresele dau 404 înaintea gărzii (și
+fără logare), deci nici `POST …/cerere-plugin` nu poate pleca:
 
 - **`GET …/api/site/abonament`** (prețurile pluginurilor și abonamentul site-ului): cronul licenței, imediat după licență, și
   „Verifică acum” din Abonamentul tău. Răspunsul trece prin `AbonamentCrm::valideaza` înainte să fie scris (format, site =

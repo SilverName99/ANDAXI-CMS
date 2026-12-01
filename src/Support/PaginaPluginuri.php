@@ -8,7 +8,8 @@ namespace App\Support;
  * Ce arată pagina „Pluginuri” din admin (`/admin/pluginuri`, `/admin/pluginuri/{cheie}`; docs/PLUGINURI.md, „Pagina
  * Pluginuri”). Singura excepție de la regula „clientul nu vede nimic despre pluginurile pe care nu le are”: aici
  * administratorul general vede toate pluginurile de vânzare, cu prețul și starea lor. Niciodată uneltele interne
- * (`'intern' => true`) și nici pluginurile încă neportate (`'portat' => false`).
+ * (`'intern' => true`) și nici pluginurile încă neportate (`'portat' => false`). Pagina se vede doar cu comutatorul ei pornit
+ * în CRM (`AbonamentCrm::paginaActiva`; altfel 404, fără link și fără intrare în căutare).
  *
  *  - Categoriile, în ordinea din catalog (`categorii`); pluginurile, în ordinea catalogului.
  *  - Starea: din `Plugins::stari()` (pornit = activ, se_opreste, oprit = disponibil); „cerut” dacă pe site e notată o

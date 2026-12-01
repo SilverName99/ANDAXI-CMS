@@ -188,6 +188,13 @@ plugin de pe pagină. Adresele se fac din `LICENTA_URL` (`…/api/site/licenta` 
 care nu are încă `/api/site/abonament` (404) nu strică nimic: pagina arată pluginurile fără prețuri, iar „Vreau acest plugin”
 duce la adresa de email a agenției.
 
+**Pagina Pluginuri e ascunsă implicit** (1 decembrie 2026). Se vede doar pe site-urile unde, în CRM, la site, e pornit comutatorul
+„Pagina «Pluginuri» în adminul site-ului” (câmpul `pagina_pluginuri` din `/api/site/abonament`; [PLUGINURI.md](PLUGINURI.md),
+„Pagina Pluginuri”). Fără date de la CRM, cu un CRM care nu trimite încă acest câmp sau cu el oprit: niciun link, nimic în
+căutare, 404 pe adresele ei. După deploy nu e nimic de făcut pe site; ca s-o arăți unui site, pornești comutatorul în CRM și
+aștepți cronul (cel mult 5 minute) sau apeși „Verifică acum” în Abonamentul tău. Ordinea deploy-urilor nu contează: un CMS nou
+cu un CRM vechi ține pagina ascunsă, iar un CRM nou cu un CMS vechi trimite un câmp pe care site-ul îl lasă deoparte.
+
 ### Limita zilnică a SMTP-ului
 
 Un site care trimite prin „Folosire SMTP” (Email-uri → Setări trimitere, cu serverul completat) trimite cel mult **110

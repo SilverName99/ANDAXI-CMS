@@ -133,6 +133,14 @@ $dosarLucru = $dosarDev . '/contract-admin';
 exec('rm -rf ' . escapeshellarg($dosarLucru));
 @mkdir($dosarLucru . '/licenta', 0770, true);
 putenv('LICENTA_DOSAR=' . $dosarLucru . '/licenta');
+// Pagina „Pluginuri” se vede doar cu comutatorul ei pornit în CRM (docs/PLUGINURI.md, „Pagina Pluginuri”; implicit oprit, deci
+// adminul e ca la etichetă). Contractul verifică starea cu pagina: datele CRM-ului în dosarul licenței comparației, cu
+// `pagina_pluginuri: true` și fără prețuri (declarația `pagina-pluginuri`, plimbarea cu tastatura pe /admin/pluginuri). Codul
+// etichetei nu citește fișierul.
+file_put_contents($dosarLucru . '/licenta/' . \App\Support\AbonamentCrm::FISIER, (string) json_encode(['preluat_la' => date('c'),
+    'date' => ['format' => 1, 'site' => \App\Support\Licenta::site(), 'generat_la' => null, 'preturi' => ['moneda' => 'EUR', 'fara_tva' => true,
+        'baza_lunar' => null, 'reduceri' => null, 'pluginuri' => [], 'actualizat_la' => null], 'abonament' => null, 'contact_email' => null,
+        'pagina_pluginuri' => true]], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
 putenv('PHP_CLI_SERVER_WORKERS=4');
 
 $phpDev = [PHP_BINARY];

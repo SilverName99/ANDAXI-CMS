@@ -19,6 +19,8 @@ use Throwable;
  *    vechi (404) lasă fișierul de până acum. Rândurile din `storage/logs/licenta-sincronizare.log` încep cu „abonament:” și se
  *    scriu doar când rezultatul se schimbă sau, pentru același eșec, cel mult o dată pe oră (`crm-abonament-stare.json`).
  *  - `date()`: ce e în fișier, validat din nou la citire (o dată pe cerere).
+ *  - `paginaActiva()`: comutatorul din CRM „Pagina «Pluginuri» în adminul site-ului” (câmpul opțional `pagina_pluginuri`):
+ *    pagina se vede doar cu `true` în datele primite; fără date, de la un CRM vechi (câmpul lipsă) sau cu `false`, e ascunsă.
  *  - `trimiteCerere()`: `POST …/cerere-plugin` (butonul „Vreau acest plugin”). O cerere primită (sau una deja deschisă în
  *    CRM) se notează în `cereri-pluginuri.json` (dosarul licenței): 7 zile pluginul apare „Cerut” și nu se mai trimite nimic.
  *
@@ -153,6 +155,16 @@ final class AbonamentCrm
     }
 
     /**
+     * Se vede pagina „Pluginuri” în admin? Doar dacă ultimele date primite de la CRM au `pagina_pluginuri: true` (comutatorul
+     * site-ului din CRM, oprit implicit). Fără date (niciodată primite, fișier stricat), de la un CRM fără comutator sau cu el
+     * oprit: nu (fără link, fără intrare în căutare, 404 pe toate adresele ei).
+     */
+    public static function paginaActiva(): bool
+    {
+        return (self::date()['date']['pagina_pluginuri'] ?? false) === true;
+    }
+
+    /**
      * Verifică un răspuns al CRM-ului (`GET …/abonament`) și întoarce doar câmpurile cunoscute, curățate; null dacă e
      * respins (de exemplu alt site, o valoare în afara limitelor, o stare necunoscută).
      */
@@ -272,6 +284,9 @@ final class AbonamentCrm
             'format' => $date['format'],
             'site' => $date['site'],
             'generat_la' => self::textScurt($generat),
+            // Comutatorul paginii „Pluginuri” (opțional, în același format 1): doar `true` o arată; lipsa (un CRM de dinainte
+            // de comutator), `false` sau orice altă valoare o țin ascunsă. Nu respinge răspunsul: prețurile se păstrează oricum.
+            'pagina_pluginuri' => ($date['pagina_pluginuri'] ?? false) === true,
             'preturi' => [
                 'moneda' => 'EUR',
                 'fara_tva' => true,
@@ -411,7 +426,8 @@ final class AbonamentCrm
         }
         self::reseteaza();
         return [self::OK, 'prețuri și abonament noi primite (' . count($date['preturi']['pluginuri']) . ' prețuri, '
-            . ($date['abonament'] === null ? 'fără abonament ales' : 'abonament ' . $date['abonament']['perioada']) . ')'];
+            . ($date['abonament'] === null ? 'fără abonament ales' : 'abonament ' . $date['abonament']['perioada'])
+            . '; pagina Pluginuri ' . ($date['pagina_pluginuri'] ? 'arătată' : 'ascunsă') . ')'];
     }
 
     /** Conținutul de comparat: fără momentul în care l-a făcut CRM-ul (se schimbă la fiecare cerere). */

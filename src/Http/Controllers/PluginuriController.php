@@ -26,6 +26,9 @@ use PDO;
  *
  * Excepția de la regula „clientul nu vede nimic despre pluginurile pe care nu le are” e doar aici: meniul, Acasă,
  * „Abonamentul tău”, căutarea (în afară de titlul paginii) și site-ul public rămân cum erau.
+ *
+ * Pagina se vede doar cu comutatorul din CRM pornit (`AbonamentCrm::paginaActiva`; oprit implicit). Altfel toate trei
+ * adresele răspund ca o adresă care nu există (404, înaintea gărzii: nici pagina de login, nici redirecționarea rolului).
  */
 final class PluginuriController
 {
@@ -33,7 +36,7 @@ final class PluginuriController
 
     public function lista(): void
     {
-        if (!$this->guard()) {
+        if (!$this->vizibila() || !$this->guard()) {
             return;
         }
         header('Cache-Control: no-store, private');
@@ -47,7 +50,7 @@ final class PluginuriController
 
     public function detaliu(array $params = []): void
     {
-        if (!$this->guard()) {
+        if (!$this->vizibila() || !$this->guard()) {
             return;
         }
         header('Cache-Control: no-store, private');
@@ -82,7 +85,7 @@ final class PluginuriController
 
     public function cere(): void
     {
-        if (!$this->guard()) {
+        if (!$this->vizibila() || !$this->guard()) {
             return;
         }
         if (!AdminCsrf::valid()) {
@@ -165,6 +168,25 @@ final class PluginuriController
         $interogare->execute([$id]);
         $email = (string) ($interogare->fetchColumn() ?: '');
         return filter_var($email, FILTER_VALIDATE_EMAIL) !== false ? $email : '';
+    }
+
+    /**
+     * Comutatorul din CRM e pornit? Dacă nu, răspunde ca la o adresă care nu există și întoarce false: GET primește pagina 404 a
+     * site-ului (ca `/admin/<orice>` necunoscut), POST 404-ul scurt al routerului; fără cache.
+     */
+    private function vizibila(): bool
+    {
+        if (AbonamentCrm::paginaActiva()) {
+            return true;
+        }
+        header('Cache-Control: no-store, private');
+        if (strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'GET') {
+            (new SiteController())->paginaNegasita();
+            return false;
+        }
+        http_response_code(404);
+        echo 'Pagina nu a fost găsită.';
+        return false;
     }
 
     private function inapoi(string $adresa): void

@@ -530,7 +530,8 @@ aspectul, nu ce trimite adminul.
   „Sari la conținut” și dialogul scurtăturilor. Comportamentul: `public/assets/js/admin/cadru.js` (grupurile ținute minte
   în `localStorage`, meniul peste pagină sub 900 px, `?` și Esc). În bara de jos a meniului (`.ax-bara-subsol`), deasupra lui
   „Vezi site-ul”, linkul **Pluginuri** (`/admin/pluginuri`, din 30 noiembrie 2026; doar administratorul general, nu e în
-  `meniu_admin`): pagina cu toate pluginurile de vânzare ([PLUGINURI.md](PLUGINURI.md), „Pagina Pluginuri”; poarta
+  `meniu_admin`; doar cu comutatorul paginii pornit în CRM, oprit implicit, iar `contract-admin.php` îl pornește în dosarul
+  licenței comparației): pagina cu toate pluginurile de vânzare ([PLUGINURI.md](PLUGINURI.md), „Pagina Pluginuri”; poarta
   G-pluginuri, `tools/dev/test-pluginuri-pagina.php`; în G-admin declarația `pagina-pluginuri`, iar pagina e în plimbarea
   cu tastatura).
 - **Aspectul.** `public/assets/css/admin.css`, încărcat doar în admin, după `app.css`: variabilele `--ax-…` (culori, fonturi,

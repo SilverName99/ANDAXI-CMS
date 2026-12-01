@@ -184,8 +184,9 @@ $adminEditoareDeCod = ['admin/design-site', 'admin/page-editor', 'admin/product-
                     </ul>
                 </nav>
                 <div class="ax-bara-subsol">
-<?php // Pagina „Pluginuri” (doar administratorul general; docs/ARHITECTURA-ADMIN.md): deasupra lui „Vezi site-ul”, nu în meniu. ?>
-<?php if ($can('/admin/pluginuri')): ?>
+<?php // Pagina „Pluginuri” (doar administratorul general; docs/ARHITECTURA-ADMIN.md): deasupra lui „Vezi site-ul”, nu în meniu;
+// doar cu comutatorul ei pornit în CRM (AbonamentCrm::paginaActiva, oprit implicit; docs/PLUGINURI.md, „Pagina Pluginuri”). ?>
+<?php if ($can('/admin/pluginuri') && \App\Support\AbonamentCrm::paginaActiva()): ?>
 <?php $adminPluginuriActiv = $path === '/admin/pluginuri' || str_starts_with($path, '/admin/pluginuri/'); ?>
                     <a class="ax-meniu-link<?= $adminPluginuriActiv ? ' is-active' : '' ?>" href="/admin/pluginuri"<?= $adminPluginuriActiv ? ' aria-current="page"' : '' ?>><span class="nav-icon"><?= $icon('puzzle') ?></span><span class="ax-meniu-eticheta">Pluginuri</span></a>
 <?php endif; ?>

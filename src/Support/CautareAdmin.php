@@ -332,8 +332,9 @@ final class CautareAdmin
                     'url' => (string) $intrare['href'], 'cuvinte' => ''];
             }
         }
-        // Pagina „Pluginuri” (din bara de jos a meniului, doar administratorul general): doar titlul ei, fără numele vreunui plugin.
-        if (self::poate('/admin/pluginuri', $roluri)) {
+        // Pagina „Pluginuri” (din bara de jos a meniului, doar administratorul general): doar titlul ei, fără numele vreunui plugin;
+        // doar cu comutatorul ei pornit în CRM (AbonamentCrm::paginaActiva), ca linkul.
+        if (self::poate('/admin/pluginuri', $roluri) && AbonamentCrm::paginaActiva()) {
             $intrari[] = ['titlu' => 'Pluginuri', 'detaliu' => '', 'url' => '/admin/pluginuri',
                 'cuvinte' => 'pluginuri module functii abonament preturi cere plugin'];
         }

@@ -566,6 +566,8 @@ return [
     // Pagina „Pluginuri” (30 nov 2026; docs/PLUGINURI.md, „Pagina Pluginuri”): un link nou în bara de jos a meniului, deasupra lui
     // „Vezi site-ul”, doar pentru administratorul general (pe celelalte roluri nu apare). Pagina însăși e nouă (nu există la
     // etichetă, deci nu e în contract): o parcurge plimbarea cu tastatura, iar ce trimite verifică tools/dev/test-pluginuri-pagina.php.
+    // Linkul apare doar cu comutatorul paginii pornit în CRM (`pagina_pluginuri`); contract-admin.php îl pornește în dosarul
+    // licenței comparației, deci contractul verifică starea cu pagina (cea fără pagină e adminul de la etichetă).
     'pagina-pluginuri' => [
         'meniu-pluginuri' => ['ce' => 'adaugat', 'rand' => '^link /admin/pluginuri$', 'rol' => 'adm',
             'motiv' => 'linkul „Pluginuri” din bara de jos a meniului (toate pluginurile de vânzare, cu prețul și starea lor; doar administratorul general)'],

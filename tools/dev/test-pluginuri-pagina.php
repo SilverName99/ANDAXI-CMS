@@ -18,11 +18,16 @@ declare(strict_types=1);
  *    al testului, într-un dosar temporar; galeria din detalii) și, dacă există, manifestul adevărat
  *    (config/pluginuri-imagini.json: titlurile de cel mult 90 de caractere, pozele 1200×750 WebP, cel mult 150 KB fiecare și
  *    8 MB în total, fiecare fișier listat; fără manifest, partea se sare, cu o notă).
+ *    Comutatorul paginii (`pagina_pluginuri`): doar `true` o arată; lipsa, `false` sau altă valoare nu, fără să respingă
+ *    răspunsul.
  * B. Preluarea prețurilor și a abonamentului de la CRM-ul simulat (ok, la zi, 404, 401, 429, JSON stricat, alt site, un
  *    răspuns prea mare, o adresă http:// spre altă mașină, o adresă care nu se termină în /licenta, copia de verificare),
- *    antetele trimise, fișierul scris (0660, fără fișiere temporare), jurnalul fără cheie; cronul licenței: codul de ieșire
- *    depinde doar de licență.
- * C. Pagina, pe serverul testului: licențele „toate”, „fara” și „bioscem” (exact cele 29 de carduri, starea fiecăruia, niciun
+ *    antetele trimise, fișierul scris (0660, fără fișiere temporare), jurnalul fără cheie; comutatorul pornit și oprit din CRM
+ *    (fișierul rescris, nu „la zi”); cronul licenței: codul de ieșire depinde doar de licență.
+ * C0. Pagina ascunsă (fără date de la CRM, cu `pagina_pluginuri` lipsă sau `false`): 404 pe /admin/pluginuri,
+ *    /admin/pluginuri/{cheie} (și corpul sertarului) și POST /admin/pluginuri/cere (nicio cerere la CRM), ca o adresă de admin
+ *    care nu există, și fără logare; niciun link în bara de jos, nicio intrare în căutare. Cu `true`: pagina și linkul.
+ * C. Pagina, pe serverul testului (comutatorul pornit): licențele „toate”, „fara” și „bioscem” (exact cele 29 de carduri, starea fiecăruia, niciun
  *    cuvânt despre unealta internă), prețurile doar cu datele de la CRM, cardul abonamentului în fiecare variantă (fără,
  *    lunar, la 6 luni, anual, suspendat, încheiat), un `<script>` în denumire scăpat, detaliile (pagina întreagă și corpul
  *    sertarului), rolurile (doar administratorul general vede linkul și pagina), căutarea.
@@ -132,7 +137,16 @@ $raspunsAbonament = static function (array $extra = []) use ($site, $preturiTest
             'reduceri' => ['lunar' => 0, 'sase_luni' => 5, 'anual' => 10], 'pluginuri' => $preturiTest, 'actualizat_la' => null],
         'abonament' => null,
         'contact_email' => 'contact@exemplu.ro',
+        'pagina_pluginuri' => true,
     ], $extra);
+};
+// Un CRM cu comutatorul pornit, dar fără prețuri, fără abonament și fără adresă de contact (pagina „Preț la cerere” peste tot).
+$doarComutator = ['format' => 1, 'site' => $site, 'generat_la' => gmdate('Y-m-d\TH:i:s\Z'), 'preturi' => ['moneda' => 'EUR', 'fara_tva' => true,
+    'baza_lunar' => null, 'reduceri' => null, 'pluginuri' => [], 'actualizat_la' => null], 'abonament' => null, 'contact_email' => null,
+    'pagina_pluginuri' => true];
+$faraCamp = static function (array $date, string $camp): array {
+    unset($date[$camp]);
+    return $date;
 };
 
 // ---------------------------------------------------------------- CRM-ul simulat
@@ -298,6 +312,18 @@ foreach ($variante as $nume => $schimbare) {
     }
 }
 $verifica('respinse, fiecare: ' . implode(', ', array_keys($variante)), $trecuteGresit === [], implode(', ', $trecuteGresit));
+$comutator = [];
+foreach (['lipsă (CRM vechi)' => null, 'false' => false, 'true' => true, '"true"' => 'true', '1' => 1, 'null' => 'NULL'] as $nume => $valoare) {
+    $raspuns = match (true) {
+        $valoare === null => $faraCamp($bun, 'pagina_pluginuri'),
+        $valoare === 'NULL' => array_replace($bun, ['pagina_pluginuri' => null]),
+        default => array_replace($bun, ['pagina_pluginuri' => $valoare]),
+    };
+    $v = AbonamentCrm::valideaza($raspuns);
+    $comutator[] = $nume . '=' . (!is_array($v) ? 'respins' : var_export($v['pagina_pluginuri'], true));
+}
+$verifica('comutatorul paginii (pagina_pluginuri): doar true o arată; lipsă, false, "true", 1, null o țin ascunsă, fără să respingă răspunsul',
+    $comutator === ['lipsă (CRM vechi)=false', 'false=false', 'true=true', '"true"=false', '1=false', 'null=false'], implode(', ', $comutator));
 $cuEmailRau = AbonamentCrm::valideaza(array_replace($bun, ['contact_email' => 'nu-e-email"><script>']));
 $verifica('o adresă de contact greșită devine null (restul trece)', is_array($cuEmailRau) && $cuEmailRau['contact_email'] === null);
 $faraAbonament = AbonamentCrm::valideaza(array_replace($bun, ['abonament' => null]));
@@ -473,6 +499,8 @@ $configureaza($dosar);
 @unlink($jurnalSinc);
 $fisierCache = $dosar . '/' . AbonamentCrm::FISIER;
 @unlink($fisierCache);
+AbonamentCrm::reseteaza();
+$verifica('fără date de la CRM (niciun crm-abonament.json): pagina ascunsă', AbonamentCrm::date() === null && !AbonamentCrm::paginaActiva());
 $raspunde('abonament', (string) json_encode($bun));
 $inainte = count($cereri());
 $rez = AbonamentCrm::sincronizeaza('test');
@@ -487,7 +515,8 @@ $verifica('crm-abonament.json: {"preluat_la", "date"}, datele validate, 0660, f�
     is_array($cache) && is_string($cache['preluat_la'] ?? null) && ($cache['date'] ?? null) == $validat && $mod($fisierCache) === '0660'
     && (glob($dosar . '/*.tmp') ?: []) === [], $mod($fisierCache) . ' ' . json_encode($cache['date']['abonament'] ?? null));
 AbonamentCrm::reseteaza();
-$verifica('date(): datele citite din nou și validate', (AbonamentCrm::date()['date']['abonament']['denumire'] ?? '') === 'Găzduire și mentenanță');
+$verifica('date(): datele citite din nou și validate; cu pagina_pluginuri: true, pagina se vede', (AbonamentCrm::date()['date']['abonament']['denumire'] ?? '') === 'Găzduire și mentenanță'
+    && AbonamentCrm::paginaActiva());
 clearstatcache();
 $mtime = filemtime($fisierCache);
 $inod = fileinode($fisierCache);
@@ -544,6 +573,20 @@ $verifica('copia de verificare: nicio cerere (prețuri și cererea unui plugin)'
     && AbonamentCrm::trimiteCerere('blog', 'activare', '', [])['rezultat'] === AbonamentCrm::VERIFICARE && count($cereri()) === $inainte);
 putenv('SITE_COPIE_VERIFICARE');
 unset($_ENV['SITE_COPIE_VERIFICARE']);
+// Comutatorul, schimbat în CRM: fișierul se rescrie (nu e „la zi”), iar pagina se ascunde și apare din nou.
+$sincComutator = static function (array $raspuns) use ($raspunde): string {
+    $raspunde('abonament', (string) json_encode($raspuns));
+    AbonamentCrm::reseteaza();
+    $rez = AbonamentCrm::sincronizeaza('test');
+    AbonamentCrm::reseteaza();
+    return $rez . '/' . (AbonamentCrm::paginaActiva() ? 'arătată' : 'ascunsă');
+};
+$pasi = [$sincComutator(array_replace($bun, ['pagina_pluginuri' => false])), $sincComutator($faraCamp($bun, 'pagina_pluginuri')),
+    $sincComutator($bun), $sincComutator($bun)];
+$verifica('comutatorul oprit în CRM: ok/ascunsă; apoi fără câmp (CRM vechi): la_zi/ascunsă; pornit: ok/arătată; din nou: la_zi/arătată',
+    $pasi === ['ok/ascunsă', 'la_zi/ascunsă', 'ok/arătată', 'la_zi/arătată'], implode(', ', $pasi));
+$verifica('jurnalul spune starea paginii la fiecare schimbare („pagina Pluginuri ascunsă”, „pagina Pluginuri arătată”)',
+    str_contains((string) @file_get_contents($jurnalSinc), 'pagina Pluginuri ascunsă)') && str_contains((string) @file_get_contents($jurnalSinc), 'pagina Pluginuri arătată)'));
 $verifica('POST /admin/pluginuri/cere nu golește memoria paginilor (pleacă doar la CRM)', !ResponseCache::schimbaContinut('/admin/pluginuri/cere')
     && ResponseCache::schimbaContinut('/admin/abonament/verifica'));
 
@@ -670,6 +713,7 @@ $carduri = static function (string $html): array {
 };
 $cacheAdmin = $dosarAdmin . '/' . AbonamentCrm::FISIER;
 $puneCache = static function (?array $date) use ($cacheAdmin): void {
+    AbonamentCrm::reseteaza();
     if ($date === null) {
         @unlink($cacheAdmin);
         return;
@@ -682,10 +726,57 @@ $text = static fn (string $html): string => trim((string) preg_replace('/\s+/u',
 $pornesteSite(true);
 $jar = $logare($adminEmail);
 $numeIntern = (string) $catalog['pluginuri']['migrare_wordpress']['nume'];
+
+// C0. Comutatorul din CRM: pagina ascunsă de tot fără `pagina_pluginuri: true`.
+$config = require $radacina . '/config/app.php';
+$db = Database::connection($config['db']);
+$cautaPluginuri = static function (array $roluri) use ($db): array {
+    $adrese = [];
+    foreach (['pluginuri', 'preturi', 'abonament'] as $termen) {
+        foreach (CautareAdmin::cauta($db, $termen, $roluri)['grupuri'] as $grup) {
+            $adrese = array_merge($adrese, array_column($grup['rezultate'], 'url'));
+        }
+    }
+    return array_values(array_unique(array_filter($adrese, static fn (string $u): bool => str_starts_with($u, '/admin/pluginuri'))));
+};
+$puneLicenta($toate);
+$jetonSetari = $jeton($cerere('GET', '/admin/settings/store', $jar)['corp']);
+$inexistenta = $cerere('GET', '/admin/pagina-care-nu-exista', $jar);
+$ascunsa = static function (string $cand) use ($cerere, $jar, $dosarTest, $verifica, $cereri, $jetonSetari, $inexistenta, $cautaPluginuri, $text): void {
+    $inainte = count($cereri('cerere-plugin'));
+    $lista = $cerere('GET', '/admin/pluginuri', $jar);
+    $detaliu = $cerere('GET', '/admin/pluginuri/catalog', $jar);
+    $sertar = $cerere('GET', '/admin/pluginuri/catalog', $jar, null, ['X-Requested-With: XMLHttpRequest']);
+    $post = $cerere('POST', '/admin/pluginuri/cere', $jar, ['_csrf' => $jetonSetari, 'plugin' => 'cupoane', 'tip' => 'activare']);
+    $anonim = $cerere('GET', '/admin/pluginuri', $dosarTest . '/jar-gol.txt');
+    $verifica($cand . ': 404 pe /admin/pluginuri, /admin/pluginuri/catalog (și sertarul), POST /admin/pluginuri/cere și fără logare, '
+        . 'ca o adresă de admin care nu există; nicio cerere la CRM',
+        $inexistenta['cod'] === 404 && $lista['cod'] === 404 && $detaliu['cod'] === 404 && $sertar['cod'] === 404 && $post['cod'] === 404
+        && $anonim['cod'] === 404 && $anonim['locatie'] === '' && $post['locatie'] === '' && count($cereri('cerere-plugin')) === $inainte
+        && $text($lista['corp']) === $text($inexistenta['corp']) && !str_contains($lista['corp'] . $detaliu['corp'] . $sertar['corp'], 'data-plugin'),
+        implode(' ', [$inexistenta['cod'], $lista['cod'], $detaliu['cod'], $sertar['cod'], $post['cod'], $anonim['cod'] . $anonim['locatie']]));
+    $acasa = $cerere('GET', '/admin', $jar)['corp'];
+    $paginaCautare = $cerere('GET', '/admin/cauta?q=pluginuri', $jar)['corp'];
+    $verifica($cand . ': niciun link „Pluginuri” (bara de jos are doar „Vezi site-ul”), nimic în căutare',
+        preg_match('#<div class="ax-bara-subsol">\s*<a class="ax-meniu-link" href="/" target="_blank"#', $acasa) === 1
+        && !str_contains($acasa, '/admin/pluginuri') && !str_contains($paginaCautare, '/admin/pluginuri')
+        && $cautaPluginuri([Auth::ROLE_GENERAL]) === [], json_encode($cautaPluginuri([Auth::ROLE_GENERAL])));
+};
+$puneCache(null);
+$ascunsa('fără date de la CRM');
+$puneCache($faraCamp($raspunsAbonament(), 'pagina_pluginuri'));
+$ascunsa('CRM fără comutator (câmpul lipsă)');
+$puneCache($raspunsAbonament(['pagina_pluginuri' => false]));
+$ascunsa('comutatorul oprit (false)');
+$puneCache($raspunsAbonament());
+$acasa = $cerere('GET', '/admin', $jar)['corp'];
+$verifica('comutatorul pornit (true): pagina (200), linkul din bara de jos și intrarea din căutare', $cerere('GET', '/admin/pluginuri', $jar)['cod'] === 200
+    && $cerere('GET', '/admin/pluginuri/catalog', $jar)['cod'] === 200 && str_contains($acasa, '<a class="ax-meniu-link" href="/admin/pluginuri">')
+    && $cautaPluginuri([Auth::ROLE_GENERAL]) === ['/admin/pluginuri']);
 $licente = ['toate' => $toate, 'fara' => null, 'bioscem' => (array) $catalog['licente_dev']['bioscem']];
 foreach ($licente as $numeLicenta => $lista) {
     $puneLicenta($lista);
-    $puneCache(null);
+    $puneCache($doarComutator);
     $pagina = $cerere('GET', '/admin/pluginuri', $jar);
     $gasite = $carduri($pagina['corp']);
     $stariAsteptate = $lista === null ? array_fill_keys($toate, Plugins::OPRIT) : Plugins::calculeazaStari(array_fill_keys($lista, 'pornit'))['stari'];
@@ -706,7 +797,7 @@ foreach ($licente as $numeLicenta => $lista) {
         && $cheiGasite === $asteptate && $nepotrivite === [], 'cod ' . $pagina['cod'] . '; ' . count($gasite) . ' carduri; ' . implode(', ', $nepotrivite));
     $verifica('licența „' . $numeLicenta . '”: niciun cuvânt despre unealta internă („migrare_wordpress”, „' . $numeIntern . '”)',
         !str_contains($pagina['corp'], 'migrare_wordpress') && !str_contains($pagina['corp'], $numeIntern));
-    $verifica('licența „' . $numeLicenta . '”: fără date de la CRM, niciun preț („Preț la cerere” pe fiecare card) și nicio sumă în euro',
+    $verifica('licența „' . $numeLicenta . '”: fără prețuri de la CRM, niciun preț („Preț la cerere” pe fiecare card) și nicio sumă în euro',
         array_filter(array_column($gasite, 'pret'), static fn ($p): bool => $p !== null) === [] && substr_count($pagina['corp'], 'Preț la cerere') === 29
         && !str_contains($pagina['corp'], '€'));
 }
@@ -774,11 +865,10 @@ $puneCache($raspunsAbonament($abonamentDe(['stare' => 'suspendat'])));
 $verifica('suspendat: pastila „Suspendat”', str_contains($cardAbonament(), 'Suspendat'));
 $puneCache($raspunsAbonament($abonamentDe(['stare' => 'anulat'])));
 $verifica('anulat: pastila „Încheiat”', str_contains($cardAbonament(), 'Încheiat'));
-$puneCache(null);
+$puneCache($doarComutator);
 $card = $cardAbonament();
-$verifica('fără date de la CRM: adresa agenției, explicația fără sume, fără „Date de la ANDAXI”',
-    str_contains($card, 'scrie-ne la ' . PaginaPluginuri::EMAIL_ANDAXI . '.') && str_contains($card, 'Fiecare plugin activ adaugă prețul lui pe lună.')
-    && !str_contains($card, 'Date de la ANDAXI'), $card);
+$verifica('CRM fără prețuri, abonament și adresă: adresa agenției, explicația fără sume', str_contains($card, 'scrie-ne la ' . PaginaPluginuri::EMAIL_ANDAXI . '.')
+    && str_contains($card, 'Fiecare plugin activ adaugă prețul lui pe lună.') && !str_contains($card, '€'), $card);
 $puneCache($raspunsAbonament($abonamentDe(['denumire' => '<script>alert(1)</script>']) + ['contact_email' => 'a"b@exemplu.ro']));
 $pagina = $cerere('GET', '/admin/pluginuri', $jar);
 $verifica('un <script> în denumirea abonamentului e scăpat', !str_contains($pagina['corp'], '<script>alert(1)') && str_contains($pagina['corp'], '&lt;script&gt;alert(1)'));
@@ -821,7 +911,7 @@ $puneCache($raspunsAbonament($abonamentDe(['valoare' => 130, 'perioada' => 'luna
 $lunar = $text($cerere('GET', '/admin/pluginuri/blog', $jar, null, ['X-Requested-With: XMLHttpRequest'])['corp']);
 $verifica('„Cât costă” cu abonament anual: doar plata anuală; cu abonament lunar: doar lunar', str_contains($anual, 'Cu plata anuală:')
     && !str_contains($anual, 'Cu plata la 6 luni') && !str_contains($lunar, 'Cu plata anuală') && !str_contains($lunar, 'Cu plata la 6 luni'), $anual . ' || ' . $lunar);
-$puneCache(null);
+$puneCache($doarComutator);
 $faraPret = $text($cerere('GET', '/admin/pluginuri/fidelitate', $jar, null, ['X-Requested-With: XMLHttpRequest'])['corp']);
 $verifica('fără preț: „Prețul îl afli de la noi.”, dependențele doar cu numele, fără total', str_contains($faraPret, 'Prețul îl afli de la noi.')
     && str_contains($faraPret, 'Are nevoie și de Magazin online, Catalog produse, Conturi clienți') && !str_contains($faraPret, '€')
@@ -868,8 +958,6 @@ $faraLogare = $cerere('GET', '/admin/pluginuri', $dosarTest . '/jar-gol.txt');
 $verifica('fără logare: la /admin/login', $faraLogare['cod'] === 302 && $faraLogare['locatie'] === '/admin/login');
 
 // Căutarea: „Pluginuri” doar pentru administratorul general, fără numele vreunui plugin.
-$config = require $radacina . '/config/app.php';
-$db = Database::connection($config['db']);
 Plugins::folosesteStari(array_fill_keys($toate, Plugins::PORNIT));
 $titluri = static function (array $roluri) use ($db): array {
     $r = CautareAdmin::cauta($db, 'pluginuri', $roluri);
@@ -1016,7 +1104,8 @@ $pornesteSite(false);
 $jar = $logare($adminEmail);
 $db->exec("DELETE FROM register_submit_logs WHERE status = 'l:cerere_plugin'");
 @unlink($fisierCereriSite);
-$puneCache(null);
+// Datele primite înainte (comutatorul pornit) rămân pe site și după ce LICENTA_URL se golește; doar cererile nu mai pleacă.
+$puneCache($doarComutator);
 $detaliu = $cerere('GET', '/admin/pluginuri/blog', $jar);
 $t = $text($detaliu['corp']);
 $host = (string) parse_url('http://127.0.0.1:' . $portSite, PHP_URL_HOST);

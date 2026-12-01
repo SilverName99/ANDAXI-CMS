@@ -7,7 +7,8 @@ nimic și nu vede nimic despre pluginurile pe care nu le are. **O singură excep
 (hotărârea proprietarului, 30 noiembrie 2026): pagina **„Pluginuri”** din admin
 (`/admin/pluginuri` și `/admin/pluginuri/{cheie}`, doar administratorul general), unde
 se văd toate pluginurile de vânzare, cu prețul și starea lor (mai jos, „Pagina
-Pluginuri”). Uneltele interne nu apar nici acolo. Meniul, Acasă, „Abonamentul tău”,
+Pluginuri”), doar pe site-urile unde proprietarul a pornit-o din CRM (comutatorul
+„Pagina «Pluginuri» în adminul site-ului”, oprit implicit). Uneltele interne nu apar nici acolo. Meniul, Acasă, „Abonamentul tău”,
 căutarea (în afară de titlul paginii) și site-ul public rămân sub regula de mai sus.
 
 ## Unde stă fiecare lucru
@@ -655,6 +656,20 @@ pluginurile de vânzare**, cu prețul și starea lor, și poate cere unul. Celel
 listă de roluri din `Auth` nu are `/admin/pluginuri`). Meniul, Acasă, „Abonamentul tău”, căutarea (unde apare doar titlul paginii,
 „Pluginuri”, tot doar pentru administratorul general) și site-ul public rămân sub regulă.
 
+**Comutatorul din CRM** (hotărârea proprietarului, 1 decembrie 2026: „deocamdată” pagina nu se arată): în CRM, la fiecare site,
+„Pagina «Pluginuri» în adminul site-ului”, **oprit implicit**. Site-ul îl primește în același răspuns ca prețurile (`GET
+…/api/site/abonament`, câmpul opțional `"pagina_pluginuri": true|false`, tot în `format` 1) și îl ține în `crm-abonament.json`
+cu restul datelor. Pagina se vede doar cu `true` în ultimele date primite (`AbonamentCrm::paginaActiva`). Fără date de la CRM
+(niciodată primite, fișier stricat), de la un CRM de dinainte de comutator (câmpul lipsă), cu `false` sau cu orice altă valoare
+(`"true"`, `1`; răspunsul nu se respinge pentru atât, prețurile se păstrează): **ascunsă de tot**, adică fără linkul din bara de
+jos, fără intrarea din căutare, iar `GET /admin/pluginuri`, `GET /admin/pluginuri/{cheie}` (și corpul sertarului) și `POST
+/admin/pluginuri/cere` răspund ca o adresă care nu există (404: la GET pagina 404 a site-ului, la POST 404-ul scurt al
+routerului; înaintea gărzii, deci și fără logare). Rutele rămân înregistrate (instantaneele rutelor
+nu se schimbă), prețurile și abonamentul se preiau și se păstrează ca până acum; restul adminului nu se schimbă. O schimbare a
+comutatorului în CRM ajunge pe site la următorul cron al licenței (cel mult 5 minute) sau la „Verifică acum” (Abonamentul tău):
+fișierul se rescrie (conținut nou, nu „la zi”), iar rândul `abonament: … ok: …` din jurnal spune „pagina Pluginuri arătată” sau
+„ascunsă”. Fără `LICENTA_URL`, pagina rămâne cum au lăsat-o ultimele date primite (fișierul nu se șterge); cererile nu pleacă.
+
 - **Ce pluginuri apar:** toate din catalog, în afară de uneltele interne (`'intern' => true`, azi `migrare_wordpress`: niciodată, nici
   numele lor) și de cele încă neportate (`'portat' => false`). Cele făcute pentru un client (`'client' => true`) apar ca oricare
   altul, fără nicio insignă.
@@ -689,7 +704,7 @@ altfel site-ul nu e configurat pentru ele (licența merge ca până acum). Cerer
 (mai sus, „Preluarea automată”), cu `Authorization: Bearer <LICENTA_CHEIE>`, `Accept: application/json`, `User-Agent:
 andaxi-cms/abonament`. Răspunsul (`format`, `site`, `generat_la`, `preturi` cu `baza_lunar`, `reduceri`, `pluginuri`,
 `actualizat_la`; `abonament` cu denumirea, valoarea, perioada, lunile, echivalentul lunar, următoarea plată și starea, sau null;
-`contact_email`) trece prin `AbonamentCrm::valideaza` (doar `format` 1, ca pe andaxi.ro: un format nou poate schimba înțelesul
+`contact_email`; `pagina_pluginuri`, comutatorul de mai sus, opțional) trece prin `AbonamentCrm::valideaza` (doar `format` 1, ca pe andaxi.ro: un format nou poate schimba înțelesul
 câmpurilor, deci se respinge până la o versiune a site-ului care îl știe; câmpurile necunoscute se lasă deoparte; unul respins
 lasă datele de până acum și se notează în jurnal) și se scrie în `storage/licenta/crm-abonament.json`: `{"preluat_la": "…",
 "date": {…}}` (fișier temporar + rename, 0660). Același conținut (fără `generat_la`) = „la zi”, fișierul nu se rescrie; „Date de
@@ -747,9 +762,10 @@ stricat, nicio poză, iar o poză din manifest care lipsește de pe disc nu las�
 `<figure>` cu poza (1200×750, `loading="lazy"`, linkul spre poza întreagă) și titlul ei.
 
 **Testele:** `tools/dev/php.sh tools/dev/test-pluginuri-pagina.php` (poarta G-pluginuri; și cu PHP-ul minim): fără rețea (pluginurile de
-pe pagină, adresele, verificarea răspunsului, regula R, dependențele, manifestul pozelor și, când există, pozele adevărate), preluarea de
-la un CRM simulat (fiecare rezultat, antetele, fișierul, jurnalul, codul de ieșire al cronului), pagina pe un server al testului
-(licențele „toate”, „fara”, „bioscem”, prețurile, cardul abonamentului în fiecare variantă, detaliile, rolurile, căutarea) și cererea
+pe pagină, adresele, verificarea răspunsului și a comutatorului, regula R, dependențele, manifestul pozelor și, când există, pozele
+adevărate), preluarea de la un CRM simulat (fiecare rezultat, antetele, fișierul, jurnalul, comutatorul oprit și pornit, codul de
+ieșire al cronului), pagina ascunsă (fără date, câmpul lipsă, `false`: 404 pe fiecare adresă, și fără logare, niciun link, nimic în
+căutare) și arătată (`true`), pagina pe un server al testului (licențele „toate”, „fara”, „bioscem”, prețurile, cardul abonamentului în fiecare variantă, detaliile, rolurile, căutarea) și cererea
 (fiecare răspuns, limita, a doua cerere, fără CRM, jurnalul activității).
 
 ## Pluginurile, unul câte unul

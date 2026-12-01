@@ -41,8 +41,8 @@ declare(strict_types=1);
  *    și în contul clientului, cu un produs în coș), erorile JS noi față de „toate”
  *    și captura meniului adminului. Regula „clientul nu vede nimic despre pluginurile pe
  *    care nu le are” are o singură excepție, hotărâtă de proprietar: pagina „Pluginuri”
- *    (/admin/pluginuri și /admin/pluginuri/{cheie}, doar administratorul general), cu
- *    toate pluginurile de vânzare. Ea nu e în meniu (linkul stă în bara de jos), deci
+ *    (/admin/pluginuri și /admin/pluginuri/{cheie}, doar administratorul general și doar cu
+ *    comutatorul ei pornit în CRM), cu toate pluginurile de vânzare. Ea nu e în meniu (linkul stă în bara de jos), deci
  *    trecerea de aici n-o deschide; o verifică tools/dev/test-pluginuri-pagina.php (G-pluginuri).
  * D. Magazinul „se oprește”: checkout închis, coșul refuză produse noi, o comandă
  *    existentă se editează în admin, notificarea Stripe (semnată cu un secret de
