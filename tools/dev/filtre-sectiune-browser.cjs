@@ -36,8 +36,13 @@ const GRILA = '[data-tpl-filtre] ~ .bv-tpl-products__grid > *';
     await p.click('[data-tpl-filtre-deschide]');
     await p.waitForTimeout(400);
     const sertar = p.locator('[data-tpl-sertar]');
-    nota(e + '„Filtre” deschide sertarul (modal, „FILTRE”, „Conține produsul”)', await sertar.isVisible()
-      && (await sertar.getAttribute('aria-modal')) === 'true' && (await sertar.textContent()).includes('Conține produsul'));
+    // Pe calculator filtrele se deschid sub buton, în pagină (nu e fereastră); pe telefon, sertarul modal din stânga.
+    const pozitie = await sertar.evaluate((s) => ({ pos: getComputedStyle(s).position, sub: s.getBoundingClientRect().top
+      >= document.querySelector('[data-tpl-filtre]').getBoundingClientRect().bottom - 1 }));
+    nota(e + (latime < 500 ? '„Filtre” deschide sertarul modal din stânga' : '„Filtre” deschide filtrele sub buton, în pagină')
+      + ' („Conține produsul”)', await sertar.isVisible() && (await sertar.textContent()).includes('Conține produsul')
+      && (latime < 500 ? pozitie.pos === 'fixed' && (await sertar.getAttribute('aria-modal')) === 'true'
+        : pozitie.pos === 'static' && pozitie.sub && (await sertar.getAttribute('aria-modal')) === null), JSON.stringify(pozitie));
     if (capturi) { await p.screenshot({ path: path.join(capturi, 'filtre-sertar-' + latime + '.png') }); }
     await sertar.locator('[data-tpl-produs="' + produs + '"]').click();
     await p.waitForTimeout(400);
@@ -46,7 +51,7 @@ const GRILA = '[data-tpl-filtre] ~ .bv-tpl-products__grid > *';
       && (await numar()) === asteptat + ' din ' + total && !(await sertar.evaluate((s) => s.classList.contains('is-open')))
       && await p.locator('[data-tpl-filtre-nr]').isVisible(), String(dupaFiltru));
     await p.click('[data-tpl-filtre-deschide]');
-    await p.waitForTimeout(300);
+    await p.waitForTimeout(450);
     await sertar.locator('[data-tpl-produs=""]').click();
     await p.waitForTimeout(300);
     await p.click('[data-tpl-sort-deschide]');

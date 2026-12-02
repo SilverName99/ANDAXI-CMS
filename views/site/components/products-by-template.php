@@ -136,9 +136,9 @@ $ordonari = ['' => 'Recomandate', 'pret-asc' => 'Preț crescător', 'pret-desc' 
 .bv-tpl-sort__opt{display:block;width:100%;text-align:left;border:0;background:none;padding:9px 12px;border-radius:10px;font:500 14px/1.25 "DM Sans",Arial,sans-serif;color:#1f2a25;cursor:pointer;}
 .bv-tpl-sort__opt:hover{background:var(--tpl-soft);}
 .bv-tpl-sort__opt.is-activ{background:var(--tpl-soft);color:var(--tpl-accent);font-weight:700;}
-.bv-tpl-umbra{position:fixed;inset:0;background:rgba(15,23,42,.38);z-index:1250;opacity:0;visibility:hidden;transition:opacity .25s ease,visibility .25s ease;}
+.bv-tpl-umbra{position:fixed;inset:0;background:rgba(15,23,42,.38);z-index:1350;opacity:0;visibility:hidden;transition:opacity .25s ease,visibility .25s ease;}
 .bv-tpl-umbra.is-open{opacity:1;visibility:visible;}
-.bv-tpl-sertar{position:fixed;left:0;top:0;bottom:0;width:min(88vw,360px);z-index:1260;background:#fff;padding:18px 16px 22px;overflow-y:auto;border-radius:0 18px 18px 0;transform:translateX(-106%);transition:transform .28s cubic-bezier(.2,.8,.2,1);visibility:hidden;font-family:"DM Sans",Arial,sans-serif;color:#1f2a25;}
+.bv-tpl-sertar{position:fixed;left:0;top:0;bottom:0;width:min(88vw,360px);z-index:1360;background:#fff;padding:18px 16px 22px;overflow-y:auto;border-radius:0 18px 18px 0;transform:translateX(-106%);transition:transform .28s cubic-bezier(.2,.8,.2,1);visibility:hidden;font-family:"DM Sans",Arial,sans-serif;color:#1f2a25;}
 .bv-tpl-sertar.is-open{transform:translateX(0);visibility:visible;}
 .bv-tpl-sertar__cap{display:flex;align-items:center;justify-content:space-between;padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid #e5e7eb;}
 .bv-tpl-sertar__cap strong{font-size:18px;letter-spacing:.04em;}
@@ -149,6 +149,15 @@ $ordonari = ['' => 'Recomandate', 'pret-asc' => 'Preț crescător', 'pret-desc' 
 .bv-tpl-sertar li button span{color:#5f6b66;}
 .bv-tpl-sertar li button:hover{background:var(--tpl-soft);}
 .bv-tpl-sertar li button.is-activ{background:var(--tpl-soft);color:var(--tpl-accent);font-weight:700;}
+/* Pe calculator filtrele se deschid sub buton, în pagină (ca în magazin); pe telefon, sertarul din stânga. */
+@media (min-width:681px){
+    .bv-tpl-sertar{position:static;width:min(1200px,92%);margin:0 auto;z-index:auto;transform:none;border:1px solid transparent;border-radius:14px;padding:0 18px;max-height:0;overflow:hidden;visibility:hidden;transition:max-height .34s cubic-bezier(.25,.8,.25,1),padding .34s cubic-bezier(.25,.8,.25,1),margin .34s cubic-bezier(.25,.8,.25,1),border-color .2s ease,visibility 0s linear .34s;}
+    .bv-tpl-sertar.is-open{max-height:720px;overflow-y:auto;padding:16px 18px;margin:0 auto 18px;border-color:var(--tpl-linie);visibility:visible;transition-delay:0s;}
+    .bv-tpl-sertar__cap{display:none;}
+    .bv-tpl-sertar ul{grid-template-columns:repeat(4,minmax(0,1fr));gap:2px 16px;}
+    .bv-tpl-umbra{display:none;}
+}
+@media (min-width:681px) and (max-width:1100px){.bv-tpl-sertar ul{grid-template-columns:repeat(2,minmax(0,1fr));}}
 .bv-tpl-btn-filtre:focus-visible,.bv-tpl-sort__btn:focus-visible,.bv-tpl-sort__opt:focus-visible,.bv-tpl-sertar button:focus-visible{outline:3px solid var(--tpl-accent);outline-offset:2px;}
 /* Cu bara (filtre=da), grila e ca în magazin: două pe rând și pe telefon. */
 @media (max-width:560px){
@@ -202,11 +211,14 @@ $ordonari = ['' => 'Recomandate', 'pret-asc' => 'Preț crescător', 'pret-desc' 
             numar.textContent = stare.produs ? vazute + ' din ' + elemente.length : numarText(vazute);
             if (nr) { nr.hidden = !stare.produs; }
         }
+        // Pe telefon sertarul e o fereastră peste pagină (dialog modal); pe calculator filtrele se deschid sub buton, în pagină.
+        function caSertar() { return !!sertar && getComputedStyle(sertar).position === 'fixed'; }
         function sertarDeschis(da) {
             if (!sertar) { return; }
             sertar.classList.toggle('is-open', da);
             if (umbra) { umbra.classList.toggle('is-open', da); }
             if (deschide) { deschide.setAttribute('aria-expanded', da ? 'true' : 'false'); }
+            if (da && !caSertar()) { return; }
             if (da) { sertar.setAttribute('role', 'dialog'); sertar.setAttribute('aria-modal', 'true'); if (inchide) { inchide.focus(); } }
             else { sertar.removeAttribute('role'); sertar.removeAttribute('aria-modal'); if (deschide && sertar.contains(document.activeElement)) { deschide.focus(); } }
         }
@@ -215,7 +227,7 @@ $ordonari = ['' => 'Recomandate', 'pret-asc' => 'Preț crescător', 'pret-desc' 
             sortBtn.classList.toggle('is-open', da);
             sortBtn.setAttribute('aria-expanded', da ? 'true' : 'false');
         }
-        if (deschide) { deschide.addEventListener('click', function () { sertarDeschis(true); }); }
+        if (deschide) { deschide.addEventListener('click', function () { sertarDeschis(caSertar() ? true : !sertar.classList.contains('is-open')); }); }
         if (inchide) { inchide.addEventListener('click', function () { sertarDeschis(false); }); }
         if (umbra) { umbra.addEventListener('click', function () { sertarDeschis(false); }); }
         if (sertar) {

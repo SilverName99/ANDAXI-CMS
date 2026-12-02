@@ -155,11 +155,19 @@ $butonFiltre = '<button type="button" class="scd-btn-filtre" data-scd-filtre-des
 .scd-filtre li a.is-activ{background:var(--scd-soft);color:var(--scd-accent);font-weight:700;}
 .scd--coloana .scd-filtre{position:sticky;top:16px;border:1px solid var(--scd-linie);border-radius:16px;padding:14px;background:#fff;}
 .scd--coloana .scd-btn-filtre{display:none;}
-.scd-umbra{position:fixed;inset:0;background:rgba(15,23,42,.38);z-index:1250;opacity:0;visibility:hidden;transition:opacity .25s ease,visibility .25s ease;}
+.scd-umbra{position:fixed;inset:0;background:rgba(15,23,42,.38);z-index:1350;opacity:0;visibility:hidden;transition:opacity .25s ease,visibility .25s ease;}
 .scd-umbra.is-open{opacity:1;visibility:visible;}
-.scd--vitrina .scd-filtre,.scd--mixt .scd-filtre{position:fixed;left:0;top:0;bottom:0;width:min(88vw,360px);z-index:1260;background:#fff;padding:18px 16px 22px;overflow-y:auto;border-radius:0 18px 18px 0;transform:translateX(-106%);transition:transform .28s cubic-bezier(.2,.8,.2,1);visibility:hidden;}
+.scd--vitrina .scd-filtre,.scd--mixt .scd-filtre{position:fixed;left:0;top:0;bottom:0;width:min(88vw,360px);z-index:1360;background:#fff;padding:18px 16px 22px;overflow-y:auto;border-radius:0 18px 18px 0;transform:translateX(-106%);transition:transform .28s cubic-bezier(.2,.8,.2,1);visibility:hidden;}
 .scd-filtre.is-open{transform:translateX(0);visibility:visible;}
 .scd--vitrina .scd-filtre .scd-filtre__cap,.scd--mixt .scd-filtre .scd-filtre__cap{display:flex;}
+@media (min-width:681px){
+  .scd--mixt .scd-filtre{position:static;width:auto;z-index:auto;transform:none;border:1px solid transparent;border-radius:14px;padding:0 18px;margin:0;max-height:0;overflow:hidden;visibility:hidden;transition:max-height .34s cubic-bezier(.25,.8,.25,1),padding .34s cubic-bezier(.25,.8,.25,1),margin .34s cubic-bezier(.25,.8,.25,1),border-color .2s ease,visibility 0s linear .34s;}
+  .scd--mixt .scd-filtre.is-open{max-height:720px;overflow-y:auto;padding:16px 18px;margin:0 0 18px;border-color:var(--scd-linie);visibility:visible;transition-delay:0s;}
+  .scd--mixt .scd-filtre .scd-filtre__cap{display:none;}
+  .scd--mixt .scd-filtre ul{grid-template-columns:repeat(4,minmax(0,1fr));gap:2px 16px;}
+  .scd--mixt .scd-umbra{display:none;}
+}
+@media (min-width:681px) and (max-width:1100px){.scd--mixt .scd-filtre ul{grid-template-columns:repeat(2,minmax(0,1fr));}}
 .scd-filtre__cap{align-items:center;justify-content:space-between;padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid #e5e7eb;}
 .scd-filtre__cap strong{font-size:18px;letter-spacing:.04em;}
 .scd-filtre__inchide{border:0;background:none;font:400 30px/1 Arial,sans-serif;cursor:pointer;padding:2px 6px;color:inherit;}
@@ -217,7 +225,7 @@ a.scd-promo:hover{filter:brightness(1.05);}
 @media (max-width:860px){
   .scd-corp--coloana{grid-template-columns:minmax(0,1fr);}
   .scd--coloana .scd-btn-filtre{display:inline-flex;}
-  .scd--coloana .scd-filtre{position:fixed;left:0;top:0;bottom:0;width:min(88vw,360px);z-index:1260;background:#fff;padding:18px 16px 22px;overflow-y:auto;border:0;border-radius:0 18px 18px 0;transform:translateX(-106%);transition:transform .28s cubic-bezier(.2,.8,.2,1);visibility:hidden;}
+  .scd--coloana .scd-filtre{position:fixed;left:0;top:0;bottom:0;width:min(88vw,360px);z-index:1360;background:#fff;padding:18px 16px 22px;overflow-y:auto;border:0;border-radius:0 18px 18px 0;transform:translateX(-106%);transition:transform .28s cubic-bezier(.2,.8,.2,1);visibility:hidden;}
   .scd--coloana .scd-filtre.is-open{transform:translateX(0);visibility:visible;}
   .scd--coloana .scd-filtre .scd-filtre__cap{display:flex;}
   .scd--coloana .scd-filtre > h2{display:none;}
@@ -391,12 +399,15 @@ $bazaV = (float) ($product['base_price'] ?? $pretV);
     sortToggle.classList.toggle('is-open', deschis);
     sortToggle.setAttribute('aria-expanded', deschis ? 'true' : 'false');
   });
-  // Sertarul deschis (telefon, vitrina) e o fereastră peste pagină: dialog modal, iar Tab rămâne în el până se închide.
+  // Sertarul deschis (telefon, vitrina) e o fereastră peste pagină: dialog modal, iar Tab rămâne în el până se închide. La mixt pe
+  // calculator filtrele se deschid sub buton, în pagină (ca în catalogul de azi): nu e fereastră, iar butonul le și închide.
+  const caSertar = () => !!filtre && getComputedStyle(filtre).position === 'fixed';
   const filtreDeschise = (da) => {
     if (!filtre) return;
     filtre.classList.toggle('is-open', da);
     umbra?.classList.toggle('is-open', da);
     deschide?.setAttribute('aria-expanded', da ? 'true' : 'false');
+    if (da && !caSertar()) return;
     if (da) {
       filtre.setAttribute('role', 'dialog');
       filtre.setAttribute('aria-modal', 'true');
@@ -408,7 +419,7 @@ $bazaV = (float) ($product['base_price'] ?? $pretV);
     }
   };
   const tineFocusul = (e) => {
-    if (e.key !== 'Tab' || !filtre?.classList.contains('is-open')) return;
+    if (e.key !== 'Tab' || !filtre?.classList.contains('is-open') || !caSertar()) return;
     const elemente = Array.from(filtre.querySelectorAll('a[href], button:not([disabled])')).filter((el) => el.getClientRects().length > 0);
     if (!elemente.length) return;
     const primul = elemente[0];
@@ -422,7 +433,7 @@ $bazaV = (float) ($product['base_price'] ?? $pretV);
       primul.focus();
     }
   };
-  deschide?.addEventListener('click', () => filtreDeschise(true));
+  deschide?.addEventListener('click', () => filtreDeschise(!(caSertar() ? false : filtre?.classList.contains('is-open'))));
   inchide?.addEventListener('click', () => filtreDeschise(false));
   umbra?.addEventListener('click', () => filtreDeschise(false));
   document.addEventListener('click', (e) => {
