@@ -2102,21 +2102,58 @@ licență (`"campanii": "pornit"`). Pentru teste: `tools/dev/php.sh tools/dev/li
 ### Pachete de produse (`pachete_produse`)
 
 Din Biovitality (`90afd46`, `83067d3`, `afc6fd7`, `7391226`; „ultimul commit revizuit” `d95598e`). `App\Support\PacheteProduse`,
-`PacheteProduseController`, migrarea `pachete_produse/0055`. Pe Biovitality (`licente_dev.biovitality`, deci și licența copiei de
+`PacheteProduseController`, `PacheteProduseAdminController` (din 2 dec 2026), migrările `pachete_produse/0055` și `0088`. Pe Biovitality (`licente_dev.biovitality`, deci și licența copiei de
 verificare) și pe „toate”; pe niciun alt site și în niciun pachet de abonament (îl pune CRM-ul în licență doar unui site care
 vinde pachete).
 
 - **Un pachet e un produs ca oricare altul**: prețul (cu reducerea și perioadele ei), TVA-ul, stocul (și cel din ERP), greutatea,
   transportul gratuit, cuponul, punctele, linia comenzii și ce pleacă în ERP sunt ale lui, deci coșul, checkout-ul, comanda și
-  ERP-ul îl socotesc exact ca pe orice produs (ca în codul Biovitality, nu se desface în componente). În plus știe din ce produse
+  ERP-ul îl socotesc exact ca pe orice produs (ca în codul Biovitality, nu se desface în componente; excepția, doar cu bifa
+  „Stoc din produsele componente”, mai jos). În plus știe din ce produse
   ale magazinului e făcut: `products.bundle_items_json`, `[{"id": <produs>, "qty": "<cantitatea, text>", "desc": "<descrierea
   proprie>"}]`, în ordinea din editor, cel mult 12, fiecare produs o dată.
-- **Conține**: în editorul produsului (Produse, secțiunea „Câmpuri suplimentare”), caseta „Conținutul pachetului” (produsul ales
-  din listă, cantitatea, descrierea proprie, ordinea ↑ ↓, ✕), arătată doar când șablonul ales folosește un slot
-  `{{bundle_item_…}}`; salvată într-o instrucțiune separată, doar când formularul a trimis câmpul. În șablonul produsului, sloturile
+- **Adminul** (din 2 dec 2026, hotărârea proprietarului; `PacheteProduseAdminController`, `views/admin/pachete-produse.php`,
+  `views/admin/pachete-editor.php`, `public/assets/js/admin/pachete.js`): Produse → **„Pachete produse”** (`/admin/products/pachete`,
+  `rute_admin` ale pluginului, deci și rolul magazin), lista tuturor pachetelor (orice produs neșters cu conținut, și cele de dinainte):
+  poza, numele (spre editor) cu adresa, prețul și prețul redus de azi (o perioadă care cuprinde ziua, altfel prețul redus), stocul (al
+  lui, „din ERP” sau „din componente”), câte produse conține, starea (activ, ascuns din catalog, fără stoc), SKU-ul; căutarea după
+  nume sau SKU (fără diacritice), „+ Pachet nou”, „Editează” și „Șterge” (`POST /admin/products/{id}/delete`, aceeași ștergere ca a
+  unui produs: în „Coș produse”, de unde se restaurează). **Editorul pachetului** (`/admin/products/pachete/nou`,
+  `/admin/products/pachete/{id}`), independent de șablon: numele, slug-ul, categoria, șablonul paginii (la un pachet nou ales singur:
+  șablonul activ cu sloturi `{{bundle_item_…}}` folosit de cele mai multe pachete, altfel primul cu sloturi, altfel cel implicit),
+  activ și „Ascuns din lista magazinului”; conținutul (produsele magazinului căutate după nume sau SKU, și cele ascunse din catalog
+  sau inactive, marcate; cantitatea, descrierea proprie, ↑ ↓, ✕, cel mult 12, fiecare o dată — regulile de dinainte); prețul,
+  prețul redus și perioadele lui, TVA-ul și „TVA în preț”; SKU-ul (codul pachetului în ERP), stocul (din ERP, doar citit), greutatea,
+  „Fără stoc” și bifa **„Stoc din produsele componente”** (mai jos); imaginea și galeria (din Galerie sau încărcate pe loc); descrierea
+  scurtă și cea lungă; titlul și descrierea pentru Google (panoul SEO comun). Formularul pleacă pe rutele produsului (`POST
+  /admin/products`, `POST /admin/products/{id}/update`), cu `pachet_editor=1`, deci salvarea e chiar a produsului (coșul, cupoanele,
+  punctele, comenzile și ERP-ul îl tratează ca înainte); după salvare omul se întoarce în editorul pachetului
+  (`AdminController::adresaDupaProdus`). Câmpurile produsului pe care editorul nu le arată (marca, etichetele, punctele forte,
+  insignele, bulina reducerii, produsele similare, câmpurile suplimentare, categoriile în plus, ofertele BBD, precomanda, nota de sub
+  coș, canonicalul și poza SEO) pleacă ascunse, cu valoarea din bază; cele scrise doar când vin în formular (EAN, poziția în liste,
+  transportul gratuit, avertismentul, robots/og) lipsesc, deci rămân. **Pachetele stau doar acolo**: lista Produse (și numărul ei, și
+  „N Produse” de pe Acasă, unde pachetele au „N Pachete”, spre lista lor) nu le mai arată; produsele similare, sugestiile de mărci și
+  etichete din editorul produsului le păstrează. `GET /admin/products/{id}/edit` (nouă, a catalogului) duce un pachet în editorul lui
+  și orice alt produs în lista Produse, cu editorul deschis (`#editeaza-<id>`); un `#editeaza-<id>` spre un pachet (căutarea din
+  admin, SEO, Oferte BBD) duce tot acolo, iar căutarea din admin trimite pachetele direct în editorul lor. În editorul produsului,
+  caseta „Conținutul pachetului” a plecat (formularul nu mai trimite `bundle_items_json`, deci o salvare de acolo nu atinge
+  conținutul); în locul ei, la un produs salvat, „Transformă în pachet” (editorul pachetelor pe același produs: îl face pachet când
+  i se pune conținutul; golit, redevine produs obișnuit, înapoi în Produse). Fără plugin, nimic din toate acestea: meniul, lista
+  Produse (cu pachetele în ea, ca produse) și editorul produsului sunt cele de dinainte.
+- **Conține, pe site**: în șablonul produsului, sloturile
   `{{bundle_item_N_name}}`, `_desc` (descrierea proprie, altfel descrierea scurtă a produsului), `_qty`, `_url`, `_image_url`,
   `_image` (un `<img>` gata făcut; restul se escapează) pentru N = 1…12 și `{{bundle_items_count}}`: numele, poza și descrierea se
-  citesc din produsul ales la fiecare afișare, un produs șters e sărit, sloturile necompletate ies goale. În coș (pagina coșului și
+  citesc din produsul ales la fiecare afișare, un produs șters e sărit, sloturile necompletate ies goale. **„Ce conține pachetul”**
+  (`PacheteProduse::sectiuneContinut`): pe pagina unui pachet al cărui șablon NU folosește sloturile (aspectul implicit al paginii
+  de produs, sub butonul de coș, sau un șablon fără `{{bundle_item_…}}`, după el), o secțiune cu produsele lui, în ordine: poza,
+  numele cu linkul spre pagina lui (un produs inactiv fără link), cantitatea („Cantitate: …”), cu stilurile din
+  `pachete-produse.css`, încărcate doar atunci. Cu un șablon cu sloturi nu se schimbă nimic. **`{{product_bundles_section}}`**
+  (constructorul de șabloane, „Coduri generale produse”, cardul „Pachete din care face parte produsul”, doar cu pluginul): pe pagina
+  unui produs, secțiunea „Face parte din pachetele:” cu cardul produselor similare (`ProduseSimilare::cardHtml`: poza, numele,
+  prețul cu cel vechi tăiat, linkul, „Adaugă în coș”) pentru fiecare pachet activ care îl conține și se poate cumpăra acum (stocul
+  după bifa lui, mai jos, ori al lui / din ERP), de la cel mai ieftin (prețul de azi), cel mult 6; plus `{{product_bundles_count}}`
+  și `{{product_bundle_N_name|url|image_url|price}}` pentru N = 1…6. Fără pachete (sau fără plugin) codurile ies goale și foaia de
+  stil nu se încarcă; pachetele se citesc doar dacă șablonul are un astfel de cod. În coș (pagina coșului și
   coșul flotant), pe linia unui produs care intră în pachete, caseta „Face parte dintr-un pachet” / „Face parte din N pachete”:
   fiecare pachet activ, cu stoc și care nu e deja în coș, de la cel mai ieftin (prețul redus, altfel prețul), cu poza, „Vezi
   pachetul” și „Schimbă în pachet” (`POST /cos/schimba-pachet`, formularul coșului, butonul cu „cheie:idPachet”; `POST
@@ -2129,11 +2166,28 @@ vinde pachete).
   Biovitality), paginile, coșul și răspunsurile lui sunt octet cu octet cele de dinainte (G-cmp).
 - **Paginile cu pachete** (`/pachete` la Biovitality): pagini din Conținut → Pagini cu `{{products_by_template:…}}` (al catalogului,
   WP-19), în cardurile catalogului.
+- **„Stoc din produsele componente”** (bifa din editorul pachetului, oprită implicit; `products.bundle_stock_from_components`,
+  migrarea `pachete_produse/0088`): oprită, stocul pachetului e cel de azi (al lui sau cel din ERP după SKU-ul lui). Pornită, pachetul
+  are câte se pot face acum: min peste produsele lui din floor(disponibilul produsului / cantitatea lui în pachet) — disponibilul din
+  ERP când produsul e legat prin SKU (și ERP-ul îl știe), altfel stocul de pe site (0 la „Fără stoc”, șters sau inactiv); cantitatea
+  scrisă ca text („2 cutii”) se citește ca număr (fără număr, 1). Un singur loc: `ErpStock::applyToProducts` îl pune după ERP
+  (`PacheteProduse::stocDinComponente`), deci se aplică peste tot unde se citește stocul: pagina produsului (plafonul cantității),
+  cardurile, „Adaugă în coș”, plafonul din coș, „Schimbă în pachet” (și propunerile din coș), checkout-ul și verificarea de la
+  plasare; plafonul se aplică pachetului ca unui produs cu stoc din ERP (`stock_from_erp`). La plasarea comenzii, conținutul fiecărui
+  pachet bifat se fixează pe linia lui (`order_items.bundle_components_json`: id, SKU, nume, cantitatea pe un pachet; și după ce
+  adminul rescrie liniile comenzii), iar în ERP (`ErpSync::buildLines` → `PacheteProduse::liniiErp`) pleacă linia pachetului ca până
+  acum (prețul și SKU-ul lui, o linie pe factură) cu `faraMiscareStoc: true`, iar imediat sub ea produsele lui, „conținut pachet”:
+  SKU-ul, numele, cantitatea totală (pe pachet × pachete), prețul 0, cota lor de TVA și `parinteLinie` = numărul liniei pachetului
+  (1, 2, …). În ERP (ANDAXI-ERP, `comenzi-site/pachete.ts`) pachetul nu rezervă și nu scoate marfă, produsele lui ies din stoc la
+  cost, chiar sub linia pachetului pe factură („(din pachetul …)”), pragul de adaos judecă pachetul cu costul lor, iar BI-ul îi pune
+  pachetului costul lor. **ERP-ul se actualizează înaintea magazinului**: un ERP mai vechi n-ar ști cheile și ar scoate din stoc și
+  pachetul. Fără bifă (orice pachet de azi) payload-ul e octet cu octet cel de dinainte.
 - **Are nevoie de**: magazin. **Se oprește**: ca pornit (nu începe nimic cu bani; „Schimbă în pachet” e refuzat oricum cât magazinul
-  se oprește, „Momentan nu se mai pot plasa comenzi online.”). **Oprit**: nicio casetă în coș și în editor, adresele de schimbare
-  404, sloturile șablonului ies goale; produsele-pachet rămân produse obișnuite (se vând, cu prețul lor), conținutul lor rămâne în
+  se oprește, „Momentan nu se mai pot plasa comenzi online.”). **Oprit**: nicio casetă în coș, nicio pagină „Pachete produse” (403) și nicio intrare în meniu, adresele de
+  schimbare 404, sloturile și codurile șablonului ies goale, nicio secțiune „Ce conține pachetul”, bifa stocului ignorată; produsele-pachet rămân produse obișnuite (se vând, cu prețul lor), conținutul lor rămâne în
   bază, neatins la salvarea produsului.
-- **Dovada**: `tools/dev/test-calcule-bv.php` (în G-calc) față de codul Biovitality la `d95598e`, pe o bază făcută ca a lui, cu
+- **Dovada**: `tools/dev/test-pachete-admin.php` (adminul, pagina „Ce conține pachetul”, `{{product_bundles_section}}`, stocul din
+  produsele componente cu ERP-ul simulat, comanda și payload-ul ERP, pluginul oprit; baza pusă la loc); `tools/dev/test-calcule-bv.php` (în G-calc) față de codul Biovitality la `d95598e`, pe o bază făcută ca a lui, cu
   pachete inventate: calculele coșurilor cu pachete (și pachetele propuse pe linii), pagina pachetului, cardurile, caseta din coș,
   coșul flotant și „Schimbă în pachet”, și în Chromium; pe copia de verificare, `compara-calcule.php --profil=biovitality`.
 

@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 use App\Http\Controllers\AbonamentController;
 use App\Http\Controllers\OferteBbdController;
+use App\Http\Controllers\PacheteProduseAdminController;
 use App\Http\Controllers\PacheteProduseController;
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\AuthController;
@@ -212,6 +213,9 @@ return static function (Router $router): void {
     $router->get('/admin/products/trash', [AdminController::class, 'productsTrash']);
     $router->get('/admin/products/export', [AdminController::class, 'productsExport']);
     $router->get('/admin/products/new', [AdminController::class, 'createProductForm']);
+    // Adresa editorului unui produs: un pachet (pluginul pachete_produse pe site) se deschide în editorul pachetelor, orice alt
+    // produs în lista produselor, cu editorul deschis (#editeaza-<id>).
+    $router->get('/admin/products/{id}/edit', [AdminController::class, 'productEditRedirect']);
     $router->post('/admin/products', [AdminController::class, 'createProduct']);
     $router->post('/admin/products/{id}/update', [AdminController::class, 'updateProduct']);
     $router->post('/admin/products/{id}/stoc-erp', [AdminController::class, 'productErpStockRefresh']);
@@ -414,6 +418,10 @@ return static function (Router $router): void {
     // (formularul coșului) și din coșul flotant (JSON).
     $router->post('/cos/schimba-pachet', [PacheteProduseController::class, 'schimbaInCos']);
     $router->post('/api/cart/swap-bundle', [PacheteProduseController::class, 'schimbaInCosApi']);
+    // Produse → „Pachete produse” (2 dec 2026): lista pachetelor și editorul lor; salvarea și ștergerea trec pe rutele produsului.
+    $router->get('/admin/products/pachete', [PacheteProduseAdminController::class, 'lista']);
+    $router->get('/admin/products/pachete/nou', [PacheteProduseAdminController::class, 'nou']);
+    $router->get('/admin/products/pachete/{id}', [PacheteProduseAdminController::class, 'editor']);
     // Pluginul automatizari (26 nov 2026; App\Support\Automatizari\*): Marketing → Automatizări newsletter (lista, șabloanele,
     // editorul vizual, pornirea și oprirea, copia, ștergerea, emailul de test) și, mereu deschise, pixelul și linkurile de clic
     // din emailurile trimise de un flux.

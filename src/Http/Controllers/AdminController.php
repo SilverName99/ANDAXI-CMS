@@ -123,6 +123,13 @@ final class AdminController
             $setari = Settings::all($db);
             if ($widgeturi['produse']) {
                 $metrics['products'] = (int) $db->query('SELECT COUNT(*) FROM products WHERE deleted_at IS NULL')->fetchColumn();
+                // Pluginul pachete_produse: pachetele stau în „Pachete produse”, nu în lista Produse, deci se numără separat
+                // (aceeași cifră ca lista fiecăreia). Fără plugin sau fără pachete, cifra de până acum.
+                $pacheteNumarate = count(\App\Support\PacheteProduse::idPachete($db));
+                if ($pacheteNumarate > 0) {
+                    $metrics['products'] -= $pacheteNumarate;
+                    $metrics['bundles'] = $pacheteNumarate;
+                }
             }
             if ($widgeturi['comenzi']) {
                 $metrics['orders'] = (int) $db->query('SELECT COUNT(*) FROM orders WHERE deleted_at IS NULL')->fetchColumn();
@@ -1686,14 +1693,24 @@ final class AdminController
             }
         }
 
+        // Pluginul pachete_produse (2 dec 2026): pachetele (produsele cu conținut) stau doar în Produse → „Pachete produse”, deci
+        // lista de aici și numărul ei nu le mai arată. Restul paginii (produsele similare, sugestiile de mărci și etichete) le
+        // păstrează: un produs poate avea un pachet printre cele similare. Fără plugin sau fără pachete: lista întreagă, ca înainte.
+        $pacheteAscunse = $db instanceof PDO ? \App\Support\PacheteProduse::idPachete($db) : [];
+        $produseLista = $pacheteAscunse === [] ? $products : array_values(array_filter(
+            $products,
+            static fn ($p): bool => !is_array($p) || !isset($pacheteAscunse[(int) ($p['id'] ?? 0)])
+        ));
+
         View::render('admin/products', [
             'title' => 'Produse',
+            'produseLista' => $produseLista,
             // WP-19: câmpurile catalogului pe produs (C8, C14b, C14c) și câmpurile suplimentare pe șablon (C14d).
             'catalogProduse' => $this->catalogProduseAdmin($db),
             'campuriPeSablon' => $this->campuriSuplimentarePeSablon($productTemplates, $extraFields),
-            // Pluginul pachete_produse (din Biovitality 90afd46): conținutul pachetelor, produsele care se pot alege și șabloanele
-            // cu sloturi; null fără plugin pe site (editorul nu arată nimic).
-            'pacheteEditor' => \App\Support\PacheteProduse::pentruEditor($db, $products, $productTemplates),
+            // Pluginul pachete_produse: pachetele scoase din listă (un link „#editeaza-<id>” spre unul duce în editorul lui) și, în
+            // editorul produsului, „Transformă în pachet”; null fără plugin pe site (editorul nu arată nimic).
+            'pacheteEditor' => \App\Support\PacheteProduse::activ() ? ['pachete' => array_keys($pacheteAscunse)] : null,
             'categoriiExtra' => $categoriiExtra,
             'products' => $products,
             'brands' => array_values($brands),
@@ -4989,7 +5006,7 @@ final class AdminController
         $db = $this->db();
 
         if (!$db instanceof PDO) {
-            header('Location: /admin/products');
+            header('Location: ' . $this->adresaDupaProdus('/admin/products', $productId ?? 0));
             return;
         }
         $this->ensureOptionalSchema($db);
@@ -5047,7 +5064,7 @@ final class AdminController
         $extraValues = is_array($_POST['extra_fields'] ?? null) ? (array) $_POST['extra_fields'] : [];
 
         if ($name === '' || $slug === '') {
-            header('Location: /admin/products/new');
+            header('Location: ' . $this->adresaDupaProdus('/admin/products/new', 0, true));
             return;
         }
 
@@ -5126,11 +5143,11 @@ final class AdminController
 
         if (!$avertismentSalvat) {
             Flash::set('error', 'Produsul a fost adăugat, dar avertismentul nu s-a putut salva. Încearcă din nou din editarea produsului.');
-            header('Location: /admin/products');
+            header('Location: ' . $this->adresaDupaProdus('/admin/products', $productId ?? 0));
             return;
         }
         Flash::set('success', 'Produsul a fost adăugat.' . $mesajEan);
-        header('Location: /admin/products');
+        header('Location: ' . $this->adresaDupaProdus('/admin/products', $productId ?? 0));
     }
 
     /**
@@ -5366,14 +5383,14 @@ final class AdminController
         $id = (int) ($params['id'] ?? 0);
         if ($id <= 0) {
             Flash::set('error', 'Produs invalid.');
-            header('Location: /admin/products');
+            header('Location: ' . $this->adresaDupaProdus('/admin/products', $id));
             return;
         }
 
         $db = $this->db();
         if (!$db instanceof PDO) {
             Flash::set('error', 'Conexiunea DB nu este disponibilă.');
-            header('Location: /admin/products');
+            header('Location: ' . $this->adresaDupaProdus('/admin/products', $id));
             return;
         }
         $this->ensureOptionalSchema($db);
@@ -5390,7 +5407,7 @@ final class AdminController
         $slug = $slugVechiProdus !== '' && $slugTrimis === $slugVechiProdus ? $slugVechiProdus : $this->curataSlugProdus($slugTrimis);
         if ($name === '' || $slug === '') {
             Flash::set('error', 'Numele și slug-ul sunt obligatorii.');
-            header('Location: /admin/products');
+            header('Location: ' . $this->adresaDupaProdus('/admin/products', $id));
             return;
         }
 
@@ -5579,11 +5596,11 @@ final class AdminController
 
         if (!$avertismentSalvat) {
             Flash::set('error', 'Produsul a fost actualizat, dar avertismentul nu s-a putut salva. Încearcă din nou.');
-            header('Location: /admin/products');
+            header('Location: ' . $this->adresaDupaProdus('/admin/products', $id));
             return;
         }
         Flash::set('success', 'Produsul a fost actualizat.' . $redirectProdus . $mesajEan);
-        header('Location: /admin/products');
+        header('Location: ' . $this->adresaDupaProdus('/admin/products', $id));
     }
 
     public function productImageUpload(): void
@@ -5704,7 +5721,7 @@ final class AdminController
 
         $id = (int) ($params['id'] ?? 0);
         if ($id <= 0) {
-            header('Location: /admin/products');
+            header('Location: ' . $this->adresaDupaProdus('/admin/products', 0));
             return;
         }
 
@@ -5721,7 +5738,42 @@ final class AdminController
         }
 
         Flash::set('success', 'Produsul a fost mutat în coșul de gunoi.');
-        header('Location: /admin/products');
+        header('Location: ' . $this->adresaDupaProdus('/admin/products', 0));
+    }
+
+    /**
+     * Pluginul pachete_produse: editorul pachetelor (Produse → „Pachete produse”) salvează și șterge pe rutele produsului,
+     * cu `pachet_editor=1`; după salvare omul se întoarce în editorul pachetului, după ștergere în lista pachetelor, iar o
+     * salvare refuzată din lipsa numelui îl duce înapoi la „Pachet nou”. Fără câmp (formularul produsului) sau fără plugin:
+     * adresa de până acum.
+     */
+    private function adresaDupaProdus(string $implicit, int $id, bool $nou = false): string
+    {
+        if ((string) ($_POST['pachet_editor'] ?? '') !== '1' || !\App\Support\PacheteProduse::activ()) {
+            return $implicit;
+        }
+        if ($nou) {
+            return '/admin/products/pachete/nou';
+        }
+        return $id > 0 ? '/admin/products/pachete/' . $id : '/admin/products/pachete';
+    }
+
+    /**
+     * `GET /admin/products/{id}/edit`: adresa editorului unui produs. Un pachet (cu conținut, pluginul pachete_produse pe site)
+     * se deschide în editorul pachetelor; orice alt produs (și orice produs fără plugin) în lista produselor, cu editorul lui
+     * deschis (`#editeaza-<id>`, WP-35).
+     */
+    public function productEditRedirect(array $params): void
+    {
+        if (!$this->guard()) {
+            return;
+        }
+        $id = (int) ($params['id'] ?? 0);
+        if ($id > 0 && \App\Support\PacheteProduse::estePachet($this->db(), $id)) {
+            header('Location: /admin/products/pachete/' . $id);
+            return;
+        }
+        header('Location: /admin/products' . ($id > 0 ? '#editeaza-' . $id : ''));
     }
 
     public function productsTrash(): void
@@ -7733,6 +7785,8 @@ final class AdminController
             foreach ($lines as $ln) {
                 $ins->execute(['oid' => $orderId, 'pid' => $ln['pid'], 'name' => $ln['name'], 'qty' => $ln['qty'], 'unit' => $ln['unit'], 'total' => $ln['total']]);
             }
+            // Pluginul pachete_produse: liniile rescrise își refac conținutul pachetelor cu stoc din componente (pentru ERP).
+            \App\Support\PacheteProduse::ingheataPeComanda($db, (int) $orderId);
             $db->prepare('UPDATE orders SET subtotal = :sub, shipping_cost = :ship, total = :tot, manual_discount = :man WHERE id = :id')
                ->execute(['sub' => $subtotal, 'ship' => $shipping, 'tot' => $total, 'man' => $manualDiscount, 'id' => $orderId]);
             $db->commit();

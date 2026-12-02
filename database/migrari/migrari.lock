@@ -67,7 +67,8 @@
         "nucleu/0083_limita_smtp": "eda23f8a7ef0897d249b8dff3c84e2334847811642d3f418faba28ddea02d86c",
         "magazin/0084_incercari_cos_abandonat": "ffeb8324b7ddc171919e14213e57259e305b7c629471a84713746aa93e5e064e",
         "automatizari/0085_automatizari_servicii": "1c7cde46652d453bdef554e06da025e0babc4fa6c35e1d65f6b5ec2d72c51c41",
-        "conturi_clienti/0086_ultima_logare": "a2d11c9d551111eb2de061062a80b44f5e1433c804a37716c74897b28733adba"
+        "conturi_clienti/0086_ultima_logare": "a2d11c9d551111eb2de061062a80b44f5e1433c804a37716c74897b28733adba",
+        "pachete_produse/0088_stoc_din_componente": "4a1059e9de96578778b726169871e01ef9e87bc74c2ef3539c4951c728f84474"
     },
     "retrase": {}
 }

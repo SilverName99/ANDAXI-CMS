@@ -2,7 +2,7 @@
 # Pe site: catalog, magazin, livrare_fan, plata_stripe, plata_euplatesc, plata_bt
 # MEREU = adresă mereu deschisă; CONTROLLER = ajunge la controller; 403 = „Modulul nu este inclus în abonament”; 404 = pagina 404
 
-RUTE (404)
+RUTE (408)
 GET  / -> CONTROLLER [nucleu]
 GET  /_andaxi/export/{token} -> CONTROLLER [nucleu]
 GET  /_andaxi/ping -> CONTROLLER [nucleu]
@@ -79,6 +79,9 @@ GET  /admin/products/export -> CONTROLLER [catalog]
 GET  /admin/products/fields -> CONTROLLER [catalog]
 GET  /admin/products/new -> CONTROLLER [catalog]
 GET  /admin/products/oferte-bbd -> 403 [oferte_bbd]
+GET  /admin/products/pachete -> 403 [pachete_produse]
+GET  /admin/products/pachete/nou -> 403 [pachete_produse]
+GET  /admin/products/pachete/{id} -> 403 [pachete_produse]
 GET  /admin/products/reviews -> 403 [recenzii]
 GET  /admin/products/seo-verifica -> CONTROLLER [catalog]
 GET  /admin/products/templates -> CONTROLLER [catalog]
@@ -86,6 +89,7 @@ GET  /admin/products/templates/builder -> CONTROLLER [catalog]
 GET  /admin/products/templates/new -> CONTROLLER [catalog]
 GET  /admin/products/templates/{id}/builder -> CONTROLLER [catalog]
 GET  /admin/products/trash -> CONTROLLER [catalog]
+GET  /admin/products/{id}/edit -> CONTROLLER [catalog]
 GET  /admin/promo-products -> 403 [produse_promo]
 GET  /admin/promo-products/export -> 403 [produse_promo]
 GET  /admin/promo-products/search -> 403 [produse_promo]

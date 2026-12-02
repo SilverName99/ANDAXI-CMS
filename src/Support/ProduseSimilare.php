@@ -144,6 +144,17 @@ final class ProduseSimilare
         return implode('', $slideuri);
     }
 
+    /**
+     * Un card, pentru alte secțiuni de pe pagina produsului cu aceleași carduri (pluginul pachete_produse,
+     * {{product_bundles_section}}): același marcaj, aceleași reguli ale pluginurilor.
+     *
+     * @param array<string, mixed> $p un element ca ale lui SiteController::buildSimilarProductsForSite
+     */
+    public static function cardHtml(array $p, string $descriereImplicita = ''): string
+    {
+        return self::card($p, $descriereImplicita);
+    }
+
     /** Un card, ca în JavaScript (inclusiv corpul cardului închis de </article>). */
     private static function card(array $p, string $descriereImplicita): string
     {

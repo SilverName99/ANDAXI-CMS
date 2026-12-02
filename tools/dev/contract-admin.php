@@ -260,7 +260,9 @@ try {
             // Pluginul statistici (8 nov 2026): tabloul, impactul unei postări și setările (doar cu pluginul pornit).
             '/admin/statistici', '/admin/statistici/impact', '/admin/statistici/setari',
             // Pagina „Pluginuri” (30 nov 2026): lista (cu sertarul detaliilor) și detaliile unui plugin pe pagina întreagă.
-            '/admin/pluginuri', '/admin/pluginuri/catalog']),
+            '/admin/pluginuri', '/admin/pluginuri/catalog',
+            // Pluginul pachete_produse (2 dec 2026): lista pachetelor și editorul unui pachet nou (doar cu pluginul pe site).
+            '/admin/products/pachete', '/admin/products/pachete/nou']),
             static fn (string $cale): bool => $filtruPagini === '' || preg_match('#' . $filtruPagini . '#', $cale) === 1));
         $probleme = [];
         $numarPagini = 0;

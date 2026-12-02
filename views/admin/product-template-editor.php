@@ -37,6 +37,9 @@ $isActive = (int) ($productTemplate['is_active'] ?? 1) === 1;
             // WP-19 (GR-16): banda simplă a produselor din aceeași categorie (fără preț, stele și coș).
             ['label' => 'Produse din aceeași categorie (bandă simplă)', 'token' => '{{product_produse_similare}}'],
         ];
+        // Pluginul pachete_produse: pachetele din care face parte produsul ({{product_bundles_section}} și sloturile lor), doar cu
+        // pluginul pe site (fără el codurile ies goale și nu se oferă).
+        $generalProductTokens = array_merge($generalProductTokens, \App\Support\PacheteProduse::coduriPacheteProdus());
         $reviewTokens = [
             ['label' => 'Număr review-uri', 'token' => '{{product_reviews_count}}'],
             ['label' => 'Rating mediu', 'token' => '{{product_reviews_average}}'],
