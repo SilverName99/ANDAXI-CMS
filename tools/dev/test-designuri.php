@@ -639,6 +639,23 @@ $verifica('pagina arată cutiile salvate, cu textul escapat', str_contains($pag,
 $verifica('jurnalul adminilor: salvarea cutiilor', (int) $unu("SELECT COUNT(*) FROM admin_activity_log WHERE action = 'cutii_promo_salvate'") >= 1);
 $r = $cerere('POST', '/admin/products/cutii-promo', $jarAdmin, ['_csrf' => $csrf, 'cutii' => [['text' => 'Transport', 'sterge' => '1'], ['text' => 'X', 'sterge' => '1']]]);
 $verifica('ștergerea tuturor: setarea goală', $unu('SELECT `value` FROM settings WHERE `key` = :k', ['k' => D::CHEIE_CUTII]) === '');
+// Rolurile: administratorul de blog nu vede pagina și nici nu poate salva (chiar cu un jeton valid al sesiunii lui); cel de magazin da.
+$parolaRol = 'Rol-test-' . bin2hex(random_bytes(4));
+$db->prepare("UPDATE admins SET password_hash = :h WHERE email IN ('blog@exemplu.ro', 'magazin@exemplu.ro')")
+    ->execute(['h' => password_hash($parolaRol, PASSWORD_BCRYPT)]);
+$jarRol = $dosarDev . '/test-designuri-rol-' . getmypid() . '.txt';
+@unlink($jarRol);
+$cerere('POST', '/admin/login', $jarRol, ['email' => 'blog@exemplu.ro', 'password' => $parolaRol]);
+$paginaBlog = $cerere('GET', '/admin/blog/posts', $jarRol);
+$gBlog = $cerere('GET', '/admin/products/cutii-promo', $jarRol);
+$pBlog = $cerere('POST', '/admin/products/cutii-promo', $jarRol, ['_csrf' => $csrf, 'cutii' => [['text' => 'De la blog', 'pozitie' => '1', 'activa' => '1']]]);
+$verifica('rolul blog (logat: Blog se deschide): Cutii de promoție → 302 fără pagină, salvarea refuzată, nimic scris',
+    $paginaBlog['cod'] === 200 && $gBlog['cod'] === 302 && !str_contains($gBlog['corp'], 'Cutie nouă') && $pBlog['cod'] === 302
+    && $unu('SELECT `value` FROM settings WHERE `key` = :k', ['k' => D::CHEIE_CUTII]) === '', json_encode([$paginaBlog['cod'], $gBlog['cod'], $pBlog['cod']]));
+@unlink($jarRol);
+$cerere('POST', '/admin/login', $jarRol, ['email' => 'magazin@exemplu.ro', 'password' => $parolaRol]);
+$verifica('rolul magazin: pagina Cutii de promoție se deschide', $cerere('GET', '/admin/products/cutii-promo', $jarRol)['cod'] === 200);
+@unlink($jarRol);
 
 // ── E. Chromium ──────────────────────────────────────────────────────────────────────────────────────────────────────
 if ($faraBrowser) {
