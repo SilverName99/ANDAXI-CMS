@@ -91,9 +91,13 @@ $cutie = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" foc
 <?php if (trim((string) ($stareCadouri['mesaj'] ?? '')) !== ''): ?>
     <p class="cadouri__nota" role="status" data-cadouri-nota><?= $e((string) $stareCadouri['mesaj']) ?></p>
 <?php endif; ?>
-    <form method="post" action="/cos/cadou" data-cadouri-form>
-        <input type="hidden" name="jeton" value="<?= $e($previzualizare ? '' : (string) $stareCadouri['jeton']) ?>">
+<?php // În previzualizarea din admin blocul stă în formularul editorului: un <form> în <form> e ignorat de browser, dar
+      // </form>-ul lui închide formularul editorului și „Salvează cadoul” rămâne afară (nu mai trimite nimic). Acolo e un <div>. ?>
+    <<?= $previzualizare ? 'div' : 'form method="post" action="/cos/cadou"' ?> data-cadouri-form>
+<?php if (!$previzualizare): ?>
+        <input type="hidden" name="jeton" value="<?= $e((string) $stareCadouri['jeton']) ?>">
         <input type="hidden" name="redirect_to" value="<?= $compact ? '/checkout' : '/cos' ?>">
+<?php endif; ?>
         <div class="cadouri__grila" role="list">
 <?php foreach ($stareCadouri['cadouri'] as $c): ?>
 <?php
@@ -147,7 +151,7 @@ $cutie = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" foc
         <p class="cadouri__ales-text" data-cadouri-ales>Ai ales: <strong><?= $e($numeAles) ?></strong>. Primești cadoul în colet, la preț 0.</p>
         <button type="<?= $previzualizare ? 'button' : 'submit' ?>" name="cadou" value="0" class="cadouri__renunta" data-cadouri-renunta>Renunț la cadou</button>
 <?php endif; ?>
-    </form>
+    </<?= $previzualizare ? 'div' : 'form' ?>>
 <?php if (!$previzualizare): ?>
     <script>
     (() => {

@@ -32,7 +32,8 @@ declare(strict_types=1);
  *    rămasă în sesiune), POST /cos/cadou 404, adminul 403; pornit fără niciun cadou: coșul identic cu cel cu pluginul oprit.
  * F. În Chromium (tools/dev/cadouri-browser.cjs), desktop 1366 px și telefon 390 px: cuponul în sumar, cardurile blocate cu
  *    lacăt, clicul care alege (fără reîncărcare), pe telefon cadourile înaintea sumarului, ținte de atingere mari, fără
- *    derulare laterală; checkout-ul; editorul din admin; comanda din admin. Capturile în $CMS_DEV_DIR/cadouri/
+ *    derulare laterală; checkout-ul; editorul din admin (și salvarea unui cadou existent, cu previzualizarea în formular); comanda
+ *    din admin. Capturile în $CMS_DEV_DIR/cadouri/
  *    (sau CMS_DEV_CAPTURI_CADOURI).
  * G. Curățenia: toată baza (fiecare tabel) e pusă la loc, verificat cu CHECKSUM TABLE; licența „toate”, cache-ul paginilor și
  *    sesiunile; jurnalul PHP fără avertismente noi.
@@ -336,6 +337,13 @@ $editor = $cerere('GET', '/admin/cadouri/' . $c3, $jarAdmin);
 $verifica('numele și descrierea cu HTML: scăpate în editor, în previzualizare și în listă (niciun <script> scris de admin)',
     str_contains($editor['corp'], 'Cutie &lt;b&gt;demo&lt;/b&gt; &amp; &quot;cadou&quot;') && !str_contains($editor['corp'], '<script>alert("x")')
     && str_contains($editor['corp'], 'data-cadou-previzualizare'), '');
+// Regresia din 2 dec: previzualizarea din editor nu are formularul ei (un <form> în <form> închidea formularul editorului înaintea
+// butonului „Salvează cadoul”); fără jetonul site-ului în admin. Partea F salvează și din browser.
+$formularEditor = preg_match('#<form method="post" action="/admin/cadouri/salveaza"[^>]*id="cadou-formular"[^>]*>(.*?)</form>#s', $editor['corp'], $m) === 1
+    ? $m[1] : '';
+$verifica('editorul cu previzualizare: un singur formular până la „Salvează cadoul” (previzualizarea fără <form> și fără jetonul coșului)',
+    str_contains($formularEditor, 'data-cadou-previzualizare') && str_contains($formularEditor, '>Salvează cadoul</button>')
+    && !str_contains($formularEditor, '<form') && !str_contains($formularEditor, 'name="jeton"'), mb_substr($formularEditor, -300));
 $lista = $cerere('GET', '/admin/cadouri', $jarAdmin);
 $verifica('lista: patru rânduri, starea, pragul în lei, „stoc necunoscut” la codul din ERP, previzualizarea cardurilor (codul ERP lipsește din ea)',
     substr_count($lista['corp'], '<tr data-cadou=') === 4 && str_contains($lista['corp'], 'Activ acum') && str_contains($lista['corp'], '150,00 lei')

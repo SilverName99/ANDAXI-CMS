@@ -139,6 +139,21 @@ async function admin(browser, latime, eticheta) {
   nota(eticheta + ': editorul cadoului: numele, pragul, conținutul, previzualizarea', await pagina.locator('#cadou-nume').isVisible()
     && await pagina.locator('#cadou-prag').isVisible() && (await pagina.locator('[data-cadou-rand]:visible').count()) >= 2
     && await pagina.locator('[data-cadou-previzualizare] .cadouri__card').first().isVisible());
+  // Regresia din 2 dec: previzualizarea (blocul cadourilor) stă în formularul editorului; un <form> al ei închidea formularul
+  // editorului și „Salvează cadoul” rămânea afară, deci nu trimitea nimic. Butonul e al formularului, iar salvarea merge.
+  // (getAttribute: `form.id` e câmpul ascuns „id” al formularului, nu atributul.)
+  const salveaza = pagina.locator('#cadou-formular button[type="submit"]', { hasText: 'Salvează cadoul' });
+  nota(eticheta + ': „Salvează cadoul” e în formularul editorului, cu previzualizarea deasupra lui',
+    (await salveaza.count()) === 1 && (await salveaza.evaluate((b) => b.form && b.form.getAttribute('id'))) === 'cadou-formular'
+    && (await pagina.locator('#cadou-formular [data-cadou-previzualizare] form').count()) === 0,
+    JSON.stringify([await salveaza.count(), await salveaza.first().evaluate((b) => b.form && b.form.getAttribute('id')).catch(String),
+      await pagina.locator('#cadou-formular [data-cadou-previzualizare] form').count()]));
+  await pagina.locator('#cadou-descriere').fill('Salvat din browser ' + latime);
+  await Promise.all([pagina.waitForNavigation({ waitUntil: 'load' }), salveaza.click()]);
+  nota(eticheta + ': salvarea unui cadou existent din browser: „Cadoul a fost salvat.” și descrierea nouă',
+    new URL(pagina.url()).pathname === '/admin/cadouri/' + cadouEditor
+    && (await pagina.locator('#ax-mesaj-succes').innerText().catch(() => '')).includes('Cadoul a fost salvat.')
+    && (await pagina.locator('#cadou-descriere').inputValue()) === 'Salvat din browser ' + latime, pagina.url());
   // „Adaugă un rând” arată un rând nou; felul „Cod ERP” arată câmpurile lui.
   const inainte = await pagina.locator('[data-cadou-rand]:visible').count();
   await pagina.locator('[data-cadou-adauga]').click();

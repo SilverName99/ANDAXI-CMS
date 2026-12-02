@@ -2113,6 +2113,9 @@ cadouri_checkout=pornit` (sau „toate”, care îl are). **Are nevoie de**: mag
   `POST /admin/cadouri/{id}/sterge`, cu jetonul formularului și un rând în Jurnal activitate, `cadou_salvat` / `cadou_sters`; doar
   administratorul general); alegerea din coș și din checkout (`POST /cos/cadou`); liniile cadoului pe comandă, în emailuri, în contul
   clientului, în Admin → Comenzi și în ERP. Tabele: `cadouri`, `cadouri_continut`, `orders.cadou_*`, `order_items.cadou_*`.
+  Previzualizarea din editor și din listă e blocul de pe site în modul `previzualizare`, care e un `<div>` (fără formularul și
+  jetonul coșului): în editor stă în formularul cadoului, iar un `<form>` al ei îl închidea înaintea butonului „Salvează cadoul”
+  (reparat pe 2 dec; testul verifică formularul butonului și salvează din Chromium).
 - **Un cadou** are numele (160), poza (încărcată din editor, intră și în galerie, sau aleasă din galerie; pe site ajunge doar o
   adresă care e în `gallery_images`; fără poză, cardul ia poza primului produs), descrierea scurtă (300), **pragul** (lei), bifa
   „Activ”, o perioadă opțională (de la / până la, ora României, câmpurile `datetime-local`), ordinea și conținutul: cel mult 12 rânduri,
