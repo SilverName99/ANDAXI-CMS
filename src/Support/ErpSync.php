@@ -979,7 +979,9 @@ final class ErpSync
                 'cotaTva' => round((float) ($row['vat_percent'] ?? $cotaImplicita), 2),
             ];
         }
-        return $lines;
+        // Pluginul pachete_produse: sub linia unui pachet cu „Stoc din produsele componente”, produsele lui (conținutul fixat la
+        // plasare), care ies din stoc în ERP; pachetul, cu `faraMiscareStoc`. Fără astfel de linii, liniile de mai sus neatinse.
+        return \App\Support\PacheteProduse::liniiErp($db, $orderId, $rows, $lines);
     }
 
     // ───────────────────────────────────────────────────────────

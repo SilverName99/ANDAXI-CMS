@@ -3,6 +3,8 @@
  * de pe linia unui produs din coș, în pagina coșului și în coșul flotant. Regulile sunt cele din app.css al codului
  * Biovitality, neschimbate; fișierul se încarcă doar când un produs din coș chiar are pachete (pagina coșului îl pune
  * înaintea listei, coșul flotant îl cere din răspunsul lui, `pachete_css`), deci paginile fără pachete rămân cele de dinainte.
+ * La coadă, secțiunile de pe pagina produsului (PacheteProduse::sectiuneContinut, „Ce conține pachetul”, și
+ * PacheteProduse::sectiunePacheteProdus, {{product_bundles_section}}), care încarcă fișierul doar când apar.
  */
 
 /* Pachetele propuse în coș, sub selectorul de cantitate. Aceleași reguli
@@ -147,5 +149,110 @@
 @media (min-width: 781px) {
     .cart-bundles {
         grid-row: 2;
+    }
+}
+
+/* „Ce conține pachetul” pe pagina unui pachet fără sloturi în șablon: produsele lui, cu poza, numele și cantitatea. */
+.pachet-continut {
+    margin-top: 18px;
+    padding: 14px;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    background: #fff;
+}
+
+.pachet-continut__titlu {
+    margin: 0 0 12px;
+    color: #0f172a;
+    font-size: 18px;
+    line-height: 1.3;
+}
+
+.pachet-continut__lista {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.pachet-continut__produs {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: 10px;
+    align-items: center;
+    padding: 8px;
+    border-radius: 10px;
+    background: #f8fafc;
+}
+
+.pachet-continut__media {
+    display: block;
+    width: 64px;
+    height: 64px;
+}
+
+.pachet-continut__img {
+    display: block;
+    width: 64px;
+    height: 64px;
+    border-radius: 8px;
+    background: #fff;
+    object-fit: cover;
+}
+
+.pachet-continut__text {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+
+.pachet-continut__nume {
+    color: #0f172a;
+    font-weight: 600;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+a.pachet-continut__nume {
+    text-decoration: none;
+}
+
+a.pachet-continut__nume:hover,
+a.pachet-continut__nume:focus-visible {
+    text-decoration: underline;
+}
+
+.pachet-continut__cant {
+    color: #475569;
+    font-size: 13px;
+}
+
+.pachet-continut__desc {
+    color: #334155;
+    font-size: 14px;
+    line-height: 1.45;
+}
+
+/* {{product_bundles_section}}: pachetele din care face parte produsul, în cardurile produselor similare. */
+.pachete-produs {
+    margin-top: 16px;
+    padding: 14px;
+    border-radius: 14px;
+    background: #fff;
+}
+
+.pachete-produs__grila {
+    display: grid;
+    /* Cardurile au lățimea celor din „Produse similare” (prețul cu cel tăiat încape pe un rând); pe telefon, unul sub altul. */
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+    gap: 10px;
+    margin-top: 12px;
+}
+
+@media (max-width: 480px) {
+    .pachet-continut__lista {
+        grid-template-columns: minmax(0, 1fr);
     }
 }

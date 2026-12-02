@@ -4,6 +4,8 @@ $template = is_array($productTemplate ?? null) ? $productTemplate : null;
 $templateRender = is_array($productTemplateRender ?? null) ? $productTemplateRender : null;
 $reviews = is_array($productReviews ?? null) ? $productReviews : [];
 $similarProductsSectionHtml = (string) ($similarProductsSectionHtml ?? '');
+// Pluginul pachete_produse: „Ce conține pachetul” (PacheteProduse::sectiuneContinut; gol în rest).
+$pachetContinutHtml = (string) ($pachetContinutHtml ?? '');
 $hasTemplateRender = is_array($template) && is_array($templateRender) && trim((string) ($templateRender['html'] ?? '')) !== '';
 $badgeHtml = (string) ($product['badge_html'] ?? '');
 $galleryUrls = is_array($product['gallery_images'] ?? null) ? $product['gallery_images'] : [];
@@ -85,6 +87,9 @@ if ($insignaLaTitlu) {
             <style><?= (string) ($templateRender['css'] ?? '') ?></style>
         <?php endif; ?>
         <?= $htmlSablonProdus ?>
+<?php if ($pachetContinutHtml !== ''): ?>
+        <?= $pachetContinutHtml ?>
+<?php endif; ?>
 <?php if ($ofertaPretCampanie !== ''): ?>
         <template data-campanie-oferta-sablon data-pret="<?= htmlspecialchars(number_format((float) ($product['price'] ?? 0), 2) . ' lei', ENT_QUOTES) ?>"><?= $ofertaPretCampanie ?></template>
         <script>
@@ -285,6 +290,9 @@ if ($insignaLaTitlu) {
                 <?php endif; ?>
             </form>
         <?php endif; ?>
+<?php if ($pachetContinutHtml !== ''): ?>
+        <?= $pachetContinutHtml ?>
+<?php endif; ?>
         <?php
             // Marca și etichetele, sub butonul de coș: sunt informații despre
             // produs, dar și drumuri mai departe — către restul produselor

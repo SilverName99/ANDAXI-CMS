@@ -1116,10 +1116,19 @@ final class SiteController
             if (is_array($template)) {
                 // Pluginul pachete_produse (din Biovitality 90afd46): produsele pachetului, pentru sloturile {{bundle_item_N_*}}.
                 $elementePachet = \App\Support\PacheteProduse::pentruPagina($db, $product['bundle_items_json'] ?? '[]');
+                // Și pachetele din care face parte produsul, doar când șablonul le cere ({{product_bundles_section}},
+                // {{product_bundle_N_*}}, {{product_bundles_count}}): altfel nicio citire în plus.
+                $pacheteProdus = str_contains((string) ($template['html_content'] ?? '') . (string) ($template['css_content'] ?? '')
+                    . (string) ($template['js_content'] ?? ''), '{{product_bundle') ? $this->pacheteProdusului($db, $products, $product) : [];
                 $templateRender = $this->buildProductTemplateRender($template, $product, $extraFields, $settings, $productReviews, $similarProducts,
-                    $elementePachet);
+                    $elementePachet, $pacheteProdus);
             }
         }
+        // Pluginul pachete_produse: „Ce conține pachetul” pe pagina unui pachet al cărui șablon nu folosește sloturile
+        // {{bundle_item_…}}; altfel (și fără plugin) gol, iar pagina rămâne cea de dinainte.
+        $pachetContinutHtml = $db instanceof PDO
+            ? \App\Support\PacheteProduse::sectiuneContinut($db, $product, is_array($templateRender) ? $template : null)
+            : '';
 
         $productSeoMeta = [];
         if ($db instanceof PDO) {
@@ -1169,6 +1178,7 @@ final class SiteController
             'similarProductsSectionHtml' => $similarProductsSectionHtml,
             'productTemplate' => $template,
             'productTemplateRender' => $templateRender,
+            'pachetContinutHtml' => $pachetContinutHtml,
             'quantityConfig' => [
                 'style' => in_array((string) ($settings['store_quantity_control_style'] ?? 'default'), ['default', 'stepper'], true)
                     ? (string) ($settings['store_quantity_control_style'] ?? 'default')
@@ -2156,6 +2166,8 @@ final class SiteController
             // Ce a confirmat clientul rămâne pe comandă, chiar dacă textul
             // produsului se schimbă mai târziu.
             AvertismentProduse::salveazaConfirmari($db, $orderId, $avertismente, $now);
+            // Pluginul pachete_produse: conținutul pachetelor cu „Stoc din produsele componente”, fixat pe linia lor (pentru ERP).
+            \App\Support\PacheteProduse::ingheataPeComanda($db, (int) $orderId);
             if ($customerUserId > 0 && $pointsApplied > 0) {
                 $consumed = LoyaltyService::consumePointsForOrder(
                     $db,
@@ -12686,7 +12698,8 @@ CSS;
         array $settings = [],
         array $productReviews = [],
         array $similarProducts = [],
-        array $bundleItems = []
+        array $bundleItems = [],
+        array $pacheteProdus = []
     ): array
     {
         $shortDescription = (string) ($product['short_description'] ?? '');
@@ -12915,6 +12928,9 @@ CSS;
         // Sloturile pachetului (pluginul pachete_produse, din Biovitality 90afd46): toate, și cele necompletate, ca un șablon cu
         // patru carduri să nu rămână cu „{{bundle_item_4_name}}” pe ecran; fără plugin pe site, goale.
         \App\Support\PacheteProduse::sloturi($bundleItems, $map, $tokenuriBrute);
+        // Pluginul pachete_produse: {{product_bundles_section}} și sloturile pachetelor din care face parte produsul (goale fără ele).
+        \App\Support\PacheteProduse::sloturiPacheteProdus($pacheteProdus, \App\Support\PacheteProduse::sectiunePacheteProdus($pacheteProdus,
+            (string) ($settings['catalog_descriere_implicita'] ?? '')), $map, $tokenuriBrute);
 
         $html = $templateHtmlRaw;
         $css = (string) ($template['css_content'] ?? '');
@@ -13924,6 +13940,38 @@ CSS;
             $ordonate[] = $this->produsSimilarFaraPluginuriOprite($item);
         }
         return $ordonate;
+    }
+
+    /**
+     * Pluginul pachete_produse, {{product_bundles_section}}: pachetele active care conțin produsul și care se pot cumpăra acum
+     * (stocul fiecăruia după bifa lui „Stoc din produsele componente”, altfel stocul lui sau cel din ERP: ErpStock pe lista
+     * produselor), ca elementele cardurilor produselor similare, de la cel mai ieftin, cel mult
+     * PacheteProduse::MAX_PACHETE_PRODUS. Fără plugin sau fără pachete: [].
+     *
+     * @param list<array<string, mixed>> $products produsele paginii (loadProducts: normalizate, cu stocul pus)
+     * @return list<array<string, mixed>>
+     */
+    private function pacheteProdusului(?PDO $db, array $products, array $product): array
+    {
+        $ids = array_flip(\App\Support\PacheteProduse::idPacheteCareContin($db, (int) ($product['id'] ?? 0)));
+        if ($ids === []) {
+            return [];
+        }
+        $carduri = [];
+        foreach ($products as $candidat) {
+            if (!is_array($candidat) || !isset($ids[(int) ($candidat['id'] ?? 0)])) {
+                continue;
+            }
+            $card = $this->elementProdusSimilar($candidat);
+            if ($card === null || (int) $card['out_of_stock'] === 1) {
+                continue;
+            }
+            $card['image_url'] = \App\Support\PozeOptimizate::src((string) $card['image_url']);
+            $carduri[] = $card;
+        }
+        usort($carduri, static fn (array $a, array $b): int => [(float) $a['price'], $a['id']] <=> [(float) $b['price'], $b['id']]);
+
+        return array_slice($carduri, 0, \App\Support\PacheteProduse::MAX_PACHETE_PRODUS);
     }
 
     /**

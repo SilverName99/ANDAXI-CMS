@@ -528,8 +528,15 @@ return [
             ],
             'necesita' => ['magazin'],
             'sursa' => 'Biovitality',
+            // 2 dec 2026: Produse → „Pachete produse”, lista tuturor pachetelor și editorul lor (PacheteProduseAdminController).
+            // Rolul magazin o vede (e sub /admin/products); pachetele se salvează și se șterg pe rutele produsului.
+            'rute_admin' => ['/admin/products/pachete/*'],
+            'meniu' => [
+                ['grup' => 'produse', 'ordine' => 15, 'eticheta' => 'Pachete produse', 'href' => '/admin/products/pachete',
+                    'icon' => 'products', 'activ' => ['/admin/products/pachete']],
+            ],
             'rute_publice' => ['POST /cos/schimba-pachet', 'POST /api/cart/swap-bundle'],
-            'tabele' => ['products.bundle_items_json'],
+            'tabele' => ['products.bundle_items_json', 'products.bundle_stock_from_components', 'order_items.bundle_components_json'],
         ],
 
         'conturi_clienti' => [

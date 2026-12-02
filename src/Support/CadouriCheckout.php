@@ -293,12 +293,22 @@ final class CadouriCheckout
      * Stocul fiecărui articol, pentru editor și pentru filtrare: `true` (are stoc), `false` (fără stoc) sau `null` (stoc
      * necunoscut: un cod din ERP fără răspuns). Cheia: id-ul rândului din conținut.
      *
+     * Un produs al cadoului care e un **pachet cu „Stoc din produsele componente”** (pluginul pachete_produse) urmează regula
+     * pachetului: nu stocul sau bifa „epuizat” din fișa lui, ci produsele lui. Are stoc când fiecare produs din pachet ajunge
+     * (disponibilul lui, ca la pachet: din ERP după SKU, altfel stocul de pe site) pentru cât cere cadoul (bucățile de pachet ×
+     * cantitatea din pachet) plus cât ia deja coșul din același produs. Tot așa, un pachet bifat aflat în coș ia din stoc
+     * produsele lui, nu pachetul: ele se adună la „cât e deja în coș” al oricărui produs sau cod din ERP al cadoului. Fără
+     * pachete bifate (sau fără plugin), exact regula de dinainte.
+     *
      * @param list<array<string, mixed>> $cadouri
      * @param list<array<string, mixed>> $liniiCos
      * @return array<int, ?bool>
      */
     public static function stocuri(?PDO $db, array $cadouri, array $liniiCos = []): array
     {
+        // Pachetele cu stoc din produsele componente: id pachet => [[id, qty], …].
+        $pachete = $db instanceof PDO && PacheteProduse::activ() ? PacheteProduse::pacheteCuStocDinComponente($db) : [];
+
         $inCosProdus = [];
         $inCosSku = [];
         foreach ($liniiCos as $l) {
@@ -306,7 +316,15 @@ final class CadouriCheckout
                 continue;
             }
             $idP = (int) ($l['id'] ?? 0);
-            $inCosProdus[$idP] = ($inCosProdus[$idP] ?? 0) + max(0, (int) ($l['quantity'] ?? 0));
+            $bucati = max(0, (int) ($l['quantity'] ?? 0));
+            if (isset($pachete[$idP])) {
+                // Pachetul bifat din coș: ies produsele lui.
+                foreach ($pachete[$idP] as $element) {
+                    $inCosProdus[$element['id']] = ($inCosProdus[$element['id']] ?? 0) + $bucati * $element['qty'];
+                }
+                continue;
+            }
+            $inCosProdus[$idP] = ($inCosProdus[$idP] ?? 0) + $bucati;
         }
         $skuPeProdus = [];
         if ($inCosProdus !== [] && $db instanceof PDO) {
@@ -327,8 +345,15 @@ final class CadouriCheckout
 
         $erpPornit = ErpStock::enabled($db);
         $skuuri = [];
+        $componente = [];
         foreach ($cadouri as $c) {
             foreach ((array) ($c['continut'] ?? []) as $a) {
+                if ($a['tip'] === 'produs' && isset($pachete[(int) $a['product_id']])) {
+                    foreach ($pachete[(int) $a['product_id']] as $element) {
+                        $componente[$element['id']] = $element['id'];
+                    }
+                    continue;
+                }
                 $sku = trim((string) ($a['sku'] ?? ''));
                 if ($sku !== '') {
                     $skuuri[strtoupper($sku)] = $sku;
@@ -336,12 +361,21 @@ final class CadouriCheckout
             }
         }
         $disponibil = $erpPornit && $skuuri !== [] ? ErpStock::availability($db, array_values($skuuri)) : [];
+        // Disponibilul produselor pachetelor bifate din cadouri, socotit ca la pachet (ERP, altfel stocul de pe site).
+        $disponibilComponente = $componente !== [] && $db instanceof PDO
+            ? PacheteProduse::disponibilProduse($db, array_values($componente)) : [];
 
         $rezultat = [];
         foreach ($cadouri as $c) {
-            // Același produs de două ori în același cadou se adună.
+            // Același produs de două ori în același cadou se adună; un pachet bifat cere produsele lui.
             $cerut = [];
             foreach ((array) ($c['continut'] ?? []) as $a) {
+                if ($a['tip'] === 'produs' && isset($pachete[(int) $a['product_id']])) {
+                    foreach ($pachete[(int) $a['product_id']] as $element) {
+                        $cerut['p' . $element['id']] = ($cerut['p' . $element['id']] ?? 0) + (int) $a['cantitate'] * $element['qty'];
+                    }
+                    continue;
+                }
                 $cheie = $a['tip'] === 'produs' ? 'p' . (int) $a['product_id'] : 'e' . strtoupper((string) $a['cod_erp']);
                 $cerut[$cheie] = ($cerut[$cheie] ?? 0) + (int) $a['cantitate'];
             }
@@ -351,6 +385,18 @@ final class CadouriCheckout
                     continue;
                 }
                 $sku = strtoupper(trim((string) ($a['sku'] ?? '')));
+                if ($a['tip'] === 'produs' && isset($pachete[(int) $a['product_id']])) {
+                    // Pachetul bifat: fiecare produs al lui ajunge (un pachet bifat fără conținut n-are stoc).
+                    $ajunge = $pachete[(int) $a['product_id']] !== [];
+                    foreach ($pachete[(int) $a['product_id']] as $element) {
+                        $nevoie = ($cerut['p' . $element['id']] ?? 0) + ($inCosProdus[$element['id']] ?? 0);
+                        if (($disponibilComponente[$element['id']] ?? 0.0) + 0.00001 < $nevoie) {
+                            $ajunge = false;
+                        }
+                    }
+                    $rezultat[(int) $a['id']] = $ajunge;
+                    continue;
+                }
                 if ($a['tip'] === 'produs') {
                     $nevoie = $cerut['p' . (int) $a['product_id']] + ($inCosProdus[(int) $a['product_id']] ?? 0);
                     if ($sku !== '' && array_key_exists($sku, $disponibil)) {

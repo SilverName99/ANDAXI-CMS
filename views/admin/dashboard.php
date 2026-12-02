@@ -86,6 +86,9 @@ $tonVanzari = $sumaAzi > $sumaTrecut ? 'ok' : ($sumaAzi < $sumaTrecut ? 'atentie
 <?php if ($areProduse): ?>
         <a href="/admin/products"><span class="adm-mono"><?= (int) ($metrics['products'] ?? 0) ?></span> Produse</a>
 <?php endif; ?>
+<?php if (isset($metrics['bundles'])): ?>
+        <a href="/admin/products/pachete"><span class="adm-mono"><?= (int) $metrics['bundles'] ?></span> <?= (int) $metrics['bundles'] === 1 ? 'Pachet' : 'Pachete' ?></a>
+<?php endif; ?>
 <?php if ($areComenzi): ?>
         <a href="/admin/orders"><span class="adm-mono"><?= (int) ($metrics['orders'] ?? 0) ?></span> Comenzi</a>
 <?php endif; ?>

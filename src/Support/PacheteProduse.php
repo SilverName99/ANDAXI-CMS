@@ -20,7 +20,12 @@ use Throwable;
  *  - coșul: pe linia unui produs care intră în pachete, toate pachetele lui active și cu stoc, de la cel mai ieftin, fără cele
  *    aflate deja în coș (`bundle_hints` în liniile lui CheckoutCalculator::buildSummary; pagina coșului și coșul flotant), cu
  *    „Schimbă în pachet” (PacheteProduseController);
- *  - editorul produsului: conținutul pachetului, arătat când șablonul ales folosește un slot.
+ *  - adminul: Produse → „Pachete produse” (PacheteProduseAdminController), lista pachetelor și editorul lor, independent de
+ *    șablon (din 2 dec 2026; până atunci, caseta din editorul produsului, arătată doar cu un șablon cu sloturi).
+ *
+ * Plus, din 2 dec 2026: stocul unui pachet socotit din produsele lui (bifa „Stoc din produsele componente”, oprită implicit),
+ * cu conținutul fixat pe comandă și trimis în ERP sub linia pachetului; „Ce conține pachetul” pe pagina unui pachet al cărui
+ * șablon nu folosește sloturile; {{product_bundles_section}}, pachetele din care face parte un produs.
  *
  * Fără plugin pe site nimic din toate acestea (coloana rămâne, neatinsă); sloturile unui șablon ies goale. Regulile sunt cele ale
  * codului Biovitality (`ProductBundles`, `loadProductBundleItemsForSite`, `normalizeProductBundleItems`), una câte una.
@@ -30,8 +35,19 @@ final class PacheteProduse
     /** Câte produse încap într-un pachet (sloturile {{bundle_item_N_*}}). */
     public const MAX_ELEMENTE = 12;
 
+    /** Câte pachete arată {{product_bundles_section}} și câte sloturi {{product_bundle_N_*}} are șablonul. */
+    public const MAX_PACHETE_PRODUS = 6;
+
     /** Pachetele din care face parte fiecare produs, pe cerere (buildSummary e chemat de mai multe ori pe pagină). */
     private static ?array $memo = null;
+
+    /**
+     * Pachetele cu bifa „Stoc din produsele componente” (pachete_produse/0088), pe cerere: id => [[id, qty], …]. null = încă
+     * necitite.
+     *
+     * @var array<int, list<array{id:int, qty:float}>>|null
+     */
+    private static ?array $cuStocDinComponente = null;
 
     /** Pluginul e pe site (pornit sau „se oprește”: ca pornit, nu începe nimic cu bani). */
     public static function activ(): bool
@@ -43,6 +59,7 @@ final class PacheteProduse
     public static function uita(): void
     {
         self::$memo = null;
+        self::$cuStocDinComponente = null;
     }
 
     /**
@@ -316,6 +333,15 @@ final class PacheteProduse
      */
     public static function salveazaDinFormular(PDO $db, int $idProdus): void
     {
+        if ($idProdus > 0 && self::activ() && array_key_exists('bundle_stock_trimis', $_POST)) {
+            // Bifa „Stoc din produsele componente” (editorul pachetelor), doar când formularul a trimis-o (marcajul).
+            try {
+                $db->prepare('UPDATE products SET bundle_stock_from_components = :bifa WHERE id = :id')
+                    ->execute(['bifa' => isset($_POST['bundle_stock_from_components']) ? 1 : 0, 'id' => $idProdus]);
+            } catch (Throwable) {
+                // Fără pachete_produse/0088: produsul e salvat, bifa vine după migrare.
+            }
+        }
         if ($idProdus <= 0 || !self::activ() || !array_key_exists('bundle_items_json', $_POST)) {
             return;
         }
@@ -333,51 +359,47 @@ final class PacheteProduse
     }
 
     /**
-     * Datele editorului de produs: conținutul fiecărui pachet (id => elemente), produsele care se pot alege (id, nume) și ce
-     * șabloane folosesc un slot (id șablon => true). Fără plugin pe site: null (editorul nu arată nimic).
+     * Pachetele site-ului: id => true pentru fiecare produs neșters cu conținut (măcar un produs în `bundle_items_json`). Fără
+     * plugin pe site: niciunul (produsele-pachet sunt atunci produse obișnuite, în lista Produse).
      *
-     * @param list<array<string, mixed>> $produse lista produselor din admin
-     * @param list<array<string, mixed>> $sabloane șabloanele de produs
-     * @return array{continut: array<string, list<array{id:int,qty:string,desc:string}>>, produse: list<array{id:int,nume:string}>, sabloane: array<string, bool>}|null
+     * @return array<int, true>
      */
-    public static function pentruEditor(?PDO $db, array $produse, array $sabloane): ?array
+    public static function idPachete(?PDO $db): array
     {
-        if (!self::activ()) {
-            return null;
+        if (!$db instanceof PDO || !self::activ()) {
+            return [];
         }
-        $continut = [];
-        if ($db instanceof PDO) {
-            try {
-                $randuri = $db->query("SELECT id, bundle_items_json FROM products WHERE deleted_at IS NULL AND bundle_items_json IS NOT NULL
-                    AND bundle_items_json <> '' AND bundle_items_json <> '[]'")->fetchAll(PDO::FETCH_ASSOC) ?: [];
-            } catch (Throwable) {
-                $randuri = [];
-            }
-            foreach ($randuri as $rand) {
-                $elemente = self::normalizeaza($rand['bundle_items_json'] ?? '[]');
-                if ($elemente !== []) {
-                    $continut[(string) (int) $rand['id']] = $elemente;
-                }
-            }
+        try {
+            $randuri = $db->query("SELECT id, bundle_items_json FROM products WHERE deleted_at IS NULL AND bundle_items_json IS NOT NULL
+                AND bundle_items_json <> '' AND bundle_items_json <> '[]'")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        } catch (Throwable) {
+            return [];
         }
-        $candidate = [];
-        foreach ($produse as $produs) {
-            if (is_array($produs) && (int) ($produs['id'] ?? 0) > 0) {
-                $candidate[] = ['id' => (int) $produs['id'], 'nume' => (string) ($produs['name'] ?? '')];
+        $ids = [];
+        foreach ($randuri as $rand) {
+            if (self::normalizeaza($rand['bundle_items_json'] ?? '[]') !== []) {
+                $ids[(int) $rand['id']] = true;
             }
-        }
-        $cuSloturi = [];
-        foreach ($sabloane as $sablon) {
-            if (!is_array($sablon)) {
-                continue;
-            }
-            $text = (string) ($sablon['html_content'] ?? '') . "\n" . (string) ($sablon['css_content'] ?? '') . "\n"
-                . (string) ($sablon['js_content'] ?? '');
-            // Șablonul cere conținutul pachetului dacă folosește măcar un slot.
-            $cuSloturi[(string) (int) ($sablon['id'] ?? 0)] = str_contains($text, '{{bundle_item_');
         }
 
-        return ['continut' => $continut, 'produse' => $candidate, 'sabloane' => $cuSloturi];
+        return $ids;
+    }
+
+    /** Produsul e un pachet (are conținut), cu pluginul pe site? */
+    public static function estePachet(?PDO $db, int $id): bool
+    {
+        if ($id <= 0 || !$db instanceof PDO || !self::activ()) {
+            return false;
+        }
+        try {
+            $stmt = $db->prepare('SELECT bundle_items_json FROM products WHERE id = :id AND deleted_at IS NULL LIMIT 1');
+            $stmt->execute(['id' => $id]);
+            $brut = $stmt->fetchColumn();
+        } catch (Throwable) {
+            return false;
+        }
+
+        return is_string($brut) && self::normalizeaza($brut) !== [];
     }
 
     /**
@@ -396,7 +418,523 @@ final class PacheteProduse
             ['code' => '{{bundle_item_1_desc}}', 'label' => 'Pachet, produsul 1: descriere'],
             ['code' => '{{bundle_item_1_qty}}', 'label' => 'Pachet, produsul 1: cantitate'],
             ['code' => '{{bundle_item_1_url}}', 'label' => 'Pachet, produsul 1: link către pagina lui'],
+            ...array_map(static fn (array $c): array => ['code' => $c['token'], 'label' => $c['label']], self::coduriPacheteProdus()),
         ];
+    }
+
+    // ── Stocul din produsele componente (bifa „Stoc din produsele componente”, pachete_produse/0088) ──
+
+    /**
+     * Cantitatea unui produs într-un pachet, ca număr (cantitatea se scrie ca text în editor: „2 cutii” = 2, „1,5” = 1.5);
+     * fără niciun număr, sau 0, e 1 (un produs pus în pachet e măcar o bucată).
+     */
+    public static function cantitateNumerica(mixed $qty): float
+    {
+        if (is_int($qty) || is_float($qty)) {
+            $numar = (float) $qty;
+        } else {
+            $numar = preg_match('/\d+(?:[.,]\d+)?/', (string) $qty, $m) === 1 ? (float) str_replace(',', '.', $m[0]) : 0.0;
+        }
+
+        return $numar > 0 ? $numar : 1.0;
+    }
+
+    /**
+     * Pachetele cu bifa „Stoc din produsele componente”, citite o dată pe cerere: id pachet => produsele lui cu cantitatea
+     * numerică (un pachet bifat fără conținut are lista goală: stoc 0). Fără coloană (bază nemigrată): niciunul.
+     *
+     * @return array<int, list<array{id:int, qty:float}>>
+     */
+    public static function pacheteCuStocDinComponente(?PDO $db): array
+    {
+        if (!$db instanceof PDO) {
+            return [];
+        }
+        if (self::$cuStocDinComponente !== null) {
+            return self::$cuStocDinComponente;
+        }
+        try {
+            $randuri = $db->query("SELECT id, bundle_items_json FROM products WHERE bundle_stock_from_components = 1 AND deleted_at IS NULL")
+                ->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        } catch (Throwable) {
+            return self::$cuStocDinComponente = [];
+        }
+        $harta = [];
+        foreach ($randuri as $rand) {
+            $idPachet = (int) ($rand['id'] ?? 0);
+            $elemente = [];
+            foreach (self::normalizeaza($rand['bundle_items_json'] ?? '[]') as $element) {
+                if ($element['id'] !== $idPachet) {
+                    $elemente[] = ['id' => $element['id'], 'qty' => self::cantitateNumerica($element['qty'])];
+                }
+            }
+            $harta[$idPachet] = $elemente;
+        }
+
+        return self::$cuStocDinComponente = $harta;
+    }
+
+    /**
+     * Stocul pachetelor bifate, pus peste rândurile date (ErpStock::applyToProducts îl cheamă după ERP, deci peste tot unde
+     * se citește stocul: pagina produsului, cardurile, adăugarea în coș, plafonul din coș, „Schimbă în pachet”, checkout-ul și
+     * verificarea de la plasare). `stock` = câte pachete se pot face acum, `out_of_stock` = 1 la 0 bucăți. Plafonul din coș
+     * și de la plasare se aplică doar produselor cu `stock_from_erp` (stocul scris pe site nu e de încredere, ErpStock), deci
+     * un pachet bifat îl primește și el: cifra lui e socotită, nu scrisă de mână. Fără plugin, fără pachete bifate sau fără
+     * niciun pachet bifat printre rânduri: nimic (rândurile rămân exact cum erau).
+     *
+     * @param array<int, array<string, mixed>> $produse
+     */
+    public static function stocDinComponente(?PDO $db, array &$produse): void
+    {
+        if ($produse === [] || !$db instanceof PDO || !self::activ()) {
+            return;
+        }
+        $cuBifa = self::pacheteCuStocDinComponente($db);
+        if ($cuBifa === []) {
+            return;
+        }
+        $deSocotit = [];
+        foreach ($produse as $produs) {
+            $id = is_array($produs) ? (int) ($produs['id'] ?? 0) : 0;
+            if (isset($cuBifa[$id])) {
+                $deSocotit[$id] = $id;
+            }
+        }
+        if ($deSocotit === []) {
+            return;
+        }
+        $stoc = self::stocPachete($db, array_values($deSocotit));
+        foreach ($produse as &$produs) {
+            $id = is_array($produs) ? (int) ($produs['id'] ?? 0) : 0;
+            if (!isset($stoc[$id])) {
+                continue;
+            }
+            $produs['stock'] = $stoc[$id];
+            $produs['out_of_stock'] = $stoc[$id] > 0 ? 0 : 1;
+            $produs['stock_from_erp'] = 1;
+            $produs['stock_from_components'] = 1;
+        }
+        unset($produs);
+    }
+
+    /**
+     * Câte bucăți din fiecare pachet bifat se pot face acum: id pachet => bucăți (0 = indisponibil). Pentru fiecare produs din
+     * pachet, disponibilul lui (din ERP după SKU, când ERP-ul îl știe; altfel stocul de pe site, 0 dacă e marcat „Fără stoc”,
+     * șters sau inactiv) împărțit la cantitatea din pachet, rotunjit în jos; pachetul are cât cel mai „sărac” produs al lui.
+     * Pachetele nebifate lipsesc din rezultat.
+     *
+     * @param list<int> $idPachete
+     * @return array<int, int>
+     */
+    public static function stocPachete(PDO $db, array $idPachete): array
+    {
+        $cuBifa = self::pacheteCuStocDinComponente($db);
+        $componente = [];
+        foreach ($idPachete as $idPachet) {
+            foreach ($cuBifa[(int) $idPachet] ?? [] as $element) {
+                $componente[$element['id']] = $element['id'];
+            }
+        }
+        $disponibil = self::disponibilProduse($db, array_values($componente));
+        $rezultat = [];
+        foreach ($idPachete as $idPachet) {
+            $idPachet = (int) $idPachet;
+            if (!isset($cuBifa[$idPachet])) {
+                continue;
+            }
+            $minim = null;
+            foreach ($cuBifa[$idPachet] as $element) {
+                // 1e-9: 0.3 / 0.1 = 2.9999999999999996, nu 2.
+                $bucati = (int) floor(($disponibil[$element['id']] ?? 0.0) / $element['qty'] + 1e-9);
+                $minim = $minim === null ? $bucati : min($minim, $bucati);
+            }
+            $rezultat[$idPachet] = max(0, (int) ($minim ?? 0));
+        }
+
+        return $rezultat;
+    }
+
+    /**
+     * Disponibilul produselor din pachete: din ERP (doar ERP-ul: un produs din pachet care e el însuși un pachet bifat se
+     * socotește după stocul lui, fără recursivitate), altfel de pe site. Îl folosesc și cadourile (CadouriCheckout::stocuri),
+     * pentru un pachet bifat dat cadou: aceeași regulă ca la pachet.
+     *
+     * @param list<int> $ids
+     * @return array<int, float>
+     */
+    public static function disponibilProduse(PDO $db, array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+        try {
+            $stmt = $db->prepare('SELECT id, sku, stock, out_of_stock FROM products WHERE id IN (' . implode(',', array_fill(0, count($ids), '?'))
+                . ') AND deleted_at IS NULL AND is_active = 1');
+            $stmt->execute($ids);
+            $randuri = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        } catch (Throwable) {
+            return [];
+        }
+        ErpStock::aplicaDinErp($db, $randuri);
+        $rezultat = [];
+        foreach ($randuri as $rand) {
+            $rezultat[(int) $rand['id']] = (int) ($rand['out_of_stock'] ?? 0) === 1 ? 0.0 : max(0.0, (float) ($rand['stock'] ?? 0));
+        }
+
+        return $rezultat;
+    }
+
+    /**
+     * La plasarea comenzii (și după ce adminul îi rescrie liniile): conținutul fiecărui pachet bifat de pe comandă, fixat pe
+     * linia lui (`order_items.bundle_components_json`: id, SKU, nume, cantitatea pe un pachet). ERP-ul primește din el
+     * produsele care ies din stoc (ErpSync::buildLines → liniiErp), chiar dacă pachetul se schimbă până la trimitere. O linie
+     * care îl are deja nu se atinge; fără plugin, fără pachete bifate sau fără migrare: nimic.
+     */
+    public static function ingheataPeComanda(PDO $db, int $idComanda): void
+    {
+        if ($idComanda <= 0 || !self::activ()) {
+            return;
+        }
+        $cuBifa = self::pacheteCuStocDinComponente($db);
+        if ($cuBifa === []) {
+            return;
+        }
+        try {
+            $stmt = $db->prepare('SELECT id, product_id FROM order_items WHERE order_id = :comanda AND bundle_components_json IS NULL');
+            $stmt->execute(['comanda' => $idComanda]);
+            $linii = array_values(array_filter(
+                $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [],
+                static fn (array $l): bool => ($cuBifa[(int) ($l['product_id'] ?? 0)] ?? []) !== []
+            ));
+            if ($linii === []) {
+                return;
+            }
+            $ids = [];
+            foreach ($linii as $linie) {
+                foreach ($cuBifa[(int) $linie['product_id']] as $element) {
+                    $ids[$element['id']] = $element['id'];
+                }
+            }
+            $stmtProduse = $db->prepare('SELECT id, sku, name FROM products WHERE id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')');
+            $stmtProduse->execute(array_values($ids));
+            $produse = [];
+            foreach ($stmtProduse->fetchAll(PDO::FETCH_ASSOC) ?: [] as $rand) {
+                $produse[(int) $rand['id']] = $rand;
+            }
+            $scrie = $db->prepare('UPDATE order_items SET bundle_components_json = :continut WHERE id = :id AND bundle_components_json IS NULL');
+            foreach ($linii as $linie) {
+                $continut = [];
+                foreach ($cuBifa[(int) $linie['product_id']] as $element) {
+                    $produs = $produse[$element['id']] ?? null;
+                    if (!is_array($produs)) {
+                        continue;
+                    }
+                    $continut[] = ['id' => $element['id'], 'sku' => trim((string) ($produs['sku'] ?? '')),
+                        'name' => (string) ($produs['name'] ?? ''), 'qty' => $element['qty']];
+                }
+                if ($continut !== []) {
+                    $scrie->execute(['continut' => json_encode($continut, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 'id' => (int) $linie['id']]);
+                }
+            }
+        } catch (Throwable) {
+            // Fără pachete_produse/0088: comanda e plasată, pachetul pleacă în ERP ca orice produs.
+        }
+    }
+
+    /**
+     * Liniile comenzii spre ERP, cu conținutul pachetelor bifate (ErpSync::buildLines): linia pachetului rămâne cum era (prețul
+     * și SKU-ul lui, o singură linie pe factură) și primește `faraMiscareStoc` (pachetul nu iese din stoc), iar imediat sub ea
+     * vin produsele lui, „conținut pachet”: SKU-ul, numele, cantitatea totală (cantitatea pe un pachet × pachetele comandate),
+     * prețul 0 și `parinteLinie` = numărul liniei pachetului în listă (1, 2, …). Ele ies din stoc în ERP. Liniile fără conținut
+     * fixat (orice comandă de azi): exact cum erau. Un pachet bifat dat cadou (pluginul cadouri_checkout: linia lui are deja
+     * `cadou: true` și prețul 0) primește la fel `faraMiscareStoc`, iar produsele lui poartă și ele `cadou: true`.
+     *
+     * @param list<array<string, mixed>> $randuri rândurile order_items (cu `id`), în ordinea liniilor
+     * @param list<array<string, mixed>> $linii liniile ERP făcute din ele, în aceeași ordine
+     * @return list<array<string, mixed>>
+     */
+    public static function liniiErp(PDO $db, int $idComanda, array $randuri, array $linii): array
+    {
+        try {
+            $stmt = $db->prepare("SELECT id, bundle_components_json FROM order_items WHERE order_id = :comanda
+                AND bundle_components_json IS NOT NULL AND bundle_components_json <> ''");
+            $stmt->execute(['comanda' => $idComanda]);
+            $continut = [];
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $rand) {
+                $lista = json_decode((string) $rand['bundle_components_json'], true);
+                if (is_array($lista) && $lista !== []) {
+                    $continut[(int) $rand['id']] = $lista;
+                }
+            }
+        } catch (Throwable) {
+            return $linii;
+        }
+        if ($continut === []) {
+            return $linii;
+        }
+        $idsComponente = [];
+        foreach ($continut as $lista) {
+            foreach ($lista as $c) {
+                if (is_array($c) && (int) ($c['id'] ?? 0) > 0) {
+                    $idsComponente[(int) $c['id']] = (int) $c['id'];
+                }
+            }
+        }
+        $cote = [];
+        if ($idsComponente !== []) {
+            try {
+                $stmtCote = $db->prepare('SELECT id, vat_percent FROM products WHERE id IN (' . implode(',', array_fill(0, count($idsComponente), '?')) . ')');
+                $stmtCote->execute(array_values($idsComponente));
+                foreach ($stmtCote->fetchAll(PDO::FETCH_ASSOC) ?: [] as $rand) {
+                    $cote[(int) $rand['id']] = round((float) $rand['vat_percent'], 2);
+                }
+            } catch (Throwable) {
+                $cote = [];
+            }
+        }
+        $rezultat = [];
+        foreach (array_values($linii) as $i => $linie) {
+            $lista = $continut[(int) ($randuri[$i]['id'] ?? 0)] ?? null;
+            if (!is_array($lista)) {
+                $rezultat[] = $linie;
+                continue;
+            }
+            $linie['faraMiscareStoc'] = true;
+            $rezultat[] = $linie;
+            $pozitiePachet = count($rezultat);
+            foreach ($lista as $c) {
+                if (!is_array($c)) {
+                    continue;
+                }
+                $idComponenta = (int) ($c['id'] ?? 0);
+                $sku = trim((string) ($c['sku'] ?? ''));
+                $rezultat[] = [
+                    'sku' => $sku !== '' ? $sku : 'SITE-' . $idComponenta,
+                    'denumire' => trim((string) ($c['name'] ?? '')) !== '' ? (string) $c['name'] : 'Produs',
+                    'cantitate' => round(self::cantitateNumerica($c['qty'] ?? 1) * (float) ($linie['cantitate'] ?? 1), 4),
+                    'pretUnitar' => 0.0,
+                    'tvaInclus' => (bool) ($linie['tvaInclus'] ?? true),
+                    'cotaTva' => $cote[$idComponenta] ?? (float) ($linie['cotaTva'] ?? 0),
+                    'parinteLinie' => $pozitiePachet,
+                ] + (($linie['cadou'] ?? false) === true ? ['cadou' => true] : []);
+            }
+        }
+
+        return $rezultat;
+    }
+
+    /**
+     * Rândurile pachetelor din harta propunerilor din coș, cu regula bifei: un pachet bifat se propune după stocul socotit din
+     * produsele lui (nu după „Fără stoc” din fișa lui). Fără pachete bifate: rândurile, neatinse.
+     *
+     * @param list<array<string, mixed>> $randuri pachetele active cu `out_of_stock = 0`
+     * @return list<array<string, mixed>>
+     */
+    private static function cuRegulaStocului(PDO $db, array $randuri): array
+    {
+        $cuBifa = self::pacheteCuStocDinComponente($db);
+        if ($cuBifa === []) {
+            return $randuri;
+        }
+        try {
+            $ids = array_keys($cuBifa);
+            $stmt = $db->prepare('SELECT id, name, slug, price, sale_price, image_url, bundle_items_json FROM products
+                WHERE id IN (' . implode(',', array_fill(0, count($ids), '?')) . ') AND deleted_at IS NULL AND is_active = 1 AND out_of_stock = 1');
+            $stmt->execute($ids);
+            $randuri = array_merge($randuri, $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
+        } catch (Throwable) {
+            // Rămân cele citite.
+        }
+        $stoc = self::stocPachete($db, array_values(array_filter(
+            array_map(static fn (array $r): int => (int) ($r['id'] ?? 0), $randuri),
+            static fn (int $id): bool => isset($cuBifa[$id])
+        )));
+
+        return array_values(array_filter($randuri, static fn (array $r): bool => !isset($stoc[(int) ($r['id'] ?? 0)])
+            || $stoc[(int) $r['id']] > 0));
+    }
+
+    // ── Pagina pachetului: „Ce conține pachetul” (șabloanele fără sloturi) ──
+
+    /** Șablonul folosește sloturile pachetului ({{bundle_item_…}}) în HTML, CSS sau JS? */
+    public static function sablonCuSloturi(?array $sablon): bool
+    {
+        if (!is_array($sablon)) {
+            return false;
+        }
+
+        return str_contains((string) ($sablon['html_content'] ?? '') . "\n" . (string) ($sablon['css_content'] ?? '') . "\n"
+            . (string) ($sablon['js_content'] ?? ''), '{{bundle_item_');
+    }
+
+    /**
+     * Secțiunea „Ce conține pachetul” de pe pagina unui pachet al cărui șablon nu folosește sloturile (aspectul implicit al
+     * paginii de produs sau un șablon fără {{bundle_item_…}}): fiecare produs, în ordinea din editor, cu poza, numele, cantitatea
+     * și linkul spre pagina lui (doar la un produs activ; unul șters e sărit). Cu foaia de stil a pluginului, doar aici. Fără
+     * plugin, fără conținut sau cu un șablon cu sloturi: '' (pagina rămâne octet cu octet cea de dinainte).
+     */
+    public static function sectiuneContinut(?PDO $db, array $produs, ?array $sablon): string
+    {
+        if (!self::activ() || !$db instanceof PDO || self::sablonCuSloturi($sablon)) {
+            return '';
+        }
+        $intrari = self::normalizeaza($produs['bundle_items_json'] ?? '[]');
+        if ($intrari === []) {
+            return '';
+        }
+        $ids = array_column($intrari, 'id');
+        try {
+            $stmt = $db->prepare('SELECT id, name, slug, image_url, is_active FROM products WHERE id IN (' . implode(',', array_fill(0, count($ids), '?'))
+                . ') AND deleted_at IS NULL');
+            $stmt->execute($ids);
+            $dupaId = [];
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $rand) {
+                $dupaId[(int) $rand['id']] = $rand;
+            }
+        } catch (Throwable) {
+            return '';
+        }
+        $e = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES);
+        $randuri = '';
+        foreach ($intrari as $intrare) {
+            $p = $dupaId[$intrare['id']] ?? null;
+            if (!is_array($p)) {
+                continue;
+            }
+            $nume = (string) ($p['name'] ?? '');
+            $slug = trim((string) ($p['slug'] ?? ''));
+            $url = $slug !== '' && (int) ($p['is_active'] ?? 0) === 1 ? '/produs/' . rawurlencode($slug) : '';
+            $imagine = trim((string) ($p['image_url'] ?? ''));
+            $imagine = PozeOptimizate::src($imagine !== '' ? $imagine : '/assets/img/product-placeholder.svg');
+            $poza = '<img class="pachet-continut__img" src="' . $e($imagine) . '" alt="' . $e($nume) . '"' . PozeOptimizate::dimensiuni($imagine)
+                . ' loading="lazy" decoding="async" onerror="this.onerror=null;this.src=\'/assets/img/product-placeholder.svg\';">';
+            $randuri .= '<li class="pachet-continut__produs">'
+                . ($url !== '' ? '<a class="pachet-continut__media" href="' . $e($url) . '" tabindex="-1" aria-hidden="true">' . $poza . '</a>'
+                    : '<span class="pachet-continut__media">' . $poza . '</span>')
+                . '<span class="pachet-continut__text">'
+                . ($url !== '' ? '<a class="pachet-continut__nume" href="' . $e($url) . '">' . $e($nume) . '</a>'
+                    : '<span class="pachet-continut__nume">' . $e($nume) . '</span>')
+                . ($intrare['qty'] !== '' ? '<span class="pachet-continut__cant">Cantitate: ' . $e($intrare['qty']) . '</span>' : '')
+                . ($intrare['desc'] !== '' ? '<span class="pachet-continut__desc">' . $e($intrare['desc']) . '</span>' : '')
+                . '</span></li>';
+        }
+        if ($randuri === '') {
+            return '';
+        }
+
+        return self::linkFoaie()
+            . '<section class="pachet-continut" aria-labelledby="pachet-continut-titlu">'
+            . '<h2 class="pachet-continut__titlu" id="pachet-continut-titlu">Ce conține pachetul</h2>'
+            . '<ul class="pachet-continut__lista">' . $randuri . '</ul></section>' . "\n";
+    }
+
+    // ── {{product_bundles_section}}: pachetele din care face parte produsul ──
+
+    /**
+     * Pachetele active care conțin produsul (id-urile; ordinea și stocul le pune cine le arată). Fără plugin: niciunul.
+     *
+     * @return list<int>
+     */
+    public static function idPacheteCareContin(?PDO $db, int $idProdus): array
+    {
+        if ($idProdus <= 0 || !$db instanceof PDO || !self::activ()) {
+            return [];
+        }
+        try {
+            $randuri = $db->query("SELECT id, bundle_items_json FROM products WHERE deleted_at IS NULL AND is_active = 1
+                AND bundle_items_json IS NOT NULL AND bundle_items_json <> '' AND bundle_items_json <> '[]'")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        } catch (Throwable) {
+            return [];
+        }
+        $ids = [];
+        foreach ($randuri as $rand) {
+            $idPachet = (int) ($rand['id'] ?? 0);
+            if ($idPachet === $idProdus) {
+                continue;
+            }
+            foreach (self::normalizeaza($rand['bundle_items_json'] ?? '[]') as $element) {
+                if ($element['id'] === $idProdus) {
+                    $ids[] = $idPachet;
+                    break;
+                }
+            }
+        }
+
+        return $ids;
+    }
+
+    /**
+     * Secțiunea {{product_bundles_section}}: „Face parte din pachetele:”, cu cardul produselor similare (ProduseSimilare::cardHtml:
+     * poza, numele, prețul cu cel vechi tăiat, linkul, „Adaugă în coș”), cu foaia de stil a pluginului doar aici. Fără carduri: ''.
+     *
+     * @param list<array<string, mixed>> $carduri elementele cardurilor (SiteController::pacheteProdusului), deja ordonate
+     */
+    public static function sectiunePacheteProdus(array $carduri, string $descriereImplicita = ''): string
+    {
+        if ($carduri === []) {
+            return '';
+        }
+        $html = '';
+        foreach ($carduri as $card) {
+            $html .= ProduseSimilare::cardHtml($card, $descriereImplicita);
+        }
+
+        return self::linkFoaie()
+            . '<section class="pachete-produs" data-pachete-produs="1" aria-labelledby="pachete-produs-titlu">'
+            . '<div class="similar-products__head"><h3 id="pachete-produs-titlu">Face parte din pachetele:</h3></div>'
+            . '<div class="pachete-produs__grila">' . $html . '</div></section>';
+    }
+
+    /**
+     * Codurile {{product_bundles_section}}, {{product_bundles_count}} și {{product_bundle_N_name|url|image_url|price}} (N = 1…6)
+     * din șablonul produsului; goale fără pachete (și fără plugin), ca un șablon să nu rămână cu codul pe ecran. Secțiunea e
+     * markup (în $brute), restul se escapează ca orice text al șablonului.
+     *
+     * @param list<array<string, mixed>> $carduri
+     * @param array<string, string> $harta
+     * @param array<string, bool> $brute
+     */
+    public static function sloturiPacheteProdus(array $carduri, string $sectiune, array &$harta, array &$brute): void
+    {
+        $harta['product_bundles_section'] = $sectiune;
+        $brute['product_bundles_section'] = true;
+        $harta['product_bundles_count'] = $carduri === [] ? '' : (string) count($carduri);
+        for ($i = 1; $i <= self::MAX_PACHETE_PRODUS; $i++) {
+            $card = $carduri[$i - 1] ?? null;
+            $harta['product_bundle_' . $i . '_name'] = is_array($card) ? (string) ($card['name'] ?? '') : '';
+            $harta['product_bundle_' . $i . '_url'] = is_array($card) ? (string) ($card['url'] ?? '') : '';
+            $harta['product_bundle_' . $i . '_image_url'] = is_array($card) ? (string) ($card['image_url'] ?? '') : '';
+            $harta['product_bundle_' . $i . '_price'] = is_array($card) ? (string) ($card['price_label'] ?? '') : '';
+        }
+    }
+
+    /**
+     * Codurile pachetelor produsului în lista „Coduri disponibile pentru template” (tab-ul „Coduri generale produse”), doar cu
+     * pluginul pe site.
+     *
+     * @return list<array{label:string, token:string}>
+     */
+    public static function coduriPacheteProdus(): array
+    {
+        if (!self::activ()) {
+            return [];
+        }
+
+        return [
+            ['label' => 'Pachete din care face parte produsul', 'token' => '{{product_bundles_section}}'],
+            ['label' => 'Pachete din care face parte: câte sunt', 'token' => '{{product_bundles_count}}'],
+            ['label' => 'Pachetul 1 al produsului: denumire (schimbă 1 cu 2…' . self::MAX_PACHETE_PRODUS . ')', 'token' => '{{product_bundle_1_name}}'],
+            ['label' => 'Pachetul 1 al produsului: link', 'token' => '{{product_bundle_1_url}}'],
+            ['label' => 'Pachetul 1 al produsului: adresa imaginii', 'token' => '{{product_bundle_1_image_url}}'],
+            ['label' => 'Pachetul 1 al produsului: preț (redus, dacă are)', 'token' => '{{product_bundle_1_price}}'],
+        ];
+    }
+
+    /** Foaia de stil a pluginului pe pagina produsului (secțiunile de mai sus), cu versiunea fișierului. */
+    private static function linkFoaie(): string
+    {
+        return '<link rel="stylesheet" href="/assets/css/pachete-produse.css?v=' . (int) (@filemtime(Paths::public('assets/css/pachete-produse.css')) ?: 1)
+            . '" data-pachete-css="1">';
     }
 
     /**
@@ -414,6 +952,8 @@ final class PacheteProduse
         } catch (Throwable) {
             return self::$memo = [];
         }
+        // Pachetele cu „Stoc din produsele componente” se propun după stocul socotit din produsele lor.
+        $randuri = self::cuRegulaStocului($db, $randuri);
         $harta = [];
         foreach ($randuri as $rand) {
             if (!is_array($rand)) {

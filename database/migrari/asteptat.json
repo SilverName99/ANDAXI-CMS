@@ -5845,6 +5845,12 @@
                     "null": true,
                     "tip": "varchar(64)"
                 },
+                "bundle_components_json": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "longtext"
+                },
                 "cadou_cod_erp": {
                     "extra": "",
                     "implicit": null,
@@ -7683,6 +7689,12 @@
                     "implicit": null,
                     "null": true,
                     "tip": "longtext"
+                },
+                "bundle_stock_from_components": {
+                    "extra": "",
+                    "implicit": "0",
+                    "null": false,
+                    "tip": "tinyint(1)"
                 },
                 "campanie_arata_ascuns": {
                     "extra": "",

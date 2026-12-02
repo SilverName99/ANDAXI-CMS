@@ -250,12 +250,15 @@ final class CautareAdmin
              WHERE deleted_at IS NULL AND ' . self::conditie(['name', 'sku'], $cuvinte, $parametri, 'p') . '
              ORDER BY (sku = :exact) DESC, (name LIKE :inceput) DESC, name, id LIMIT ' . self::LIMITA,
             $parametri);
+        // Pluginul pachete_produse: un pachet se deschide în editorul pachetelor (fără plugin sau fără pachete: niciunul).
+        $pachete = $randuri !== [] ? PacheteProduse::idPachete($db) : [];
         return array_map(static fn (array $r): array => [
             'titlu' => (string) $r['name'],
-            'detaliu' => implode(' · ', array_filter([trim((string) $r['sku']) !== '' ? 'Cod ' . trim((string) $r['sku']) : '',
+            'detaliu' => implode(' · ', array_filter([isset($pachete[(int) $r['id']]) ? 'Pachet' : '',
+                trim((string) $r['sku']) !== '' ? 'Cod ' . trim((string) $r['sku']) : '',
                 (int) $r['is_active'] === 1 ? '' : 'inactiv'], static fn (string $p): bool => $p !== '')),
             // Lista produselor deschide editorul produsului din adresă (WP-35, „#editeaza-<id>”).
-            'url' => '/admin/products#editeaza-' . (int) $r['id'],
+            'url' => isset($pachete[(int) $r['id']]) ? '/admin/products/pachete/' . (int) $r['id'] : '/admin/products#editeaza-' . (int) $r['id'],
         ], $randuri);
     }
 

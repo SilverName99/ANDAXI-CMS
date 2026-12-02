@@ -60,9 +60,24 @@ final class ErpStock
      * Rândurile primite trebuie să aibă cheia `id`; SKU-urile se citesc din
      * baza de date, ca să nu fie nevoie de modificări în fiecare interogare.
      *
+     * Apoi, cu pluginul pachete_produse, stocul pachetelor cu „Stoc din produsele componente” (socotit din produsele lor,
+     * PacheteProduse::stocDinComponente): toate locurile care citesc stocul trec pe aici. Fără pachete bifate, ca înainte.
+     *
      * @param array<int, array<string, mixed>> $products
      */
     public static function applyToProducts(?PDO $db, array &$products): void
+    {
+        self::aplicaDinErp($db, $products);
+        PacheteProduse::stocDinComponente($db, $products);
+    }
+
+    /**
+     * Doar disponibilul din ERP (corpul de dinainte al lui applyToProducts), fără pachetele socotite din componente: îl
+     * folosesc și pachetele, pentru stocul produselor lor.
+     *
+     * @param array<int, array<string, mixed>> $products
+     */
+    public static function aplicaDinErp(?PDO $db, array &$products): void
     {
         if ($products === [] || !self::enabled($db)) {
             return;

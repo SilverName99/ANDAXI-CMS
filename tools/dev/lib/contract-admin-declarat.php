@@ -370,13 +370,14 @@ return [
             'motiv' => 'Conturi clienți → „Confirmare email la înregistrare”: formularul cu bifa „Cere confirmarea adresei de email” '
                 . '(customer_email_confirmation_required), ca în Utilizatori → Setări al Biovitality'],
     ],
-    // Pluginul pachete_produse (5 nov 2026, din Biovitality 90afd46): în editorul produsului, conținutul pachetului (câmpul ascuns pe
-    // care îl completează caseta „Conținutul pachetului”, arătată doar când șablonul ales folosește un slot {{bundle_item_…}}). Doar cu
-    // pluginul pe site (licența „toate” aici; Biovitality); cu licența Bioscem lipsește.
+    // Pluginul pachete_produse. Din 2 dec 2026 conținutul unui pachet se editează doar în Produse → „Pachete produse” (pagini noi,
+    // fără contract la etichetă: le plimbă G-tastatura, iar ce trimit le verifică tools/dev/test-pachete-admin.php), deci editorul
+    // produsului nu mai trimite `bundle_items_json` (câmpul ascuns din 5 nov, „pachet-continut”, a plecat: nu mai e de declarat).
+    // Doar cu pluginul pe site (licența „toate” aici; Biovitality); cu licența Bioscem nimic din toate acestea.
     'pachete_produse' => [
-        'pachet-continut' => ['ce' => 'adaugat', 'rand' => '^camp POST /admin/products input:hidden bundle_items_json = \\[\\]$',
-            'cale' => '^/admin/products$', 'licenta' => 'toate', 'rol' => ['adm', 'magazin'],
-            'motiv' => 'conținutul pachetului (products.bundle_items_json), salvat doar când formularul îl trimite'],
+        'meniu-pachete' => ['ce' => 'adaugat', 'rand' => '^link /admin/products/pachete$', 'licenta' => 'toate', 'rol' => ['adm', 'magazin'],
+            'motiv' => 'intrarea nouă „Pachete produse” din Produse (lista pachetelor; doar cu pluginul pachete_produse, pentru cine are '
+                . 'voie la produse) și, în editorul produsului, linkul „Transformă în pachet” (adresa lui completă o pune scriptul)'],
     ],
     // Pluginul campanii (5 nov 2026, pentru Biovitality): intrarea nouă „Campanii pe site” din Marketing, doar cu pluginul pornit
     // (licența „toate”; nu e în nicio licență de dezvoltare a unui site) și doar pentru administratorul general. Paginile lui sunt

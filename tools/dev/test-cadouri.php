@@ -23,6 +23,11 @@ declare(strict_types=1);
  *    fără cadou, la ramburs, OP, EuPlătesc (suma din formularul semnat), Stripe și BT (totalul comenzii); verificarea din nou
  *    la plasare (sub prag, oprit între timp: întors în coș, nicio comandă); emailul „Comandă nouă”, contul clientului, Admin →
  *    Comenzi (cadoul arătat, produsele needitabile, refuzul serverului), payload-ul ERP (`cadou: true`, prețul 0, codul).
+ * D2. Cu pachetele cu „Stoc din produsele componente” (pluginul pachete_produse): un pachet bifat dat cadou are stocul după
+ *    produsele lui (nu după fișa lui), din care se scade și ce ia coșul (și prin pachetele bifate din coș); pragul socotește
+ *    prețul pachetului din coș; comanda cu pachetul cumpărat și cadoul-pachet: conținutul fixat pe amândouă liniile, iar
+ *    payload-ul ERP are pachetul cu `faraMiscareStoc` și produsele lui sub el (`parinteLinie`), cadoul cu `cadou` pe linia
+ *    pachetului și pe produsele lui.
  * E. Pluginul oprit și „se oprește”: coșul, checkout-ul și comanda octet cu octet ca fără plugin (cu cadouri în bază și o alegere
  *    rămasă în sesiune), POST /cos/cadou 404, adminul 403; pornit fără niciun cadou: coșul identic cu cel cu pluginul oprit.
  * F. În Chromium (tools/dev/cadouri-browser.cjs), desktop 1366 px și telefon 390 px: cuponul în sumar, cardurile blocate cu
@@ -666,6 +671,97 @@ foreach (['/contul-meu?section=orders'] as $caleCont) {
 }
 $verifica('contul clientului: comanda arată linia cadoului', $idClient > 0 && $cont !== '' && str_contains($cont, '(Cadou)'), $idClient . ' ' . strlen($cont));
 @unlink($jarClient);
+
+// ── D2. Cadoul lângă pachetele cu „Stoc din produsele componente” (pluginul pachete_produse) ─────────────────────────────
+$scrie('');
+$scrie('== D2. Cadoul și pachetele cu stoc din produsele componente');
+// Trei produse (stocul de pe site, fără ERP), pachetul cumpărat B (60 lei: 2 × X + 1 × Y) și pachetul dat cadou G (1 × Z + 1 × X),
+// amândouă cu bifa și cu fișa lor „Fără stoc” (bifa trebuie să treacă peste ea), plus cadoul cu G la pragul de 100 lei.
+$insProdus = $db->prepare('INSERT INTO products (name, slug, sku, price, is_active, out_of_stock, stock, vat_percent, vat_included, free_shipping,
+    bundle_items_json, bundle_stock_from_components) VALUES (:n, :s, :k, :p, 1, :e, :st, 21, 1, 0, :b, :bifa)');
+$produsNou = static function (string $nume, string $slug, string $sku, float $pret, int $stoc, ?array $continut = null) use ($insProdus, $db): int {
+    $insProdus->execute(['n' => $nume, 's' => $slug, 'k' => $sku, 'p' => $pret, 'e' => $continut === null ? 0 : 1, 'st' => $stoc,
+        'b' => $continut === null ? null : json_encode($continut), 'bifa' => $continut === null ? 0 : 1]);
+    return (int) $db->lastInsertId();
+};
+$pX = $produsNou('Componentă demo X', 'componenta-demo-x-cadou', 'DEMO-COMP-X', 10.0, 10);
+$pY = $produsNou('Componentă demo Y', 'componenta-demo-y-cadou', 'DEMO-COMP-Y', 10.0, 10);
+$pZ = $produsNou('Componentă demo Z', 'componenta-demo-z-cadou', 'DEMO-COMP-Z', 5.0, 3);
+$pB = $produsNou('Pachet demo cumpărat', 'pachet-demo-cumparat-cadou', 'DEMO-PACHET-B', 60.0, 0,
+    [['id' => $pX, 'qty' => '2', 'desc' => ''], ['id' => $pY, 'qty' => '1', 'desc' => '']]);
+$pG = $produsNou('Pachet demo cadou', 'pachet-demo-cadou', 'DEMO-PACHET-G', 30.0, 0,
+    [['id' => $pZ, 'qty' => '1', 'desc' => ''], ['id' => $pX, 'qty' => '1', 'desc' => '']]);
+\App\Support\PacheteProduse::uita();
+$cP = $salveaza(['nume' => 'Pachet demo dat cadou', 'prag' => '100', 'ordine' => '9'], [['produs', $pG, '', '', '1']]);
+$verifica('cadoul cu un pachet bifat ca produs: salvat din editor', $cP > 0, (string) $cP);
+// Regula stocului (fără server): pachetul din cadou după produsele lui, nu după fișa lui; coșul ia și el din produsele pachetelor.
+$cadouP = CadouriCheckout::citeste($db, $cP) ?? ['continut' => []];
+$idRand = (int) ($cadouP['continut'][0]['id'] ?? 0);
+$stocP = static function (array $liniiCos) use ($db, $cadouP, $idRand): ?bool {
+    \App\Support\PacheteProduse::uita();
+    return CadouriCheckout::stocuri($db, [$cadouP], $liniiCos)[$idRand] ?? null;
+};
+$verifica('pachetul bifat dat cadou are stoc din produsele lui (Z: 3, X: 10), deși fișa lui spune „Fără stoc”', $stocP([]) === true);
+$verifica('cu B × 4 în coș (8 × X) cadoul mai are X (8 + 1 ≤ 10); cu B × 5 (10 × X) nu mai are (10 + 1 > 10)',
+    $stocP([['id' => $pB, 'quantity' => 4]]) === true && $stocP([['id' => $pB, 'quantity' => 5]]) === false);
+$verifica('cu X × 10 cumpărat direct, la fel: fără stoc pentru cadou', $stocP([['id' => $pX, 'quantity' => 10]]) === false);
+$db->prepare('UPDATE products SET stock = 0 WHERE id = :id')->execute(['id' => $pZ]);
+$verifica('Z fără stoc: pachetul din cadou n-are stoc (cadoul nu se arată)', $stocP([]) === false
+    && CadouriCheckout::cuStoc($db, [$cadouP]) === []);
+$db->prepare('UPDATE products SET stock = 3 WHERE id = :id')->execute(['id' => $pZ]);
+$db->prepare("UPDATE products SET bundle_stock_from_components = 0 WHERE id = :id")->execute(['id' => $pG]);
+$verifica('fără bifă, pachetul din cadou e un produs ca oricare: fișa lui „Fără stoc” îl ascunde (regula de dinainte)', $stocP([]) === false);
+$db->prepare("UPDATE products SET bundle_stock_from_components = 1 WHERE id = :id")->execute(['id' => $pG]);
+\App\Support\PacheteProduse::uita();
+// Pragul socotește prețul pachetului din coș: B × 1 = 60 lei (blocat), B × 2 = 120 lei (deblocat).
+$umplePachet = static function (int $cantitate) use ($cerere, $jar, $pB): void {
+    @unlink($jar);
+    $cerere('POST', '/cos/adauga/' . $pB, $jar, ['quantity' => (string) $cantitate]);
+};
+$umplePachet(1);
+$c = $carduri($cerere('GET', '/cos', $jar)['corp']);
+$verifica('coșul cu pachetul B × 1 (60 lei): cadoul cu pachet apare, blocat, „Mai adaugă 40,00 lei”', isset($c[$cP]) && $c[$cP]['blocat']
+    && $c[$cP]['lipsa'] === 'Mai adaugă 40,00 lei', json_encode($c, JSON_UNESCAPED_UNICODE));
+$umplePachet(2);
+$sumarP = $sumar();
+$c = $carduri($cerere('GET', '/cos', $jar)['corp']);
+$verifica('coșul cu pachetul B × 2 (120 lei): baza pragului 120, cadoul cu pachet deblocat', abs(CadouriCheckout::bazaPrag($sumarP) - 120.0) < 0.001
+    && isset($c[$cP]) && !$c[$cP]['blocat'], json_encode([CadouriCheckout::bazaPrag($sumarP), $c[$cP] ?? null], JSON_UNESCAPED_UNICODE));
+$r = $alege((string) $cP);
+$verifica('alegerea cadoului cu pachet', ($r['json']['ok'] ?? false) === true && $ales() === $cP, $r['corp']);
+[, $oP, $lP] = $plaseaza('cod');
+$liniaB = array_values(array_filter($lP, static fn (array $l): bool => (int) $l['product_id'] === $pB))[0] ?? [];
+$liniaG = array_values(array_filter($lP, static fn (array $l): bool => (int) $l['product_id'] === $pG))[0] ?? [];
+$continutB = json_decode((string) ($liniaB['bundle_components_json'] ?? ''), true);
+$continutG = json_decode((string) ($liniaG['bundle_components_json'] ?? ''), true);
+$verifica('comanda: pachetul B × 2 la 60 lei și cadoul G la 0 („(Cadou)”), fiecare cu conținutul fixat; totalul = 120 lei + transport',
+    $oP !== null && count($lP) === 2 && (float) ($liniaB['unit_price'] ?? 0) === 60.0 && (int) ($liniaB['quantity'] ?? 0) === 2
+    && (int) ($liniaG['cadou_id'] ?? 0) === $cP && (float) ($liniaG['unit_price'] ?? 1) === 0.0
+    && str_ends_with((string) ($liniaG['product_name'] ?? ''), '(Cadou)')
+    && array_column((array) $continutB, 'id') === [$pX, $pY] && array_column((array) $continutG, 'id') === [$pZ, $pX]
+    && abs((float) $oP['subtotal'] - 120.0) < 0.001 && abs((float) $oP['total'] - 120.0 - (float) $oP['shipping_cost']) < 0.001,
+    json_encode([$oP['subtotal'] ?? null, $oP['total'] ?? null, $lP], JSON_UNESCAPED_UNICODE));
+$payloadP = $oP !== null ? \App\Support\ErpSync::buildPayload($db, $oP) : [];
+$liniiP = array_map(static fn (array $l): array => array_intersect_key($l, array_flip(['sku', 'cantitate', 'pretUnitar', 'cadou',
+    'faraMiscareStoc', 'parinteLinie'])), (array) ($payloadP['linii'] ?? []));
+$asteptat = [
+    ['sku' => 'DEMO-PACHET-B', 'cantitate' => 2, 'pretUnitar' => 60.0, 'faraMiscareStoc' => true],
+    ['sku' => 'DEMO-COMP-X', 'cantitate' => 4.0, 'pretUnitar' => 0.0, 'parinteLinie' => 1],
+    ['sku' => 'DEMO-COMP-Y', 'cantitate' => 2.0, 'pretUnitar' => 0.0, 'parinteLinie' => 1],
+    ['sku' => 'DEMO-PACHET-G', 'cantitate' => 1, 'pretUnitar' => 0.0, 'cadou' => true, 'faraMiscareStoc' => true],
+    ['sku' => 'DEMO-COMP-Z', 'cantitate' => 1.0, 'pretUnitar' => 0.0, 'parinteLinie' => 4, 'cadou' => true],
+    ['sku' => 'DEMO-COMP-X', 'cantitate' => 1.0, 'pretUnitar' => 0.0, 'parinteLinie' => 4, 'cadou' => true],
+];
+$normalizat = static fn (array $linii): array => array_map(static function (array $l): array {
+    ksort($l);
+    return $l;
+}, $linii);
+$verifica('payload-ul ERP: B cu `faraMiscareStoc`, X × 4 și Y × 2 sub el; G cadou cu `faraMiscareStoc`, Z și X sub el, cu `cadou`; totalul comenzii',
+    $normalizat($liniiP) == $normalizat($asteptat) && abs((float) ($payloadP['total'] ?? 0) - (float) ($oP['total'] ?? -1)) < 0.001,
+    json_encode($liniiP, JSON_UNESCAPED_UNICODE));
+// Stocul pachetului B după comandă: nimic nu se scade pe site (ERP-ul scade produsele), deci tot 5 pachete din X 10 / Y 10.
+\App\Support\PacheteProduse::uita();
+$verifica('stocul pachetului B rămâne socotit din produsele lui (5)', (\App\Support\PacheteProduse::stocPachete($db, [$pB])[$pB] ?? -1) === 5);
 
 // ── E. Pluginul oprit și „se oprește” ────────────────────────────────────────────────────────────────────────────────
 $scrie('');
