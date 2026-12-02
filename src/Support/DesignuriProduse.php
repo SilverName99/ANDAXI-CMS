@@ -138,11 +138,14 @@ final class DesignuriProduse
         return in_array($cerut, $lista, true) ? $cerut : '';
     }
 
-    /** O legătură doar spre o adresă a site-ului („/…”, nu „//…”) sau http(s)://; altfel gol (ca la products_by_template). */
+    /**
+     * O legătură doar spre o adresă a site-ului („/…”, nu „//…”) sau http(s)://; altfel gol (ca la products_by_template). Fără
+     * „\” și fără caractere de control: browserele citesc „/\gazda” ca „//gazda”, adică alt site.
+     */
     public static function linkSigur(string $link): string
     {
         $link = trim($link);
-        return $link !== '' && preg_match('#^(/(?!/)|https?://)#i', $link) === 1 && preg_match('/[\s"\'<>`]/', $link) !== 1
+        return $link !== '' && preg_match('#^(/(?!/)|https?://)#i', $link) === 1 && preg_match('/[\s"\'<>`\\\\\x00-\x1f\x7f]/', $link) !== 1
             ? $link : '';
     }
 

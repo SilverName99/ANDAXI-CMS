@@ -88,6 +88,8 @@ $verifica('opțiunile: limita implicită 8, 5 la evidentiat, 4 la comparatie; pr
     && D::optiuniSectiune(['limit' => '0'])['limit'] === 1);
 $verifica('linkurile: doar /cale sau http(s); nu //gazdă, nu ghilimele', D::linkSigur('/pachete') === '/pachete' && D::linkSigur('https://ex.ro/a') === 'https://ex.ro/a'
     && D::linkSigur('//rau.ro') === '' && D::linkSigur('/a" onmouseover="x') === '' && D::linkSigur('data:text/html,x') === '');
+$verifica('linkurile: nu „/\\gazdă” (browserul o citește //gazdă), nu „\\” și nu caractere de control', D::linkSigur('/\\rau.ro/x') === ''
+    && D::linkSigur('/a\\b') === '' && D::linkSigur("/a\x01b") === '' && D::linkSigur("/a\x7f") === '' && D::linkSigur('/categorie/ceai-verde?x=1&y=2') === '/categorie/ceai-verde?x=1&y=2');
 $verifica('culorile: doar #rgb/#rrggbb', D::culoareSigura('#D93A3A', '') === '#d93a3a' && D::culoareSigura('red;background:url(x)', '#000') === '#000');
 $verifica('termenul: AAAA-LL-ZZ HH:MM în ora României; o dată greșită nu', D::pana('2026-12-31 23:00') === (new DateTimeImmutable('2026-12-31 23:00', new DateTimeZone('Europe/Bucharest')))->getTimestamp()
     && D::pana('2026-02-30 10:00') === null && D::pana('mâine') === null && D::pana('2026-12-31T23:00') !== null);
@@ -373,6 +375,19 @@ $verifica('escaparea: titlul și subtitlul ca text, linkul javascript: și cel c
     && !str_contains($r['corp'], '<script>alert(1)') && !str_contains($r['corp'], '<img src=x') && !str_contains($r['corp'], 'javascript:alert(3)')
     && !str_contains($r['corp'], 'onmouseover="alert(4)'));
 $verifica('un design în afara listei albe: grila de azi', $sectiuni($r['corp']) === ['carusel', 'evidentiat'] && str_contains($r['corp'], '<section class="bv-tpl-products">'));
+// Fiecare parametru cu entități (editorul scrie &amp; și altele), cu ghilimele și etichete: text sau nimic, niciodată HTML.
+$pagina('{{produse:noi|design=oferta|limit=2|titlu=&lt;b&gt;T&lt;/b&gt;|subtitlu=S&quot;&gt;&lt;i&gt;|link=/&#92;rau.ro|text=&lt;u&gt;x&lt;/u&gt;|pana=&quot;&gt;&lt;x|prag_stoc=5&quot;&gt;}}'
+    . '{{produse:noi|design=carusel|limit=1|link=&#106;avascript:alert(5)|text=Vezi}}'
+    . '{{produse:alese=' . $pSet . '&quot;&gt;&lt;b&gt;|design=comparatie|recomandat=' . $pSet . '&quot;&gt;&lt;i&gt;}}'
+    . '{{produse:categorie=ceaiuri&quot;&gt;&lt;b&gt;|design=carusel}}{{produse:sablon=x&lt;y|design=carusel}}');
+$r = $cerere('GET', '/proba-designuri');
+$verifica('escaparea fiecărui parametru: titlu, subtitlu, text ca text; link „/\\…” și „&#106;avascript:” scoase; pana, prag_stoc și recomandat greșite '
+    . 'ignorate; alese doar numerele; slug-urile cu caractere interzise = codul scos',
+    str_contains($r['corp'], '&lt;b&gt;T&lt;/b&gt;') && str_contains($r['corp'], 'S&quot;&gt;&lt;i&gt;') && !str_contains($r['corp'], '<b>T')
+    && !str_contains($r['corp'], 'rau.ro') && !str_contains($r['corp'], 'avascript:') && !str_contains($r['corp'], 'class="pd-banner"')
+    && !str_contains($r['corp'], 'data-pd-pana="') && !preg_match('#<(b|i|u|x)>#', $bucata($r['corp'], 'oferta') . $bucata($r['corp'], 'comparatie'))
+    && $sectiuni($r['corp']) === ['oferta', 'carusel', 'comparatie'] && !str_contains($bucata($r['corp'], 'comparatie'), '>Recomandat</span>')
+    && !str_contains($r['corp'], '{{produse'), json_encode($sectiuni($r['corp'])));
 
 // Oferta: stocul din ERP (cache-ul ErpStock, fără cerere spre ERP), pragul, termenul.
 $setare('erp_enabled', '1');
