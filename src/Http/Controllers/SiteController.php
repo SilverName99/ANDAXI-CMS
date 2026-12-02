@@ -6015,7 +6015,10 @@ final class SiteController
         if ($produse === []) {
             return '';
         }
-        $produse = $this->enrichShopCatalogProducts($db, $produse);
+        // La `populare` rândurile au deja recenziile și vânzările (sortarea de mai sus): nu se mai cer o dată.
+        if ($sursa['tip'] !== 'populare') {
+            $produse = $this->enrichShopCatalogProducts($db, $produse);
+        }
         $descriereImplicita = (string) ($this->cachedSettings($db)['catalog_descriere_implicita'] ?? '');
         if ($optiuni['design'] === '') {
             // Fără design: grila de azi a lui products_by_template, cu aceleași opțiuni.
@@ -6072,16 +6075,20 @@ final class SiteController
         foreach ($produse as $p) {
             $pretPachet[(int) ($p['id'] ?? 0)] = (float) ($p['price'] ?? 0);
         }
-        $rezultat = [];
+        $elementePeId = [];
         foreach ($randuri as $rand) {
             $elemente = \App\Support\PacheteProduse::normalizeaza($rand['bundle_items_json'] ?? '[]');
-            if ($elemente === []) {
-                continue;
+            if ($elemente !== []) {
+                $elementePeId[(int) $rand['id']] = $elemente;
             }
-            $id = (int) $rand['id'];
+        }
+        // Produsele tuturor pachetelor dintr-o singură interogare (nu una pe pachet: o secțiune poate avea 48).
+        $componente = \App\Support\PacheteProduse::pentruPagini($db, $elementePeId);
+        $rezultat = [];
+        foreach ($elementePeId as $id => $elemente) {
             $economie = \App\Support\DesignuriProduse::economiePachet($elemente, $dupaId, $pretPachet[$id] ?? 0.0);
             $rezultat[$id] = [
-                'componente' => \App\Support\PacheteProduse::pentruPagina($db, $elemente),
+                'componente' => $componente[$id] ?? [],
                 'numar' => count($elemente),
                 'suma' => $economie['suma'] ?? null,
                 'economie' => $economie['economie'] ?? null,

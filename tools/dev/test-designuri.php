@@ -430,6 +430,19 @@ $verifica('pachet: două pachete cu produsele lor și „+” între ele, „Ada
 $verifica('pachet: prețul redus al pachetului arată reducerea lui; altfel economia față de suma produselor (sau nimic dacă suma e mai mică)',
     str_contains($pa, 'Economisești') && str_contains($pa, '3 produse: 1 × ') && str_contains($pa, '2 × '), 'suma ' . $sumaCos . ' preț ' . $pretCos);
 $verifica('pachet: produsul care nu e pachet are cardul obișnuit', substr_count($pa, 'class="bv-popular-card ') === 1);
+// Produsele pachetelor unei secțiuni se citesc dintr-o singură interogare (nu una pe pachet): aceleași rânduri ca pagina pachetului.
+$brutePachete = [];
+foreach ([$pSet, $pCos] as $idPachet) {
+    $brutePachete[$idPachet] = $unu('SELECT bundle_items_json FROM products WHERE id = ' . $idPachet);
+}
+$selecturi = static fn (): int => (int) $db->query("SHOW SESSION STATUS LIKE 'Com_select'")->fetch(PDO::FETCH_NUM)[1];
+$inainte = $selecturi();
+$impreuna = \App\Support\PacheteProduse::pentruPagini($db, $brutePachete + [999999 => '[]', 999998 => 'nu e json']);
+$cateSelecturi = $selecturi() - $inainte;
+$verifica('pachetele unei secțiuni: produsele lor dintr-o singură interogare, la fel ca pe pagina fiecărui pachet (și cele goale, goale)',
+    $cateSelecturi === 1 && $impreuna[$pSet] === \App\Support\PacheteProduse::pentruPagina($db, $brutePachete[$pSet])
+    && $impreuna[$pCos] === \App\Support\PacheteProduse::pentruPagina($db, $brutePachete[$pCos]) && count($impreuna[$pCos]) === 3
+    && $impreuna[999999] === [] && $impreuna[999998] === [], json_encode(['selecturi' => $cateSelecturi, 'chei' => array_keys($impreuna)]));
 $licenta('toate', 'pachete_produse=oprit');
 $pa = $bucata($html('/proba-designuri'), 'pachet');
 $verifica('pachet cu pluginul pachete_produse oprit: toate cardurile obișnuite', substr_count($pa, 'class="bv-popular-card ') === 3 && !str_contains($pa, 'pd-pachet__comp'));

@@ -194,45 +194,67 @@ final class PacheteProduse
      */
     public static function pentruPagina(?PDO $db, mixed $brut): array
     {
-        if (!self::activ()) {
-            return [];
+        return self::pentruPagini($db, [0 => $brut])[0] ?? [];
+    }
+
+    /**
+     * Ca pentruPagina, pentru mai multe pachete deodată, cu o singură interogare pentru toate produsele lor (secțiunile de
+     * produse cu design `pachet` și `comparatie`, DesignuriProduse: altfel o interogare pe pachet). Cheile rămân ale listei
+     * date; un pachet fără produse (sau fără plugin pe site) dă o listă goală.
+     *
+     * @param array<int|string, mixed> $brutePeCheie conținutul fiecărui pachet (JSON-ul din bundle_items_json sau lista lui)
+     * @return array<int|string, list<array{qty:string,name:string,desc:string,image_url:string,url:string}>>
+     */
+    public static function pentruPagini(?PDO $db, array $brutePeCheie): array
+    {
+        $gol = array_map(static fn (): array => [], $brutePeCheie);
+        if (!self::activ() || !$db instanceof PDO) {
+            return $gol;
         }
-        if (is_string($brut)) {
-            $decodat = json_decode($brut, true);
-            $brut = is_array($decodat) ? $decodat : [];
-        }
-        if (!is_array($brut) || $brut === [] || !$db instanceof PDO) {
-            return [];
-        }
-        $intrari = [];
-        foreach ($brut as $intrare) {
-            if (!is_array($intrare)) {
+        $intrariPeCheie = [];
+        $ids = [];
+        foreach ($brutePeCheie as $cheie => $brut) {
+            if (is_string($brut)) {
+                $decodat = json_decode($brut, true);
+                $brut = is_array($decodat) ? $decodat : [];
+            }
+            if (!is_array($brut) || $brut === []) {
                 continue;
             }
-            $id = (int) ($intrare['id'] ?? 0);
-            if ($id <= 0) {
-                continue;
+            $intrari = [];
+            foreach ($brut as $intrare) {
+                if (!is_array($intrare)) {
+                    continue;
+                }
+                $id = (int) ($intrare['id'] ?? 0);
+                if ($id <= 0) {
+                    continue;
+                }
+                $intrari[] = [
+                    'id' => $id,
+                    'qty' => trim((string) ($intrare['qty'] ?? '')),
+                    'desc' => trim((string) ($intrare['desc'] ?? '')),
+                ];
+                $ids[$id] = $id;
+                if (count($intrari) >= self::MAX_ELEMENTE) {
+                    break;
+                }
             }
-            $intrari[] = [
-                'id' => $id,
-                'qty' => trim((string) ($intrare['qty'] ?? '')),
-                'desc' => trim((string) ($intrare['desc'] ?? '')),
-            ];
-            if (count($intrari) >= self::MAX_ELEMENTE) {
-                break;
+            if ($intrari !== []) {
+                $intrariPeCheie[$cheie] = $intrari;
             }
         }
-        if ($intrari === []) {
-            return [];
+        if ($ids === []) {
+            return $gol;
         }
-        $ids = array_column($intrari, 'id');
+        $ids = array_values($ids);
         try {
             $stmt = $db->prepare('SELECT id, name, slug, short_description, image_url FROM products
                 WHERE id IN (' . implode(',', array_fill(0, count($ids), '?')) . ') AND deleted_at IS NULL');
             $stmt->execute($ids);
             $randuri = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
         } catch (Throwable) {
-            return [];
+            return $gol;
         }
         $dupaId = [];
         foreach ($randuri as $rand) {
@@ -240,20 +262,22 @@ final class PacheteProduse
                 $dupaId[(int) ($rand['id'] ?? 0)] = $rand;
             }
         }
-        $rezultat = [];
-        foreach ($intrari as $intrare) {
-            $produs = $dupaId[$intrare['id']] ?? null;
-            if (!is_array($produs)) {
-                continue;
+        $rezultat = $gol;
+        foreach ($intrariPeCheie as $cheie => $intrari) {
+            foreach ($intrari as $intrare) {
+                $produs = $dupaId[$intrare['id']] ?? null;
+                if (!is_array($produs)) {
+                    continue;
+                }
+                $slug = trim((string) ($produs['slug'] ?? ''));
+                $rezultat[$cheie][] = [
+                    'qty' => $intrare['qty'],
+                    'name' => (string) ($produs['name'] ?? ''),
+                    'desc' => $intrare['desc'] !== '' ? $intrare['desc'] : trim((string) ($produs['short_description'] ?? '')),
+                    'image_url' => trim((string) ($produs['image_url'] ?? '')),
+                    'url' => $slug !== '' ? '/produs/' . rawurlencode($slug) : '',
+                ];
             }
-            $slug = trim((string) ($produs['slug'] ?? ''));
-            $rezultat[] = [
-                'qty' => $intrare['qty'],
-                'name' => (string) ($produs['name'] ?? ''),
-                'desc' => $intrare['desc'] !== '' ? $intrare['desc'] : trim((string) ($produs['short_description'] ?? '')),
-                'image_url' => trim((string) ($produs['image_url'] ?? '')),
-                'url' => $slug !== '' ? '/produs/' . rawurlencode($slug) : '',
-            ];
         }
 
         return $rezultat;
