@@ -1207,14 +1207,18 @@ licență de dezvoltare; „toate” îl are. **Are nevoie de**: magazin. Fără
   (aceeași regulă ca în coș, cu coșul vizitatorului), pe praguri, crescător: „Peste 200 lei”, cât mai are clientul de adăugat după
   coșul lui („Mai adaugă 37,02 lei”) sau „Deblocat: îl alegi în coș”, apoi cadourile pragului (poza, numele, descrierea), fiecare cu
   linkul spre `/cos#cadouri`, și „Vezi coșul” la final. Fără niciun cadou de arătat, fără sertar. Titlul implicit „Cadouri la
-  comandă”, butonul „Cadouri”. Paginile din cache (doar ale vizitatorilor fără coș) au coșul gol, deci pragurile întregi.
+  comandă”, butonul „Cadouri”. Paginile din cache (doar ale vizitatorilor fără coș) au coșul gol, deci pragurile întregi; un
+  vizitator cu produse în coș primește mereu pagina făcută atunci. Orice salvare din admin golește cache-ul, iar cheia paginilor
+  are, în acest mod, cadourile în perioadă acum (`SertarOferte::cheieCache`, ca `Campanii::cheieCache`): un cadou care începe sau se
+  termină fără nicio salvare nu rămâne (și nu lipsește) din paginile ținute. În orice alt caz cheia e exact cea de dinainte.
 - **Cu pluginul pornit, setările lui câștigă**: bifa veche din Setări magazin (`store_bbd_sidebar_enabled`) nu mai contează, iar în
   locul ei caseta arată o notă cu linkul spre Produse → Sertar oferte. **Cu setările implicite** (nimic salvat), sertarul e octet cu
   octet cel de până acum (titlul, butonul, eticheta pentru cititorul de ecran, 10 oferte; testul compară `/`, `/magazin`, `/cos` și o
   pagină de produs cu pluginul oprit; G-cmp pe „toate”).
 - **Paginile campaniilor fără antet și subsol** (`Campanii::faraAntetSubsol`) nu arată sertarul, în orice mod.
-- **Se oprește** / **Oprit**: sertarul e din nou cel de până acum, al pluginului `oferte_bbd` (cu bifa din Setări magazin), sau
-  niciunul fără `oferte_bbd`; oprit, și pagina din admin 403 și intrarea din meniu lipsesc. Setările rămân în bază.
+- **Se oprește** / **Oprit**: sertarul e din nou cel de până acum, al pluginului `oferte_bbd` (cu bifa din Setări magazin, care se
+  vede din nou acolo în locul notei), sau niciunul fără `oferte_bbd`; în „se oprește” pagina din admin spune că setările ei nu se
+  mai aplică; oprit, și pagina din admin 403 și intrarea din meniu lipsesc. Setările rămân în bază.
 
 ### Produse promoționale (`produse_promo`)
 

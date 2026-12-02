@@ -112,8 +112,11 @@ final class ResponseCache
         // nu se mai servește după schimbare, chiar dacă s-a salvat după golire.
         // Campania activă (pluginul campanii) intră și ea, doar când există: bannerul și insignele sunt în pagină, deci o pagină
         // randată înainte de începutul campaniei sau cu bannerul de dinainte de o salvare nu se mai servește. Fără campanie
-        // activă, cheia e exact cea de dinainte.
-        $cacheKey = sha1($gazda . '|' . $path . '|' . $query . '|' . CookieConsent::cheieCache() . '|' . Plugins::amprenta() . Campanii::cheieCache());
+        // activă, cheia e exact cea de dinainte. La fel sertarul lateral în modul „Cadouri pe praguri” (pluginul sertar_oferte):
+        // cadourile în perioadă acum, ca un cadou care începe sau se termină fără nicio salvare din admin să nu rămână (sau să nu
+        // lipsească) din paginile ținute; în orice alt caz partea lui e goală.
+        $cacheKey = sha1($gazda . '|' . $path . '|' . $query . '|' . CookieConsent::cheieCache() . '|' . Plugins::amprenta() . Campanii::cheieCache()
+            . SertarOferte::cheieCache($settings));
         $cacheDir = self::cacheDirectory();
         $cacheFile = $cacheDir . '/' . $cacheKey . '.html';
         $metaFile = $cacheDir . '/' . $cacheKey . '.json';

@@ -24,7 +24,11 @@ admin_componenta('antet-pagina', [
     ],
 ]);
 ?>
-<?php if ($sertar['mod'] === 'cadouri' && !$cadouriDisponibile): ?>
+<?php if (!SertarOferte::activ()): ?>
+<?php // „Se oprește”: setările de aici nu se mai aplică; pe site e sertarul de până acum (oferte_bbd, cu bifa din Setări magazin). ?>
+<?php admin_componenta('mesaj', ['tip' => 'avertisment', 'id' => 'sertar-oferte-se-opreste', 'titlu' => 'Pluginul se oprește',
+    'text' => 'Setările de aici nu se mai aplică: pe site e sertarul de până acum (cu „Oferte BBD”), pornit sau oprit din Setări magazin.']); ?>
+<?php elseif ($sertar['mod'] === 'cadouri' && !$cadouriDisponibile): ?>
 <?php admin_componenta('mesaj', ['tip' => 'avertisment', 'titlu' => 'Sertarul nu apare pe site',
     'text' => 'E ales „Cadouri pe praguri”, dar pluginul Cadouri în Checkout nu e pornit. Alege „Oferte” sau pornește pluginul.']); ?>
 <?php endif; ?>

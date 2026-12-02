@@ -13,12 +13,17 @@ declare(strict_types=1);
  * B. Sertarul de până acum (pluginul oprit, oferte_bbd pornit): titlul și butonul de azi, bifa din Setări magazin îl oprește,
  *    caseta din Setări magazin; pluginul pornit cu setările implicite: paginile octet cu octet aceleași (/, /magazin, /cos, o
  *    pagină de produs), bifa veche nu mai contează, caseta din Setări magazin înlocuită de notă.
- * C. Produse → „Sertar oferte”: pagina (administratorul general și rolul magazin), meniul, salvarea fără jeton refuzată, titlul
+ * C. Produse → „Sertar oferte”: pagina (administratorul general și rolul magazin), meniul, salvarea fără jeton refuzată, modul
+ *    trimis ca listă (salvat „Oferte”, fără avertisment PHP), titlul
  *    și butonul scrise (HTML scăpat pe site), numărul maxim, oprit = fără sertar, jurnalul; fără oferte_bbd, doar produsele cu
  *    preț redus (fără loturile BBD).
  * D. „Cadouri pe praguri”: pragurile crescător, „Mai adaugă X” după coșul vizitatorului, „Deblocat”, linkul spre coș, numele
  *    scăpate; fără cadouri de arătat = fără sertar; fără pluginul cadouri_checkout: modul refuzat la salvare, fără sertar pe site.
- * E. Pluginul oprit și „se oprește”: sertarul de până acum (oferte_bbd), pagina din admin 403, intrarea din meniu lipsește;
+ *    Cu cache-ul paginilor: pagina vizitatorului fără coș din cache (pragurile întregi), cea a vizitatorului cu coș făcută acum,
+ *    un cadou șters sau oprit din admin și un cadou a cărui perioadă începe sau se termină (fără nicio salvare) nu rămân în paginile
+ *    ținute (SertarOferte::cheieCache).
+ * E. Pluginul oprit și „se oprește”: sertarul de până acum (oferte_bbd), pagina din admin 403, intrarea din meniu lipsește; în
+ *    „se oprește”, bifa sertarului de până acum din nou în Setări magazin și avertismentul pe pagina pluginului;
  *    fără niciunul dintre pluginuri, fără sertar.
  * F. În Chromium (tools/dev/sertar-oferte-browser.cjs), 1366 și 390 px: sertarul se deschide din buton, în ambele moduri,
  *    fără derulare laterală; capturile în $CMS_DEV_DIR/sertar-oferte/ (sau CMS_DEV_CAPTURI_SERTAR).
@@ -281,7 +286,8 @@ $pagina = $cerere('GET', '/admin/products/sertar-oferte', $jarAdmin);
 $verifica('pagina: 200, intrarea din meniu, bifa, cele două conținuturi, titlul, butonul, maximul (10)', $pagina['cod'] === 200
     && str_contains($pagina['corp'], 'href="/admin/products/sertar-oferte"') && str_contains($pagina['corp'], 'name="activ" value="1" checked')
     && str_contains($pagina['corp'], 'name="mod" value="oferte" checked') && str_contains($pagina['corp'], 'name="mod" value="cadouri"')
-    && str_contains($pagina['corp'], 'name="titlu"') && str_contains($pagina['corp'], 'name="buton"') && str_contains($pagina['corp'], 'name="max" min="1" max="24" step="1" value="10"'),
+    && str_contains($pagina['corp'], 'name="titlu"') && str_contains($pagina['corp'], 'name="buton"') && str_contains($pagina['corp'], 'name="max" min="1" max="24" step="1" value="10"')
+    && !str_contains($pagina['corp'], 'id="sertar-oferte-se-opreste"'),
     (string) $pagina['cod']);
 $cerere('POST', '/admin/login', $jarMagazin, ['email' => 'magazin@exemplu.ro', 'password' => $parolaAdmin]);
 $verifica('rolul magazin are pagina (e sub Produse)', $cerere('GET', '/admin/products/sertar-oferte', $jarMagazin)['cod'] === 200);
@@ -300,6 +306,13 @@ $verifica('titlul și butonul scrise, scăpate pe site; cel mult 2 produse; jurn
 $r = $salveaza(['mod' => 'oferte', 'titlu' => '', 'buton' => '', 'max' => '10']);
 $verifica('fără bifa „Afișează”: niciun sertar pe site', $r['cod'] === 302 && $sertar($cerere('GET', '/')['corp']) === null
     && $unu("SELECT `value` FROM settings WHERE `key` = 'sertar_oferte_activ'") === '0');
+$pozitieJurnalC = is_file($fisierErori) ? (int) filesize($fisierErori) : 0;
+$r = $salveaza(['activ' => '1', 'mod' => ['cadouri'], 'max' => '10']);
+clearstatcache();
+$jurnalC = is_file($fisierErori) ? (string) file_get_contents($fisierErori, false, null, $pozitieJurnalC) : '';
+$verifica('modul trimis ca listă (mod[]=…): salvat ca „Oferte”, fără avertisment PHP', $r['cod'] === 302
+    && $unu("SELECT `value` FROM settings WHERE `key` = 'sertar_oferte_mod'") === 'oferte' && !preg_match('/PHP (Warning|Notice)/', $jurnalC),
+    mb_substr($jurnalC, 0, 600));
 $r = $salveaza(['activ' => '1', 'mod' => 'oferte', 'titlu' => 'Produse cu preț redus', 'buton' => 'Oferte', 'max' => '10']);
 $verifica('textele scrise exact ca implicitele se țin goale (urmează implicitul modului)', $unu("SELECT CONCAT(`value`, '|') FROM settings WHERE `key` = 'sertar_oferte_titlu'") === '|'
     && $unu("SELECT CONCAT(`value`, '|') FROM settings WHERE `key` = 'sertar_oferte_max'") === '|');
@@ -360,6 +373,61 @@ $verifica('fără pluginul cadouri_checkout: avertismentul, „Cadouri pe pragur
     str_contains($pagina, 'Sertarul nu apare pe site') && preg_match('#name="mod" value="cadouri"[^>]*disabled#', $pagina) === 1
     && str_contains($cerere('GET', '/admin/products/sertar-oferte', $jarAdmin)['corp'], 'doar cu pluginul Cadouri în Checkout pornit'), '');
 $licenta('toate');
+// Cache-ul paginilor (cel extins, implicit pe /, /magazin, /produs/*): paginile vizitatorilor fără coș se țin cu sertarul
+// cadourilor, deci un cadou schimbat sau șters din Marketing → Cadouri golește cache-ul (altfel sertarul l-ar arăta până la TTL).
+$salveaza(['activ' => '1', 'mod' => 'cadouri', 'max' => '10']);
+$setare('cache_pagini_extins', '1');
+$cerere('GET', '/');
+$r = $cerere('GET', '/');
+$s = $sertar($r['corp']);
+$verifica('cache: pagina vizitatorului fără coș vine din cache (HIT), cu sertarul cadourilor și pragurile întregi',
+    ($r['antete']['x-page-cache'] ?? '') === 'HIT' && $s !== null && str_contains($s['html'], 'Set demo')
+    && $s['praguri'] === ['Peste 50 lei | Mai adaugă 50,00 lei', 'Peste 200 lei | Mai adaugă 200,00 lei'],
+    ($r['antete']['x-page-cache'] ?? '-') . ' ' . json_encode($s ? $s['praguri'] : null, JSON_UNESCAPED_UNICODE));
+$cerere('GET', '/cos', $jar); // coșul vizitatorului (100 lei): pagina lui nu vine din cache
+$r = $cerere('GET', '/', $jar);
+$verifica('cache: vizitatorul cu produse în coș primește pagina făcută acum, cu pragurile după coșul lui',
+    ($r['antete']['x-page-cache'] ?? '') === '' && ($sertar($r['corp'])['praguri'][1] ?? '') === 'Peste 200 lei | Mai adaugă 100,00 lei',
+    ($r['antete']['x-page-cache'] ?? '-') . ' ' . json_encode($sertar($r['corp'])['praguri'] ?? null, JSON_UNESCAPED_UNICODE));
+$r = $cerere('POST', '/admin/cadouri/' . $g3 . '/sterge', $jarAdmin, ['_csrf' => $csrf($cerere('GET', '/admin/cadouri', $jarAdmin)['corp'])]);
+$s = $sertar($cerere('GET', '/')['corp']);
+$verifica('cache: un cadou șters din admin dispare din sertarul paginilor ținute în cache', $r['cod'] === 302 && $s !== null
+    && !str_contains($s['html'], 'Set demo') && str_contains($s['html'], 'Cană demo'), $s !== null ? 'cadoul încă în sertar' : 'fără sertar');
+$cerere('GET', '/');
+$listaCadouri = $cerere('GET', '/admin/cadouri/' . $g2, $jarAdmin)['corp'];
+$r = $cerere('POST', '/admin/cadouri/salveaza', $jarAdmin, ['_csrf' => $csrf($listaCadouri), 'id' => (string) $g2, 'nume' => 'Cană demo',
+    'prag' => '50', 'ordine' => '2', 'continut_tip' => ['produs'], 'continut_produs' => [(string) $pRedus], 'continut_cantitate' => ['1']]);
+$s = $sertar($cerere('GET', '/')['corp']);
+$verifica('cache: un cadou oprit din editor (fără bifa „Activ”) dispare din sertarul paginilor ținute în cache', $r['cod'] === 302
+    && $unu('SELECT activ FROM cadouri WHERE id = :id', ['id' => $g2]) === '0' && $s !== null && !str_contains($s['html'], 'Cană demo'),
+    $r['cod'] . ' ' . ($s !== null ? 'cadoul încă în sertar' : 'fără sertar'));
+$db->prepare('UPDATE cadouri SET activ = 1 WHERE id = :id')->execute(['id' => $g2]);
+$g3 = $cadouNou('Set demo', 200.0, 3);
+// Perioada unui cadou începe sau se termină fără nicio salvare din admin (deci fără golirea cache-ului): aici scrisă direct în bază,
+// ca trecerea timpului. Cheia paginilor are cadourile în perioadă acum, deci pagina din cache nu mai arată un cadou încheiat.
+$cerere('GET', '/');
+$r = $cerere('GET', '/');
+$verifica('cache: pagina cu cele trei cadouri vine din cache', ($r['antete']['x-page-cache'] ?? '') === 'HIT'
+    && str_contains($sertar($r['corp'])['html'] ?? '', 'Ceai demo &lt;cadou&gt;'), $r['antete']['x-page-cache'] ?? '-');
+$perioada = $db->prepare('UPDATE cadouri SET valabil_de = :de, valabil_pana = :pana WHERE id = :id');
+$perioada->execute(['de' => null, 'pana' => date('Y-m-d H:i:s', time() - 60), 'id' => $g1]);
+$verifica('cache: un cadou a cărui perioadă s-a încheiat dispare din sertarul paginilor ținute în cache',
+    !str_contains($sertar($cerere('GET', '/')['corp'])['html'] ?? '', 'Ceai demo &lt;cadou&gt;'));
+$perioada->execute(['de' => date('Y-m-d H:i:s', time() + 86400), 'pana' => null, 'id' => $g1]);
+ResponseCache::purgePageCache();
+$cerere('GET', '/');
+$r = $cerere('GET', '/');
+$verifica('cache: un cadou care începe mâine nu e în pagina din cache', ($r['antete']['x-page-cache'] ?? '') === 'HIT'
+    && !str_contains($sertar($r['corp'])['html'] ?? '', 'Ceai demo &lt;cadou&gt;'), $r['antete']['x-page-cache'] ?? '-');
+$perioada->execute(['de' => date('Y-m-d H:i:s', time() - 60), 'pana' => null, 'id' => $g1]);
+$verifica('cache: un cadou a cărui perioadă a început apare în sertarul paginilor ținute în cache',
+    str_contains($sertar($cerere('GET', '/')['corp'])['html'] ?? '', 'Ceai demo &lt;cadou&gt;'));
+$perioada->execute(['de' => null, 'pana' => null, 'id' => $g1]);
+$verifica('cheia cache-ului: partea sertarului e goală în afara modului „Cadouri pe praguri” (cheia de dinainte), altfel cadourile în perioadă',
+    SertarOferte::cheieCache(['sertar_oferte_mod' => 'oferte']) === '' && SertarOferte::cheieCache(['sertar_oferte_mod' => 'cadouri', 'sertar_oferte_activ' => '0']) === ''
+    && SertarOferte::cheieCache(['sertar_oferte_mod' => 'cadouri']) === '|sertar-cadouri:' . implode(',', array_map(static fn (array $c): int => (int) $c['id'],
+        \App\Support\CadouriCheckout::deArata($db))), SertarOferte::cheieCache(['sertar_oferte_mod' => 'cadouri']));
+$setare('cache_pagini_extins', '0');
 
 // ── F. Chromium (înaintea părții E: are nevoie de ambele moduri pornite) ────────────────────────────────────────────────
 if (!$faraBrowser) {
@@ -400,6 +468,13 @@ $verifica('oprit: salvarea din admin refuzată (403)', $salveaza(['activ' => '1'
 $licenta('toate', 'sertar_oferte=se_opreste');
 $s = $sertar($cerere('GET', '/')['corp']);
 $verifica('„se oprește”: sertarul de până acum (nimic nou al pluginului)', $s !== null && $s['titlu'] === 'Produse cu preț redus');
+// Cât sertarul de pe site e cel de până acum, bifa lui din Setări magazin e din nou a lui (nu nota spre pagina pluginului, ale cărei
+// setări nu se mai aplică), iar pagina pluginului spune asta.
+$setariMagazin = $cerere('GET', '/admin/settings/store', $jarAdmin)['corp'];
+$pagina = $cerere('GET', '/admin/products/sertar-oferte', $jarAdmin)['corp'];
+$verifica('„se oprește”: în Setări magazin bifa sertarului de până acum (fără nota), iar pagina pluginului avertizează',
+    str_contains($setariMagazin, 'name="store_bbd_sidebar_enabled"') && !str_contains($setariMagazin, 'data-sertar-oferte-nota')
+    && str_contains($pagina, 'id="sertar-oferte-se-opreste"'), '');
 $licenta('toate', 'sertar_oferte=oprit', 'oferte_bbd=oprit');
 $verifica('fără niciunul dintre pluginuri: fără sertar', $sertar($cerere('GET', '/')['corp']) === null);
 $licenta('toate');

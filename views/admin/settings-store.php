@@ -530,8 +530,9 @@ admin_componenta('antet-pagina', [
                 </div>
             </header>
             <div class="adm-sectiune__corp">
-<?php if (\App\Support\Plugins::vizibil('sertar_oferte')): ?>
-<?php // Pluginul sertar_oferte: setările lui câștigă, deci bifa de aici nu mai contează (și nu se mai arată). ?>
+<?php if (\App\Support\SertarOferte::activ()): ?>
+<?php // Pluginul sertar_oferte pornit: setările lui câștigă, deci bifa de aici nu mai contează (și nu se mai arată). În „se oprește”
+      // sertarul de pe site e din nou cel de până acum (SertarOferte::configurare = null), deci și bifa lui. ?>
             <p class="muted" style="margin:0;" data-sertar-oferte-nota>Sertarul de pe site se setează acum din
                 <a href="/admin/products/sertar-oferte">Produse → Sertar oferte</a> (pornit sau oprit, conținutul, titlul, butonul).</p>
 <?php else: ?>

@@ -138,6 +138,28 @@ final class SertarOferte
         return array_values($praguri);
     }
 
+    /**
+     * Partea din cheia cache-ului paginilor (ResponseCache): goală când sertarul nu arată cadourile pe praguri (cheia rămâne exact
+     * cea de dinainte), altfel cadourile active în perioadă acum (id-urile). Paginile ținute sunt doar ale vizitatorilor fără coș
+     * (pragurile întregi), iar o salvare din admin golește oricum cache-ul; rămânea doar trecerea timpului: un cadou care începe sau se
+     * termină (`valabil_de` / `valabil_pana`) ar fi lipsit sau ar fi rămas în sertar până la expirarea paginii.
+     *
+     * @param array<string, mixed> $setari Settings::all
+     */
+    public static function cheieCache(array $setari): string
+    {
+        $conf = self::configurare($setari);
+        if ($conf === null || !$conf['afiseaza'] || $conf['mod'] !== 'cadouri') {
+            return '';
+        }
+        $config = require __DIR__ . '/../../config/app.php';
+        $db = Database::connection((array) ($config['db'] ?? []));
+        if (!$db instanceof PDO) {
+            return '';
+        }
+        return '|sertar-cadouri:' . implode(',', array_map(static fn (array $c): int => (int) $c['id'], CadouriCheckout::deArata($db)));
+    }
+
     /** O sumă scurtă pentru sertar: „200 lei”, „199,90 lei”. */
     public static function leiScurt(float $suma): string
     {

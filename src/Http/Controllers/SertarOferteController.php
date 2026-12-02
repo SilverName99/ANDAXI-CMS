@@ -55,7 +55,7 @@ final class SertarOferteController
             header('Location: /admin/products/sertar-oferte');
             return;
         }
-        $mod = (string) ($_POST['mod'] ?? 'oferte');
+        $mod = is_string($_POST['mod'] ?? null) ? $_POST['mod'] : 'oferte';
         $mod = isset(SertarOferte::MODURI[$mod]) ? $mod : 'oferte';
         if ($mod === 'cadouri' && !SertarOferte::cadouriDisponibile()) {
             Flash::set('error', '„Cadouri pe praguri” se poate alege doar cu pluginul Cadouri în Checkout pornit.');
