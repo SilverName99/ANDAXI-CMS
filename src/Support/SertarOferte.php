@@ -32,6 +32,23 @@ final class SertarOferte
     public const MAX_PRODUSE = 24;
     public const MAX_TITLU = 80;
     public const MAX_BUTON = 20;
+    public const MAX_TEXT = 80;
+    /** Înălțimea sertarului deschis, în procente din înălțimea ecranului (0 = cea de până acum). */
+    public const INALTIME_MIN = 30;
+    public const INALTIME_MAX = 100;
+
+    /**
+     * Textele sertarului în modul „Cadouri pe praguri”, editabile din admin (gol = textul implicit). `{suma}` se înlocuiește cu
+     * suma (scăpată), de exemplu „250 lei”.
+     */
+    public const TEXTE_CADOURI = [
+        'prag' => ['Pragul unui cadou', 'Peste {suma}'],
+        'prag_zero' => ['Cadourile fără prag', 'La orice comandă'],
+        'lipsa' => ['Cât mai are de adăugat clientul', 'Mai adaugă {suma}'],
+        'deblocat' => ['Pragul atins', 'Deblocat: îl alegi în coș'],
+        'fara_descriere' => ['Sub cadourile fără descriere', 'Cadou la comandă'],
+        'cos' => ['Butonul de jos', 'Vezi coșul'],
+    ];
 
     /** Pluginul poate arăta sertarul (pornit; „se oprește” = nimic nou, deci nici sertarul lui). */
     public static function activ(): bool
@@ -49,18 +66,26 @@ final class SertarOferte
      * Setările scrise (normalizate), pentru admin: activ, modul, titlul și butonul scrise (gol = implicit), numărul maxim.
      *
      * @param array<string, mixed> $setari Settings::all
-     * @return array{activ: bool, mod: string, titlu: string, buton: string, max: int}
+     * @return array{activ: bool, mod: string, titlu: string, buton: string, max: int, inaltime_desktop: int, inaltime_telefon: int,
+     *     texte: array<string, string>}
      */
     public static function setari(array $setari): array
     {
         $mod = trim((string) ($setari['sertar_oferte_mod'] ?? ''));
         $max = trim((string) ($setari['sertar_oferte_max'] ?? ''));
+        $texte = [];
+        foreach (self::TEXTE_CADOURI as $cheie => $_) {
+            $texte[$cheie] = CadouriCheckout::text($setari['sertar_oferte_text_' . $cheie] ?? '', self::MAX_TEXT);
+        }
         return [
             'activ' => trim((string) ($setari['sertar_oferte_activ'] ?? '')) !== '0',
             'mod' => isset(self::MODURI[$mod]) ? $mod : 'oferte',
             'titlu' => CadouriCheckout::text($setari['sertar_oferte_titlu'] ?? '', self::MAX_TITLU),
             'buton' => CadouriCheckout::text($setari['sertar_oferte_buton'] ?? '', self::MAX_BUTON),
             'max' => ctype_digit($max) ? max(1, min(self::MAX_PRODUSE, (int) $max)) : self::MAX_IMPLICIT,
+            'inaltime_desktop' => self::inaltime($setari['sertar_oferte_inaltime_desktop'] ?? ''),
+            'inaltime_telefon' => self::inaltime($setari['sertar_oferte_inaltime_telefon'] ?? ''),
+            'texte' => $texte,
         ];
     }
 
@@ -70,7 +95,8 @@ final class SertarOferte
      * fără sertar), modul și textele de afișat (cu cele implicite ale modului).
      *
      * @param array<string, mixed> $setari Settings::all
-     * @return array{afiseaza: bool, mod: string, titlu: string, buton: string, max: int}|null
+     * @return array{afiseaza: bool, mod: string, titlu: string, buton: string, max: int, inaltime_desktop: int, inaltime_telefon: int,
+     *     texte: array<string, string>}|null
      */
     public static function configurare(array $setari): ?array
     {
@@ -85,7 +111,74 @@ final class SertarOferte
             'titlu' => $s['titlu'] !== '' ? $s['titlu'] : self::TITLU_IMPLICIT[$s['mod']],
             'buton' => $s['buton'] !== '' ? $s['buton'] : self::BUTON_IMPLICIT[$s['mod']],
             'max' => $s['max'],
+            'inaltime_desktop' => $s['inaltime_desktop'],
+            'inaltime_telefon' => $s['inaltime_telefon'],
+            'texte' => self::texte($s['texte']),
         ];
+    }
+
+    /** Înălțimea scrisă (procente din ecran, INALTIME_MIN–INALTIME_MAX); orice altceva (și gol) = 0, cea de până acum. */
+    public static function inaltime(mixed $valoare): int
+    {
+        $text = trim(is_scalar($valoare) ? (string) $valoare : '');
+        if (!ctype_digit($text)) {
+            return 0;
+        }
+        return max(self::INALTIME_MIN, min(self::INALTIME_MAX, (int) $text));
+    }
+
+    /**
+     * Textele de afișat: cele scrise, altfel cele implicite.
+     *
+     * @param array<string, string> $scrise
+     * @return array<string, string>
+     */
+    public static function texte(array $scrise): array
+    {
+        $out = [];
+        foreach (self::TEXTE_CADOURI as $cheie => [, $implicit]) {
+            $t = trim((string) ($scrise[$cheie] ?? ''));
+            $out[$cheie] = $t !== '' ? $t : $implicit;
+        }
+        return $out;
+    }
+
+    /** Un text cu `{suma}` înlocuit (textul și suma sunt scăpate de cine îl afișează: aici rezultatul e text simplu). */
+    public static function cuSuma(string $text, string $suma): string
+    {
+        return str_replace('{suma}', $suma, $text);
+    }
+
+    /**
+     * CSS-ul care face lista sertarului derulabilă și pe calculator: panoul e o coloană cât sertarul (max-height moștenit), iar
+     * lista ia cât rămâne și se derulează (înainte, rândul grilei creștea cât conținutul și restul era tăiat, fără derulare).
+     */
+    public static function cssBaza(): string
+    {
+        return '.bv-bbd-sidebar__panel{display:flex;flex-direction:column;max-height:inherit;min-height:0;}'
+            . '.bv-bbd-sidebar__panel>.bv-bbd-sidebar__list{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;}';
+    }
+
+    /**
+     * CSS-ul înălțimii alese (doar cu pluginul pornit și o înălțime scrisă; altfel '' și sertarul e cel de până acum). Pe calculator
+     * sertarul deschis are înălțimea aleasă, pe telefon la fel; lista din el se derulează.
+     */
+    public static function cssInaltime(array $conf): string
+    {
+        $d = (int) ($conf['inaltime_desktop'] ?? 0);
+        $t = (int) ($conf['inaltime_telefon'] ?? 0);
+        if ($d <= 0 && $t <= 0) {
+            return '';
+        }
+        $css = '';
+        if ($d > 0) {
+            $css .= '@media (min-width:769px){.bv-bbd-sidebar{height:' . $d . 'vh;height:' . $d . 'dvh;max-height:' . $d . 'vh;max-height:' . $d . 'dvh;}}';
+        }
+        if ($t > 0) {
+            $css .= '@media (max-width:768px){.bv-bbd-sidebar{height:' . $t . 'vh;height:' . $t . 'dvh;max-height:' . $t . 'vh;max-height:' . $t . 'dvh;}'
+                . '.bv-bbd-sidebar__list{max-height:none;}}';
+        }
+        return $css;
     }
 
     /**
