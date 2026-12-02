@@ -33,7 +33,7 @@ declare(strict_types=1);
  *    mărimilor, alegerea (fără mărime, mărime fără stoc, inventată, două odată: refuzate; fără JavaScript ?cadou_marimi=), scoaterea
  *    singură, comanda (doar liniile mărimii, „mărimea X (Cadou)”, cadou_nume, cadou_varianta), payload-ul ERP de aceeași formă,
  *    verificarea la plasare; checkout-ul compact (ales cu „Modifică”, „Alege cadoul”, „Mai adaugă X ca să primești un cadou”,
- *    fereastra în doi pași, ?cadouri=alege); textele din Marketing → Cadouri (jetonul, HTML scăpat, {cadou}, {suma}, golite = de azi).
+ *    fereastra în doi pași, ?cadouri=alege; ?cadou_marimi[]= ca listă: nicio fereastră, niciun avertisment PHP); textele din Marketing → Cadouri (jetonul, HTML scăpat, {cadou}, {suma}, golite = de azi).
  * E. Pluginul oprit și „se oprește”: coșul, checkout-ul și comanda octet cu octet ca fără plugin (cu cadouri în bază și o alegere
  *    rămasă în sesiune), POST /cos/cadou 404, adminul 403; pornit fără niciun cadou: coșul identic cu cel cu pluginul oprit.
  * F. În Chromium (tools/dev/cadouri-browser.cjs), desktop 1366 px și telefon 390 px: cuponul în sumar, cardurile blocate cu
@@ -952,6 +952,16 @@ $verifica('checkout fără JavaScript: ?cadouri=alege deschide fereastra (pasul 
         $cerere('GET', '/checkout?cadou_marimi=' . $cM, $jar)['corp']) === 1);
 $r = $cerere('POST', '/cos/cadou', $jar, ['jeton' => $jetonCadou($checkout), 'cadou' => (string) $cM, 'redirect_to' => '/checkout']);
 $verifica('checkout fără JavaScript, cadoul cu mărimi fără mărime: înapoi la /checkout?cadou_marimi=<id>', ($r['antete']['location'] ?? '') === '/checkout?cadou_marimi=' . $cM . '#cadouri');
+// O adresă scrisă de mână cu parametrii ca listă (?cadou_marimi[]=…, ?cadouri[]=…): pagina normală, nicio fereastră deschisă și
+// niciun avertisment PHP („Array to string conversion”; jurnalul se verifică la G).
+$pozitieJurnalM = is_file($fisierErori) ? (int) filesize($fisierErori) : 0;
+$rL = $cerere('GET', '/cos?cadou_marimi%5B%5D=' . $cM . '&cadouri%5B%5D=alege', $jar);
+$rL2 = $cerere('GET', '/checkout?cadou_marimi%5B%5D=' . $cM . '&cadouri%5B%5D=alege', $jar);
+clearstatcache();
+$jurnalM = is_file($fisierErori) ? (string) file_get_contents($fisierErori, false, null, $pozitieJurnalM) : '';
+$verifica('?cadou_marimi[]= / ?cadouri[]= (liste): coșul și checkout-ul 200, nicio fereastră deschisă, niciun avertisment PHP',
+    $rL['cod'] === 200 && $rL2['cod'] === 200 && !preg_match('#<dialog [^>]*\bopen\b#', $rL['corp'] . $rL2['corp'])
+    && !preg_match('/PHP (Warning|Notice|Deprecated)/', $jurnalM), $rL['cod'] . ' ' . $rL2['cod'] . ' ' . mb_substr($jurnalM, 0, 600));
 $alege('0');
 $checkout = $cerere('GET', '/checkout', $jar)['corp'];
 $verifica('checkout, nimic ales, cu cadouri deblocate: butonul „Alege cadoul”, fără cadou ales și fără „Mai adaugă”',

@@ -2199,7 +2199,7 @@ cadouri_checkout=pornit` (sau „toate”, care îl are). **Are nevoie de**: mag
   blocate gri, cu lacăt; „Renunț la cadou”), 2. mărimea (doar la un cadou cu mărimi; „Înapoi”, „Confirmă”). Cu JavaScript alegerea
   pleacă fără reîncărcarea paginii (ce s-a scris în formular rămâne); fără el, formularul obișnuit și întoarcerea la `/cos#cadouri`
   sau `/checkout#cadouri`, iar fereastra se deschide din adresă: `/checkout?cadouri=alege` (butoanele sunt linkuri spre ea) și
-  `?cadou_marimi=<id>` (mărimile unui cadou, în coș sau în checkout).
+  `?cadou_marimi=<id>` (mărimile unui cadou, în coș sau în checkout; doar un număr: o listă `?cadou_marimi[]=` nu deschide nimic).
 - **Textele** (Marketing → Cadouri → „Texte”, `POST /admin/cadouri/texte`, setările `cadouri_text_*`; gol sau scris exact ca azi =
   textul de azi, `CadouriCheckout::TEXTE`): titlul „Alege un cadou”, subtitlul, mesajul „Ai ales: {cadou}. Primești cadoul în colet,
   la preț 0.” (`{cadou}` = numele cu mărimea), butoanele „Alege cadoul” (și pe cardurile deblocate) și „Modifică”, rândul „Mai

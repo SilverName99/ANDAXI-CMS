@@ -668,7 +668,8 @@ final class CadouriCheckout
             $c['lipsa'] = $c['deblocat'] ? 0.0 : round(max(0.0, (float) $c['prag'] - $baza), 2);
         }
         unset($c);
-        $deschide = (string) ($_GET['cadou_marimi'] ?? '');
+        // Doar un text (o adresă scrisă de mână cu ?cadou_marimi[]=… e o listă: nicio fereastră, niciun avertisment).
+        $deschide = is_string($_GET['cadou_marimi'] ?? null) ? $_GET['cadou_marimi'] : '';
         return ['baza' => $baza, 'cadouri' => $cadouri, 'ales' => $ales, 'varianta' => $varianta, 'mesaj' => $mesaj,
             'jeton' => self::jeton(), 'texte' => self::texte($db),
             'deschide' => ctype_digit($deschide) && strlen($deschide) <= 9 ? (int) $deschide : 0,
