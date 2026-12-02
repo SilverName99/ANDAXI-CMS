@@ -414,6 +414,16 @@ $pagina('{{produse:alese=' . $pSencha . '|design=oferta|prag_stoc=5|pana=2020-01
 $r = $cerere('GET', '/proba-designuri');
 $verifica('oferta: prag_stoc=5 ascunde 7 bucăți; termenul trecut sau greșit nu se arată', !str_contains($r['corp'], 'class="pd-stoc__text"')
     && !str_contains($r['corp'], 'data-pd-pana="') && count($sectiuni($r['corp'])) === 2);
+$verifica('oferta fără titlu, cu termenul trecut: fără capul gol al secțiunii', !str_contains($r['corp'], 'class="pd-cap"'));
+// Două secțiuni scrise la fel în aceeași pagină: id-uri diferite, iar butoanele fiecărui carusel arată spre pista lui.
+$pagina('{{produse:noi|design=carusel|limit=6|titlu=La fel}}<p>între</p>{{produse:noi|design=carusel|limit=6|titlu=La fel}}');
+$r = $cerere('GET', '/proba-designuri');
+preg_match_all('#<section class="pd pd--carusel" id="([^"]+)"#', $r['corp'], $mId);
+preg_match_all('#aria-controls="(pd-[^"]+)"#', $r['corp'], $mCtrl);
+preg_match_all('#class="pd-carusel" id="([^"]+)"#', $r['corp'], $mPista);
+$verifica('două secțiuni la fel: id-uri unice (a doua cu „-2”), aria-controls spre pista fiecăreia', count($mId[1]) === 2
+    && $mId[1][1] === $mId[1][0] . '-2' && $mPista[1] === [$mId[1][0] . '-pista', $mId[1][1] . '-pista']
+    && $mCtrl[1] === [$mPista[1][0], $mPista[1][0], $mPista[1][1], $mPista[1][1]], json_encode([$mId[1], $mCtrl[1]]));
 $setare('erp_enabled', '0');
 $setare('erp_stock_enabled', '0');
 \App\Support\ErpStock::flush();

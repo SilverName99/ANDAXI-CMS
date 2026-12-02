@@ -69,11 +69,12 @@ async function sectiuni(browser, latime, eticheta) {
   const pista = p.locator('[data-pd-carusel]').first();
   await pista.scrollIntoViewIfNeeded();
   const s0 = await pista.evaluate((el) => el.scrollLeft);
-  const inapoiInainte = await p.locator('[data-pd-inapoi]').first().isDisabled();
+  const oprit = (sel) => p.locator(sel).first().evaluate((el) => el.getAttribute('aria-disabled') === 'true');
+  const inapoiInainte = await oprit('[data-pd-inapoi]');
   await p.locator('[data-pd-inainte]').first().click();
   await p.waitForTimeout(700);
   const s1 = await pista.evaluate((el) => el.scrollLeft);
-  const inapoiDupa = await p.locator('[data-pd-inapoi]').first().isDisabled();
+  const inapoiDupa = await oprit('[data-pd-inapoi]');
   await pista.focus();
   await p.keyboard.press('ArrowRight');
   await p.waitForTimeout(700);
@@ -83,6 +84,18 @@ async function sectiuni(browser, latime, eticheta) {
   await p.keyboard.press('ArrowLeft');
   await p.waitForTimeout(700);
   nota(eticheta + ': caruselul — tasta ← înapoi', (await pista.evaluate((el) => el.scrollLeft)) < s2);
+  // Din tastatură: Enter pe „Produsele următoare” până la capăt; butonul rămâne focalizat (aria-disabled, nu disabled).
+  if (await p.locator('[data-pd-inainte]').first().isVisible()) {
+    await p.locator('[data-pd-inainte]').first().focus();
+    for (let i = 0; i < 12; i++) {
+      await p.keyboard.press('Enter');
+      await p.waitForTimeout(450);
+    }
+    const focus = await p.evaluate(() => document.activeElement && document.activeElement.hasAttribute('data-pd-inainte'));
+    const capat = await oprit('[data-pd-inainte]');
+    nota(eticheta + ': caruselul din tastatură — la capăt „înainte” e oprit (aria-disabled) și focusul rămâne pe el', focus && capat,
+      JSON.stringify({ focus, capat }));
+  }
   await pista.evaluate((el) => { el.style.scrollBehavior = 'auto'; el.scrollLeft = 0; });
   await p.waitForTimeout(300);
   // Numărătoarea ofertei merge (secundele se schimbă).
@@ -118,11 +131,26 @@ async function magazin(browser, latime, eticheta, design) {
     await p.waitForTimeout(450);
     const deschis = await p.locator('[data-scd-filtre]').evaluate((el) => el.getBoundingClientRect().left >= -1 && getComputedStyle(el).visibility !== 'hidden');
     if (capturi) await p.screenshot({ path: path.join(capturi, 'A-' + design + '-' + sufix + '-filtre.png') });
+    // Tastatura: sertarul deschis e un dialog modal, iar Tab și Shift+Tab rămân în el.
+    const dialog = await p.locator('[data-scd-filtre]').evaluate((el) => el.getAttribute('role') === 'dialog' && el.getAttribute('aria-modal') === 'true');
+    const cate = await p.locator('[data-scd-filtre] a[href], [data-scd-filtre] button').count();
+    let iesit = false;
+    for (let i = 0; i < cate + 2; i++) {
+      await p.keyboard.press('Tab');
+      if (!(await p.evaluate(() => !!document.activeElement.closest('[data-scd-filtre]')))) iesit = true;
+    }
+    for (let i = 0; i < 3; i++) {
+      await p.keyboard.press('Shift+Tab');
+      if (!(await p.evaluate(() => !!document.activeElement.closest('[data-scd-filtre]')))) iesit = true;
+    }
+    nota(eticheta + ' ' + design + ': sertarul deschis e dialog modal și Tab nu iese din el', dialog && !iesit, JSON.stringify({ dialog, iesit, cate }));
     await p.keyboard.press('Escape');
     await p.waitForTimeout(450);
     const inchis = await p.locator('[data-scd-filtre]').evaluate((el) => el.getBoundingClientRect().right <= 0 || getComputedStyle(el).visibility === 'hidden');
-    nota(eticheta + ' ' + design + ': sertarul „Filtre” se deschide și Esc îl închide', !vizibilInainte && deschis && inchis,
-      JSON.stringify({ vizibilInainte, deschis, inchis }));
+    const faraDialog = await p.locator('[data-scd-filtre]').evaluate((el) => !el.hasAttribute('role') && !el.hasAttribute('aria-modal'));
+    const focusPeButon = await p.evaluate(() => !!document.activeElement && document.activeElement.hasAttribute('data-scd-filtre-deschide'));
+    nota(eticheta + ' ' + design + ': sertarul „Filtre” se deschide și Esc îl închide (fără rolul de dialog, focusul înapoi pe „Filtre”)',
+      !vizibilInainte && deschis && inchis && faraDialog && focusPeButon, JSON.stringify({ vizibilInainte, deschis, inchis, faraDialog, focusPeButon }));
   }
   if (design === 'coloana' && latime > 500) {
     nota(eticheta + ' coloana: filtrele la vedere în stânga', await p.locator('[data-scd-filtre]').isVisible());

@@ -58,10 +58,25 @@ final class DesignuriProduse
         return true;
     }
 
+    /** Id-urile date deja secțiunilor din pagina cererii de acum (idUnic). */
+    private static array $iduri = [];
+
     /** Uită ce s-a pus în pagină (testele randează mai multe pagini în același proces). */
     public static function uita(): void
     {
         self::$puse = [];
+        self::$iduri = [];
+    }
+
+    /**
+     * Un id unic în pagină: $baza prima dată, apoi $baza-2, $baza-3… (două secțiuni scrise la fel în aceeași pagină ar avea
+     * altfel același id, iar butoanele caruselului ar arăta, prin aria-controls, spre pista primei secțiuni).
+     */
+    public static function idUnic(string $baza): string
+    {
+        $n = (self::$iduri[$baza] ?? 0) + 1;
+        self::$iduri[$baza] = $n;
+        return $n === 1 ? $baza : $baza . '-' . $n;
     }
 
     /**

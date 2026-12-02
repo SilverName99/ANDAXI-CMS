@@ -390,15 +390,35 @@ $bazaV = (float) ($product['base_price'] ?? $pretV);
     sortToggle.classList.toggle('is-open', deschis);
     sortToggle.setAttribute('aria-expanded', deschis ? 'true' : 'false');
   });
+  // Sertarul deschis (telefon, vitrina) e o fereastră peste pagină: dialog modal, iar Tab rămâne în el până se închide.
   const filtreDeschise = (da) => {
     if (!filtre) return;
     filtre.classList.toggle('is-open', da);
     umbra?.classList.toggle('is-open', da);
     deschide?.setAttribute('aria-expanded', da ? 'true' : 'false');
     if (da) {
+      filtre.setAttribute('role', 'dialog');
+      filtre.setAttribute('aria-modal', 'true');
       inchide?.focus();
-    } else if (deschide && filtre.contains(document.activeElement)) {
-      deschide.focus();
+    } else {
+      filtre.removeAttribute('role');
+      filtre.removeAttribute('aria-modal');
+      if (deschide && filtre.contains(document.activeElement)) deschide.focus();
+    }
+  };
+  const tineFocusul = (e) => {
+    if (e.key !== 'Tab' || !filtre?.classList.contains('is-open')) return;
+    const elemente = Array.from(filtre.querySelectorAll('a[href], button:not([disabled])')).filter((el) => el.getClientRects().length > 0);
+    if (!elemente.length) return;
+    const primul = elemente[0];
+    const ultimul = elemente[elemente.length - 1];
+    const inauntru = filtre.contains(document.activeElement);
+    if (e.shiftKey && (!inauntru || document.activeElement === primul)) {
+      e.preventDefault();
+      ultimul.focus();
+    } else if (!e.shiftKey && (!inauntru || document.activeElement === ultimul)) {
+      e.preventDefault();
+      primul.focus();
     }
   };
   deschide?.addEventListener('click', () => filtreDeschise(true));
@@ -408,6 +428,7 @@ $bazaV = (float) ($product['base_price'] ?? $pretV);
     if (e.target instanceof Node && !root.contains(e.target)) inchideSortarea();
   });
   document.addEventListener('keydown', (e) => {
+    tineFocusul(e);
     if (e.key === 'Escape') {
       inchideSortarea();
       if (filtre?.classList.contains('is-open')) filtreDeschise(false);

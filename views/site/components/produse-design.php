@@ -90,8 +90,11 @@ $buton = static function (array $product, string $eticheta = 'Adaugă în coș',
     include __DIR__ . '/produs-buton.php';
     return (string) ob_get_clean();
 };
-$idSectiune = 'pd-' . substr(md5($design . '|' . implode(',', array_map(static fn (array $p): int => (int) ($p['id'] ?? 0), $products))
-    . '|' . $titlu), 0, 8);
+$idSectiune = DesignuriProduse::idUnic('pd-' . substr(md5($design . '|' . implode(',', array_map(static fn (array $p): int => (int) ($p['id'] ?? 0), $products))
+    . '|' . $titlu), 0, 8));
+// Numărătoarea ofertei: doar cu un termen încă în viitor (altfel nici rândul ei, nici capul gol al secțiunii). Textul de aici e
+// doar cel de dinainte de script: scriptul socotește din momentul fix data-pd-pana, deci și o pagină ținută în cache arată corect.
+$ramasOferta = $design === 'oferta' && is_int($optiuni['pana'] ?? null) ? DesignuriProduse::timpRamas($optiuni['pana']) : '';
 ?>
 <?php if (DesignuriProduse::primaData('produse-design-stiluri')): ?>
 <style>
@@ -131,8 +134,8 @@ $idSectiune = 'pd-' . substr(md5($design . '|' . implode(',', array_map(static f
 /* carusel */
 .pd-carusel__nav{display:flex;gap:8px;flex:0 0 auto;}
 .pd-carusel__btn{width:40px;height:40px;border-radius:999px;border:1.5px solid var(--pd-linie);background:#fff;color:var(--pd-text);display:grid;place-items:center;cursor:pointer;}
-.pd-carusel__btn:hover:not(:disabled){border-color:var(--pd-accent);color:var(--pd-accent);}
-.pd-carusel__btn:disabled{opacity:.35;cursor:default;}
+.pd-carusel__btn:hover:not([aria-disabled="true"]){border-color:var(--pd-accent);color:var(--pd-accent);}
+.pd-carusel__btn[aria-disabled="true"]{opacity:.35;cursor:default;}
 .pd-carusel__btn svg{width:18px;height:18px;}
 .pd-carusel{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-behavior:smooth;overscroll-behavior-x:contain;padding:2px 2px 10px;scrollbar-width:thin;}
 .pd-carusel__item{flex:0 0 calc((100% - 48px) / 4);scroll-snap-align:start;min-width:0;}
@@ -243,7 +246,7 @@ $idSectiune = 'pd-' . substr(md5($design . '|' . implode(',', array_map(static f
 <?php endforeach; ?>
     </div>
 <?php else: ?>
-<?php if ($titlu !== '' || $subtitlu !== '' || ($design === 'oferta' && ($optiuni['pana'] ?? null) !== null)): ?>
+<?php if ($titlu !== '' || $subtitlu !== '' || $ramasOferta !== ''): ?>
     <div class="pd-cap">
 <?php if ($titlu !== ''): ?>
       <h2 class="pd-titlu"><?= $esc($titlu) ?></h2>
@@ -251,8 +254,8 @@ $idSectiune = 'pd-' . substr(md5($design . '|' . implode(',', array_map(static f
 <?php if ($subtitlu !== ''): ?>
       <p class="pd-subtitlu"><?= $esc($subtitlu) ?></p>
 <?php endif; ?>
-<?php if ($design === 'oferta' && is_int($optiuni['pana'] ?? null) && ($ramas = DesignuriProduse::timpRamas($optiuni['pana'])) !== ''): ?>
-      <p class="pd-oferta__timp" data-pd-pana="<?= (int) $optiuni['pana'] * 1000 ?>">Se termină în <span data-pd-pana-text><?= $esc($ramas) ?></span></p>
+<?php if ($ramasOferta !== ''): ?>
+      <p class="pd-oferta__timp" data-pd-pana="<?= (int) $optiuni['pana'] * 1000 ?>">Se termină în <span data-pd-pana-text><?= $esc($ramasOferta) ?></span></p>
 <?php endif; ?>
     </div>
 <?php endif; ?>
@@ -448,15 +451,18 @@ $dateToate = array_map($date, $products);
         return element ? element.getBoundingClientRect().width + gol : pista.clientWidth * 0.8;
       };
       const misca = (directie) => pista.scrollBy({ left: directie * pas(), behavior: 'smooth' });
+      // La capăt butonul e „aria-disabled”, nu „disabled”: un buton dezactivat pierde focusul, iar cine apasă Enter pe
+      // „Produsele următoare” ar ajunge, la ultimul produs, la începutul paginii.
+      const oprit = (buton) => buton?.getAttribute('aria-disabled') === 'true';
       const stare = () => {
         const max = pista.scrollWidth - pista.clientWidth;
-        if (inapoi) inapoi.disabled = pista.scrollLeft <= 2;
-        if (inainte) inainte.disabled = pista.scrollLeft >= max - 2;
+        inapoi?.setAttribute('aria-disabled', pista.scrollLeft <= 2 ? 'true' : 'false');
+        inainte?.setAttribute('aria-disabled', pista.scrollLeft >= max - 2 ? 'true' : 'false');
         const nav = inapoi ? inapoi.parentElement : null;
         if (nav) nav.hidden = max <= 2;
       };
-      inapoi?.addEventListener('click', () => misca(-1));
-      inainte?.addEventListener('click', () => misca(1));
+      inapoi?.addEventListener('click', () => { if (!oprit(inapoi)) misca(-1); });
+      inainte?.addEventListener('click', () => { if (!oprit(inainte)) misca(1); });
       pista.addEventListener('keydown', (e) => {
         if (e.target !== pista) return;
         if (e.key === 'ArrowLeft') { e.preventDefault(); misca(-1); }
