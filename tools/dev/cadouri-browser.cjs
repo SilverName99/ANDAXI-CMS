@@ -1,9 +1,12 @@
 // Pluginul cadouri_checkout în Chromium (tools/dev/test-cadouri.php, partea F), pe desktop (1366 px) și pe telefon (390 px), cu
 // datele demo și cadourile inventate ale testului: coșul cu cuponul în „Sumar comandă”, un cadou deblocat și două blocate (gri, cu
 // lacăt, „Mai adaugă X lei”), clicul pe un card care alege cadoul fără reîncărcarea paginii, pe telefon cadourile înaintea
-// sumarului, cu ținte mari de atingere, fără derulare laterală; checkout-ul cu alegerea compactă; ca administrator, editorul unui
-// cadou și comanda cu cadou din Admin → Comenzi. Capturile la deviceScaleFactor 2.
+// sumarului, cu ținte mari de atingere, fără derulare laterală; cadoul cu mărimi (fereastra mărimilor: modală, Esc, „Confirmă”);
+// checkout-ul compact (cadoul ales cu „Modifică”, fereastra în doi pași: cadoul, apoi mărimea; „Renunț la cadou”, „Alege cadoul”,
+// clicul pe fundal; ce s-a scris în formular rămâne); ca administrator, editorul unui cadou (și salvarea lui) și comanda cu cadou din
+// Admin → Comenzi. Capturile la deviceScaleFactor 2.
 // Variabile: CMS_DEV_URL, CMS_DEV_PRODUS_COS (id), CMS_DEV_CADOU (id deblocat), CMS_DEV_CADOU_BLOCAT (id), CMS_DEV_CADOU_EDITOR (id),
+// CMS_DEV_CADOU_MARIMI (id-ul unui cadou deblocat cu mărimile 23-26 și 27-30; opțional),
 // CMS_DEV_COMANDA (numărul comenzii cu cadou), CMS_DEV_ADMIN_EMAIL, CMS_DEV_PAROLA, CMS_DEV_CAPTURI. Scrie pe stdout un JSON.
 'use strict';
 
@@ -15,6 +18,7 @@ const baza = process.env.CMS_DEV_URL || 'http://127.0.0.1:8701';
 const produsCos = Number(process.env.CMS_DEV_PRODUS_COS || 0);
 const cadou = Number(process.env.CMS_DEV_CADOU || 0);
 const cadouBlocat = Number(process.env.CMS_DEV_CADOU_BLOCAT || 0);
+const cadouMarimi = Number(process.env.CMS_DEV_CADOU_MARIMI || 0);
 const cadouEditor = Number(process.env.CMS_DEV_CADOU_EDITOR || 0);
 const comanda = process.env.CMS_DEV_COMANDA || '';
 const capturi = process.env.CMS_DEV_CAPTURI || '';
@@ -98,29 +102,107 @@ async function cos(browser, latime, eticheta) {
   }
   // Cardul blocat nu se poate alege (nu e buton).
   nota(eticheta + ': cardul blocat nu e buton', (await pagina.locator('button.cadouri__card[data-cadou="' + cadouBlocat + '"]').count()) === 0);
+  const dispozitiv = latime < 500 ? 'telefon' : 'desktop';
 
+  // Cadoul cu mărimi: cardul deschide fereastra mărimilor (modală, focusul în ea, Esc o închide), apoi mărimea + „Confirmă”.
+  if (cadouMarimi) {
+    const cardM = pagina.locator('button.cadouri__card[data-cadou="' + cadouMarimi + '"]');
+    const fereastra = pagina.locator('#cadou-marimi-' + cadouMarimi + '-cos');
+    nota(eticheta + ': cardul cu mărimi arată doar numele (nicio mărime pe card)', await cardM.isVisible()
+      && !(await cardM.innerText()).includes('23-26'));
+    await cardM.click();
+    await fereastra.waitFor({ state: 'visible', timeout: 5000 }).catch(() => null);
+    const stare = await fereastra.evaluate((d) => ({ deschis: d.open, modal: d.matches(':modal'), focus: d.contains(document.activeElement),
+      marimi: Array.from(d.querySelectorAll('input[name="varianta"]')).map((i) => i.value),
+      tinte: Array.from(d.querySelectorAll('.cadouri__marime span')).map((x) => Math.round(x.getBoundingClientRect().height)) })).catch((e) => ({ eroare: String(e) }));
+    nota(eticheta + ': fereastra mărimilor: deschisă, modală, cu focusul în ea, doar mărimile cu stoc, ținte de cel puțin 44 px',
+      stare.deschis && stare.modal && stare.focus && JSON.stringify(stare.marimi) === '["23-26","27-30"]' && stare.tinte.every((h) => h >= 44),
+      JSON.stringify(stare));
+    nota(eticheta + ': fereastra mărimilor fără derulare laterală', await faraDerulareLaterala(pagina));
+    if (capturi) {
+      await pagina.screenshot({ path: path.join(capturi, 'cos-marimi-' + dispozitiv + '.png'), fullPage: false });
+    }
+    await pagina.keyboard.press('Escape');
+    nota(eticheta + ': Esc închide fereastra mărimilor', !(await fereastra.evaluate((d) => d.open)));
+    await cardM.click();
+    await fereastra.locator('label.cadouri__marime', { hasText: '27-30' }).click();
+    await fereastra.locator('[data-cadouri-confirma]').click();
+    await pagina.waitForSelector('button.cadouri__card.is-ales[data-cadou="' + cadouMarimi + '"]', { timeout: 5000 }).catch(() => null);
+    const alesM = pagina.locator('button.cadouri__card.is-ales[data-cadou="' + cadouMarimi + '"]');
+    nota(eticheta + ': mărimea aleasă din fereastră: cadoul ales („mărimea 27-30”), fereastra închisă, fără reîncărcare',
+      await alesM.isVisible() && (await alesM.innerText()).includes('mărimea 27-30') && await pagina.evaluate(() => window.__faraReincarcare === 1)
+      && (await pagina.locator('dialog[open]').count()) === 0
+      && (await pagina.locator('[data-cadouri-ales]').innerText()).includes('mărimea 27-30'));
+  }
+
+  // Checkout-ul compact: cadoul ales cu „Modifică”; fereastra în doi pași (cadoul, apoi mărimea); ce s-a scris în formular rămâne.
   await pagina.goto(baza + '/checkout', { waitUntil: 'load' });
   await inchideFerestre(pagina);
   const compact = pagina.locator('.cadouri--checkout');
-  nota(eticheta + ': checkout: alegerea compactă în rezumat, cu cadoul ales', await compact.isVisible()
-    && await compact.locator('button.cadouri__card.is-ales[data-cadou="' + cadou + '"]').isVisible());
-  // Ce scrie clientul în formular rămâne după ce renunță la cadou (alegerea nu reîncarcă pagina).
+  const alegeFereastra = pagina.locator('#cadouri-alege');
+  const deschisa = () => alegeFereastra.evaluate((d) => d.open && d.matches(':modal')).catch(() => false);
+  const idAles = cadouMarimi || cadou;
+  nota(eticheta + ': checkout: blocul compact, cu cadoul ales (numele, mărimea) și „Modifică”; cardurile doar în fereastră (închisă)',
+    await compact.isVisible() && await compact.locator('[data-cadouri-ales-card="' + idAles + '"]').isVisible()
+    && (!cadouMarimi || (await compact.locator('[data-cadouri-ales-marime]').innerText()).includes('27-30'))
+    && await compact.locator('[data-cadouri-deschide]').isVisible() && !(await deschisa())
+    && !(await compact.locator('.cadouri__grila').isVisible()));
   const camp = pagina.locator('input[name="billing_first_name"]');
   if (await camp.count()) {
     await camp.fill('Scris înainte');
   }
-  await compact.locator('[data-cadouri-renunta]').click();
-  await pagina.waitForFunction(() => !document.querySelector('.cadouri--checkout .cadouri__card.is-ales'), null, { timeout: 5000 }).catch(() => null);
-  nota(eticheta + ': checkout: renunțarea fără reîncărcare, numele scris în formular rămâne', (await compact.count()) === 0
-    ? false : (await pagina.locator('.cadouri--checkout .cadouri__card.is-ales').count()) === 0
-      && (!(await camp.count()) || (await camp.inputValue()) === 'Scris înainte'));
-  await pagina.locator('.cadouri--checkout button.cadouri__card[data-cadou="' + cadou + '"]').click();
-  await pagina.waitForSelector('.cadouri--checkout .cadouri__card.is-ales', { timeout: 5000 }).catch(() => null);
-  nota(eticheta + ': checkout fără derulare laterală', await faraDerulareLaterala(pagina));
+  const scrisRamas = async () => !(await camp.count()) || (await camp.inputValue()) === 'Scris înainte';
   if (capturi) {
-    const tinta = latime < 500 ? pagina : pagina.locator('.bv-checkout-v3__summary');
-    await tinta.screenshot({ path: path.join(capturi, 'checkout-' + (latime < 500 ? 'telefon' : 'desktop') + '.png'), fullPage: latime < 500 });
+    const tinta = latime < 500 ? compact : pagina.locator('.bv-checkout-v3__summary');
+    await tinta.screenshot({ path: path.join(capturi, 'checkout-' + dispozitiv + '.png') });
   }
+  await compact.locator('[data-cadouri-deschide]').click();
+  await pagina.waitForFunction(() => document.querySelector('#cadouri-alege')?.open, null, { timeout: 5000 }).catch(() => null);
+  nota(eticheta + ': „Modifică” deschide fereastra (modală), pasul 1: cardurile, cel blocat cu lacăt', await deschisa()
+    && await alegeFereastra.locator('[data-cadouri-pas="cadou"]').isVisible()
+    && await alegeFereastra.locator('button.cadouri__card[data-cadou="' + cadou + '"]').isVisible()
+    && await alegeFereastra.locator('.cadouri__card.is-blocat[data-cadou="' + cadouBlocat + '"] .cadouri__lacat').isVisible());
+  if (cadouMarimi) {
+    await alegeFereastra.locator('button.cadouri__card[data-cadou="' + cadouMarimi + '"]').click();
+    const pas2 = pagina.locator('#cadou-marimi-' + cadouMarimi + '-checkout');
+    await pas2.waitFor({ state: 'visible', timeout: 5000 }).catch(() => null);
+    nota(eticheta + ': pasul 2: mărimile cadoului, pasul 1 ascuns, focusul pe mărime', await pas2.isVisible()
+      && !(await alegeFereastra.locator('[data-cadouri-pas="cadou"]').isVisible())
+      && await pagina.evaluate(() => document.activeElement instanceof HTMLInputElement && document.activeElement.name === 'varianta'),
+      JSON.stringify([await pas2.isVisible(), await alegeFereastra.locator('[data-cadouri-pas="cadou"]').isVisible(),
+        await pagina.evaluate(() => (document.activeElement ? document.activeElement.outerHTML.slice(0, 160) : ''))]));
+    nota(eticheta + ': fereastra din checkout fără derulare laterală', await faraDerulareLaterala(pagina));
+    if (capturi) {
+      await pagina.screenshot({ path: path.join(capturi, 'checkout-pas2-' + dispozitiv + '.png'), fullPage: false });
+    }
+    await pas2.locator('[data-cadouri-inapoi]').click();
+    nota(eticheta + ': „Înapoi” întoarce la pasul 1', await alegeFereastra.locator('[data-cadouri-pas="cadou"]').isVisible() && !(await pas2.isVisible()));
+    await alegeFereastra.locator('button.cadouri__card[data-cadou="' + cadouMarimi + '"]').click();
+    await pas2.locator('label.cadouri__marime', { hasText: '23-26' }).click();
+    await pas2.locator('[data-cadouri-confirma]').click();
+    await pagina.waitForFunction(() => (document.querySelector('[data-cadouri-ales-marime]')?.textContent || '').includes('23-26'), null, { timeout: 5000 }).catch(() => null);
+    nota(eticheta + ': checkout: mărimea schimbată (23-26), fereastra închisă, numele scris în formular rămâne', !(await deschisa())
+      && (await compact.locator('[data-cadouri-ales-marime]').innerText()).includes('23-26') && await scrisRamas());
+    await compact.locator('[data-cadouri-deschide]').click();
+  }
+  // „Renunț la cadou” din fereastră, apoi „Alege cadoul” și un cadou fără mărimi (alegerea directă).
+  await alegeFereastra.locator('[data-cadouri-renunta]').click();
+  await pagina.waitForFunction(() => !document.querySelector('[data-cadouri-ales-card]'), null, { timeout: 5000 }).catch(() => null);
+  const alegeButon = compact.locator('[data-cadouri-deschide]');
+  nota(eticheta + ': checkout: „Renunț la cadou” fără reîncărcare: „Alege cadoul”, numele scris rămâne', !(await deschisa())
+    && (await compact.locator('[data-cadouri-ales-card]').count()) === 0 && (await alegeButon.innerText()).includes('Alege cadoul') && await scrisRamas());
+  await alegeButon.click();
+  await pagina.waitForFunction(() => document.querySelector('#cadouri-alege')?.open, null, { timeout: 5000 }).catch(() => null);
+  // Un clic pe fundal închide fereastra; se deschide din nou.
+  await pagina.mouse.click(4, 4);
+  nota(eticheta + ': un clic pe fundal închide fereastra', !(await deschisa()));
+  await alegeButon.click();
+  await alegeFereastra.locator('button.cadouri__card[data-cadou="' + cadou + '"]').click();
+  await pagina.waitForSelector('[data-cadouri-ales-card="' + cadou + '"]', { timeout: 5000 }).catch(() => null);
+  nota(eticheta + ': checkout: un cadou fără mărimi se alege dintr-un clic (fereastra închisă), numele scris rămâne',
+    await compact.locator('[data-cadouri-ales-card="' + cadou + '"]').isVisible() && !(await deschisa())
+    && (await compact.locator('[data-cadouri-ales-marime]').count()) === 0 && await scrisRamas());
+  nota(eticheta + ': checkout fără derulare laterală', await faraDerulareLaterala(pagina));
   nota(eticheta + ': nicio eroare JavaScript', erori.length === 0, erori.join(' | '));
   await c.close();
 }
@@ -139,6 +221,7 @@ async function admin(browser, latime, eticheta) {
   nota(eticheta + ': editorul cadoului: numele, pragul, conținutul, previzualizarea', await pagina.locator('#cadou-nume').isVisible()
     && await pagina.locator('#cadou-prag').isVisible() && (await pagina.locator('[data-cadou-rand]:visible').count()) >= 2
     && await pagina.locator('[data-cadou-previzualizare] .cadouri__card').first().isVisible());
+  nota(eticheta + ': editorul: coloana „Variantă (mărime)” pe fiecare rând', await pagina.locator('[data-cadou-rand]:visible input[name="continut_varianta[]"]').first().isVisible());
   // Regresia din 2 dec: previzualizarea (blocul cadourilor) stă în formularul editorului; un <form> al ei închidea formularul
   // editorului și „Salvează cadoul” rămânea afară, deci nu trimitea nimic. Butonul e al formularului, iar salvarea merge.
   // (getAttribute: `form.id` e câmpul ascuns „id” al formularului, nu atributul.)

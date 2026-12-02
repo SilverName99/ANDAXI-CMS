@@ -2385,6 +2385,12 @@
                     "implicit": null,
                     "null": true,
                     "tip": "int unsigned"
+                },
+                "varianta": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "varchar(40)"
                 }
             },
             "fk": [],
@@ -6348,6 +6354,12 @@
                     "implicit": null,
                     "null": true,
                     "tip": "varchar(160)"
+                },
+                "cadou_varianta": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "varchar(40)"
                 },
                 "campanie_id": {
                     "extra": "",

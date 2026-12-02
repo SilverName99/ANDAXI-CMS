@@ -2,12 +2,15 @@
 /**
  * Marketing → Cadouri → un cadou (pluginul cadouri_checkout; App\Http\Controllers\CadouriController): numele, descrierea,
  * pragul, perioada, ordinea, poza (încărcată sau aleasă din galerie) și conținutul (produse din magazin, și ascunse sau
- * inactive, sau coduri din ERP cu numele lor), cu stocul fiecărui rând și previzualizarea cardului.
+ * inactive, sau coduri din ERP cu numele lor), fiecare rând cu varianta lui opțională (mărimea: rândurile fără variantă intră
+ * mereu, cele cu aceeași variantă sunt o mărime de ales), cu stocul fiecărui rând și previzualizarea cardului.
  *
  * @var array<string, mixed> $cadou
  * @var list<string> $erori
  * @var bool $disponibil
  * @var array<int, ?bool> $stocuri
+ * @var list<string> $variantePeStoc mărimile cu stoc (doar la un cadou salvat, cu mărimi)
+ * @var array<string, string> $texte textele blocului de pe site (CadouriCheckout::texte)
  * @var bool $erpStoc
  * @var list<array<string, mixed>> $produse
  * @var list<array{image_url: string, title: string}> $poze
@@ -24,7 +27,10 @@ $continut = array_values((array) ($c['continut'] ?? []));
 $imagine = trim((string) ($c['imagine'] ?? ''));
 $stare = $id > 0 ? CadouriCheckout::stareAdmin($c) : null;
 // Trei rânduri goale în plus, ca formularul să meargă și fără JavaScript.
-$randuri = array_merge($continut, array_fill(0, 3, ['tip' => 'produs', 'product_id' => null, 'cod_erp' => '', 'nume' => '', 'cantitate' => 1]));
+$randuri = array_merge($continut, array_fill(0, 3, ['tip' => 'produs', 'product_id' => null, 'cod_erp' => '', 'nume' => '', 'cantitate' => 1,
+    'varianta' => '']));
+$variante = CadouriCheckout::variante($c);
+$variantePeStoc = is_array($variantePeStoc ?? null) ? $variantePeStoc : [];
 
 admin_componenta('antet-pagina', [
     'titlu' => $id > 0 ? (string) $c['nume'] : 'Cadou nou',
@@ -136,8 +142,20 @@ admin_componenta('antet-pagina', [
     <p class="muted" style="margin:0 0 10px;">Produse din magazin (și cele ascunse sau inactive: nu au nevoie de pagină pe site) sau coduri din ERP, scrise de mână,
         cu numele de pe comandă. Fiecare intră pe comandă ca o linie la preț 0, cu „(Cadou)” în nume.
         <?= $erpStoc ? 'Stocul se citește din ERP.' : 'Stocul din ERP nu e pornit: un cod din ERP are stoc necunoscut, deci cadoul lui nu se afișează.' ?></p>
+    <p class="muted" style="margin:0 0 10px;"><strong>Mărimi:</strong> un rând fără variantă intră mereu în cadou. Rândurile cu aceeași variantă
+        (de exemplu „23-26”) sunt o mărime: clientul alege una și primește toate rândurile ei. Se oferă doar mărimile cu stoc;
+        fără nicio mărime cu stoc, cadoul nu se afișează.</p>
+<?php if ($id > 0 && $variante !== []): ?>
+    <p style="margin:0 0 10px;" data-cadou-marimi-stoc>Mărimi pe site acum:
+        <?= $variantePeStoc !== [] ? '<strong>' . adm_e(implode(', ', $variantePeStoc)) . '</strong>' : '<span class="adm-stare adm-stare--oprit">niciuna cu stoc — cadoul nu se afișează</span>' ?>
+        <?php $faraStocMarimi = array_values(array_diff($variante, $variantePeStoc)); ?>
+        <?php if ($variantePeStoc !== [] && $faraStocMarimi !== []): ?>
+            · fără stoc: <?= adm_e(implode(', ', $faraStocMarimi)) ?>
+        <?php endif; ?>
+    </p>
+<?php endif; ?>
     <table class="cadou-continut" data-cadou-continut>
-        <thead><tr><th style="width:120px;">Fel</th><th>Produsul din magazin</th><th>Cod ERP</th><th>Nume (pentru codul ERP)</th><th style="width:90px;">Cantitate</th></tr></thead>
+        <thead><tr><th style="width:120px;">Fel</th><th>Produsul din magazin</th><th>Cod ERP</th><th>Nume (pentru codul ERP)</th><th style="width:120px;">Variantă (mărime)</th><th style="width:90px;">Cantitate</th></tr></thead>
         <tbody>
         <?php foreach ($randuri as $i => $a): ?>
             <?php
@@ -171,6 +189,7 @@ admin_componenta('antet-pagina', [
                 </td>
                 <td data-cadou-camp="erp"><input type="text" name="continut_cod[]" maxlength="64" value="<?= adm_e($tip === 'erp' ? (string) ($a['cod_erp'] ?? '') : '') ?>" placeholder="ex: DEMO-SET-01" aria-label="Codul ERP al rândului <?= $i + 1 ?>" spellcheck="false"></td>
                 <td data-cadou-camp="erp"><input type="text" name="continut_nume[]" maxlength="180" value="<?= adm_e($tip === 'erp' ? (string) ($a['nume_scris'] ?? $a['nume'] ?? '') : '') ?>" placeholder="ex: Set mostre demo" aria-label="Numele rândului <?= $i + 1 ?>"></td>
+                <td><input type="text" name="continut_varianta[]" maxlength="<?= CadouriCheckout::MAX_VARIANTA ?>" value="<?= adm_e((string) ($a['varianta'] ?? '')) ?>" placeholder="ex: 23-26" aria-label="Varianta (mărimea) rândului <?= $i + 1 ?>" spellcheck="false"></td>
                 <td>
                     <input type="number" name="continut_cantitate[]" min="1" max="99" step="1" value="<?= max(1, (int) ($a['cantitate'] ?? 1)) ?>" aria-label="Cantitatea rândului <?= $i + 1 ?>">
                     <?php if ($stoc === true): ?>
@@ -200,7 +219,7 @@ admin_componenta('antet-pagina', [
         $carduri[] = array_merge($c, ['id' => -1, 'deblocat' => false, 'lipsa' => $pragPrevizualizare]);
     }
     echo \App\Support\View::fragment('site/components/cadouri', ['stareCadouri' => ['baza' => 0.0, 'cadouri' => $carduri, 'ales' => 0,
-        'mesaj' => null, 'jeton' => ''], 'modCadouri' => 'previzualizare']);
+        'mesaj' => null, 'jeton' => '', 'texte' => is_array($texte ?? null) ? $texte : []], 'modCadouri' => 'previzualizare']);
 ?>
     </div>
 <?php admin_componenta('sectiune-formular', ['id' => 'cadou-card', 'titlu' => 'Previzualizare', 'continut' => (string) ob_get_clean()]); ?>
@@ -238,7 +257,7 @@ admin_componenta('antet-pagina', [
     var randuri = Array.prototype.slice.call(tabel.querySelectorAll('[data-cadou-rand]'));
     var gol = function (r) {
         return !r.querySelector('select[name="continut_produs[]"]').value && !r.querySelector('input[name="continut_cod[]"]').value.trim()
-            && !r.querySelector('input[name="continut_nume[]"]').value.trim();
+            && !r.querySelector('input[name="continut_nume[]"]').value.trim() && !r.querySelector('input[name="continut_varianta[]"]').value.trim();
     };
     var goale = randuri.filter(gol);
     var adauga = form.querySelector('[data-cadou-adauga]');

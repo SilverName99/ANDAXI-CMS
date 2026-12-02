@@ -2109,10 +2109,11 @@ pune doar CRM-ul în licență (`"cadouri_checkout": "pornit"`). Pentru teste: `
 cadouri_checkout=pornit` (sau „toate”, care îl are). **Are nevoie de**: magazin.
 
 - **Conține**: Marketing → **Cadouri** (`/admin/cadouri`, lista cu starea, pragul, conținutul, stocul și previzualizarea cardurilor
-  la o valoare a coșului aleasă în pagină; `/admin/cadouri/nou`, `/admin/cadouri/{id}`, editorul; `POST /admin/cadouri/salveaza`,
-  `POST /admin/cadouri/{id}/sterge`, cu jetonul formularului și un rând în Jurnal activitate, `cadou_salvat` / `cadou_sters`; doar
-  administratorul general); alegerea din coș și din checkout (`POST /cos/cadou`); liniile cadoului pe comandă, în emailuri, în contul
-  clientului, în Admin → Comenzi și în ERP. Tabele: `cadouri`, `cadouri_continut`, `orders.cadou_*`, `order_items.cadou_*`.
+  la o valoare a coșului aleasă în pagină, și secțiunea „Texte”; `/admin/cadouri/nou`, `/admin/cadouri/{id}`, editorul; `POST
+  /admin/cadouri/salveaza`, `POST /admin/cadouri/{id}/sterge`, `POST /admin/cadouri/texte`, cu jetonul formularului și un rând în
+  Jurnal activitate, `cadou_salvat` / `cadou_sters` / `cadouri_texte_salvate`; doar administratorul general); alegerea din coș și din checkout (`POST /cos/cadou`); liniile cadoului pe comandă, în emailuri, în contul
+  clientului, în Admin → Comenzi și în ERP. Tabele: `cadouri`, `cadouri_continut` (și `varianta`, `cadouri_checkout/0089`),
+  `orders.cadou_*` (și `cadou_varianta`), `order_items.cadou_*`; setările `cadouri_text_*` (textele).
   Previzualizarea din editor și din listă e blocul de pe site în modul `previzualizare`, care e un `<div>` (fără formularul și
   jetonul coșului): în editor stă în formularul cadoului, iar un `<form>` al ei îl închidea înaintea butonului „Salvează cadoul”
   (reparat pe 2 dec; testul verifică formularul butonului și salvează din Chromium).
@@ -2120,10 +2121,20 @@ cadouri_checkout=pornit` (sau „toate”, care îl are). **Are nevoie de**: mag
   adresă care e în `gallery_images`; fără poză, cardul ia poza primului produs), descrierea scurtă (300), **pragul** (lei), bifa
   „Activ”, o perioadă opțională (de la / până la, ora României, câmpurile `datetime-local`), ordinea și conținutul: cel mult 12 rânduri,
   fiecare **un produs din magazin** (și unul ascuns sau inactiv: se dă doar cadou, nu are nevoie de pagină pe site) sau **un cod din
-  ERP** scris de mână, cu numele lui (apare pe comandă și pe factură), fiecare cu cantitatea (1–99). Un rând gol nu se salvează.
+  ERP** scris de mână, cu numele lui (apare pe comandă și pe factură), fiecare cu cantitatea (1–99) și, opțional, **varianta
+  (mărimea)**, mai jos. Un rând gol nu se salvează.
   Refuzuri la salvare (422, formularul rămâne completat): fără nume, fără conținut, pragul negativ, perioada întoarsă, codul cu alte
   caractere decât litere, cifre, `. _ / -` și spații, codul fără nume, poza din afara galeriei, cantitatea în afara 1–99, un produs
-  șters. Ștergerea unui cadou nu atinge comenzile plasate cu el.
+  șters, o mărime mai lungă de 40 de caractere sau cu alte caractere decât litere, cifre, spații și `. , _ / + ( ) -`. Ștergerea unui cadou nu atinge comenzile plasate cu el.
+- **Mărimile unui cadou** (hotărârea proprietarului din 2 dec: un singur cadou își are mărimile în el; `cadouri_checkout/0089`,
+  coloana `cadouri_continut.varianta`): în „Ce conține”, coloana **„Variantă (mărime)”**, o etichetă scurtă („23-26”). Rândurile
+  **fără** etichetă intră mereu în cadou (ca înainte); rândurile **cu** etichetă sunt alternative: clientul alege exact o etichetă
+  și primește toate rândurile ei (o mărime poate avea mai multe rânduri). Un cadou cu rânduri etichetate cere alegerea mărimii. Se
+  oferă **doar mărimile cu stoc** pe toate rândurile lor, socotite împreună cu rândurile fără etichetă (aceeași regulă a stocului:
+  ERP-ul, pachetele cu stoc din componente, ce e deja în coș; `CadouriCheckout::cuStoc` dă `variante_stoc`); fără nicio mărime cu
+  stoc, cadoul nu apare (ca un cadou fără stoc). Pragul (blocat / deblocat) nu se schimbă. Editorul arată „Mărimi pe site acum”
+  (și cele fără stoc), lista „Mărimi cu stoc: …”; conținutul se citește „1 × Șosete demo 23-26 (23-26)”. Cadourile fără etichete
+  merg exact ca înainte (și se salvează fără coloana nouă, deci și pe o bază încă nemigrată, unde se citesc fără mărimi).
 - **Pragul** (decizia 2): valoarea produselor din coș **cu TVA, după cupon și reduceri, fără transport**: `subtotal − cupon − puncte +
   TVA-ul adăugat` din sumarul coșului (`CadouriCheckout::bazaPrag`; oferta campaniei e deja în prețuri), comparată la bani întregi.
 - **Stocul** (hotărârea proprietarului din 2 dec): un cadou cu un produs fără stoc **nu apare deloc** (nici gri, nici „indisponibil”),
@@ -2145,22 +2156,41 @@ cadouri_checkout=pornit` (sau „toate”, care îl are). **Are nevoie de**: mag
   transportului gratuit); în locul lui, sub produse, blocul **„Alege un cadou”**: cardurile, în ordinea lor. Cel deblocat e un buton
   („Alege cadoul”; ales: chenarul verde și „✓ Ales”, „Renunț la cadou” dedesubt); cel blocat e gri, cu **lacătul** peste el,
   „Pentru comenzi de la X lei” și **„Mai adaugă X lei”**. Pe telefon (coloana unică a coșului) cadourile stau **înaintea sumarului**,
-  câte unul pe rând, cu ținte de atingere de cel puțin 72 px. Punctele de fidelitate rămân sub produse.
-- **În checkout**, aceeași alegere, compactă, în „Rezumat comandă”, sub produse („Cadoul tău”): un client venit direct la checkout
-  poate alege și acolo. Cu JavaScript alegerea pleacă fără reîncărcarea paginii (ce s-a scris în formular rămâne); fără el, formularul
-  obișnuit și întoarcerea la `/cos#cadouri` sau `/checkout#cadouri`.
-- **Alegerea** (`POST /cos/cadou`, `cadou` = id-ul sau 0 = renunț, `jeton`, `redirect_to` = doar `/cos` sau `/checkout`; cu `Accept:
-  application/json` răspunde `{ok, mesaj, ales, html}`): jetonul sesiunii vizitatorului (`CadouriCheckout::jeton`, anti-CSRF; lipsă sau
-  greșit = 403), **un singur cadou** (o listă `cadou[]` = refuz), cadoul de arătat acum (activ, în perioadă, cu stoc) și deblocat de
-  coșul de acum; altfel 422 cu mesajul. Alegerea stă în sesiunea coșului (`$_SESSION['cart']['cadou']`, doar id-ul), se golește odată
-  cu coșul. **Clientul nu e crezut pe cuvânt**: la fiecare afișare a coșului și a checkout-ului alegerea se verifică din nou și, dacă
-  nu mai trece (sub prag, oprit, în afara perioadei, șters, fără stoc), se scoate singură cu o notă scurtă („Cadoul „X” a fost scos:
-  valoarea produselor din coș a scăzut sub Y lei.” / „Cadoul ales nu mai este disponibil și a fost scos din comandă.”).
+  câte unul pe rând, cu ținte de atingere de cel puțin 72 px. Punctele de fidelitate rămân sub produse. Cardul unui cadou cu mărimi
+  arată doar numele și poza; clicul deschide **fereastra mărimilor** (un `<dialog>` modal: focusul în ea, Esc și clicul pe fundal
+  o închid; pe telefon, foaie jos pe ecran), cu mărimile cu stoc ca butoane radio mari (cel puțin 44 px), „Renunță” și
+  „Confirmă”; ales, cardul spune „Cadoul tău · mărimea 23-26”.
+- **În checkout**, compact, în „Rezumat comandă”, sub produse („Cadoul tău”), fără lista cardurilor (prea lungă pe telefon): cu un
+  cadou ales, poza, numele, „Mărimea X” și butonul **„Modifică”**; fără cadou ales și cu cel puțin unul deblocat, butonul **„Alege
+  cadoul”**; fără niciunul deblocat, doar rândul **„Mai adaugă X lei ca să primești un cadou”** (cea mai mică lipsă până la un prag,
+  `CadouriCheckout::lipsaMinima`), fără buton. „Modifică” / „Alege cadoul” deschid fereastra cu doi pași: 1. cadoul (cardurile, cele
+  blocate gri, cu lacăt; „Renunț la cadou”), 2. mărimea (doar la un cadou cu mărimi; „Înapoi”, „Confirmă”). Cu JavaScript alegerea
+  pleacă fără reîncărcarea paginii (ce s-a scris în formular rămâne); fără el, formularul obișnuit și întoarcerea la `/cos#cadouri`
+  sau `/checkout#cadouri`, iar fereastra se deschide din adresă: `/checkout?cadouri=alege` (butoanele sunt linkuri spre ea) și
+  `?cadou_marimi=<id>` (mărimile unui cadou, în coș sau în checkout).
+- **Textele** (Marketing → Cadouri → „Texte”, `POST /admin/cadouri/texte`, setările `cadouri_text_*`; gol sau scris exact ca azi =
+  textul de azi, `CadouriCheckout::TEXTE`): titlul „Alege un cadou”, subtitlul, mesajul „Ai ales: {cadou}. Primești cadoul în colet,
+  la preț 0.” (`{cadou}` = numele cu mărimea), butoanele „Alege cadoul” (și pe cardurile deblocate) și „Modifică”, rândul „Mai
+  adaugă {suma} ca să primești un cadou”. Totul e scăpat (`CadouriCheckout::textHtml`); doar valorile locurilor intră, scăpate,
+  în `<strong>`.
+- **Alegerea** (`POST /cos/cadou`, `cadou` = id-ul sau 0 = renunț, `varianta` = mărimea, `jeton`, `redirect_to` = doar `/cos` sau
+  `/checkout`; cu `Accept: application/json` răspunde `{ok, mesaj, ales, html}`): jetonul sesiunii vizitatorului
+  (`CadouriCheckout::jeton`, anti-CSRF; lipsă sau greșit = 403), **un singur cadou** (o listă `cadou[]` = refuz), cadoul de arătat acum
+  (activ, în perioadă, cu stoc) și deblocat de coșul de acum; la un cadou cu mărimi, o singură mărime (`varianta[]` = refuz), una
+  dintre cele cu stoc (fără ea: „Alege mărimea cadoului.”, iar fără JavaScript întoarcerea cu `?cadou_marimi=<id>`); la un cadou fără
+  mărimi, `varianta` se ignoră. Altfel 422 cu mesajul. Alegerea stă în sesiunea coșului (`$_SESSION['cart']['cadou']`, id-ul, și
+  `['cadou_varianta']`, mărimea), se golește odată cu coșul. **Clientul nu e crezut pe cuvânt**: la fiecare afișare a coșului și a checkout-ului alegerea se verifică din nou și, dacă
+  nu mai trece (sub prag, oprit, în afara perioadei, șters, fără stoc, mărimea aleasă fără stoc), se scoate singură cu o notă scurtă
+  („Cadoul „X” a fost scos: valoarea produselor din coș a scăzut sub Y lei.” / „Cadoul ales nu mai este disponibil și a fost scos din
+  comandă.” / „Cadoul „X” a fost scos: mărimea 23-26 nu mai este pe stoc. Îl poți alege din nou, cu altă mărime.”).
 - **La plasare** (`SiteController::checkoutSubmit`, `CadouriCheckout::pentruComanda`) totul se verifică încă o dată pe sumarul final;
   un cadou care nu mai trece oprește comanda și întoarce clientul în coș cu mesajul (nicio comandă, nimic consumat). În tranzacția
   comenzii, după liniile cumpărate, fiecare produs al cadoului devine o linie `order_items` cu **prețul 0** și „**(Cadou)**” la
   capătul numelui (`cadou_id`; `product_id` sau, pentru un cod din ERP, NULL și `cadou_cod_erp`), iar comanda primește `cadou_id` și
-  `cadou_nume` (înghețat). Totalurile se socotesc înainte, din sumarul coșului: **subtotalul, cuponul, TVA-ul, transportul, totalul și
+  `cadou_nume` (înghețat). Cu o mărime, mărimea se verifică și ea (fără stoc între timp: nicio comandă, înapoi în coș); pe comandă
+  intră doar rândurile ei și cele fără etichetă, rândurile mărimii cu „mărimea 23-26” înainte de „(Cadou)” („Șosete demo 27-30
+  mărimea 27-30 (Cadou)”), `cadou_nume` = „<cadou>, mărimea 27-30”, `cadou_varianta` = „27-30”. ERP-ul primește aceleași linii, de
+  aceeași formă (`cadou: true`, prețul 0, codul fiecărui rând): nu are nevoie de nicio schimbare. Totalurile se socotesc înainte, din sumarul coșului: **subtotalul, cuponul, TVA-ul, transportul, totalul și
   suma de plată** (ramburs, OP, EuPlătesc, Stripe, BT) sunt exact cele ale aceleiași comenzi fără cadou (testul le compară).
 - **Unde se vede cadoul**: emailurile comenzii (linia „(Cadou)” la 0,00 lei; TVA-ul din tabelul totalurilor nu socotește liniile de
   cadou); contul clientului (sub numărul comenzii, „Cadou: <nume> (1 × …)”, în toate cele trei aspecte ale paginii); Admin → Comenzi

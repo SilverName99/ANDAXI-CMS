@@ -2,7 +2,7 @@
 # Pe site: catalog, magazin, livrare_fan, plata_stripe, plata_euplatesc, plata_bt
 # MEREU = adresă mereu deschisă; CONTROLLER = ajunge la controller; 403 = „Modulul nu este inclus în abonament”; 404 = pagina 404
 
-RUTE (414)
+RUTE (415)
 GET  / -> CONTROLLER [nucleu]
 GET  /_andaxi/export/{token} -> CONTROLLER [nucleu]
 GET  /_andaxi/ping -> CONTROLLER [nucleu]
@@ -225,6 +225,7 @@ POST /admin/bunny/rename -> 403 [fisiere_cloud]
 POST /admin/bunny/replace -> 403 [fisiere_cloud]
 POST /admin/bunny/upload -> 403 [fisiere_cloud]
 POST /admin/cadouri/salveaza -> 403 [cadouri_checkout]
+POST /admin/cadouri/texte -> 403 [cadouri_checkout]
 POST /admin/cadouri/{id}/sterge -> 403 [cadouri_checkout]
 POST /admin/campanii/salveaza -> 403 [campanii]
 POST /admin/campanii/{id}/sterge -> 403 [campanii]

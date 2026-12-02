@@ -6,7 +6,7 @@ declare(strict_types=1);
  * Testele pluginului `cadouri_checkout` (cerut de proprietar pe 2 dec 2026; docs/PLUGINURI.md, „Cadouri în Checkout”; poarta
  * G-cadouri), cu serverul de dezvoltare, pe baza de test cu datele demo și cadouri inventate:
  *
- *   tools/dev/php.sh tools/dev/test-cadouri.php                 # A–G
+ *   tools/dev/php.sh tools/dev/test-cadouri.php                 # A–G (și M)
  *   tools/dev/php.sh tools/dev/test-cadouri.php --fara-browser  # fără partea F (Chromium)
  *
  * A. Fără server: baza pragului (cu cupon, puncte, TVA adăugat, fără transport), pragul la bani întregi, textele curățate,
@@ -28,6 +28,12 @@ declare(strict_types=1);
  *    prețul pachetului din coș; comanda cu pachetul cumpărat și cadoul-pachet: conținutul fixat pe amândouă liniile, iar
  *    payload-ul ERP are pachetul cu `faraMiscareStoc` și produsele lui sub el (`parinteLinie`), cadoul cu `cadou` pe linia
  *    pachetului și pe produsele lui.
+ * M. Mărimile dintr-un cadou: coloana „Variantă (mărime)” (refuzul unei mărimi greșite), stocul pe mărime (doar mărimile cu stoc pe
+ *    toate rândurile lor, cu rândul fără mărime; nicio mărime cu stoc = cadoul ascuns; stocul din ERP și ce ia coșul), fereastra
+ *    mărimilor, alegerea (fără mărime, mărime fără stoc, inventată, două odată: refuzate; fără JavaScript ?cadou_marimi=), scoaterea
+ *    singură, comanda (doar liniile mărimii, „mărimea X (Cadou)”, cadou_nume, cadou_varianta), payload-ul ERP de aceeași formă,
+ *    verificarea la plasare; checkout-ul compact (ales cu „Modifică”, „Alege cadoul”, „Mai adaugă X ca să primești un cadou”,
+ *    fereastra în doi pași, ?cadouri=alege); textele din Marketing → Cadouri (jetonul, HTML scăpat, {cadou}, {suma}, golite = de azi).
  * E. Pluginul oprit și „se oprește”: coșul, checkout-ul și comanda octet cu octet ca fără plugin (cu cadouri în bază și o alegere
  *    rămasă în sesiune), POST /cos/cadou 404, adminul 403; pornit fără niciun cadou: coșul identic cu cel cu pluginul oprit.
  * F. În Chromium (tools/dev/cadouri-browser.cjs), desktop 1366 px și telefon 390 px: cuponul în sumar, cardurile blocate cu
@@ -771,6 +777,233 @@ $verifica('payload-ul ERP: B cu `faraMiscareStoc`, X × 4 și Y × 2 sub el; G c
 \App\Support\PacheteProduse::uita();
 $verifica('stocul pachetului B rămâne socotit din produsele lui (5)', (\App\Support\PacheteProduse::stocPachete($db, [$pB])[$pB] ?? -1) === 5);
 
+// ── M. Mărimile dintr-un cadou, checkout-ul compact, textele ────────────────────────────────────────────────────────────
+$scrie('');
+$scrie('== M. Mărimile (variantele) unui cadou, checkout-ul compact și textele editabile');
+$db->exec('DELETE FROM checkout_submit_logs');
+// Șosetele demo: două mărimi din produse ale site-ului (inactive, date doar cadou), una dintr-un cod din ERP (stoc necunoscut fără
+// ERP: nu se oferă) și o felicitare fără mărime, care intră mereu.
+$insSoseta = $db->prepare("INSERT INTO products (name, slug, sku, price, is_active, out_of_stock, stock, short_description)
+    VALUES (:n, :s, :k, 9.00, 0, 0, 5, 'Dată doar cadou')");
+$produsCadou = static function (string $nume, string $slug, string $sku) use ($insSoseta, $db): int {
+    $insSoseta->execute(['n' => $nume, 's' => $slug, 'k' => $sku]);
+    return (int) $db->lastInsertId();
+};
+$pS1 = $produsCadou('Șosete demo 23-26', 'sosete-demo-23-26-cadou', 'DEMO-SOSETE-2326');
+$pS2 = $produsCadou('Șosete demo 27-30', 'sosete-demo-27-30-cadou', 'DEMO-SOSETE-2730');
+$pFel = $produsCadou('Felicitare demo', 'felicitare-demo-cadou', 'DEMO-FELICITARE');
+$campMarimi = static fn (array $extra, array $randuri): string => $camp($extra, array_map(static fn (array $r): array => array_slice($r, 0, 5), $randuri))
+    . '&' . implode('&', array_map(static fn (array $r): string => rawurlencode('continut_varianta[]') . '=' . rawurlencode((string) ($r[5] ?? '')), $randuri));
+$randuriMarimi = [['produs', $pS1, '', '', '1', '23-26'], ['produs', $pS2, '', '', '1', '27-30'], ['erp', '', 'DEMO-SOSETE-3134', 'Șosete demo 31-34', '1', '31-34'],
+    ['produs', $pFel, '', '', '1', '']];
+$r = $cerere('POST', '/admin/cadouri/salveaza', $jarAdmin, $campMarimi(['nume' => 'Șosete demo cu pinguini', 'prag' => '50', 'ordine' => '0'],
+    [['produs', $pS1, '', '', '1', '<b>23</b>']]));
+$verifica('editorul: o mărime cu caractere nepermise e refuzată (422, nimic scris)', $r['cod'] === 422 && str_contains($r['corp'], 'Mărimea')
+    && $unu("SELECT COUNT(*) FROM cadouri WHERE nume = 'Șosete demo cu pinguini'") === '0', (string) $r['cod']);
+$r = $cerere('POST', '/admin/cadouri/salveaza', $jarAdmin, $campMarimi(['nume' => 'Șosete demo cu pinguini', 'prag' => '50', 'ordine' => '0',
+    'descriere' => 'Alegi mărimea'], $randuriMarimi));
+$cM = $r['cod'] === 302 && preg_match('#/admin/cadouri/(\d+)$#', (string) ($r['antete']['location'] ?? ''), $m) === 1 ? (int) $m[1] : 0;
+$verifica('cadoul cu mărimi salvat: varianta pe fiecare rând (NULL pe felicitare, care intră mereu)', $cM > 0
+    && $unu('SELECT GROUP_CONCAT(COALESCE(varianta, \'-\') ORDER BY ordine) FROM cadouri_continut WHERE cadou_id = :id', ['id' => $cM]) === '23-26,27-30,31-34,-',
+    $r['cod'] . ' ' . $unu('SELECT GROUP_CONCAT(COALESCE(varianta, \'-\') ORDER BY ordine) FROM cadouri_continut WHERE cadou_id = :id', ['id' => $cM]));
+$editor = $cerere('GET', '/admin/cadouri/' . $cM, $jarAdmin)['corp'];
+$verifica('editorul: coloana „Variantă (mărime)”, valorile rândurilor, mărimile cu stoc (31-34: codul din ERP fără stoc știut)',
+    str_contains($editor, 'Variantă (mărime)') && str_contains($editor, 'name="continut_varianta[]"') && str_contains($editor, 'value="27-30"')
+    && preg_match('#data-cadou-marimi-stoc>.*?<strong>23-26, 27-30</strong>.*?fără stoc: 31-34#s', $editor) === 1, '');
+$lista = $cerere('GET', '/admin/cadouri', $jarAdmin)['corp'];
+$verifica('lista: „Mărimi cu stoc: 23-26, 27-30”, conținutul cu mărimile în paranteză, fără „fără stoc — nu se afișează”',
+    str_contains($lista, 'Mărimi cu stoc: 23-26, 27-30') && str_contains($lista, '1 × Șosete demo 23-26 (23-26)')
+    && preg_match('#<tr data-cadou="' . $cM . '">.*?fără stoc — nu se afișează.*?</tr>#s', $lista) === 0, '');
+$cadouM = CadouriCheckout::citeste($db, $cM) ?? [];
+$stocM = CadouriCheckout::cuStoc($db, [$cadouM]);
+$verifica('regula: mărimile cu stoc sunt cele cu stoc pe toate rândurile lor (felicitarea + rândul mărimii)', ($stocM[0]['variante_stoc'] ?? null) === ['23-26', '27-30']
+    && CadouriCheckout::continutVarianta($cadouM, '27-30') !== [] && array_column(CadouriCheckout::continutVarianta($cadouM, '27-30'), 'product_id') === [$pS2, $pFel],
+    json_encode($stocM[0]['variante_stoc'] ?? null));
+$verifica('regula: numele liniei de cadou cu mărimea („… mărimea 23-26 (Cadou)”), mărimea păstrată la scurtare',
+    CadouriCheckout::numeLinie('Șosete demo', '23-26') === 'Șosete demo mărimea 23-26 (Cadou)'
+    && str_ends_with(CadouriCheckout::numeLinie(str_repeat('x', 300), '23-26'), 'x mărimea 23-26 (Cadou)')
+    && mb_strlen(CadouriCheckout::numeLinie(str_repeat('x', 300), '23-26')) <= 190);
+
+$umple(2); // 100 lei
+$cos = $cerere('GET', '/cos', $jar)['corp'];
+$c = $carduri($cos);
+$dialogMarimi = static fn (string $html, int $id, string $mod): string => preg_match('#<dialog [^>]*id="cadou-marimi-' . $id . '-' . $mod . '"[^>]*>.*?</dialog>#s', $html, $m) === 1 ? $m[0] : '';
+$radiouri = static fn (string $html): array => preg_match_all('#<input type="radio" name="varianta" value="([^"]*)"#', $html, $m) > 0 ? $m[1] : [];
+$dM = $dialogMarimi($cos, $cM, 'cos');
+$verifica('coș: cardul cu mărimi arată doar numele și poza (nicio mărime pe card), deschide fereastra mărimilor', isset($c[$cM]) && !$c[$cM]['blocat']
+    && preg_match('#<button [^>]*data-cadou="' . $cM . '" data-cadou-marimi="cadou-marimi-' . $cM . '-cos" aria-haspopup="dialog"[^>]*>(.*?)</button>#s', $cos, $mc) === 1
+    && !str_contains($mc[1], '23-26') && str_contains($mc[1], 'Șosete demo cu pinguini'), json_encode($c[$cM] ?? null));
+$verifica('coș: fereastra mărimilor (<dialog>, închisă): doar mărimile cu stoc (23-26, 27-30), obligatorii, „Confirmă”, jetonul și cadoul',
+    $dM !== '' && !preg_match('#<dialog [^>]*\bopen\b#', $dM) && $radiouri($dM) === ['23-26', '27-30'] && str_contains($dM, ' required')
+    && str_contains($dM, 'name="cadou" value="' . $cM . '"') && str_contains($dM, 'name="jeton"') && str_contains($dM, 'Confirmă')
+    && str_contains($dM, 'aria-labelledby="cadou-marimi-' . $cM . '-cos-titlu"'), $dM);
+$r = $alege((string) $cM);
+$verifica('alegerea fără mărime (JSON): 422 „Alege mărimea cadoului.”, nimic ales', $r['cod'] === 422 && ($r['json']['mesaj'] ?? '') === 'Alege mărimea cadoului.'
+    && $ales() === 0, $r['corp']);
+$r = $cerere('POST', '/cos/cadou', $jar, ['jeton' => $jetonCadou($cos), 'cadou' => (string) $cM, 'redirect_to' => '/cos']);
+$verifica('fără JavaScript, fără mărime: 303 la /cos?cadou_marimi=<id>#cadouri, iar acolo fereastra mărimilor e deschisă',
+    $r['cod'] === 303 && ($r['antete']['location'] ?? '') === '/cos?cadou_marimi=' . $cM . '#cadouri'
+    && preg_match('#<dialog [^>]*id="cadou-marimi-' . $cM . '-cos"[^>]*\bopen\b#', $cerere('GET', '/cos?cadou_marimi=' . $cM, $jar)['corp']) === 1,
+    $r['cod'] . ' ' . ($r['antete']['location'] ?? ''));
+$alegeMarime = static function (string $cadou, mixed $varianta, string $inapoi = '/cos') use ($cerere, $jar, $jetonCadou): array {
+    $date = ['jeton' => $jetonCadou($cerere('GET', '/cos', $jar)['corp']), 'cadou' => $cadou, 'redirect_to' => $inapoi, 'varianta' => $varianta];
+    $r = $cerere('POST', '/cos/cadou', $jar, http_build_query($date), ['Accept: application/json']);
+    return $r + ['json' => (array) json_decode($r['corp'], true)];
+};
+$r = $alegeMarime((string) $cM, '31-34');
+$verifica('tamper: mărimea fără stoc (codul din ERP necunoscut) e refuzată', $r['cod'] === 422 && $ales() === 0, $r['corp']);
+$r = $alegeMarime((string) $cM, '<script>alert(1)</script>');
+$verifica('tamper: o mărime inventată (cu HTML) e refuzată', $r['cod'] === 422 && $ales() === 0);
+$r = $alegeMarime((string) $cM, ['23-26', '27-30']);
+$verifica('tamper: două mărimi odată (varianta[]) refuzate', $r['cod'] === 422 && $ales() === 0);
+$r = $alegeMarime((string) $c1, '23-26');
+$cos = $cerere('GET', '/cos', $jar)['corp'];
+$verifica('o mărime trimisă la un cadou fără mărimi e ignorată (cadoul ales, fără „mărimea”)', $r['cod'] === 200 && $ales() === $c1
+    && !str_contains($cos, 'mărimea 23-26'), $r['corp']);
+$r = $alegeMarime((string) $cM, '23-26');
+$cos = $cerere('GET', '/cos', $jar)['corp'];
+$verifica('alegerea cu mărimea 23-26: ok, cardul ales („Cadoul tău · mărimea 23-26”), mesajul cu numele și mărimea, blocul refăcut în JSON',
+    $r['cod'] === 200 && $ales() === $cM && ($carduri($cos)[$cM]['ales'] ?? false) && str_contains($cos, 'Cadoul tău · mărimea 23-26')
+    && str_contains($cos, 'Ai ales: <strong>Șosete demo cu pinguini, mărimea 23-26</strong>. Primești cadoul în colet, la preț 0.')
+    && str_contains((string) ($r['json']['html'] ?? ''), 'mărimea 23-26') && $radiouri($dialogMarimi($cos, $cM, 'cos')) === ['23-26', '27-30']
+    && str_contains($dialogMarimi($cos, $cM, 'cos'), 'value="23-26" required checked'), $r['corp']);
+// Stocul pe mărime: 23-26 epuizat → doar 27-30 se oferă, alegerea 23-26 se scoate cu nota; amândouă epuizate → cadoul dispare.
+$db->prepare('UPDATE products SET out_of_stock = 1 WHERE id = :id')->execute(['id' => $pS1]);
+$cos = $cerere('GET', '/cos', $jar)['corp'];
+$verifica('mărimea 23-26 fără stoc: cadoul rămâne, doar cu 27-30; alegerea 23-26 scoasă, cu nota', isset($carduri($cos)[$cM]) && $ales() === 0
+    && $radiouri($dialogMarimi($cos, $cM, 'cos')) === ['27-30']
+    && str_contains(html_entity_decode($cos, ENT_QUOTES, 'UTF-8'), 'Cadoul „Șosete demo cu pinguini” a fost scos: mărimea 23-26 nu mai este pe stoc.'),
+    json_encode($radiouri($dialogMarimi($cos, $cM, 'cos'))));
+$verifica('mărimea 23-26 fără stoc: refuzată și trimisă direct', $alegeMarime((string) $cM, '23-26')['cod'] === 422);
+$db->prepare('UPDATE products SET out_of_stock = 1 WHERE id = :id')->execute(['id' => $pS2]);
+$verifica('nicio mărime cu stoc: cadoul nu apare deloc (nici gri)', !isset($carduri($cerere('GET', '/cos', $jar)['corp'])[$cM]));
+$db->prepare('UPDATE products SET out_of_stock = 0 WHERE id IN (' . $pS1 . ', ' . $pS2 . ')')->execute();
+$db->prepare('UPDATE products SET out_of_stock = 1 WHERE id = :id')->execute(['id' => $pFel]);
+$verifica('felicitarea (rândul fără mărime) fără stoc: cadoul nu apare, oricare ar fi mărimea', !isset($carduri($cerere('GET', '/cos', $jar)['corp'])[$cM]));
+$db->prepare('UPDATE products SET out_of_stock = 0 WHERE id = :id')->execute(['id' => $pFel]);
+// Stocul din ERP pe mărime: codul 31-34 cu stoc știut devine a treia mărime; cu ce ia coșul din același produs, 27-30 dispare.
+$setare('erp_enabled', '1');
+$setare('erp_stock_enabled', '1');
+$scrieErp(['DEMO-SOSETE-3134' => 2, 'DEMO-SOSETE-2730' => 1]);
+$verifica('stocul din ERP: 31-34 (codul cu 2 bucăți) se oferă; 27-30 (1 bucată în ERP) da',
+    $radiouri($dialogMarimi($cerere('GET', '/cos', $jar)['corp'], $cM, 'cos')) === ['23-26', '27-30', '31-34']);
+$liniiCu2730 = [['id' => $pS2, 'quantity' => 1]];
+$verifica('regula: cu un 27-30 deja „în coș” (1 în ERP), mărimea 27-30 nu mai are stoc pentru cadou',
+    (CadouriCheckout::cuStoc($db, [$cadouM], $liniiCu2730)[0]['variante_stoc'] ?? null) === ['23-26', '31-34']);
+$setare('erp_enabled', '0');
+$setare('erp_stock_enabled', '0');
+\App\Support\ErpStock::flush();
+
+// Comanda cu mărimea 27-30: liniile mărimii și felicitarea, numele cu mărimea, ERP-ul cu aceeași formă.
+$umple(2);
+$alegeMarime((string) $cM, '27-30');
+[, $oM, $lM] = $plaseaza('cod');
+$liniiCadouM = array_values(array_filter($lM, static fn (array $l): bool => (int) ($l['cadou_id'] ?? 0) === $cM));
+$verifica('comanda cu mărimea 27-30: doar liniile ei (șosetele 27-30 și felicitarea) la 0, „mărimea 27-30” în nume, cadou_nume și cadou_varianta',
+    $oM !== null && array_column($liniiCadouM, 'product_name') === ['Șosete demo 27-30 mărimea 27-30 (Cadou)', 'Felicitare demo (Cadou)']
+    && array_map('intval', array_column($liniiCadouM, 'product_id')) === [$pS2, $pFel]
+    && array_sum(array_map('floatval', array_column($liniiCadouM, 'line_total'))) === 0.0
+    && (string) ($oM['cadou_nume'] ?? '') === 'Șosete demo cu pinguini, mărimea 27-30' && (string) ($oM['cadou_varianta'] ?? '') === '27-30'
+    && abs((float) $oM['total'] - (float) $oM['subtotal'] - (float) $oM['shipping_cost']) < 0.001,
+    json_encode([$oM['cadou_nume'] ?? null, $oM['cadou_varianta'] ?? null, $liniiCadouM], JSON_UNESCAPED_UNICODE));
+$payloadM = $oM !== null ? \App\Support\ErpSync::buildPayload($db, $oM) : [];
+$cadouriErpM = array_values(array_filter((array) ($payloadM['linii'] ?? []), static fn (array $l): bool => ($l['cadou'] ?? false) === true));
+$cheiCadouSite = array_keys($cadouSite);
+sort($cheiCadouSite);
+$verifica('payload-ul ERP al mărimii: aceeași formă ca un cadou fără mărimi (aceleași chei), codul fiecărui rând, prețul 0, „mărimea 27-30 (Cadou)”',
+    array_column($cadouriErpM, 'sku') === ['DEMO-SOSETE-2730', 'DEMO-FELICITARE'] && array_sum(array_column($cadouriErpM, 'pretUnitar')) == 0
+    && str_ends_with((string) ($cadouriErpM[0]['denumire'] ?? ''), 'mărimea 27-30 (Cadou)')
+    && array_reduce($cadouriErpM, static function (bool $ok, array $l) use ($cheiCadouSite): bool {
+        $chei = array_keys($l);
+        sort($chei);
+        return $ok && $chei === $cheiCadouSite;
+    }, true), json_encode($cadouriErpM, JSON_UNESCAPED_UNICODE));
+$contM = CadouriCheckout::cuNumeCadou($db, [['id' => (int) ($oM['id'] ?? 0)]]);
+$verifica('contul clientului: cadoul cu mărimea și liniile lui', ($contM[0]['cadou_nume'] ?? '') === 'Șosete demo cu pinguini, mărimea 27-30'
+    && ($contM[0]['cadou_linii'][0] ?? '') === '1 × Șosete demo 27-30 mărimea 27-30 (Cadou)', json_encode($contM, JSON_UNESCAPED_UNICODE));
+// La plasare, mărimea aleasă se verifică din nou: epuizată între pagina checkout-ului și trimitere → nicio comandă, înapoi în coș.
+$umple(2);
+$alegeMarime((string) $cM, '23-26');
+[$r, $o] = $plaseaza('cod', static function () use ($db, $pS1): void {
+    $db->prepare('UPDATE products SET out_of_stock = 1 WHERE id = :id')->execute(['id' => $pS1]);
+});
+$verifica('la plasare, mărimea aleasă fără stoc între timp: nicio comandă, întors în coș, alegerea scoasă', $o === null
+    && ($r['antete']['location'] ?? '') === '/cos' && $ales() === 0, $r['cod'] . ' ' . ($r['antete']['location'] ?? ''));
+$db->prepare('UPDATE products SET out_of_stock = 0 WHERE id = :id')->execute(['id' => $pS1]);
+
+// Checkout-ul compact: ales (poza, numele, mărimea, „Modifică”), de ales („Alege cadoul”), nimic deblocat („Mai adaugă …”).
+$umple(2);
+$alegeMarime((string) $cM, '27-30');
+$checkout = $cerere('GET', '/checkout', $jar)['corp'];
+$dialogAlege = preg_match('#<dialog [^>]*id="cadouri-alege"[^>]*>.*?</dialog>#s', $checkout, $m) === 1 ? $m[0] : '';
+$verifica('checkout, cadou ales: numele, „Mărimea 27-30”, „Modifică” (deschide fereastra), mesajul alegerii; fără grila cardurilor în bloc',
+    str_contains($checkout, 'data-cadouri-ales-card="' . $cM . '"') && str_contains($checkout, 'data-cadouri-ales-marime>Mărimea 27-30<')
+    && preg_match('#<a class="cadouri__buton cadouri__buton--secundar" href="/checkout\?cadouri=alege\#cadouri" data-cadouri-deschide="cadouri-alege" aria-haspopup="dialog">Modifică</a>#', $checkout) === 1
+    && str_contains($checkout, 'Ai ales: <strong>Șosete demo cu pinguini, mărimea 27-30</strong>')
+    && preg_match('#<section class="cadouri cadouri--checkout".*?<dialog#s', $checkout, $inainte) === 1 && !str_contains($inainte[0], 'class="cadouri__grila"'),
+    mb_substr((string) preg_replace('#<style>.*?</style>|<script>.*?</script>#s', '', preg_match('#<section class="cadouri.*?</section>#s', $checkout, $mm) === 1 ? $mm[0] : ''), 0, 1500));
+$verifica('checkout: fereastra închisă, pasul 1 (cardurile, cel ales marcat, „Renunț la cadou”) și pasul 2 al cadoului cu mărimi (ascuns)',
+    $dialogAlege !== '' && !preg_match('#<dialog [^>]*\bopen\b#', $dialogAlege) && ($carduri($dialogAlege)[$cM]['ales'] ?? false)
+    && str_contains($dialogAlege, 'data-cadouri-renunta') && preg_match('#id="cadou-marimi-' . $cM . '-checkout" data-cadouri-pas="marime" hidden#', $dialogAlege) === 1
+    && $radiouri($dialogAlege) === ['23-26', '27-30'] && str_contains($dialogAlege, 'name="redirect_to" value="/checkout"'), mb_substr($dialogAlege, 0, 300));
+$verifica('checkout fără JavaScript: ?cadouri=alege deschide fereastra (pasul 1), ?cadou_marimi=<id> deschide pasul 2',
+    preg_match('#<dialog [^>]*id="cadouri-alege"[^>]*\bopen\b#', $cerere('GET', '/checkout?cadouri=alege', $jar)['corp']) === 1
+    && preg_match('#<dialog [^>]*id="cadouri-alege"[^>]*\bopen\b.*?data-cadouri-pas="cadou" hidden.*?id="cadou-marimi-' . $cM . '-checkout" data-cadouri-pas="marime">#s',
+        $cerere('GET', '/checkout?cadou_marimi=' . $cM, $jar)['corp']) === 1);
+$r = $cerere('POST', '/cos/cadou', $jar, ['jeton' => $jetonCadou($checkout), 'cadou' => (string) $cM, 'redirect_to' => '/checkout']);
+$verifica('checkout fără JavaScript, cadoul cu mărimi fără mărime: înapoi la /checkout?cadou_marimi=<id>', ($r['antete']['location'] ?? '') === '/checkout?cadou_marimi=' . $cM . '#cadouri');
+$alege('0');
+$checkout = $cerere('GET', '/checkout', $jar)['corp'];
+$verifica('checkout, nimic ales, cu cadouri deblocate: butonul „Alege cadoul”, fără cadou ales și fără „Mai adaugă”',
+    preg_match('#<a class="cadouri__buton" href="/checkout\?cadouri=alege\#cadouri" data-cadouri-deschide="cadouri-alege" aria-haspopup="dialog">Alege cadoul</a>#', $checkout) === 1
+    && !str_contains($checkout, 'data-cadouri-ales-card') && !str_contains($checkout, 'data-cadouri-mai-adauga'), '');
+$db->exec('UPDATE cadouri SET prag = prag + 1000');
+$checkout = $cerere('GET', '/checkout', $jar)['corp'];
+$verifica('checkout, niciun cadou deblocat: „Mai adaugă 950,00 lei ca să primești un cadou” (cel mai apropiat prag), fără buton și fără fereastră',
+    str_contains($checkout, 'data-cadouri-mai-adauga>Mai adaugă <strong>950,00 lei</strong> ca să primești un cadou</p>')
+    && !str_contains($checkout, 'data-cadouri-deschide="') && !str_contains($checkout, 'id="cadouri-alege"'), mb_substr((string) preg_replace('#<style>.*?</style>|<script>.*?</script>#s', '', preg_match('#<section class="cadouri.*?</section>#s', $checkout, $mm) === 1 ? $mm[0] : ''), 0, 1500));
+$db->exec('UPDATE cadouri SET prag = prag - 1000');
+
+// Textele editabile: fără jeton refuzate; scrise cu HTML (scăpat peste tot), {cadou} și {suma}; golite = textele de azi.
+$listaAdmin = $cerere('GET', '/admin/cadouri', $jarAdmin)['corp'];
+$verifica('Marketing → Cadouri: secțiunea „Texte”, cu textele de azi în câmpuri', str_contains($listaAdmin, 'action="/admin/cadouri/texte"')
+    && str_contains($listaAdmin, 'value="Alege un cadou"') && str_contains($listaAdmin, 'Mai adaugă {suma} ca să primești un cadou'), '');
+$texteNoi = ['cadouri_text_titlu' => 'Alege-ți <b>surpriza</b>', 'cadouri_text_subtitlu' => 'Un cadou & atât',
+    'cadouri_text_ales' => 'Bravo: {cadou} <script>alert(1)</script>', 'cadouri_text_alege' => 'Vreau cadoul',
+    'cadouri_text_modifica' => 'Schimbă', 'cadouri_text_mai_adauga' => 'Încă {suma} până la "cadou"'];
+$r = $cerere('POST', '/admin/cadouri/texte', $jarAdmin, ['_csrf' => ''] + $texteNoi);
+$verifica('textele fără jetonul formularului: refuzate, nimic scris', $r['cod'] === 302
+    && $unu("SELECT COUNT(*) FROM settings WHERE `key` LIKE 'cadouri\\_text\\_%' AND `value` <> ''") === '0');
+$r = $cerere('POST', '/admin/cadouri/texte', $jarAdmin, ['_csrf' => $csrf($listaAdmin)] + $texteNoi);
+$verifica('textele salvate (cu jetonul), cu un rând în jurnalul adminilor', $r['cod'] === 302 && $unu("SELECT `value` FROM settings WHERE `key` = 'cadouri_text_titlu'") === 'Alege-ți <b>surpriza</b>'
+    && (int) $unu("SELECT COUNT(*) FROM admin_activity_log WHERE action = 'cadouri_texte_salvate'") >= 1, (string) $r['cod']);
+$umple(2);
+$alegeMarime((string) $cM, '23-26');
+$cos = $cerere('GET', '/cos', $jar)['corp'];
+$verifica('coș: titlul și subtitlul scrise în admin, scăpate; mesajul alegerii cu {cadou} (numele cu mărimea), scriptul scăpat; „Vreau cadoul” pe carduri',
+    str_contains($cos, '>Alege-ți &lt;b&gt;surpriza&lt;/b&gt;</h3>') && str_contains($cos, 'Un cadou &amp; atât')
+    && str_contains($cos, 'Bravo: <strong>Șosete demo cu pinguini, mărimea 23-26</strong> &lt;script&gt;alert(1)&lt;/script&gt;')
+    && !str_contains($cos, '<script>alert(1)') && !str_contains($cos, '<b>surpriza</b>') && str_contains($cos, '>Vreau cadoul<'), '');
+$checkout = $cerere('GET', '/checkout', $jar)['corp'];
+$verifica('checkout: „Schimbă” în locul lui „Modifică”, titlul ferestrei scăpat', str_contains($checkout, 'aria-haspopup="dialog">Schimbă</a>')
+    && str_contains($checkout, '>Alege-ți &lt;b&gt;surpriza&lt;/b&gt;</h4>'));
+$db->exec('UPDATE cadouri SET prag = prag + 1000');
+$verifica('checkout: rândul „Mai adaugă” scris în admin, cu {suma} și ghilimelele scăpate',
+    str_contains($cerere('GET', '/checkout', $jar)['corp'], 'Încă <strong>950,00 lei</strong> până la &quot;cadou&quot;'));
+$db->exec('UPDATE cadouri SET prag = prag - 1000');
+$verifica('previzualizarea din admin folosește textele site-ului', str_contains($cerere('GET', '/admin/cadouri', $jarAdmin)['corp'], 'Alege-ți &lt;b&gt;surpriza&lt;/b&gt;'));
+$listaAdmin = $cerere('GET', '/admin/cadouri', $jarAdmin)['corp'];
+$cerere('POST', '/admin/cadouri/texte', $jarAdmin, ['_csrf' => $csrf($listaAdmin), 'cadouri_text_titlu' => '', 'cadouri_text_subtitlu' => '',
+    'cadouri_text_ales' => 'Ai ales: {cadou}. Primești cadoul în colet, la preț 0.', 'cadouri_text_alege' => '', 'cadouri_text_modifica' => '',
+    'cadouri_text_mai_adauga' => '']);
+$alegeMarime((string) $cM, '23-26'); // „Mai adaugă” de mai sus (pragurile urcate) a scos alegerea
+$cos = $cerere('GET', '/cos', $jar)['corp'];
+$verifica('textele golite (sau scrise exact ca azi) se țin goale: site-ul arată din nou textele de azi',
+    $unu("SELECT COUNT(*) FROM settings WHERE `key` LIKE 'cadouri\\_text\\_%' AND `value` <> ''") === '0' && str_contains($cos, '>Alege un cadou</h3>')
+    && str_contains($cos, 'Ai ales: <strong>Șosete demo cu pinguini, mărimea 23-26</strong>. Primești cadoul în colet, la preț 0.'),
+    $unu("SELECT GROUP_CONCAT(CONCAT(`key`, '=', `value`)) FROM settings WHERE `key` LIKE 'cadouri\\_text\\_%'") . ' ' . mb_substr((string) preg_replace('#<style>.*?</style>|<script>.*?</script>#s', '', preg_match('#<section class="cadouri.*?</section>#s', $cos, $mm) === 1 ? $mm[0] : ''), 0, 1500));
+$alege('0');
+
 // ── E. Pluginul oprit și „se oprește” ────────────────────────────────────────────────────────────────────────────────
 $scrie('');
 $scrie('== E. Pluginul oprit și „se oprește”: totul ca fără plugin');
@@ -825,6 +1058,7 @@ if (!$faraBrowser) {
     $db->prepare("UPDATE cadouri SET nume = 'Cutie cadou demo', descriere = 'Trei ceaiuri demo, într-o cutie' WHERE id = :id")->execute(['id' => $c3]);
     $db->prepare("UPDATE cadouri SET descriere = 'Un ceai demo din partea noastră' WHERE id = :id")->execute(['id' => $c1]);
     $env = ['CMS_DEV_URL=' . $baza, 'CMS_DEV_PRODUS_COS=' . $pCos, 'CMS_DEV_CADOU=' . $c1, 'CMS_DEV_CADOU_BLOCAT=' . $c2, 'CMS_DEV_CADOU_EDITOR=' . $c2,
+        'CMS_DEV_CADOU_MARIMI=' . $cM,
         'CMS_DEV_COMANDA=' . (string) ($comandaCuCadou['order_number'] ?? ''), 'CMS_DEV_ADMIN_EMAIL=' . $adminEmail, 'CMS_DEV_PAROLA=' . $parolaAdmin,
         'CMS_DEV_CAPTURI=' . $dosarCapturi, 'NO_PROXY=*', 'no_proxy=*'];
     $iesire = [];

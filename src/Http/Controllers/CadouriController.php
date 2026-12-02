@@ -26,9 +26,11 @@ final class CadouriController
     use Comun;
 
     /**
-     * Alegerea unui cadou (sau 0 = renunț). Jetonul sesiunii (anti-CSRF), un singur cadou, totul verificat pe server pe
-     * coșul de acum (CadouriCheckout::alegeDinCerere). Cu `Accept: application/json`: {ok, mesaj, html} (blocul refăcut);
-     * altfel înapoi la coș sau la checkout (`redirect_to`, doar acestea două), la blocul cadourilor.
+     * Alegerea unui cadou (sau 0 = renunț), cu mărimea (`varianta`) la un cadou cu mărimi. Jetonul sesiunii (anti-CSRF), un
+     * singur cadou, totul verificat pe server pe coșul de acum (CadouriCheckout::alegeDinCerere). Cu `Accept: application/json`:
+     * {ok, mesaj, html} (blocul refăcut); altfel înapoi la coș sau la checkout (`redirect_to`, doar acestea două), la blocul
+     * cadourilor; un cadou cu mărimi trimis fără mărime (formularul fără JavaScript) întoarce cu `?cadou_marimi=<id>`, care
+     * deschide alegerea mărimii.
      */
     public function alege(): void
     {
@@ -42,19 +44,21 @@ final class CadouriController
             return;
         }
         $summary = CheckoutCalculator::buildSummary($db, Settings::all($db));
-        $rezultat = CadouriCheckout::alegeDinCerere($db, $_POST['cadou'] ?? null, $summary);
-        $this->raspunde($json, $inapoi, $rezultat['ok'], $rezultat['mesaj'], $rezultat['ok'] ? 200 : 422, $db, $summary);
+        $rezultat = CadouriCheckout::alegeDinCerere($db, $_POST['cadou'] ?? null, $summary, $_POST['varianta'] ?? null);
+        $this->raspunde($json, $inapoi, $rezultat['ok'], $rezultat['mesaj'], $rezultat['ok'] ? 200 : 422, $db, $summary,
+            (int) ($rezultat['marime'] ?? 0));
     }
 
     /** @param array<string, mixed>|null $summary */
-    private function raspunde(bool $json, string $inapoi, bool $ok, string $mesaj, int $cod, ?PDO $db, ?array $summary = null): void
+    private function raspunde(bool $json, string $inapoi, bool $ok, string $mesaj, int $cod, ?PDO $db, ?array $summary = null,
+        int $marime = 0): void
     {
         header('Cache-Control: no-store, private');
         if (!$json) {
             if (!$ok) {
                 Flash::set('error', $mesaj);
             }
-            header('Location: ' . $inapoi . '#cadouri', true, 303);
+            header('Location: ' . $inapoi . ($marime > 0 ? '?cadou_marimi=' . $marime : '') . '#cadouri', true, 303);
             return;
         }
         $html = '';
@@ -91,9 +95,30 @@ final class CadouriController
             'disponibil' => $disponibil,
             'cadouri' => $cadouri,
             'stocuri' => $disponibil ? CadouriCheckout::stocuri($db, $cadouri) : [],
+            'texte' => CadouriCheckout::texte($db),
+            'variantePeStoc' => $disponibil ? $this->variantePeStoc($db, $cadouri) : [],
             'valoarePrevizualizare' => $valoare,
             'previzualizare' => $disponibil ? $this->previzualizare($db, $cadouri, $valoare) : null,
         ], 'admin/layout');
+    }
+
+    /**
+     * Mărimile cu stoc ale fiecărui cadou cu mărimi (fără coș): id => listă (un cadou fără nicio mărime cu stoc: []).
+     *
+     * @param list<array<string, mixed>> $cadouri
+     * @return array<int, list<string>>
+     */
+    private function variantePeStoc(?PDO $db, array $cadouri): array
+    {
+        $cuMarimi = array_values(array_filter($cadouri, static fn (array $c): bool => CadouriCheckout::variante($c) !== []));
+        if ($cuMarimi === []) {
+            return [];
+        }
+        $out = array_fill_keys(array_map(static fn (array $c): int => (int) $c['id'], $cuMarimi), []);
+        foreach (CadouriCheckout::cuStoc($db, $cuMarimi) as $c) {
+            $out[(int) $c['id']] = (array) $c['variante_stoc'];
+        }
+        return $out;
     }
 
     /**
@@ -120,7 +145,45 @@ final class CadouriController
             $c['lipsa'] = $c['deblocat'] ? 0.0 : round(max(0.0, (float) $c['prag'] - $valoare), 2);
         }
         unset($c);
-        return ['baza' => $valoare, 'cadouri' => $vizibile, 'ales' => 0, 'mesaj' => null, 'jeton' => ''];
+        return ['baza' => $valoare, 'cadouri' => $vizibile, 'ales' => 0, 'varianta' => '', 'mesaj' => null, 'jeton' => '',
+            'texte' => CadouriCheckout::texte($db), 'deschide' => 0, 'alegeDeschis' => false];
+    }
+
+    /**
+     * Marketing → Cadouri → „Texte”: textele blocului de pe site (titlul, subtitlul, mesajul alegerii, butoanele și rândul
+     * „Mai adaugă” din checkout). Gol = textul de azi. Doar administratorul general, cu jetonul formularului.
+     */
+    public function texte(): void
+    {
+        if (!$this->guard()) {
+            return;
+        }
+        $db = $this->db();
+        if (!AdminCsrf::valid()) {
+            Flash::set('error', 'Sesiunea formularului a expirat. Reîncarcă pagina și încearcă din nou.');
+            header('Location: /admin/cadouri#cadouri-texte');
+            return;
+        }
+        if (!$db instanceof PDO) {
+            Flash::set('error', 'Conexiunea la baza de date nu este disponibilă.');
+            header('Location: /admin/cadouri#cadouri-texte');
+            return;
+        }
+        $camp = static fn (string $cheie): string => CadouriCheckout::text($_POST[$cheie] ?? '', CadouriCheckout::TEXTE[$cheie][1]);
+        // Un text lăsat gol (sau scris exact ca textul de azi) rămâne gol: site-ul arată textul de azi.
+        $gol = static fn (string $cheie, string $valoare): string => $valoare === CadouriCheckout::TEXTE[$cheie][0] ? '' : $valoare;
+        Settings::save($db, [
+            'cadouri_text_titlu' => $gol('cadouri_text_titlu', $camp('cadouri_text_titlu')),
+            'cadouri_text_subtitlu' => $gol('cadouri_text_subtitlu', $camp('cadouri_text_subtitlu')),
+            'cadouri_text_ales' => $gol('cadouri_text_ales', $camp('cadouri_text_ales')),
+            'cadouri_text_alege' => $gol('cadouri_text_alege', $camp('cadouri_text_alege')),
+            'cadouri_text_modifica' => $gol('cadouri_text_modifica', $camp('cadouri_text_modifica')),
+            'cadouri_text_mai_adauga' => $gol('cadouri_text_mai_adauga', $camp('cadouri_text_mai_adauga')),
+        ]);
+        CadouriCheckout::uitaTexte();
+        AdminActivityLog::log($db, 'cadouri_texte_salvate', []);
+        Flash::set('success', 'Textele cadourilor au fost salvate.');
+        header('Location: /admin/cadouri#cadouri-texte');
     }
 
     public function nou(): void
@@ -233,8 +296,10 @@ final class CadouriController
         $disponibil = $db instanceof PDO && CadouriCheckout::disponibil($db);
         // Stocul fiecărui rând salvat (codurile din ERP cu stoc necunoscut: „nu se afișează”).
         $stocuri = [];
+        $variantePeStoc = [];
         if ($disponibil && (int) ($cadou['id'] ?? 0) > 0 && $erori === []) {
             $stocuri = CadouriCheckout::stocuri($db, [$cadou]);
+            $variantePeStoc = $this->variantePeStoc($db, [$cadou])[(int) $cadou['id']] ?? [];
         }
         View::render('admin/cadou-editor', [
             'title' => (int) ($cadou['id'] ?? 0) > 0 ? 'Cadou: ' . (string) $cadou['nume'] : 'Cadou nou',
@@ -242,6 +307,8 @@ final class CadouriController
             'erori' => $erori,
             'disponibil' => $disponibil,
             'stocuri' => $stocuri,
+            'variantePeStoc' => $variantePeStoc,
+            'texte' => CadouriCheckout::texte($db),
             'erpStoc' => ErpStock::enabled($db),
             'produse' => $disponibil && Plugins::vizibil('catalog') ? CadouriCheckout::produsePentruEditor($db) : [],
             'poze' => $disponibil ? CadouriCheckout::pozeGalerie($db) : [],

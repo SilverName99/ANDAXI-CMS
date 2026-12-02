@@ -2,7 +2,7 @@
 # Pe site: catalog, magazin, livrare_fan, plata_stripe, plata_euplatesc, plata_bt, link_plata, erp, cupoane, fidelitate, recenzii, precomenzi, oferte_bbd, produse_promo, pachete_produse, conturi_clienti, blog, newsletter, automatizari, chat_live, donatii, membri, cereri_oferta, fisiere_cloud, concurenta, manechin, acorduri_gdpr, campanii, cadouri_checkout, statistici, migrare_wordpress
 # MEREU = adresă mereu deschisă; CONTROLLER = ajunge la controller; 403 = „Modulul nu este inclus în abonament”; 404 = pagina 404
 
-RUTE (414)
+RUTE (415)
 GET  / -> CONTROLLER [nucleu]
 GET  /_andaxi/export/{token} -> CONTROLLER [nucleu]
 GET  /_andaxi/ping -> CONTROLLER [nucleu]
@@ -225,6 +225,7 @@ POST /admin/bunny/rename -> CONTROLLER [fisiere_cloud]
 POST /admin/bunny/replace -> CONTROLLER [fisiere_cloud]
 POST /admin/bunny/upload -> CONTROLLER [fisiere_cloud]
 POST /admin/cadouri/salveaza -> CONTROLLER [cadouri_checkout]
+POST /admin/cadouri/texte -> CONTROLLER [cadouri_checkout]
 POST /admin/cadouri/{id}/sterge -> CONTROLLER [cadouri_checkout]
 POST /admin/campanii/salveaza -> CONTROLLER [campanii]
 POST /admin/campanii/{id}/sterge -> CONTROLLER [campanii]

@@ -457,6 +457,8 @@ return static function (Router $router): void {
     $router->get('/admin/cadouri', [CadouriController::class, 'lista']);
     $router->get('/admin/cadouri/nou', [CadouriController::class, 'nou']);
     $router->post('/admin/cadouri/salveaza', [CadouriController::class, 'salveaza']);
+    // Textele blocului de pe site (titlul, subtitlul, mesajul alegerii, butoanele checkout-ului), din lista cadourilor.
+    $router->post('/admin/cadouri/texte', [CadouriController::class, 'texte']);
     $router->get('/admin/cadouri/{id}', [CadouriController::class, 'editeaza']);
     $router->post('/admin/cadouri/{id}/sterge', [CadouriController::class, 'sterge']);
     // Pluginul fisiere_cloud (din Biovitality; App\Http\Controllers\FisiereCloudController, DesktopApiController): Setări → bunny.net,

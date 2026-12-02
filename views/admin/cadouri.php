@@ -1,18 +1,23 @@
 <?php
 /**
  * Marketing → Cadouri (pluginul cadouri_checkout; App\Http\Controllers\CadouriController, App\Support\CadouriCheckout): lista
- * cadourilor, cu starea, pragul, conținutul și stocul fiecăruia, și previzualizarea cardurilor cum le vede clientul în coș.
+ * cadourilor, cu starea, pragul, conținutul și stocul fiecăruia (la un cadou cu mărimi, mărimile cu stoc), previzualizarea
+ * cardurilor cum le vede clientul în coș și „Texte”: textele blocului de pe site (gol = textul de azi).
  *
  * @var bool $disponibil
  * @var list<array<string, mixed>> $cadouri
  * @var array<int, ?bool> $stocuri
  * @var ?float $valoarePrevizualizare
  * @var ?array<string, mixed> $previzualizare
+ * @var array<string, string> $texte
+ * @var array<int, list<string>> $variantePeStoc
  */
 use App\Support\CadouriCheckout;
 
 $cadouri = is_array($cadouri ?? null) ? $cadouri : [];
 $stocuri = is_array($stocuri ?? null) ? $stocuri : [];
+$texte = CadouriCheckout::texteDin(is_array($texte ?? null) ? $texte : []);
+$variantePeStoc = is_array($variantePeStoc ?? null) ? $variantePeStoc : [];
 admin_componenta('antet-pagina', [
     'titlu' => 'Cadouri',
     'nivel' => 1,
@@ -52,6 +57,7 @@ $stareClasa = ['activ' => 'ok', 'programat' => 'programat', 'oprit' => 'oprit', 
                 $stare = CadouriCheckout::stareAdmin($c);
                 $faraStoc = false;
                 $necunoscut = false;
+                $marimi = CadouriCheckout::variante($c);
                 foreach ((array) $c['continut'] as $a) {
                     $s = $stocuri[(int) $a['id']] ?? null;
                     if ($s === false) {
@@ -59,6 +65,12 @@ $stareClasa = ['activ' => 'ok', 'programat' => 'programat', 'oprit' => 'oprit', 
                     } elseif ($s === null) {
                         $necunoscut = true;
                     }
+                }
+                if ($marimi !== []) {
+                    // Cu mărimi: cadoul se arată cât are cel puțin o mărime cu stoc.
+                    $cuStocMarimi = $variantePeStoc[(int) $c['id']] ?? [];
+                    $faraStoc = $cuStocMarimi === [] && !$necunoscut;
+                    $necunoscut = $cuStocMarimi === [] && $necunoscut;
                 }
                 ?>
                 <tr data-cadou="<?= (int) $c['id'] ?>">
@@ -68,6 +80,7 @@ $stareClasa = ['activ' => 'ok', 'programat' => 'programat', 'oprit' => 'oprit', 
                     </td>
                     <td style="white-space:nowrap;"><?= adm_e(CadouriCheckout::lei((float) $c['prag'])) ?></td>
                     <td><?= adm_e(CadouriCheckout::rezumatContinut($c) ?: '—') ?>
+                        <?php if ($marimi !== []): ?><br><small data-cadou-marimi>Mărimi cu stoc: <?= adm_e(($variantePeStoc[(int) $c['id']] ?? []) !== [] ? implode(', ', $variantePeStoc[(int) $c['id']]) : 'niciuna') ?></small><?php endif; ?>
                         <?php if ($faraStoc): ?><br><span class="adm-stare adm-stare--oprit">fără stoc — nu se afișează</span><?php endif; ?>
                         <?php if ($necunoscut): ?><br><span class="adm-stare adm-stare--programat">stoc necunoscut — nu se afișează</span><?php endif; ?>
                     </td>
@@ -96,4 +109,39 @@ $stareClasa = ['activ' => 'ok', 'programat' => 'programat', 'oprit' => 'oprit', 
     </div>
 <?php endif; ?>
 <?php admin_componenta('sectiune-formular', ['id' => 'cadouri-previzualizare', 'titlu' => 'Cum arată în coș', 'continut' => (string) ob_get_clean()]); ?>
+<?php endif; ?>
+<?php if ($disponibil): ?>
+<?php ob_start(); ?>
+    <p class="muted" style="margin:0 0 12px;">Textele blocului de cadouri din coș și din checkout. Un câmp lăsat gol (sau cu textul de azi) arată
+        textul de azi. <code>{cadou}</code> = numele cadoului ales (cu mărimea), <code>{suma}</code> = cât mai are clientul de adăugat.</p>
+    <form method="post" action="/admin/cadouri/texte" class="cadouri-texte" data-cadouri-texte>
+        <?= \App\Support\AdminCsrf::camp() ?>
+        <div class="form-grid" style="grid-template-columns:minmax(0,1fr);">
+<?php
+$campuriTexte = [
+    'cadouri_text_titlu' => ['Titlul (coșul și fereastra din checkout)', ''],
+    'cadouri_text_subtitlu' => ['Subtitlul', ''],
+    'cadouri_text_ales' => ['Mesajul după alegere', 'Cu {cadou} pentru numele cadoului ales.'],
+    'cadouri_text_alege' => ['Butonul „Alege cadoul” (checkout și cardurile deblocate)', ''],
+    'cadouri_text_modifica' => ['Butonul „Modifică” (checkout, cu un cadou ales)', ''],
+    'cadouri_text_mai_adauga' => ['Rândul din checkout fără niciun cadou deblocat', 'Cu {suma} pentru cât mai lipsește până la cel mai apropiat prag.'],
+];
+?>
+<?php foreach ($campuriTexte as $cheie => [$eticheta, $ajutor]): ?>
+            <div class="field">
+                <label for="<?= adm_e($cheie) ?>"><?= adm_e($eticheta) ?></label>
+<?php if (CadouriCheckout::TEXTE[$cheie][1] > 120): ?>
+                <textarea id="<?= adm_e($cheie) ?>" name="<?= adm_e($cheie) ?>" rows="2" maxlength="<?= CadouriCheckout::TEXTE[$cheie][1] ?>" placeholder="<?= adm_e(CadouriCheckout::TEXTE[$cheie][0]) ?>"><?= adm_e($texte[$cheie]) ?></textarea>
+<?php else: ?>
+                <input type="text" id="<?= adm_e($cheie) ?>" name="<?= adm_e($cheie) ?>" maxlength="<?= CadouriCheckout::TEXTE[$cheie][1] ?>" value="<?= adm_e($texte[$cheie]) ?>" placeholder="<?= adm_e(CadouriCheckout::TEXTE[$cheie][0]) ?>">
+<?php endif; ?>
+<?php if ($ajutor !== ''): ?>
+                <small class="muted"><?= adm_e($ajutor) ?></small>
+<?php endif; ?>
+            </div>
+<?php endforeach; ?>
+        </div>
+        <button class="btn" type="submit" style="margin-top:12px;">Salvează textele</button>
+    </form>
+<?php admin_componenta('sectiune-formular', ['id' => 'cadouri-texte', 'titlu' => 'Texte', 'continut' => (string) ob_get_clean()]); ?>
 <?php endif; ?>
