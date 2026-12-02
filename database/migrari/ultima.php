@@ -8,8 +8,8 @@ declare(strict_types=1);
 // decât la ultima rulare a runner-ului), fiecare id de mai jos trebuie să fie terminat în _platforma_migrari.
 
 return [
-    'ord' => 86,
-    'amprenta' => '10f8ff29a2413b9938e3f642c92a1baa29783c42d1325a92327051ecb681dea2',
+    'ord' => 87,
+    'amprenta' => '18626668054eb19de6a94ad33b13721c49f2f325474835250b98c2ebf0644172',
     'migrari' => [
         'nucleu/0001_baza_nucleu',
         'catalog/0002_baza_catalog',
@@ -79,5 +79,6 @@ return [
         'magazin/0084_incercari_cos_abandonat',
         'automatizari/0085_automatizari_servicii',
         'conturi_clienti/0086_ultima_logare',
+        'cadouri_checkout/0087_cadouri',
     ],
 ];

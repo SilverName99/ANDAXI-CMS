@@ -13,7 +13,8 @@ declare(strict_types=1);
  *  4. fiecare intrare din meniu duce la o rută a aceluiași plugin;
  *  5. cronurile din catalog există și au garda; orice script cu gardă e în catalog;
  *  6. dependențele și pachetele folosesc chei cunoscute, fără cerc;
- *  7. cheile pluginurilor sunt exact cele 26 hotărâte + unealta internă + campaniile (5 nov 2026) + statisticile (8 nov 2026);
+ *  7. cheile pluginurilor sunt exact cele 26 hotărâte + unealta internă + campaniile (5 nov 2026) + statisticile (8 nov 2026)
+ *     + automatizările (26 nov 2026) + cadourile din coș (2 dec 2026);
  *  8. codul întreabă doar de chei care există (Plugins::activ('…') etc.);
  *  9. în șabloane (views/), fiecare bloc `<?php if (…): ?>` … `<?php endif; ?>`
  *     scris pe coloana 0 (așa se ascunde bucata unui plugin) închide tot ce
@@ -77,7 +78,9 @@ $cheiHotarate = ['catalog', 'magazin', 'livrare_fan', 'plata_stripe', 'plata_eup
     // Pluginul nou cerut de proprietar pe 8 nov 2026 (statisticile site-ului, fără cookie-uri; docs/PLUGINURI.md).
     'statistici',
     // Pluginul nou cerut de proprietar pe 26 nov 2026 (automatizările newsletterului; docs/PLUGINURI.md).
-    'automatizari'];
+    'automatizari',
+    // Pluginul nou cerut de proprietar pe 2 dec 2026 (cadourile din coș și din checkout; docs/PLUGINURI.md).
+    'cadouri_checkout'];
 $lipsa = array_diff($cheiHotarate, array_keys($pluginuri));
 $inPlus = array_diff(array_keys($pluginuri), $cheiHotarate);
 if ($lipsa !== []) {

@@ -17,6 +17,7 @@ use App\Http\Controllers\PacheteProduseController;
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\AutomatizariController;
+use App\Http\Controllers\CadouriController;
 use App\Http\Controllers\CampaniiController;
 use App\Http\Controllers\StatisticiController;
 use App\Http\Controllers\CereriOfertaController;
@@ -442,6 +443,14 @@ return static function (Router $router): void {
     $router->post('/admin/campanii/salveaza', [CampaniiController::class, 'salveaza']);
     $router->get('/admin/campanii/{id}', [CampaniiController::class, 'editeaza']);
     $router->post('/admin/campanii/{id}/sterge', [CampaniiController::class, 'sterge']);
+    // Pluginul cadouri_checkout (2 dec 2026; App\Support\CadouriCheckout): alegerea cadoului din coș și din checkout (formularul
+    // sau JSON, jetonul sesiunii) și Marketing → Cadouri (administratorul general).
+    $router->post('/cos/cadou', [CadouriController::class, 'alege']);
+    $router->get('/admin/cadouri', [CadouriController::class, 'lista']);
+    $router->get('/admin/cadouri/nou', [CadouriController::class, 'nou']);
+    $router->post('/admin/cadouri/salveaza', [CadouriController::class, 'salveaza']);
+    $router->get('/admin/cadouri/{id}', [CadouriController::class, 'editeaza']);
+    $router->post('/admin/cadouri/{id}/sterge', [CadouriController::class, 'sterge']);
     // Pluginul fisiere_cloud (din Biovitality; App\Http\Controllers\FisiereCloudController, DesktopApiController): Setări → bunny.net,
     // Conținut → bunny.net (fișierele zonei, lacătele, versiunile, parolele pe foldere), Aplicația de desktop și API-ul aplicației
     // Windows (autentificare cu cheie de aplicație, nu cu sesiune; adresele și răspunsurile codului Biovitality, neschimbate).

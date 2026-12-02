@@ -2088,6 +2088,86 @@ licență (`"campanii": "pornit"`). Pentru teste: `tools/dev/php.sh tools/dev/li
   o campanie anume); pentru o promoție lungă, doar bannerul și insignele (debifat „Arată pagina campaniei la prima intrare”).
   Detaliile: [SEO.md](SEO.md), §5b, „Pagina campaniei (interstițial)”. Adminul rămâne doar al administratorului general.
 
+### Cadouri în Checkout (`cadouri_checkout`)
+
+Cerut de proprietar pe 2 decembrie 2026, generic. `App\Support\CadouriCheckout`, `CadouriController`, vederile
+`views/site/components/cadouri.php` (cardurile, în coș și în checkout), `views/admin/cadouri.php` și `views/admin/cadou-editor.php`,
+migrarea `cadouri_checkout/0087`, testele `tools/dev/test-cadouri.php` (poarta G-cadouri, și în testul de fum pe „toate”) și
+`tools/dev/cadouri-browser.cjs`. **Oprit pe orice site**: nu e în niciun pachet și în nicio licență de dezvoltare (`licente_dev`); îl
+pune doar CRM-ul în licență (`"cadouri_checkout": "pornit"`). Pentru teste: `tools/dev/php.sh tools/dev/licenta.php magazin
+cadouri_checkout=pornit` (sau „toate”, care îl are). **Are nevoie de**: magazin.
+
+- **Conține**: Marketing → **Cadouri** (`/admin/cadouri`, lista cu starea, pragul, conținutul, stocul și previzualizarea cardurilor
+  la o valoare a coșului aleasă în pagină; `/admin/cadouri/nou`, `/admin/cadouri/{id}`, editorul; `POST /admin/cadouri/salveaza`,
+  `POST /admin/cadouri/{id}/sterge`, cu jetonul formularului și un rând în Jurnal activitate, `cadou_salvat` / `cadou_sters`; doar
+  administratorul general); alegerea din coș și din checkout (`POST /cos/cadou`); liniile cadoului pe comandă, în emailuri, în contul
+  clientului, în Admin → Comenzi și în ERP. Tabele: `cadouri`, `cadouri_continut`, `orders.cadou_*`, `order_items.cadou_*`.
+- **Un cadou** are numele (160), poza (încărcată din editor, intră și în galerie, sau aleasă din galerie; pe site ajunge doar o
+  adresă care e în `gallery_images`; fără poză, cardul ia poza primului produs), descrierea scurtă (300), **pragul** (lei), bifa
+  „Activ”, o perioadă opțională (de la / până la, ora României, câmpurile `datetime-local`), ordinea și conținutul: cel mult 12 rânduri,
+  fiecare **un produs din magazin** (și unul ascuns sau inactiv: se dă doar cadou, nu are nevoie de pagină pe site) sau **un cod din
+  ERP** scris de mână, cu numele lui (apare pe comandă și pe factură), fiecare cu cantitatea (1–99). Un rând gol nu se salvează.
+  Refuzuri la salvare (422, formularul rămâne completat): fără nume, fără conținut, pragul negativ, perioada întoarsă, codul cu alte
+  caractere decât litere, cifre, `. _ / -` și spații, codul fără nume, poza din afara galeriei, cantitatea în afara 1–99, un produs
+  șters. Ștergerea unui cadou nu atinge comenzile plasate cu el.
+- **Pragul** (decizia 2): valoarea produselor din coș **cu TVA, după cupon și reduceri, fără transport**: `subtotal − cupon − puncte +
+  TVA-ul adăugat` din sumarul coșului (`CadouriCheckout::bazaPrag`; oferta campaniei e deja în prețuri), comparată la bani întregi.
+- **Stocul** (hotărârea proprietarului din 2 dec): un cadou cu un produs fără stoc **nu apare deloc** (nici gri, nici „indisponibil”),
+  nici în coș, nici în checkout, și e refuzat la alegere și la plasare. Produsul de pe site: stocul din ERP când site-ul e legat de ERP
+  (Setări → ERP ANDAXI, stocul pornit) și ERP-ul îl știe — cât cere cadoul plus cât e deja în coș din același produs —, altfel bifa
+  „epuizat” a produsului (ca în magazin). **Codul din ERP**: doar stocul din ERP (`ErpStock::availability`, același cache de 60 de
+  secunde ca magazinul); fără legătura de stoc, cu ERP-ul care nu răspunde sau nu știe codul, stocul e **necunoscut** și cadoul nu se
+  arată. Editorul și lista spun asta pe rând: „în stoc”, „fără stoc — nu se afișează”, „stoc necunoscut — nu se afișează”.
+- **În coș** (doar cu pluginul pornit **și** cel puțin un cadou activ, în perioadă, cu stoc; altfel pagina e octet cu octet cea de
+  dinainte): **cuponul** („Cod cupon”, Aplică, Elimină cupon, cu notele lui) trece în **„Sumar comandă”** (dreapta, sub bara
+  transportului gratuit); în locul lui, sub produse, blocul **„Alege un cadou”**: cardurile, în ordinea lor. Cel deblocat e un buton
+  („Alege cadoul”; ales: chenarul verde și „✓ Ales”, „Renunț la cadou” dedesubt); cel blocat e gri, cu **lacătul** peste el,
+  „Pentru comenzi de la X lei” și **„Mai adaugă X lei”**. Pe telefon (coloana unică a coșului) cadourile stau **înaintea sumarului**,
+  câte unul pe rând, cu ținte de atingere de cel puțin 72 px. Punctele de fidelitate rămân sub produse.
+- **În checkout**, aceeași alegere, compactă, în „Rezumat comandă”, sub produse („Cadoul tău”): un client venit direct la checkout
+  poate alege și acolo. Cu JavaScript alegerea pleacă fără reîncărcarea paginii (ce s-a scris în formular rămâne); fără el, formularul
+  obișnuit și întoarcerea la `/cos#cadouri` sau `/checkout#cadouri`.
+- **Alegerea** (`POST /cos/cadou`, `cadou` = id-ul sau 0 = renunț, `jeton`, `redirect_to` = doar `/cos` sau `/checkout`; cu `Accept:
+  application/json` răspunde `{ok, mesaj, ales, html}`): jetonul sesiunii vizitatorului (`CadouriCheckout::jeton`, anti-CSRF; lipsă sau
+  greșit = 403), **un singur cadou** (o listă `cadou[]` = refuz), cadoul de arătat acum (activ, în perioadă, cu stoc) și deblocat de
+  coșul de acum; altfel 422 cu mesajul. Alegerea stă în sesiunea coșului (`$_SESSION['cart']['cadou']`, doar id-ul), se golește odată
+  cu coșul. **Clientul nu e crezut pe cuvânt**: la fiecare afișare a coșului și a checkout-ului alegerea se verifică din nou și, dacă
+  nu mai trece (sub prag, oprit, în afara perioadei, șters, fără stoc), se scoate singură cu o notă scurtă („Cadoul „X” a fost scos:
+  valoarea produselor din coș a scăzut sub Y lei.” / „Cadoul ales nu mai este disponibil și a fost scos din comandă.”).
+- **La plasare** (`SiteController::checkoutSubmit`, `CadouriCheckout::pentruComanda`) totul se verifică încă o dată pe sumarul final;
+  un cadou care nu mai trece oprește comanda și întoarce clientul în coș cu mesajul (nicio comandă, nimic consumat). În tranzacția
+  comenzii, după liniile cumpărate, fiecare produs al cadoului devine o linie `order_items` cu **prețul 0** și „**(Cadou)**” la
+  capătul numelui (`cadou_id`; `product_id` sau, pentru un cod din ERP, NULL și `cadou_cod_erp`), iar comanda primește `cadou_id` și
+  `cadou_nume` (înghețat). Totalurile se socotesc înainte, din sumarul coșului: **subtotalul, cuponul, TVA-ul, transportul, totalul și
+  suma de plată** (ramburs, OP, EuPlătesc, Stripe, BT) sunt exact cele ale aceleiași comenzi fără cadou (testul le compară).
+- **Unde se vede cadoul**: emailurile comenzii (linia „(Cadou)” la 0,00 lei; TVA-ul din tabelul totalurilor nu socotește liniile de
+  cadou); contul clientului (sub numărul comenzii, „Cadou: <nume> (1 × …)”, în toate cele trei aspecte ale paginii); Admin → Comenzi
+  (liniile „(Cadou)” la 0 și, în fereastra comenzii, caseta „Cadou ales de client”). Produsele unei comenzi cu cadou **nu se editează**
+  din Admin → Comenzi (`orderItemsSave` răspunde `AdminController::MESAJ_CADOU_PRODUSE`; refacerea liniilor ar pierde cadoul), ca la
+  oferta campaniei; reducerea comercială și destinația se schimbă ca la orice comandă. Codul ferestrei comenzii pentru cadou se scrie în
+  pagină doar când lista are o comandă cu cadou (altfel pagina e cea de dinainte). Din ERP (`comanda_modificata`) liniile de cadou se
+  potrivesc separat de cea cumpărată din același produs (cheia `cadou|<cod>`, cu `cadou: true` venit de la ERP).
+- **ERP** (`ErpSync::buildLines`): liniile cadoului pleacă cu `sku` = codul din ERP al cadoului sau SKU-ul produsului, `pretUnitar` 0,
+  „(Cadou)” în `denumire` și **`cadou: true`**; celelalte linii exact ca înainte (fără cheia `cadou`), `total` e al comenzii. ERP-ul
+  (de la commit-ul „Comenzi site: cadoul ales de client pe site”, migrarea ERP `20261202120000_cadou_comanda_site`) le ține pe comandă
+  și pe factură cu semnul de cadou, le rezervă și le descarcă din stoc la cost, nu le judecă la pragul de adaos, le lasă lângă linia
+  cumpărată din același produs și în BI le ține costul, fără bucăți. Un ERP mai vechi ignoră cheia: linia ajunge ca o linie la prețul
+  0 (pragul de adaos, pornit, ar opri-o; două linii din același produs ar opri aprobarea), deci **ERP-ul se actualizează înaintea
+  pornirii pluginului** pe un site legat de ERP.
+- **Vânzările numărate** nu iau liniile de cadou (`CadouriCheckout::faraLiniiCadou`, doar pe o bază la zi cu migrările): „cele mai
+  vândute” din magazin și din newslettere, declanșatorul „a cumpărat” al automatizărilor, evenimentul GA4 `purchase` de pe pagina de
+  mulțumire. Tot așa, un produs dat cadou nu schimbă comanda plătită: nu-i dă transport gratuit (`comandaAreTransportGratuit`), nu o
+  pune în așteptare ca precomandă și nu intră în cantitatea precomandată (`Precomanda`), nu aduce bonusul de puncte al categoriei
+  (`LoyaltyService`).
+- **Se oprește**: nimic nou: blocul dispare din coș și din checkout (pagina de dinainte), alegerea rămasă în sesiune se scoate, iar o
+  comandă plasată nu mai primește cadou; adminul rămâne, comenzile plasate își păstrează liniile. **Oprit**: la fel, plus `POST
+  /cos/cadou` 404, adminul 403, meniul dispare; cadourile rămân în bază.
+- **Fără niciun cadou de arătat** (cazul de pe orice site cu pluginul pornit și fără cadouri): o interogare pe afișarea coșului și a
+  checkout-ului, niciun octet schimbat (testul compară coșul și checkout-ul cu pluginul pornit, fără cadouri, cu cele cu pluginul oprit;
+  G-cmp pe „toate”).
+- **De confirmat cu contabilul**: cum se trece un cadou dat la vânzare (protocol sau reclamă, TVA-ul pentru bunurile date gratuit);
+  site-ul și ERP-ul fac factura cu linia la 0 și descarcă stocul la cost.
+
 ### Pachete de produse (`pachete_produse`)
 
 Din Biovitality (`90afd46`, `83067d3`, `afc6fd7`, `7391226`; „ultimul commit revizuit” `d95598e`). `App\Support\PacheteProduse`,
@@ -2661,6 +2741,7 @@ tools/dev/php.sh tools/dev/test-pluginuri.php --fara-garda   # fără cererea fi
 tools/dev/php.sh tools/dev/test-pluginuri.php --capturi=DIR  # capturile meniului adminului, pe pachete, în DIR
 tools/dev/php.sh tools/dev/test-campanii.php                 # pluginul campanii (regulile, adminul, site-ul, Chromium 1366/390 px)
 tools/dev/php.sh tools/dev/test-statistici.php               # pluginul statistici (sursele, hash-ul, agregarea, punctul de primire, tabloul, Chromium)
+tools/dev/php.sh tools/dev/test-cadouri.php                 # pluginul cadouri_checkout (pragul, alegerea, stocul, comanda, plățile, ERP-ul, oprit = ca înainte, Chromium)
 tools/dev/compara-cu-baza.sh                                 # „toate” = HTML identic cu codul Bioscem
 tools/dev/compara-cu-baza.sh --licenta=bioscem               # la fel, cu licența de dezvoltare a Bioscem (fără unealta internă)
 tools/dev/smoke.sh --toate-pachetele                         # testul de fum pe fiecare pachet

@@ -57,6 +57,8 @@ return [
     'cereri_oferta' => ['/Cereri de ofertă/u', '/ofertă de preț/u', '/Cere ofertă/u'],
     // Campaniile (5 nov 2026): intrarea din Marketing și butonul paginii campaniei.
     'campanii' => ['/Campanii pe site/u', '/Înapoi în site-ul principal/u'],
+    // Cadourile din coș (2 dec 2026): blocul din coș și din checkout, intrarea „Cadouri” din Marketing nu (e și un cuvânt obișnuit).
+    'cadouri_checkout' => ['/Alege un cadou/u', '/Cadoul tău/u', '/Un singur cadou pe comandă/u'],
     // Pluginul automatizari (26 nov 2026): intrarea din meniu și nota coșului abandonat preluat.
     'automatizari' => ['/Automatizări newsletter/u', '/automatizarea preia abonații/u'],
     // Statisticile (8 nov 2026): textele paginilor lui (eticheta „Statistici” din meniu e și a tab-ului newsletterului).

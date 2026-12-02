@@ -443,7 +443,7 @@ final class Declansatoare
         }
         $stmt = $db->prepare(
             'SELECT 1 FROM order_items oi JOIN orders o ON o.id = oi.order_id LEFT JOIN products p ON p.id = oi.product_id
-             WHERE ' . $unde . ' AND (' . implode(' OR ', $conditii) . ') LIMIT 1'
+             WHERE ' . $unde . \App\Support\CadouriCheckout::faraLiniiCadou($db) . ' AND (' . implode(' OR ', $conditii) . ') LIMIT 1'
         );
         $stmt->execute($parametri);
         return (bool) $stmt->fetchColumn();

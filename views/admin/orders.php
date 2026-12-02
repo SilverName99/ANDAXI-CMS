@@ -16,6 +16,9 @@ $ridicareInPagina = $areFan && (\App\Support\RidicarePersonala::activa(is_array(
     || array_filter(is_array($orders ?? null) ? $orders : [], static fn ($o): bool => is_array($o) && \App\Support\RidicarePersonala::esteComanda($o)) !== []);
 $areBt = \App\Support\Plugins::vizibil('plata_bt');
 $poateLinkPlata = \App\Support\Plugins::permiteInceput('link_plata');
+// Pluginul cadouri_checkout: fereastra comenzii știe de cadou doar când lista are o comandă cu cadou (altfel pagina e cea de
+// dinainte, octet cu octet).
+$areCadouri = array_filter(is_array($orders ?? null) ? $orders : [], static fn ($o): bool => is_array($o) && (int) ($o['cadou_id'] ?? 0) > 0) !== [];
 $orders = is_array($orders ?? null) ? $orders : [];
 $promoProducts = is_array($promoProducts ?? null) ? $promoProducts : [];
 $filters = is_array($filters ?? null) ? $filters : [];
@@ -1294,6 +1297,10 @@ window.orderProducts = <?= json_encode(array_map(static function (array $p): arr
                 .includes(statusComanda) && !deblocataPtCorectie;
             // Pluginul campanii: produsele unei comenzi cu oferta campaniei nu se editează aici (serverul refuză și el).
             const cuOfertaCampanie = toAmount(order.campanie_reducere || 0) > 0.004;
+<?php if ($areCadouri): ?>
+            // Pluginul cadouri_checkout: produsele unei comenzi cu cadou nu se editează aici (serverul refuză și el).
+            const cuCadou = Number(order.cadou_id || 0) > 0;
+<?php endif; ?>
             // Plătită cu cardul, dar totalul a crescut ulterior → diferență de încasat.
             const platitCard = String(order.payment_status || '').toLowerCase() === 'paid';
             const sumaIncasata = order.paid_amount === null || order.paid_amount === undefined || order.paid_amount === ''
@@ -1324,7 +1331,7 @@ window.orderProducts = <?= json_encode(array_map(static function (array $p): arr
                         🏷️ ${esc(String(order.campanie_oferta || 'Oferta campaniei'))}: −${orderMoney(reducereOferta)} pe linie${Number(it.campanie_pret_initial || 0) > 0 ? ` — ${qty} × ${orderMoney(Number(it.campanie_pret_initial))} înainte` : ''}
                        </div>`
                         : '');
-                if (comandaBlocata || cuOfertaCampanie) {
+                if (comandaBlocata || cuOfertaCampanie<?= $areCadouri ? ' || cuCadou' : '' ?>) {
                     return `<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #f1f5f9;">
                         <span style="flex:1;">${esc(it.product_name || '')}${eticheta}</span>
                         <span style="width:60px;text-align:center;">${qty}</span>
@@ -1508,7 +1515,7 @@ window.orderProducts = <?= json_encode(array_map(static function (array $p): arr
 <?php endif; ?>
                 <p><small>Observații</small><br>${orderNotes !== '' ? esc(orderNotes) : '-'}</p>
                 <div class="order-items-box">
-                    <div id="order-items-${order.id}">${itemsHtml}</div><?= \App\Support\Dev::marcaj('lp:fereastra') ?><?= $poateLinkPlata ? '${typeof window.lpZonaLinkuri === \'function\' ? window.lpZonaLinkuri(order) : \'\'}' : '' ?><?= \App\Support\Dev::marcaj('lp:fereastra', true) ?>
+                    <div id="order-items-${order.id}">${itemsHtml}</div><?= $areCadouri ? '${cuCadou ? `<p data-cadou-comanda style="margin:8px 0 0;padding:8px 10px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:6px;color:#065f46;font-size:13px;">Cadou ales de client: <strong>${esc(String(order.cadou_nume || \'\'))}</strong> (liniile „(Cadou)”, la preț 0). Produsele comenzii nu se pot modifica aici: anulează comanda și plaseaz-o din nou, sau modific-o în ERP.</p>` : \'\'}' : '' ?><?= \App\Support\Dev::marcaj('lp:fereastra') ?><?= $poateLinkPlata ? '${typeof window.lpZonaLinkuri === \'function\' ? window.lpZonaLinkuri(order) : \'\'}' : '' ?><?= \App\Support\Dev::marcaj('lp:fereastra', true) ?>
                     ${restDeIncasat > 0
                         ? `<div style="margin:8px 0 0;padding:10px 12px;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;">
                         <p style="margin:0 0 8px;color:#92400e;font-size:13px;">
@@ -1562,11 +1569,11 @@ window.orderProducts = <?= json_encode(array_map(static function (array $p): arr
                         <button type="button" onclick="blocheazaComanda(${order.id})" style="margin-top:8px;padding:6px 12px;background:#fff;border:1px solid #059669;border-radius:5px;cursor:pointer;font-size:13px;color:#065f46;">🔒 Blochează la loc</button>
                         <span id="order-unlock-status-${order.id}" style="font-size:13px;margin-left:8px;"></span>
                     </div>` : ''}
-                    ${cuOfertaCampanie ? `<p data-campanie-blocata style="margin:8px 0 0;padding:8px 10px;background:#fef3c7;border:1px solid #fde68a;border-radius:6px;color:#92400e;font-size:13px;"><?= htmlspecialchars(\App\Http\Controllers\AdminController::MESAJ_OFERTA_PRODUSE, ENT_QUOTES) ?></p>` : `<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center;">
+                    ${cuOfertaCampanie ? `<p data-campanie-blocata style="margin:8px 0 0;padding:8px 10px;background:#fef3c7;border:1px solid #fde68a;border-radius:6px;color:#92400e;font-size:13px;"><?= htmlspecialchars(\App\Http\Controllers\AdminController::MESAJ_OFERTA_PRODUSE, ENT_QUOTES) ?></p>` : <?= $areCadouri ? '(cuCadou ? \'\' : ' : '' ?>`<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center;">
                         <button type="button" onclick="addOrderItemRow(${order.id})" style="padding:6px 12px;background:#f1f5f9;border:1px solid #d1d5db;border-radius:5px;cursor:pointer;font-size:13px;">+ Adaugă produs</button>
                         <button type="button" onclick="saveOrderItems(${order.id})" style="padding:6px 14px;background:#1a7a5e;color:#fff;border:none;border-radius:5px;cursor:pointer;font-size:13px;">Recalculează și salvează</button>
                         <span id="order-items-status-${order.id}" style="font-size:13px;"></span>
-                    </div>`}
+                    </div>`<?= $areCadouri ? ')' : '' ?>}
                     <div style="margin-top:10px;padding:10px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;">
                         <div style="font-size:13px;font-weight:600;color:#334155;margin-bottom:6px;">Reducere comercială</div>
                         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">

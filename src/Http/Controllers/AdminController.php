@@ -5969,6 +5969,11 @@ final class AdminController
             if ($cuOferta) {
                 $selectPlata .= ', campanie_oferta, campanie_reducere';
             }
+            // Cadoul ales de client (pluginul cadouri_checkout, cadouri_checkout/0087): numele lui, în detaliile comenzii.
+            $cuCadou = $this->tableHasColumn($db, 'orders', 'cadou_id') && $this->tableHasColumn($db, 'order_items', 'cadou_id');
+            if ($cuCadou) {
+                $selectPlata .= ', cadou_id, cadou_nume';
+            }
             $stmt = $db->prepare(
                 'SELECT id, order_number, status, payment_method, payment_status, total, shipping_cost, subtotal, discount_total,
                         coupon_code,
@@ -6007,6 +6012,14 @@ final class AdminController
                 foreach ($orders as $k => $randOferta) {
                     if ((float) ($randOferta['campanie_reducere'] ?? 0) <= 0) {
                         unset($orders[$k]['campanie_oferta'], $orders[$k]['campanie_reducere']);
+                    }
+                }
+            }
+            if ($cuCadou) {
+                // Doar comenzile cu cadou poartă cheile: restul rămân exact ca înainte.
+                foreach ($orders as $k => $randCadou) {
+                    if ((int) ($randCadou['cadou_id'] ?? 0) <= 0) {
+                        unset($orders[$k]['cadou_id'], $orders[$k]['cadou_nume']);
                     }
                 }
             }
@@ -7576,6 +7589,10 @@ final class AdminController
     public const MESAJ_OFERTA_PRODUSE = 'Comanda are oferta campaniei: produsele nu se pot modifica aici. Anulează comanda și '
         . 'plaseaz-o din nou, sau modific-o în ERP.';
 
+    /** Refuzul editării produselor unei comenzi cu un cadou (pluginul cadouri_checkout; orderItemsSave). */
+    public const MESAJ_CADOU_PRODUSE = 'Comanda are un cadou ales de client: produsele nu se pot modifica aici. Anulează comanda și '
+        . 'plaseaz-o din nou, sau modific-o în ERP.';
+
     /**
      * Reducerea ofertei campaniei pe o comandă (orders.campanie_reducere, campanii/0058), 0 fără ofertă sau pe o bază fără
      * migrare. Transportul recalculat din admin o socotește ca pe un cupon, ca în coș: subtotalul de dinainte de ofertă și
@@ -7630,6 +7647,11 @@ final class AdminController
         // grupele) și reducerea pe linie; refacerea liniilor de aici le-ar reprețui fără ofertă. Produsele ei nu se modifică aici.
         if ($this->reducereOfertaComanda($db, $orderId) > 0) {
             echo json_encode(['ok' => false, 'error' => self::MESAJ_OFERTA_PRODUSE]);
+            return;
+        }
+        // Pluginul cadouri_checkout (cadouri_checkout/0087): refacerea liniilor ar pierde liniile cadoului (preț 0, codul din ERP).
+        if (\App\Support\CadouriCheckout::comandaAreCadou($db, $orderId)) {
+            echo json_encode(['ok' => false, 'error' => self::MESAJ_CADOU_PRODUSE]);
             return;
         }
 
@@ -10595,9 +10617,16 @@ final class AdminController
              WHERE oi.order_id = :id ORDER BY oi.id ASC'
         );
         $stmt->execute(['id' => $orderId]);
+        // Pluginul cadouri_checkout: liniile cadoului se potrivesc separat, pe „cadou|<cod>” (codul din ERP al cadoului sau al
+        // produsului), cu liniile pe care ERP-ul le trimite cu `cadou: true`; așa un produs cumpărat și dat cadou în aceeași
+        // comandă rămâne pe două linii. Fără cadou, potrivirea e cea de dinainte.
+        $liniiCadou = \App\Support\CadouriCheckout::liniiComanda($db, $orderId);
         foreach ($stmt->fetchAll() ?: [] as $rand) {
             $sku = trim((string) ($rand['sku'] ?? ''));
-            if ($sku !== '' && !isset($existente[$sku])) {
+            if (isset($liniiCadou[(int) $rand['id']])) {
+                $sku = 'cadou|' . ($liniiCadou[(int) $rand['id']] !== '' ? $liniiCadou[(int) $rand['id']] : $sku);
+            }
+            if ($sku !== '' && $sku !== 'cadou|' && !isset($existente[$sku])) {
                 $existente[$sku] = (int) $rand['id'];
             }
         }
@@ -10622,6 +10651,9 @@ final class AdminController
                     continue;
                 }
                 $sku = trim((string) ($linie['sku'] ?? ''));
+                if ($liniiCadou !== [] && ($linie['cadou'] ?? false) === true && $sku !== '') {
+                    $sku = 'cadou|' . $sku;
+                }
                 $nume = trim((string) ($linie['denumire'] ?? '')) ?: 'Produs';
                 // Cantitățile de pe site sunt întregi; ERP-ul le ține cu zecimale.
                 $cant = max(1, (int) round((float) ($linie['cantitate'] ?? 1)));
@@ -28504,6 +28536,29 @@ HTML;
      * din galerie, GR-04). Conținutul se verifică după tip, nu doar extensia: un PDF începe cu „%PDF-”, o imagine
      * trebuie să fie citită de getimagesize().
      */
+    /**
+     * Pluginul cadouri_checkout (CadouriController::salveaza): o poză încărcată din editorul cadoului intră în galerie ca orice
+     * poză (aceleași verificări ale fișierului, aceleași variante) și întoarce adresa ei; null dacă fișierul nu e o poză bună.
+     */
+    public function urcaPozaInGalerie(PDO $db, mixed $file, string $titlu): ?string
+    {
+        $urcat = $this->handleMediaUpload($file, 'gallery', $titlu, ['jpg', 'jpeg', 'png', 'webp', 'gif']);
+        $url = is_array($urcat) ? trim((string) ($urcat['url'] ?? '')) : '';
+        if ($url === '') {
+            return null;
+        }
+        $titlu = trim($titlu) !== '' ? trim($titlu) : 'Cadou';
+        try {
+            $db->prepare(
+                'INSERT INTO gallery_images (title, media_type, image_url, folder_id, alt_text, sort_order, is_active)
+                 VALUES (:title, :media_type, :image_url, NULL, :alt_text, 0, 1)'
+            )->execute(['title' => $titlu, 'media_type' => 'image', 'image_url' => $url, 'alt_text' => $titlu]);
+        } catch (Throwable) {
+            return null;
+        }
+        return $url;
+    }
+
     private function handleMediaUpload(mixed $file, string $namespace, string $preferredName = '', array $extensiiPermise = self::EXTENSII_MEDIA): ?array
     {
         if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {

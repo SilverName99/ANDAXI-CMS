@@ -825,7 +825,9 @@ final class LoyaltyService
              FROM order_items oi
              INNER JOIN products p ON p.id = oi.product_id
              WHERE oi.order_id = :order_id
-               AND p.category_id = :category_id
+               AND p.category_id = :category_id'
+            // liniile cadoului ales (plugin-ul cadouri_checkout) nu aduc bonusul categoriei
+            . CadouriCheckout::faraLiniiCadou($db) . '
              LIMIT 1'
         );
         $stmt->execute([

@@ -615,6 +615,18 @@ final class EmailAutomation
             }
         } catch (Throwable) {
         }
+        // Pluginul cadouri_checkout: liniile cadoului (cadouri_checkout/0087; preț 0, „(Cadou)” în nume) poartă `cadou`, ca
+        // TVA-ul din tabelul totalurilor să nu le socotească (o linie fără valoare, poate fără produs pe site). Fără cadou, nimic.
+        try {
+            $cadou = $db->prepare('SELECT cadou_id FROM order_items WHERE order_id = :order_id ORDER BY id ASC');
+            $cadou->execute(['order_id' => $orderId]);
+            foreach ($cadou->fetchAll(PDO::FETCH_ASSOC) ?: [] as $i => $randCadou) {
+                if (isset($rows[$i]) && (int) ($randCadou['cadou_id'] ?? 0) > 0) {
+                    $rows[$i]['cadou'] = true;
+                }
+            }
+        } catch (Throwable) {
+        }
 
         return $rows;
     }
@@ -839,6 +851,9 @@ final class EmailAutomation
     {
         $cota = null;
         foreach ($items as $item) {
+            if (!empty($item['cadou'])) {
+                continue;
+            }
             if (((int) ($item['vat_included'] ?? 1)) !== 1) {
                 return null;
             }

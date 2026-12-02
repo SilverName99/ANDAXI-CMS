@@ -2253,6 +2253,158 @@
             },
             "motor": "InnoDB"
         },
+        "cadouri": {
+            "colatie": "utf8mb4_unicode_ci",
+            "coloane": {
+                "activ": {
+                    "extra": "",
+                    "implicit": "1",
+                    "null": false,
+                    "tip": "tinyint(1)"
+                },
+                "created_at": {
+                    "extra": "",
+                    "implicit": "current_timestamp",
+                    "null": true,
+                    "tip": "timestamp"
+                },
+                "descriere": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "varchar(300)"
+                },
+                "id": {
+                    "extra": "auto_increment",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "int unsigned"
+                },
+                "imagine": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "varchar(500)"
+                },
+                "nume": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "varchar(160)"
+                },
+                "ordine": {
+                    "extra": "",
+                    "implicit": "0",
+                    "null": false,
+                    "tip": "int"
+                },
+                "prag": {
+                    "extra": "",
+                    "implicit": "0.00",
+                    "null": false,
+                    "tip": "decimal(10,2)"
+                },
+                "updated_at": {
+                    "extra": "on update current_timestamp",
+                    "implicit": "current_timestamp",
+                    "null": true,
+                    "tip": "timestamp"
+                },
+                "valabil_de": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "datetime"
+                },
+                "valabil_pana": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "datetime"
+                }
+            },
+            "fk": [],
+            "indecsi": {
+                "PRIMARY": {
+                    "coloane": [
+                        "id"
+                    ],
+                    "unic": true
+                },
+                "idx_cadouri_activ": {
+                    "coloane": [
+                        "activ",
+                        "ordine"
+                    ],
+                    "unic": false
+                }
+            },
+            "motor": "InnoDB"
+        },
+        "cadouri_continut": {
+            "colatie": "utf8mb4_unicode_ci",
+            "coloane": {
+                "cadou_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "int unsigned"
+                },
+                "cantitate": {
+                    "extra": "",
+                    "implicit": "1",
+                    "null": false,
+                    "tip": "smallint unsigned"
+                },
+                "cod_erp": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "varchar(64)"
+                },
+                "id": {
+                    "extra": "auto_increment",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "int unsigned"
+                },
+                "nume": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "varchar(190)"
+                },
+                "ordine": {
+                    "extra": "",
+                    "implicit": "0",
+                    "null": false,
+                    "tip": "smallint unsigned"
+                },
+                "product_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "int unsigned"
+                }
+            },
+            "fk": [],
+            "indecsi": {
+                "PRIMARY": {
+                    "coloane": [
+                        "id"
+                    ],
+                    "unic": true
+                },
+                "idx_cadouri_continut_cadou": {
+                    "coloane": [
+                        "cadou_id",
+                        "ordine"
+                    ],
+                    "unic": false
+                }
+            },
+            "motor": "InnoDB"
+        },
         "campanii": {
             "colatie": "utf8mb4_unicode_ci",
             "coloane": {
@@ -5693,6 +5845,18 @@
                     "null": true,
                     "tip": "varchar(64)"
                 },
+                "cadou_cod_erp": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "varchar(64)"
+                },
+                "cadou_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "int unsigned"
+                },
                 "campanie_pret_initial": {
                     "extra": "",
                     "implicit": null,
@@ -6166,6 +6330,18 @@
                     "implicit": null,
                     "null": false,
                     "tip": "varchar(20)"
+                },
+                "cadou_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "int unsigned"
+                },
+                "cadou_nume": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "varchar(160)"
                 },
                 "campanie_id": {
                     "extra": "",

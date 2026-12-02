@@ -271,7 +271,7 @@ final class ProduseEmail
         }
         [$fara, $param] = self::faraIds($faraIds);
         $vanzari = '(SELECT oi.product_id, SUM(oi.quantity) AS vandut FROM order_items oi INNER JOIN orders o ON o.id = oi.order_id'
-            . ' WHERE ' . self::conditieComanda('o') . ' AND o.created_at >= NOW() - INTERVAL ' . $zile . ' DAY GROUP BY oi.product_id)';
+            . ' WHERE ' . self::conditieComanda('o') . CadouriCheckout::faraLiniiCadou($db) . ' AND o.created_at >= NOW() - INTERVAL ' . $zile . ' DAY GROUP BY oi.product_id)';
         $rezultat = self::produse($db, self::conditieAuto() . $fara, $param, 'v.vandut DESC, p.id DESC', $cate, true,
             'INNER JOIN ' . $vanzari . ' v ON v.product_id = p.id');
         if (count($rezultat) < $cate) {
@@ -291,7 +291,7 @@ final class ProduseEmail
             return [];
         }
         $vanzari = '(SELECT oi.product_id, SUM(oi.quantity) AS vandut FROM order_items oi INNER JOIN orders o ON o.id = oi.order_id'
-            . ' WHERE ' . self::conditieComanda('o') . ' GROUP BY oi.product_id)';
+            . ' WHERE ' . self::conditieComanda('o') . CadouriCheckout::faraLiniiCadou($db) . ' GROUP BY oi.product_id)';
         return self::produse(
             $db,
             self::conditieAuto() . ' AND (p.category_id = :cat OR EXISTS (SELECT 1 FROM product_category_links l WHERE l.product_id = p.id AND l.category_id = :cat2))',
@@ -348,7 +348,7 @@ final class ProduseEmail
             [$fara, $param] = self::faraIds($cumparate);
             $listaCat = implode(',', $categorii);
             $vanzari = '(SELECT oi.product_id, SUM(oi.quantity) AS vandut FROM order_items oi INNER JOIN orders o ON o.id = oi.order_id'
-                . ' WHERE ' . self::conditieComanda('o') . ' GROUP BY oi.product_id)';
+                . ' WHERE ' . self::conditieComanda('o') . CadouriCheckout::faraLiniiCadou($db) . ' GROUP BY oi.product_id)';
             $rezultat = self::produse($db, self::conditieAuto() . $fara . ' AND (p.category_id IN (' . $listaCat . ')'
                 . ' OR EXISTS (SELECT 1 FROM product_category_links l WHERE l.product_id = p.id AND l.category_id IN (' . $listaCat . ')))',
                 $param, 'COALESCE(v.vandut, 0) DESC, p.id DESC', $cate, true, 'LEFT JOIN ' . $vanzari . ' v ON v.product_id = p.id');

@@ -253,6 +253,8 @@ try {
             '/admin/seo/redirectionari', '/admin/seo/redirectionari?din=/nu-exista&sursa_noua=404', '/admin/seo/404',
             // Pluginul campanii (5 nov 2026): lista campaniilor și editorul unei campanii noi (doar cu pluginul pornit).
             '/admin/campanii', '/admin/campanii/noua',
+            // Pluginul cadouri_checkout (2 dec 2026): lista cadourilor (cu previzualizarea cardurilor) și editorul unui cadou nou.
+            '/admin/cadouri', '/admin/cadouri/nou',
             // Pluginul fisiere_cloud (din Biovitality): fișierele zonei bunny.net, aplicația de desktop, Setări → bunny.net.
             '/admin/bunny', '/admin/bunny/app', '/admin/settings/bunny',
             // Pluginul concurenta (din Biovitality): analiza prețurilor concurenței.

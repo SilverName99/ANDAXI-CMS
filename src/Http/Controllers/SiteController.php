@@ -1697,6 +1697,8 @@ final class SiteController
             'summary' => $summary,
             'quantityUi' => $quantityUi,
             'avertismenteDeAratat' => $avertismenteDeAratat,
+            // Pluginul cadouri_checkout: cadourile de sub produse (null = nimic, pagina de dinainte).
+            'stareCadouri' => \App\Support\CadouriCheckout::stare($db, $summary),
         ]);
     }
 
@@ -1936,6 +1938,15 @@ final class SiteController
         }
         // Tabelul confirmărilor îl face migrarea magazin/0032 (Bioscem îl crea aici, din mers).
 
+        // Pluginul cadouri_checkout: cadoul ales, verificat din nou pe server pe sumarul final (activ, perioada, pragul, stocul,
+        // un singur cadou). Unul care nu mai trece întoarce clientul în coș, cu mesajul; fără alegere, nimic.
+        $cadouComanda = \App\Support\CadouriCheckout::pentruComanda($db, $summary);
+        if (!$cadouComanda['ok']) {
+            Flash::set('error', (string) $cadouComanda['mesaj']);
+            header('Location: /cos');
+            return;
+        }
+
         $orderNumber = $this->generateOrderNumber($db, $settings);
         // Cardul și OP-ul așteaptă banii înainte de procesare; doar rambursul
         // intră direct în lucru.
@@ -2138,6 +2149,10 @@ final class SiteController
                             'id' => (int) $db->lastInsertId()]);
                 }
             }
+            // Pluginul cadouri_checkout: liniile cadoului (preț 0, „(Cadou)”), după cele cumpărate; totalurile de mai sus rămân.
+            if (is_array($cadouComanda['cadou'])) {
+                \App\Support\CadouriCheckout::scrieComanda($db, $orderId, $cadouComanda['cadou']);
+            }
             // Ce a confirmat clientul rămâne pe comandă, chiar dacă textul
             // produsului se schimbă mai târziu.
             AvertismentProduse::salveazaConfirmari($db, $orderId, $avertismente, $now);
@@ -2318,13 +2333,18 @@ final class SiteController
                 $items = [];
                 try {
                     $itemsStmt = $db->prepare(
-                        'SELECT oi.product_name, oi.quantity, oi.unit_price, p.sku
+                        'SELECT oi.id, oi.product_name, oi.quantity, oi.unit_price, p.sku
                          FROM order_items oi
                          LEFT JOIN products p ON p.id = oi.product_id
                          WHERE oi.order_id = :order_id'
                     );
                     $itemsStmt->execute(['order_id' => (int) $order['id']]);
+                    // Pluginul cadouri_checkout: liniile cadoului (preț 0) nu sunt vânzări, deci nu intră în evenimentul GA4.
+                    $liniiCadou = \App\Support\CadouriCheckout::liniiComanda($db, (int) $order['id']);
                     foreach (($itemsStmt->fetchAll() ?: []) as $row) {
+                        if (isset($liniiCadou[(int) ($row['id'] ?? 0)])) {
+                            continue;
+                        }
                         $items[] = [
                             'item_id' => (string) ($row['sku'] ?? '') !== '' ? (string) $row['sku'] : (string) ($row['product_name'] ?? ''),
                             'item_name' => (string) ($row['product_name'] ?? ''),
@@ -3553,6 +3573,8 @@ final class SiteController
                 );
                 $stmt->execute($parametriComenzi);
                 $orders = $stmt->fetchAll();
+                // Pluginul cadouri_checkout: numele cadoului ales, doar pe comenzile cu cadou.
+                $orders = is_array($orders) ? \App\Support\CadouriCheckout::cuNumeCadou($db, $orders) : $orders;
                 $comenziAscunse = \App\Support\ConfirmareEmail::comenziAscunse($db, (int) ($user['id'] ?? 0), (string) ($user['email'] ?? ''));
                 if (!empty($orders) && is_array($orders[0])) {
                     $latestBillingOrder = $orders[0];
@@ -6866,6 +6888,8 @@ HTML;
         );
         $ordersStmt->execute($parametriComenzi);
         $orders = $ordersStmt->fetchAll() ?: [];
+        // Pluginul cadouri_checkout: numele cadoului ales, doar pe comenzile cu cadou (celelalte rânduri rămân cum erau).
+        $orders = \App\Support\CadouriCheckout::cuNumeCadou($db, $orders);
         $state['comenzi_ascunse'] = \App\Support\ConfirmareEmail::comenziAscunse($db, $userId, $email);
         $state['text_comenzi_ascunse'] = $this->textComenziAscunse(Settings::all($db));
         $addresses = $this->loadCustomerAddresses($db, $userId);
@@ -7026,6 +7050,8 @@ HTML;
             'checkoutInstanceId' => 'checkout-live',
             // Caseta + bifa obligatorie pentru produsele cu avertisment; gol = nimic în pagină.
             'avertismente' => AvertismentProduse::pentruCos($this->db(), (array) ($summary['lines'] ?? [])),
+            // Pluginul cadouri_checkout: alegerea cadoului, compactă, în rezumat (null = formularul de dinainte).
+            'stareCadouri' => \App\Support\CadouriCheckout::stare($this->db(), $summary),
         ]);
     }
 
@@ -7041,6 +7067,8 @@ HTML;
             'quantityUi' => $quantityUi,
             'isLoggedIn' => $isLoggedIn,
             'previewMode' => $previewMode,
+            // Pluginul cadouri_checkout: cadourile de sub produse și cuponul mutat în sumar (null = pagina de dinainte).
+            'stareCadouri' => $previewMode ? null : \App\Support\CadouriCheckout::stare($this->db(), $summary),
         ]);
     }
 
@@ -8196,7 +8224,7 @@ CSS;
                  FROM order_items oi
                  INNER JOIN orders o ON o.id = oi.order_id
                  WHERE o.status = 'completed'
-                   AND oi.product_id IN ($placeholders)
+                   AND oi.product_id IN ($placeholders)" . \App\Support\CadouriCheckout::faraLiniiCadou($db) . "
                  GROUP BY oi.product_id"
             );
             $stmt->execute($productIds);
@@ -8621,6 +8649,8 @@ CSS;
         if (!$db instanceof PDO) {
             return [];
         }
+        // Pluginul cadouri_checkout: liniile de cadou (prețul 0) nu sunt vânzări.
+        $faraCadou = \App\Support\CadouriCheckout::faraLiniiCadou($db);
         CheckoutCalculator::ensureProductVatSchema($db);
 
         $limitSql = max(1, min(24, $limit));
@@ -8639,7 +8669,7 @@ CSS;
                 GROUP BY product_id
              ) r ON r.product_id = p.id
              WHERE o.status = "completed"
-               AND p.deleted_at IS NULL' . $faraInactive . '
+               AND p.deleted_at IS NULL' . $faraInactive . $faraCadou . '
              GROUP BY p.id, p.name, p.slug, p.short_description, p.category, p.price, p.sale_price, p.sale_price_periods_json, p.discount_badge_mode, p.out_of_stock, p.image_url, r.reviews_count, r.reviews_average
              ORDER BY sold_qty DESC, p.id DESC
              LIMIT ' . $limitSql,
@@ -8657,7 +8687,7 @@ CSS;
                 GROUP BY product_id
              ) r ON r.product_id = p.id
              WHERE o.status = "completed"
-               AND p.deleted_at IS NULL' . $faraInactive . '
+               AND p.deleted_at IS NULL' . $faraInactive . $faraCadou . '
              GROUP BY p.id, p.name, p.slug, p.short_description, p.category, p.price, p.sale_price, p.sale_price_periods_json, p.discount_badge_mode, p.out_of_stock, p.image_url, r.reviews_count, r.reviews_average
              ORDER BY sold_qty DESC, p.id DESC
              LIMIT ' . $limitSql,
@@ -8675,7 +8705,7 @@ CSS;
                 GROUP BY product_id
              ) r ON r.product_id = p.id
              WHERE o.status = "completed"
-               AND p.deleted_at IS NULL' . $faraInactive . '
+               AND p.deleted_at IS NULL' . $faraInactive . $faraCadou . '
              GROUP BY p.id, p.name, p.slug, p.short_description, p.category, p.price, p.sale_price, p.image_url, r.reviews_count, r.reviews_average
              ORDER BY sold_qty DESC, p.id DESC
              LIMIT ' . $limitSql,
@@ -8693,7 +8723,7 @@ CSS;
                 GROUP BY product_id
              ) r ON r.product_id = p.id
              WHERE o.status = "completed"
-               AND p.deleted_at IS NULL' . $faraInactive . '
+               AND p.deleted_at IS NULL' . $faraInactive . $faraCadou . '
              GROUP BY p.id, p.name, p.slug, p.short_description, p.category, p.price, p.sale_price, p.image_url, r.reviews_count, r.reviews_average
              ORDER BY sold_qty DESC, p.id DESC
              LIMIT ' . $limitSql,

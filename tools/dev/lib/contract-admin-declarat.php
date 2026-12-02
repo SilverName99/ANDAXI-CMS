@@ -385,6 +385,13 @@ return [
         'meniu-campanii' => ['ce' => 'adaugat', 'rand' => '^link /admin/campanii$', 'licenta' => 'toate', 'rol' => 'adm',
             'motiv' => 'intrarea „Campanii pe site” din Marketing (pagina campaniei la intrare, insigna produselor, bannerul de sus)'],
     ],
+    // Pluginul cadouri_checkout (2 dec 2026): intrarea nouă „Cadouri” din Marketing, doar cu pluginul pornit (licența „toate”; nu e
+    // în nicio licență de dezvoltare a unui site) și doar pentru administratorul general. Paginile lui sunt noi, deci nu sunt în
+    // contractul etichetei: le plimbă G-tastatura, iar ce trimit le verifică tools/dev/test-cadouri.php.
+    'cadouri_checkout' => [
+        'meniu-cadouri' => ['ce' => 'adaugat', 'rand' => '^link /admin/cadouri$', 'licenta' => 'toate', 'rol' => 'adm',
+            'motiv' => 'intrarea „Cadouri” din Marketing (cadourile alese de client în coș și în checkout)'],
+    ],
     // Pluginul automatizari (26 nov 2026): intrarea nouă „Automatizări newsletter” din Marketing, doar cu pluginul pornit (licența
     // „toate”; nu e în nicio licență de dezvoltare a unui site), pentru administratorul general și „Administrator emailuri”
     // (Auth::canAccessPath). Paginile lui sunt noi: ce trimit le verifică tools/dev/test-automatizari.php (G).

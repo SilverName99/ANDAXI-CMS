@@ -78,7 +78,8 @@ return [
         ['cheie' => 'clienti', 'tip' => 'grup', 'eticheta' => 'Clienți', 'icon' => 'users',
             'deschis' => ['/admin/users/settings', '/admin/users/gdpr-agreements', '/admin/pages/gdpr-agreements']],
         ['cheie' => 'marketing', 'tip' => 'grup', 'eticheta' => 'Marketing', 'icon' => 'coupon',
-            'deschis' => ['/admin/coupons', '/admin/users/points', '/admin/emails/automation', '/admin/emails/builder', '/admin/campanii']],
+            'deschis' => ['/admin/coupons', '/admin/users/points', '/admin/emails/automation', '/admin/emails/builder', '/admin/campanii',
+                '/admin/cadouri']],
         ['cheie' => 'continut', 'tip' => 'grup', 'eticheta' => 'Conținut', 'icon' => 'pages',
             'deschis' => ['/admin/pages', '/admin/blog', '/admin/gallery', '/admin/design']],
         ['cheie' => 'rapoarte', 'tip' => 'grup', 'eticheta' => 'Rapoarte', 'icon' => 'stats',
@@ -930,6 +931,33 @@ return [
             // campanii/0066: coloana bifei „arată pe pagina campaniei” (12 nov 2026), scoasă din folosință în aceeași zi: produsele
             // alese în campanie apar pe pagina ei oricum. Migrarea rămâne (publicată și aplicată), coloana nu mai e citită.
             'tabele' => ['campanii', 'campanii_produse', 'orders.campanie_*', 'order_items.campanie_*', 'products.campanie_*'],
+        ],
+
+        // Cerut de proprietar pe 2 dec 2026, generic: cadouri alese de client în coș sau în checkout, deblocate de un prag al
+        // comenzii (produsele cu TVA, după cupon și reduceri, fără transport). Un singur cadou pe comandă; liniile lui intră pe
+        // comandă la prețul 0, cu „(Cadou)” în nume, iar în ERP cu codul produsului și `cadou: true` (stocul scade la cost).
+        // Oprit pe orice site până îl pune CRM-ul în licență; nu e în niciun pachet și în nicio licență de dezvoltare.
+        // App\Support\CadouriCheckout, CadouriController, migrarea cadouri_checkout/0087; docs/PLUGINURI.md, „Cadouri în Checkout”.
+        'cadouri_checkout' => [
+            'nume' => 'Cadouri în Checkout',
+            'descriere' => 'Cadouri pe care clientul le alege singur în coș sau în checkout, deblocate de valoarea comenzii: un '
+                . 'produs sau un pachet de produse, la preț 0 pe comandă și pe factură, scăzute din stoc.',
+            'categorie' => 'clienti',
+            'scurt' => 'Clientul alege un cadou în coș când comanda trece de un prag.',
+            'ce_poti_face' => [
+                'Faci cadouri dintr-un produs sau din mai multe, cu poză și descriere.',
+                'Pui pentru fiecare cadou suma de la care se deblochează.',
+                'În coș, clientul vede cât mai are de adăugat și alege cadoul dintr-un clic.',
+                'Cadoul intră pe comandă și pe factură la preț 0 și iese din stoc.',
+            ],
+            'necesita' => ['magazin'],
+            'rute_admin' => ['/admin/cadouri', '/admin/cadouri/*'],
+            'rute_publice' => ['POST /cos/cadou'],
+            'meniu' => [
+                ['grup' => 'marketing', 'ordine' => 15, 'eticheta' => 'Cadouri', 'href' => '/admin/cadouri', 'icon' => 'coupon',
+                    'activ' => ['/admin/cadouri']],
+            ],
+            'tabele' => ['cadouri', 'cadouri_continut', 'orders.cadou_*', 'order_items.cadou_*'],
         ],
 
         // Cerut pentru Biovitality (8 nov 2026), generic: analiza proprie a vizitelor, fără cookie-uri și fără nimic ținut în
