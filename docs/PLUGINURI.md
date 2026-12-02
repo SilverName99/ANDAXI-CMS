@@ -857,7 +857,10 @@ dispar, iar linkurile spre el se scot din pagini.
     și „Vezi produsul” în dreapta), `oferta` (reducerea mare pe poză, prețul vechi tăiat, bara „Mai sunt X bucăți” doar când
     stocul e cunoscut, adică din ERP sau socotit din produsele unui pachet, peste 0 și cel mult `prag_stoc=` (implicit 15;
     stocul scris de mână pe site nu se arată, ca la plafonul din coș); cu `pana=AAAA-LL-ZZ HH:MM` (ora României)
-    „Se termină în …”, scris de server și numărat de un script mic, ascuns când trece), `comparatie` (produsele pe coloane:
+    „Se termină în …”, scris de server și numărat de un script mic, ascuns când trece; în cache-ul paginilor: scriptul socotește
+    din momentul fix din pagină, nu din textul serverului, deci o pagină ținută arată timpul corect și ascunde numărătoarea
+    la termen; „Mai sunt X” vine din aceleași rânduri ca „Stoc epuizat” al cardurilor, deci e vechi cel mult cât restul
+    magazinului din cache: 60 de secunde cu stocul din ERP, altfel durata regulii de cache a paginii), `comparatie` (produsele pe coloane:
     poza, câte produse are pachetul, doar dacă e vreun pachet, prețul, prețul vechi, „Economisești”, „Alege”; `recomandat=<id>`
     evidențiază o coloană; pe telefon tabelul se derulează lateral, cu prima coloană fixă) și `pachet` (pachetele pluginului
     `pachete_produse`, cu pozele produselor lor și „+” între ele, lista lor și economia: suma prețurilor de azi ale
