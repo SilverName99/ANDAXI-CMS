@@ -8,7 +8,7 @@ use App\Support\NewsletterService;
 use PDO;
 
 /**
- * Pasul „Cod de reducere”: un cupon unic, de o singură folosire, în sistemul de cupoane al magazinului (tabelul `coupons`,
+ * Pasul „Cod unic de reducere”: un cupon unic, de o singură folosire, în sistemul de cupoane al magazinului (tabelul `coupons`,
  * pluginul `cupoane`: `is_unique` = 1, `max_uses_total` = 1, valabil N zile, lotul `automatizare-<id>` vizibil în Cupoane →
  * Coduri unice). Codul se pune în emailurile de după el cu `{{cod_reducere}}`.
  *

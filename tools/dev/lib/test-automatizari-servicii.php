@@ -51,7 +51,7 @@ $verifica('condiția „Categoria de membru este…”: doar id-uri', Catalog::s
     === ['conditie' => 'categorie_membru', 'categorii' => [7]]);
 $verifica('publicul: membrii = serviciu, comenzile = abonați; reintrarea mereu la cotizații', Catalog::eServiciu('cotizatie_expira')
     && !Catalog::eServiciu('comanda_plasata') && Catalog::reintrareMereu('cotizatie_platita') && !Catalog::reintrareMereu('cerere_aprobata'));
-$verifica('un flux de serviciu nu are pasul „Cod de reducere”; unul de marketing îl are (cu cupoanele pe site)',
+$verifica('un flux de serviciu nu are pasul „Cod unic de reducere”; unul de marketing îl are (cu cupoanele pe site)',
     !array_key_exists('cod_reducere', Catalog::pasiDisponibili('cotizatie_expira')) && array_key_exists('cod_reducere', Catalog::pasiDisponibili('comanda_plasata')));
 $verifica('tipurile de pas rămân exact aceleași (PASI neschimbat)', array_keys(Catalog::PASI) === ['asteapta', 'daca', 'email', 'anunta', 'cod_reducere',
     'eticheta_adauga', 'eticheta_scoate', 'lista_muta', 'lista_adauga']);
@@ -390,7 +390,7 @@ $verifica('pașii cu etichete și liste nu abonează pe nimeni (abonații la fel
 $verifica('o adresă internă (@local.invalid) nu intră niciodată', Rulari::intra($db, Flux::citeste($db, $aUrm), 'cineva@local.invalid', [], 'cotizatie:999999') === null);
 Flux::schimbaStarea($db, $aUrm, 'oprita');
 $aCuCod = Flux::creeaza($db, 'Serviciu cu cod', 'cotizatie_platita', [], [['cheie' => 'p1', 'tip' => 'cod_reducere', 'setari' => ['tip' => 'percent', 'valoare' => 10]]]);
-$verifica('un flux de serviciu cu „Cod de reducere” nu poate porni', in_array('Un flux de serviciu (trimis și celor care nu sunt abonați) nu poate trimite coduri de reducere.',
+$verifica('un flux de serviciu cu „Cod unic de reducere” nu poate porni', in_array('Un flux de serviciu (trimis și celor care nu sunt abonați) nu poate trimite coduri de reducere.',
     Flux::schimbaStarea($db, $aCuCod, 'activa'), true));
 $emailExpira = (int) $unu('SELECT id FROM automatizari_emailuri WHERE automatizare_id = :a', ['a' => $aExpira]);
 $prev = $cerere('GET', '/admin/automatizari/' . $aExpira . '/previzualizare?email=' . $emailExpira, $jarAdmin);

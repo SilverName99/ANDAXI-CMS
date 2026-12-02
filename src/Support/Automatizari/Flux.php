@@ -262,7 +262,7 @@ final class Flux
                 $probleme[] = 'Un pas cu listă nu are lista aleasă.';
             }
             if ($pas['tip'] === 'cod_reducere' && !\App\Support\Plugins::vizibil('cupoane')) {
-                $probleme[] = 'Codul de reducere cere pluginul Cupoane.';
+                $probleme[] = 'Pasul „Cod unic de reducere” cere pluginul Cupoane.';
             }
             if ($pas['tip'] === 'cod_reducere' && $serviciu) {
                 $probleme[] = 'Un flux de serviciu (trimis și celor care nu sunt abonați) nu poate trimite coduri de reducere.';
