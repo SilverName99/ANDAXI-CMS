@@ -10,7 +10,8 @@
  *    spre el; fără categorie, `titlu=` și `subtitlu=`), apoi pastilele și grila;
  *  - ghid: căutarea mare și „Cu ce te putem ajuta?” cu plăcile nevoilor (categoriile), apoi grila; căutarea filtrează pe loc
  *    produsele din pagină;
- *  - mixt: grila obișnuită cu cutiile de promoție (Produse → Cutii de promoție) puse între produse.
+ *  - mixt: grila obișnuită cu cutiile de promoție (Produse → Cutii de promoție) puse între produse; filtrele sub butonul
+ *    „Filtre” (sertarul din stânga), ca la vitrina.
  *
  * Aceleași date ca shop-catalog.php: produsele (cardul catalogului, product-card.php, cu regulile lui de preț, coș, BBD, stoc și
  * pluginuri), categoriile cu adresele lor (/categorie/{slug}), sortarea (?sort=…, cu categoria pe /magazin) și pagina curentă.
@@ -60,7 +61,7 @@ foreach ($categories as $category) {
         'numar' => max(0, (int) ($category['count'] ?? 0)),
     ];
 }
-$cuSertar = in_array($design, ['coloana', 'vitrina'], true);
+$cuSertar = in_array($design, ['coloana', 'vitrina', 'mixt'], true);
 $cuPastile = in_array($design, ['pastile', 'banner-categorie'], true);
 $idSectiune = 'scd-' . $design;
 $sortare = static function () use ($sortareVizibila, $sortOptions, $sortKey, $baseUrl, $sortCategorySuffix, $esc): string {
@@ -156,9 +157,9 @@ $butonFiltre = '<button type="button" class="scd-btn-filtre" data-scd-filtre-des
 .scd--coloana .scd-btn-filtre{display:none;}
 .scd-umbra{position:fixed;inset:0;background:rgba(15,23,42,.38);z-index:1250;opacity:0;visibility:hidden;transition:opacity .25s ease,visibility .25s ease;}
 .scd-umbra.is-open{opacity:1;visibility:visible;}
-.scd--vitrina .scd-filtre{position:fixed;left:0;top:0;bottom:0;width:min(88vw,360px);z-index:1260;background:#fff;padding:18px 16px 22px;overflow-y:auto;border-radius:0 18px 18px 0;transform:translateX(-106%);transition:transform .28s cubic-bezier(.2,.8,.2,1);visibility:hidden;}
+.scd--vitrina .scd-filtre,.scd--mixt .scd-filtre{position:fixed;left:0;top:0;bottom:0;width:min(88vw,360px);z-index:1260;background:#fff;padding:18px 16px 22px;overflow-y:auto;border-radius:0 18px 18px 0;transform:translateX(-106%);transition:transform .28s cubic-bezier(.2,.8,.2,1);visibility:hidden;}
 .scd-filtre.is-open{transform:translateX(0);visibility:visible;}
-.scd--vitrina .scd-filtre .scd-filtre__cap{display:flex;}
+.scd--vitrina .scd-filtre .scd-filtre__cap,.scd--mixt .scd-filtre .scd-filtre__cap{display:flex;}
 .scd-filtre__cap{align-items:center;justify-content:space-between;padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid #e5e7eb;}
 .scd-filtre__cap strong{font-size:18px;letter-spacing:.04em;}
 .scd-filtre__inchide{border:0;background:none;font:400 30px/1 Arial,sans-serif;cursor:pointer;padding:2px 6px;color:inherit;}

@@ -1,16 +1,20 @@
 // Bara de filtre a secțiunii {{products_by_template:…|filtre=da}} în Chromium (tools/dev/test-designuri.php, partea B), la 1280
-// și 390 px: „Conține produsul” lasă doar pachetele cu acel produs, „Ordonează” reașază cardurile, „Toate” le aduce înapoi,
-// fără derulare laterală și fără erori JavaScript. Variabile: CMS_DEV_URL (pagina), CMS_DEV_PRODUS (id-ul ales),
-// CMS_DEV_ASTEPTAT (câte carduri rămân). Scrie pe stdout un JSON cu rezultatele.
+// și 390 px: „Filtre” deschide sertarul, „Conține produsul” lasă doar pachetele cu acel produs (și închide sertarul), „Ordonează”
+// reașază cardurile, „Toate” le aduce înapoi; pe telefon două pe rând; fără derulare laterală și fără erori JavaScript.
+// Variabile: CMS_DEV_URL (pagina), CMS_DEV_PRODUS (id-ul ales), CMS_DEV_ASTEPTAT (câte carduri rămân), CMS_DEV_CAPTURI (opțional).
+// Scrie pe stdout un JSON cu rezultatele.
 'use strict';
 
+const path = require('path');
 const { chromium } = require('playwright');
 
 const url = process.env.CMS_DEV_URL || '';
 const produs = process.env.CMS_DEV_PRODUS || '';
 const asteptat = Number(process.env.CMS_DEV_ASTEPTAT || 0);
+const capturi = process.env.CMS_DEV_CAPTURI || '';
 const rezultate = [];
 const nota = (eticheta, ok, detalii) => rezultate.push({ eticheta, ok: !!ok, detalii: detalii || '' });
+const GRILA = '[data-tpl-filtre] ~ .bv-tpl-products__grid > *';
 
 (async () => {
   const browser = await chromium.launch();
@@ -22,27 +26,43 @@ const nota = (eticheta, ok, detalii) => rezultate.push({ eticheta, ok: !!ok, det
     const erori = [];
     p.on('pageerror', (e) => erori.push(String(e)));
     await p.goto(url, { waitUntil: 'load' });
+    await p.addStyleTag({ content: '#welcome-popup,#cookie-banner,.ax-cc-tab,[data-bv-bbd-sidebar]{display:none!important}' });
     const e = latime + ' px: ';
-    const bara = p.locator('[data-tpl-filtre]');
-    const vizibile = () => p.$$eval('[data-tpl-filtre] ~ .bv-tpl-products__grid > *', (l) => l.filter((x) => !x.hidden && getComputedStyle(x).display !== 'none').length);
-    const total = await p.$$eval('[data-tpl-filtre] ~ .bv-tpl-products__grid > *', (l) => l.length);
-    nota(e + 'bara se vede (JavaScript a pornit-o), cu numărul cardurilor', await bara.isVisible()
-      && (await p.locator('[data-tpl-numar]').innerText()).trim() === total + ' rezultate', String(total));
-    await p.selectOption('[data-tpl-produs]', produs);
+    const vizibile = () => p.$$eval(GRILA, (l) => l.filter((x) => !x.hidden && getComputedStyle(x).display !== 'none').length);
+    const total = await p.$$eval(GRILA, (l) => l.length);
+    const numar = async () => (await p.locator('[data-tpl-numar]').innerText()).trim();
+    nota(e + 'bara se vede (JavaScript a pornit-o), cu numărul produselor', await p.locator('[data-tpl-filtre]').isVisible()
+      && /^\d+ (de )?produse$/.test(await numar()) && (await numar()).startsWith(total + ' '), await numar());
+    await p.click('[data-tpl-filtre-deschide]');
+    await p.waitForTimeout(400);
+    const sertar = p.locator('[data-tpl-sertar]');
+    nota(e + '„Filtre” deschide sertarul (modal, „FILTRE”, „Conține produsul”)', await sertar.isVisible()
+      && (await sertar.getAttribute('aria-modal')) === 'true' && (await sertar.textContent()).includes('Conține produsul'));
+    if (capturi) { await p.screenshot({ path: path.join(capturi, 'filtre-sertar-' + latime + '.png') }); }
+    await sertar.locator('[data-tpl-produs="' + produs + '"]').click();
+    await p.waitForTimeout(400);
     const dupaFiltru = await vizibile();
-    nota(e + '„Conține produsul”: rămân doar pachetele cu produsul ales', dupaFiltru === asteptat
-      && (await p.locator('[data-tpl-numar]').innerText()).trim() === asteptat + ' din ' + total, String(dupaFiltru));
-    await p.selectOption('[data-tpl-produs]', '');
-    await p.selectOption('[data-tpl-ordine]', 'pret-asc');
-    const preturi = await p.$$eval('[data-tpl-filtre] ~ .bv-tpl-products__grid > *', (l) => l.filter((x) => !x.hidden).map((x) => {
+    nota(e + '„Conține produsul”: rămân doar pachetele cu produsul ales, sertarul se închide, bulina „1” pe „Filtre”', dupaFiltru === asteptat
+      && (await numar()) === asteptat + ' din ' + total && !(await sertar.evaluate((s) => s.classList.contains('is-open')))
+      && await p.locator('[data-tpl-filtre-nr]').isVisible(), String(dupaFiltru));
+    await p.click('[data-tpl-filtre-deschide]');
+    await p.waitForTimeout(300);
+    await sertar.locator('[data-tpl-produs=""]').click();
+    await p.waitForTimeout(300);
+    await p.click('[data-tpl-sort-deschide]');
+    await p.locator('[data-tpl-ordine="pret-asc"]').click();
+    const preturi = await p.$$eval(GRILA, (l) => l.filter((x) => !x.hidden).map((x) => {
       const pret = x.querySelector('.bv-popular-card__price');
       return pret ? parseFloat((pret.childNodes[0].textContent || '').replace(/[^0-9.]/g, '')) : NaN;
     }));
     const crescator = preturi.every((v, i) => i === 0 || Number.isNaN(v) || Number.isNaN(preturi[i - 1]) || v >= preturi[i - 1]);
-    nota(e + '„Toate” le aduce înapoi, „Preț crescător” le așază după preț', await vizibile() === total && crescator, JSON.stringify(preturi.slice(0, 8)));
-    await p.selectOption('[data-tpl-ordine]', 'pret-desc');
-    const primul = await p.$$eval('[data-tpl-filtre] ~ .bv-tpl-products__grid > *', (l) => l[0].textContent.replace(/\s+/g, ' ').slice(0, 60));
-    nota(e + '„Preț descrescător” schimbă ordinea', primul !== '', primul);
+    nota(e + '„Toate” le aduce înapoi, „Preț crescător” le așază după preț, butonul arată ordonarea aleasă', await vizibile() === total && crescator
+      && (await p.locator('[data-tpl-sort-text]').innerText()).trim() === 'Preț crescător', JSON.stringify(preturi.slice(0, 8)));
+    if (latime < 500) {
+      const coloane = await p.$eval('[data-tpl-filtre] ~ .bv-tpl-products__grid', (g) => getComputedStyle(g).gridTemplateColumns.split(' ').length);
+      nota(e + 'două pachete pe rând pe telefon', coloane === 2, String(coloane));
+    }
+    if (capturi) { await p.screenshot({ path: path.join(capturi, 'filtre-bara-' + latime + '.png') }); }
     nota(e + 'fără derulare laterală', await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
     nota(e + 'nicio eroare JavaScript', erori.length === 0, erori.join(' | '));
     await c.close();

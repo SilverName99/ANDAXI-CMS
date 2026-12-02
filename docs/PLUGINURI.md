@@ -824,9 +824,11 @@ dispar, iar linkurile spre el se scot din pagini.
   - codurile `{{products_by_template:slug-sablon|limit=…|link=…|text=…|titlu=…|subtitlu=…}}` (produsele unui șablon, în
     cardurile catalogului: `views/site/components/product-card.php` și `product-card-styles.php`, aceleași în
     `{{shop_catalog}}`; un `link` doar spre o adresă a site-ului sau `http(s)://`; cu `filtre=da`, cerut pe 3 decembrie
-    2026, deasupra cardurilor bara „Conține produsul”, produsele din pachetele secțiunii, după nume, cu câte pachete le au,
-    doar cu pluginul `pachete_produse` și „Ordonează”: Recomandate, adică ordinea paginii, Preț crescător, Preț
-    descrescător, Reducere mare, Cele mai noi. Totul în pagină, fără reîncărcare, așa că pagina din cache rămâne aceeași.
+    2026, deasupra cardurilor bara magazinului: butonul „Filtre” deschide sertarul din stânga cu „Conține produsul”,
+    produsele din pachetele secțiunii, după nume, cu câte pachete le au, doar cu pluginul `pachete_produse`; un clic
+    filtrează și închide sertarul, iar bulina „1” arată filtrul pus. Urmează numărul produselor și „Ordonează”, ca pastilă
+    cu meniu: Recomandate, adică ordinea paginii, Preț crescător, Preț descrescător, Reducere mare, Cele mai noi. Grila are
+    două carduri pe rând și pe telefon, ca magazinul. Totul în pagină, fără reîncărcare, așa că pagina din cache rămâne aceeași.
     Datele vin într-un `<script type="application/json">` în ordinea cardurilor (`SiteController::dateFiltreSectiune`).
     Bara e ascunsă până pornește scriptul. Fără `filtre=da`, și cu `design=`, secțiunea e cea de până acum. Testul e în
     G-designuri: PHP și Chromium, `tools/dev/filtre-sectiune-browser.cjs`), `{{produse_serviciu}}` (pe o pagină
@@ -882,7 +884,8 @@ dispar, iar linkurile spre el se scot din pagini.
     pe pagina unei mărci sau etichete, numele și SEO-ul ei; apoi pastilele și grila), `ghid` (căutarea mare, care filtrează pe
     loc produsele din pagină, fără diacritice, și „Cu ce te putem ajuta?”, `intrebare=`, cu plăcile nevoilor: categoriile din
     `categorii=slug:Eticheta,slug2`, în ordinea scrisă, altfel primele 8 categorii cu produse; categoriile n-au ierarhie) și
-    `mixt` (grila de azi cu cutiile de promoție printre produse).
+    `mixt` (grila de azi cu cutiile de promoție printre produse; filtrele categoriilor sub butonul „Filtre”, în sertarul
+    din stânga, ca la `vitrina`).
   - Produse → „Cutii de promoție” (`/admin/products/cutii-promo`, `CutiiPromoAdminController`): cutiile grilei `mixt`, fără
     cod: textul, subtextul, linkul, culoarea (implicit a temei), o poză, după al câtelea produs (0 = înaintea primului) și
     lățimea (una sau două coloane), cel mult 12. Se țin în setarea `magazin_cutii_promo` (JSON); o cutie cu poziția peste

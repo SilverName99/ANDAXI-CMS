@@ -64,27 +64,43 @@ if ($products === []) {
     </div>
 <?php endif; ?>
 <?php if ($filtre !== null): ?>
-<?php $GLOBALS['bvTplFiltre'] = (int) ($GLOBALS['bvTplFiltre'] ?? 0) + 1; $idFiltre = 'bv-tpl-filtre-' . (int) $GLOBALS['bvTplFiltre']; ?>
-    <div class="bv-tpl-products__filtre" data-tpl-filtre hidden>
+<?php
+$GLOBALS['bvTplFiltre'] = (int) ($GLOBALS['bvTplFiltre'] ?? 0) + 1;
+$idFiltre = 'bv-tpl-filtre-' . (int) $GLOBALS['bvTplFiltre'];
+$accentFiltre = \App\Support\DesignuriProduse::culoareSigura(\App\Support\Tema::culoarePrincipala(), \App\Support\Tema::CULOARE_IMPLICITA);
+$ordonari = ['' => 'Recomandate', 'pret-asc' => 'Preț crescător', 'pret-desc' => 'Preț descrescător', 'reducere' => 'Reducere mare', 'noi' => 'Cele mai noi'];
+?>
+    <div class="bv-tpl-bara" data-tpl-filtre hidden style="--tpl-accent:<?= htmlspecialchars($accentFiltre, ENT_QUOTES) ?>">
 <?php if ($filtre['produse'] !== []): ?>
-        <label for="<?= $idFiltre ?>-produs">Conține produsul</label>
-        <select id="<?= $idFiltre ?>-produs" data-tpl-produs>
-            <option value="">Toate</option>
-<?php foreach ($filtre['produse'] as $optiune): ?>
-            <option value="<?= (int) $optiune['id'] ?>"><?= htmlspecialchars((string) $optiune['nume'], ENT_QUOTES) ?> (<?= (int) $optiune['numar'] ?>)</option>
-<?php endforeach; ?>
-        </select>
+        <button type="button" class="bv-tpl-btn-filtre" data-tpl-filtre-deschide aria-expanded="false" aria-controls="<?= $idFiltre ?>-sertar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M3 5h18"/><path d="M7 12h10"/><path d="M10 19h4"/></svg>
+            Filtre<span class="bv-tpl-btn-filtre__nr" data-tpl-filtre-nr hidden>1</span>
+        </button>
 <?php endif; ?>
-        <label for="<?= $idFiltre ?>-ordine">Ordonează</label>
-        <select id="<?= $idFiltre ?>-ordine" data-tpl-ordine>
-            <option value="">Recomandate</option>
-            <option value="pret-asc">Preț crescător</option>
-            <option value="pret-desc">Preț descrescător</option>
-            <option value="reducere">Reducere mare</option>
-            <option value="noi">Cele mai noi</option>
-        </select>
-        <span class="bv-tpl-products__numar" data-tpl-numar aria-live="polite"></span>
+        <p class="bv-tpl-numar" data-tpl-numar aria-live="polite"></p>
+        <div class="bv-tpl-sort">
+            <button type="button" class="bv-tpl-sort__btn" data-tpl-sort-deschide aria-haspopup="true" aria-expanded="false"><span data-tpl-sort-text>Recomandate</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 10l6 6 6-6"/></svg></button>
+            <div class="bv-tpl-sort__meniu" data-tpl-sort-meniu>
+<?php foreach ($ordonari as $cheie => $eticheta): ?>
+                <button type="button" class="bv-tpl-sort__opt<?= $cheie === '' ? ' is-activ' : '' ?>" data-tpl-ordine="<?= $cheie ?>"><?= htmlspecialchars($eticheta, ENT_QUOTES) ?></button>
+<?php endforeach; ?>
+            </div>
+        </div>
     </div>
+<?php if ($filtre['produse'] !== []): ?>
+    <div class="bv-tpl-umbra" data-tpl-umbra></div>
+    <aside class="bv-tpl-sertar" id="<?= $idFiltre ?>-sertar" data-tpl-sertar aria-label="Filtre" style="--tpl-accent:<?= htmlspecialchars($accentFiltre, ENT_QUOTES) ?>">
+        <div class="bv-tpl-sertar__cap"><strong>FILTRE</strong><button type="button" class="bv-tpl-sertar__inchide" data-tpl-filtre-inchide aria-label="Închide filtrele"><span aria-hidden="true">×</span></button></div>
+        <h2>Conține produsul</h2>
+        <ul>
+            <li><button type="button" class="is-activ" data-tpl-produs="">Toate</button></li>
+<?php foreach ($filtre['produse'] as $optiune): ?>
+            <li><button type="button" data-tpl-produs="<?= (int) $optiune['id'] ?>"><?= htmlspecialchars((string) $optiune['nume'], ENT_QUOTES) ?> <span>(<?= (int) $optiune['numar'] ?>)</span></button></li>
+<?php endforeach; ?>
+        </ul>
+    </aside>
+<?php endif; ?>
     <script type="application/json" data-tpl-filtre-date><?= json_encode(['randuri' => $filtre['randuri']], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?></script>
 <?php endif; ?>
     <div class="bv-popular__grid bv-tpl-products__grid">
@@ -103,17 +119,49 @@ if ($products === []) {
 </section>
 <?php if ($filtre !== null): ?>
 <style>
-.bv-tpl-products__filtre{width:min(1200px,92%);margin:0 auto 18px;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 12px;font:600 14px/1.3 "DM Sans",Arial,sans-serif;color:#334155;}
-.bv-tpl-products__filtre[hidden],.bv-tpl-products__grid > [hidden]{display:none !important;}
-.bv-tpl-products__filtre select{min-height:42px;max-width:100%;padding:8px 34px 8px 12px;border:1px solid #cbd5e1;border-radius:999px;background:#fff;color:#152238;font:500 14px/1.2 "DM Sans",Arial,sans-serif;}
-.bv-tpl-products__filtre select:focus-visible{outline:2px solid #0f7b53;outline-offset:2px;}
-.bv-tpl-products__numar{color:#64748b;font-weight:500;}
-@media (max-width:560px){.bv-tpl-products__filtre{justify-content:stretch;}.bv-tpl-products__filtre select{flex:1 1 100%;}.bv-tpl-products__filtre label{flex:1 1 100%;}}
+.bv-tpl-bara{--tpl-linie:#dfe6e2;--tpl-soft:#f3f6f4;width:min(1200px,92%);margin:0 auto 14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-family:"DM Sans",Arial,sans-serif;color:#1f2a25;}
+.bv-tpl-sertar{--tpl-linie:#dfe6e2;--tpl-soft:#f3f6f4;}
+@supports (color:color-mix(in srgb,red 50%,#fff)){.bv-tpl-bara,.bv-tpl-sertar{--tpl-soft:color-mix(in srgb,var(--tpl-accent) 8%,#fff);--tpl-linie:color-mix(in srgb,var(--tpl-accent) 18%,#e5e7eb);}}
+.bv-tpl-bara[hidden],.bv-tpl-products__grid > [hidden],.bv-tpl-btn-filtre__nr[hidden]{display:none !important;}
+.bv-tpl-btn-filtre{display:inline-flex;align-items:center;gap:8px;border:1.5px solid var(--tpl-linie);background:#fff;border-radius:999px;padding:8px 14px;font:700 14px/1.1 "DM Sans",Arial,sans-serif;color:#1f2a25;cursor:pointer;}
+.bv-tpl-btn-filtre svg{width:18px;height:18px;color:var(--tpl-accent);}
+.bv-tpl-btn-filtre__nr{display:inline-grid;place-items:center;min-width:20px;height:20px;border-radius:999px;background:var(--tpl-accent);color:#fff;font-size:12px;}
+.bv-tpl-numar{margin:0;font-weight:700;font-size:14px;}
+.bv-tpl-sort{position:relative;margin-left:auto;}
+.bv-tpl-sort__btn{border:1.5px solid var(--tpl-linie);background:#fff;padding:8px 14px;border-radius:999px;font:700 14px/1.1 "DM Sans",Arial,sans-serif;color:var(--tpl-accent);cursor:pointer;display:inline-flex;align-items:center;gap:8px;}
+.bv-tpl-sort__btn svg{width:15px;height:15px;transition:transform .2s ease;}
+.bv-tpl-sort__btn.is-open svg{transform:rotate(180deg);}
+.bv-tpl-sort__meniu{position:absolute;right:0;top:calc(100% + 8px);min-width:210px;background:#fff;border:1px solid var(--tpl-linie);border-radius:14px;box-shadow:0 14px 30px rgba(15,23,42,.14);padding:6px;display:none;z-index:30;}
+.bv-tpl-sort__meniu.is-open{display:block;}
+.bv-tpl-sort__opt{display:block;width:100%;text-align:left;border:0;background:none;padding:9px 12px;border-radius:10px;font:500 14px/1.25 "DM Sans",Arial,sans-serif;color:#1f2a25;cursor:pointer;}
+.bv-tpl-sort__opt:hover{background:var(--tpl-soft);}
+.bv-tpl-sort__opt.is-activ{background:var(--tpl-soft);color:var(--tpl-accent);font-weight:700;}
+.bv-tpl-umbra{position:fixed;inset:0;background:rgba(15,23,42,.38);z-index:1250;opacity:0;visibility:hidden;transition:opacity .25s ease,visibility .25s ease;}
+.bv-tpl-umbra.is-open{opacity:1;visibility:visible;}
+.bv-tpl-sertar{position:fixed;left:0;top:0;bottom:0;width:min(88vw,360px);z-index:1260;background:#fff;padding:18px 16px 22px;overflow-y:auto;border-radius:0 18px 18px 0;transform:translateX(-106%);transition:transform .28s cubic-bezier(.2,.8,.2,1);visibility:hidden;font-family:"DM Sans",Arial,sans-serif;color:#1f2a25;}
+.bv-tpl-sertar.is-open{transform:translateX(0);visibility:visible;}
+.bv-tpl-sertar__cap{display:flex;align-items:center;justify-content:space-between;padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid #e5e7eb;}
+.bv-tpl-sertar__cap strong{font-size:18px;letter-spacing:.04em;}
+.bv-tpl-sertar__inchide{border:0;background:none;font:400 30px/1 Arial,sans-serif;cursor:pointer;padding:2px 6px;color:inherit;}
+.bv-tpl-sertar h2{margin:0 0 10px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;}
+.bv-tpl-sertar ul{list-style:none;margin:0;padding:0;display:grid;gap:2px;}
+.bv-tpl-sertar li button{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;border:0;background:none;padding:8px 10px;border-radius:10px;font:400 14px/1.3 "DM Sans",Arial,sans-serif;color:inherit;cursor:pointer;}
+.bv-tpl-sertar li button span{color:#5f6b66;}
+.bv-tpl-sertar li button:hover{background:var(--tpl-soft);}
+.bv-tpl-sertar li button.is-activ{background:var(--tpl-soft);color:var(--tpl-accent);font-weight:700;}
+.bv-tpl-btn-filtre:focus-visible,.bv-tpl-sort__btn:focus-visible,.bv-tpl-sort__opt:focus-visible,.bv-tpl-sertar button:focus-visible{outline:3px solid var(--tpl-accent);outline-offset:2px;}
+/* Cu bara (filtre=da), grila e ca în magazin: două pe rând și pe telefon. */
+@media (max-width:560px){
+    .bv-tpl-products [data-tpl-filtre] ~ .bv-tpl-products__grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
+    .bv-tpl-numar{order:3;flex:1 1 100%;}
+}
 </style>
 <script>
 (function () {
-    // Bara secțiunii (filtre=da): „Conține produsul” ascunde cardurile fără acel produs, „Ordonează” le reașază; ordinea
-    // de început („Recomandate”) e cea din pagină. Totul pe loc: pagina (și cache-ul ei) rămâne aceeași.
+    // Bara secțiunii (filtre=da), ca în magazin: „Filtre” deschide sertarul din stânga cu „Conține produsul” (un clic lasă doar
+    // pachetele cu acel produs și închide sertarul), „Ordonează” reașază cardurile. Ordinea de început („Recomandate”) e cea din
+    // pagină. Totul pe loc: pagina (și cache-ul ei) rămâne aceeași.
+    var numarText = function (n) { return n === 1 ? '1 produs' : n + (n % 100 >= 20 || n === 0 ? ' de produse' : ' produse'); };
     document.querySelectorAll('[data-tpl-filtre]:not([data-tpl-gata])').forEach(function (bara) {
         bara.setAttribute('data-tpl-gata', '1');
         var sectiune = bara.closest('.bv-tpl-products');
@@ -125,9 +173,16 @@ if ($products === []) {
         var carduri = Array.prototype.slice.call(grila.children);
         if (!date.randuri || carduri.length !== date.randuri.length) { return; }
         var elemente = carduri.map(function (card, i) { return { card: card, i: i, r: date.randuri[i] }; });
-        var produs = bara.querySelector('[data-tpl-produs]');
-        var ordine = bara.querySelector('[data-tpl-ordine]');
+        var sertar = sectiune.querySelector('[data-tpl-sertar]');
+        var umbra = sectiune.querySelector('[data-tpl-umbra]');
+        var deschide = bara.querySelector('[data-tpl-filtre-deschide]');
+        var inchide = sertar ? sertar.querySelector('[data-tpl-filtre-inchide]') : null;
+        var nr = bara.querySelector('[data-tpl-filtre-nr]');
+        var sortBtn = bara.querySelector('[data-tpl-sort-deschide]');
+        var sortMeniu = bara.querySelector('[data-tpl-sort-meniu]');
+        var sortText = bara.querySelector('[data-tpl-sort-text]');
         var numar = bara.querySelector('[data-tpl-numar]');
+        var stare = { produs: 0, ordine: '' };
         var reguli = {
             'pret-asc': function (a, b) { return a.r.pret - b.r.pret || a.i - b.i; },
             'pret-desc': function (a, b) { return b.r.pret - a.r.pret || a.i - b.i; },
@@ -135,21 +190,58 @@ if ($products === []) {
             'noi': function (a, b) { return b.r.id - a.r.id || a.i - b.i; }
         };
         function aplica() {
-            var ales = produs ? parseInt(produs.value || '0', 10) : 0;
             var lista = elemente.slice();
-            if (reguli[ordine.value]) { lista.sort(reguli[ordine.value]); }
+            if (reguli[stare.ordine]) { lista.sort(reguli[stare.ordine]); }
             var vazute = 0;
             lista.forEach(function (x) {
-                var potrivit = !ales || x.r.produse.indexOf(ales) !== -1;
+                var potrivit = !stare.produs || x.r.produse.indexOf(stare.produs) !== -1;
                 x.card.hidden = !potrivit;
                 if (potrivit) { vazute++; }
                 grila.appendChild(x.card);
             });
-            numar.textContent = vazute === elemente.length ? vazute + (vazute === 1 ? ' rezultat' : ' rezultate')
-                : vazute + ' din ' + elemente.length;
+            numar.textContent = stare.produs ? vazute + ' din ' + elemente.length : numarText(vazute);
+            if (nr) { nr.hidden = !stare.produs; }
         }
-        if (produs) { produs.addEventListener('change', aplica); }
-        ordine.addEventListener('change', aplica);
+        function sertarDeschis(da) {
+            if (!sertar) { return; }
+            sertar.classList.toggle('is-open', da);
+            if (umbra) { umbra.classList.toggle('is-open', da); }
+            if (deschide) { deschide.setAttribute('aria-expanded', da ? 'true' : 'false'); }
+            if (da) { sertar.setAttribute('role', 'dialog'); sertar.setAttribute('aria-modal', 'true'); if (inchide) { inchide.focus(); } }
+            else { sertar.removeAttribute('role'); sertar.removeAttribute('aria-modal'); if (deschide && sertar.contains(document.activeElement)) { deschide.focus(); } }
+        }
+        function meniuDeschis(da) {
+            sortMeniu.classList.toggle('is-open', da);
+            sortBtn.classList.toggle('is-open', da);
+            sortBtn.setAttribute('aria-expanded', da ? 'true' : 'false');
+        }
+        if (deschide) { deschide.addEventListener('click', function () { sertarDeschis(true); }); }
+        if (inchide) { inchide.addEventListener('click', function () { sertarDeschis(false); }); }
+        if (umbra) { umbra.addEventListener('click', function () { sertarDeschis(false); }); }
+        if (sertar) {
+            sertar.querySelectorAll('[data-tpl-produs]').forEach(function (b) {
+                b.addEventListener('click', function () {
+                    stare.produs = parseInt(b.getAttribute('data-tpl-produs') || '0', 10) || 0;
+                    sertar.querySelectorAll('[data-tpl-produs]').forEach(function (x) { x.classList.toggle('is-activ', x === b); });
+                    aplica();
+                    sertarDeschis(false);
+                });
+            });
+        }
+        sortBtn.addEventListener('click', function (e) { e.preventDefault(); meniuDeschis(!sortMeniu.classList.contains('is-open')); });
+        sortMeniu.querySelectorAll('[data-tpl-ordine]').forEach(function (b) {
+            b.addEventListener('click', function () {
+                stare.ordine = b.getAttribute('data-tpl-ordine') || '';
+                sortMeniu.querySelectorAll('[data-tpl-ordine]').forEach(function (x) { x.classList.toggle('is-activ', x === b); });
+                sortText.textContent = b.textContent;
+                meniuDeschis(false);
+                aplica();
+            });
+        });
+        document.addEventListener('click', function (e) { if (e.target instanceof Node && !bara.contains(e.target)) { meniuDeschis(false); } });
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') { meniuDeschis(false); if (sertar && sertar.classList.contains('is-open')) { sertarDeschis(false); } }
+        });
         bara.hidden = false;
         aplica();
     });

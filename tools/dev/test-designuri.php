@@ -354,7 +354,7 @@ foreach ([$pMenta, $pMusetel, $pSencha, $pMiereS, $pMiereT, $pTei] as $i) {
     $asteptateOptiuni[$numeProdus($i)] = $i;
 }
 uksort($asteptateOptiuni, static fn (string $a, string $b): int => strcoll(mb_strtolower($a), mb_strtolower($b)));
-preg_match_all('#<option value="(\d+)">([^<]*) \((\d+)\)</option>#', $r['corp'], $opt, PREG_SET_ORDER);
+preg_match_all('#data-tpl-produs="(\d+)">([^<]*) <span>\((\d+)\)</span></button>#', $r['corp'], $opt, PREG_SET_ORDER);
 $optiuniVazute = [];
 foreach ($opt as $o) {
     $optiuniVazute[html_entity_decode($o[2], ENT_QUOTES, 'UTF-8')] = (int) $o[1];
@@ -369,9 +369,10 @@ foreach ((array) ($dateFiltre['randuri'] ?? []) as $rand) {
         $randSet = $rand;
     }
 }
-$verifica('filtre=da: bara (ascunsă până pornește scriptul), „Conține produsul” cu produsele celor două pachete, după nume, câte 1',
+$verifica('filtre=da: bara (ascunsă până pornește scriptul), „Filtre” cu sertarul „Conține produsul” (produsele celor două pachete, după nume, câte 1), „Ordonează”',
     substr_count($r['corp'], 'data-tpl-filtre hidden') === 1 && $optiuniVazute === $asteptateOptiuni && count($opt) === 6
-    && str_contains($r['corp'], '<option value="pret-asc">Preț crescător</option>'), json_encode([$optiuniVazute, $asteptateOptiuni], JSON_UNESCAPED_UNICODE));
+    && str_contains($r['corp'], 'data-tpl-ordine="pret-asc">Preț crescător</button>') && str_contains($r['corp'], 'data-tpl-filtre-deschide')
+    && str_contains($r['corp'], 'data-tpl-produs="">Toate</button>'), json_encode([$optiuniVazute, $asteptateOptiuni], JSON_UNESCAPED_UNICODE));
 $verifica('filtre=da: datele în ordinea cardurilor (id, prețul, baza; la set, produsele lui), a doua secțiune fără bară',
     is_array($dateFiltre) && array_map(static fn (array $x): int => (int) $x['id'], $dateFiltre['randuri']) === $idDinCarduri($primaSectiune)
     && $randSet !== null && $randSet['produse'] === [$pMenta, $pMusetel, $pSencha] && substr_count($r['corp'], '<script type="application/json" data-tpl-filtre-date>') === 1
@@ -379,7 +380,7 @@ $verifica('filtre=da: datele în ordinea cardurilor (id, prețul, baza; la set, 
     array_map(static fn (array $x): int => (int) $x['id'], (array) ($dateFiltre['randuri'] ?? [])), $idDinCarduri($primaSectiune)]));
 
 $iesireFiltre = shell_exec('env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY NO_PROXY=* no_proxy=* CMS_DEV_URL='
-    . escapeshellarg($baza . '/proba-designuri') . ' CMS_DEV_PRODUS=' . $pMiereS . ' CMS_DEV_ASTEPTAT=1 node '
+    . escapeshellarg($baza . '/proba-designuri') . ' CMS_DEV_PRODUS=' . $pMiereS . ' CMS_DEV_ASTEPTAT=1 CMS_DEV_CAPTURI=' . escapeshellarg($dosarDev) . ' node '
     . escapeshellarg(__DIR__ . '/filtre-sectiune-browser.cjs') . ' 2>/dev/null');
 
 $rezFiltre = json_decode((string) $iesireFiltre, true);
@@ -576,7 +577,7 @@ foreach (D::DESIGNURI_MAGAZIN as $design) {
     $verifica('design ' . $design . ': randat, aceleași produse și în aceeași ordine ca azi, aceleași adrese ale sortării și ale categoriilor',
         str_contains($corp, 'class="shop-catalog-v2 scd scd--' . $design . '"') && $dinLista($corp) === $produseAzi
         && $sortari($corp) === $sortari($catalogulDeAzi['/magazin'])
-        && ($design === 'ghid' || $design === 'mixt' || $filtre === $filtreAzi) && !str_contains($corp, '{{shop_catalog'),
+        && ($design === 'ghid' || $filtre === $filtreAzi) && !str_contains($corp, '{{shop_catalog'),
         json_encode([$filtre, $filtreAzi]));
     $cat = $html('/categorie/ceaiuri');
     $verifica('design ' . $design . ': filtrul categoriei și sortarea pe pagina ei, ca azi', $dinLista($cat) === $dinLista($catalogulDeAzi['/categorie/ceaiuri'])
@@ -603,7 +604,9 @@ $magazin('{{shop_catalog|design=ghid}}');
 preg_match_all('#class="scd-placa#', $html('/magazin'), $pl);
 $verifica('ghid fără categorii=: plăcile categoriilor cu produse (cel mult 8)', count($pl[0]) >= 3 && count($pl[0]) <= 8);
 $magazin('{{shop_catalog|design=mixt}}');
-$verifica('mixt fără cutii: grila fără nicio cutie', !str_contains($html('/magazin'), 'data-scd-promo'));
+$corp = $html('/magazin');
+$verifica('mixt fără cutii: grila fără nicio cutie; filtrele sub butonul „Filtre” (sertarul cu categoriile)', !str_contains($corp, 'data-scd-promo')
+    && str_contains($corp, 'data-scd-filtre-deschide') && str_contains($corp, 'class="scd-filtre"'));
 $setare(D::CHEIE_CUTII, (string) json_encode([['text' => 'Pachete de iarnă', 'subtext' => 'până la -25%', 'link' => '/categorie/cadouri', 'pozitie' => 2, 'latime' => 2],
     ['text' => 'Transport gratuit', 'culoare' => '#d93a3a', 'pozitie' => 5], ['text' => 'Prea departe', 'pozitie' => 400]]));
 ResponseCache::purgePageCache();
