@@ -74,7 +74,11 @@ $scrie('');
 $scrie('== A. Regulile, fără server');
 $verifica('setările implicite: pornit, „Oferte”, fără texte scrise, 10 produse', SertarOferte::setari([])
     === ['activ' => true, 'mod' => 'oferte', 'titlu' => '', 'buton' => '', 'max' => 10, 'inaltime_desktop' => 0, 'inaltime_telefon' => 0,
-        'texte' => array_fill_keys(array_keys(SertarOferte::TEXTE_CADOURI), '')]);
+        'texte' => array_fill_keys(array_keys(SertarOferte::TEXTE_CADOURI), ''), 'culori' => array_fill_keys(array_keys(SertarOferte::CULORI), '')]);
+$verifica('culorile: doar #rrggbb sau #rgb (normalizate), altceva gol; fără culori, fără CSS', SertarOferte::culoare('#ABC') === '#aabbcc'
+    && SertarOferte::culoare(' #E11D48 ') === '#e11d48' && SertarOferte::culoare('red') === '' && SertarOferte::culoare('#123;}body{') === ''
+    && SertarOferte::culoare('#12345') === '' && SertarOferte::cssCulori(['culori' => []]) === ''
+    && SertarOferte::cssCulori(['culori' => ['buton' => 'x;}a{color:red']]) === '');
 $verifica('normalizarea: oprit doar cu „0”, modul necunoscut = „Oferte”, maximul între 1 și 24, textele de o linie, tăiate',
     SertarOferte::setari(['sertar_oferte_activ' => '0'])['activ'] === false && SertarOferte::setari(['sertar_oferte_mod' => 'altceva'])['mod'] === 'oferte'
     && SertarOferte::setari(['sertar_oferte_max' => '99'])['max'] === 24 && SertarOferte::setari(['sertar_oferte_max' => '0'])['max'] === 1
@@ -370,7 +374,21 @@ $verifica('textele scrise (scăpate, cu {suma}) și înălțimile (55% pe calcul
     && !str_contains($s['html'], 'lei <b>') && str_contains($s['html'], 'Spre coș')
     && str_contains($corp, 'height:55vh;') && str_contains($corp, 'height:100vh;') && $unu("SELECT `value` FROM settings WHERE `key` = 'sertar_oferte_text_fara_descriere'") === '',
     json_encode($s ? $s['praguri'] : null, JSON_UNESCAPED_UNICODE));
+$salveaza(['activ' => '1', 'mod' => 'cadouri', 'max' => '10', 'inaltime_desktop' => '55', 'inaltime_telefon' => '999',
+    'text_prag' => 'De la {suma} <b>', 'text_lipsa' => 'Încă {suma}', 'text_deblocat' => 'Gata', 'text_cos' => 'Spre coș', 'text_fara_descriere' => '',
+    'culoare_buton' => '#E11D48', 'culoare_buton_text' => '#ff0', 'culoare_cos' => 'red;}body{display:none', 'culoare_cos_text' => '#FFFFFF']);
+$corp = $cerere('GET', '/', $jar)['corp'];
+$verifica('culorile scrise apar pe site (butonul de pe margine: fundal și text), cele nevalide sau implicite nu', str_contains($corp,
+    '.bv-bbd-sidebar .bv-bbd-sidebar__handle{background:#e11d48 !important;color:#ffff00 !important;}')
+    && !str_contains($corp, '.bv-bbd-sidebar .bv-sertar-cadouri__cos a{') && !str_contains($corp, 'body{display:none')
+    && $unu("SELECT `value` FROM settings WHERE `key` = 'sertar_oferte_culoare_cos'") === ''
+    && $unu("SELECT `value` FROM settings WHERE `key` = 'sertar_oferte_culoare_cos_text'") === ''
+    && $unu("SELECT `value` FROM settings WHERE `key` = 'sertar_oferte_culoare_buton'") === '#e11d48',
+    preg_match('#<style>[^<]*</style>\s*<aside class="bv-bbd-sidebar"#', $corp, $m) === 1 ? substr($m[0], 0, 900) : 'fără stil');
 $pagina = $cerere('GET', '/admin/products/sertar-oferte', $jarAdmin)['corp'];
+$verifica('pagina din admin arată culorile salvate (gol = implicitul în pătrățel)', str_contains($pagina, 'name="culoare_buton" maxlength="7" value="#e11d48"')
+    && str_contains($pagina, 'name="culoare_cos" maxlength="7" value="" placeholder="#2b8a57"')
+    && str_contains($pagina, 'data-sertar-culoare="sertar-culoare-cos" data-implicit="#2b8a57" value="#2b8a57"'), '');
 $verifica('pagina din admin arată textele și înălțimile salvate', str_contains($pagina, 'name="inaltime_desktop" min="30" max="100" step="1" value="55"')
     && str_contains($pagina, 'value="Încă {suma}"') && str_contains($pagina, 'placeholder="Vezi coșul"'), '');
 $salveaza(['activ' => '1', 'mod' => 'cadouri', 'max' => '10', 'inaltime_desktop' => 'abc', 'text_prag' => 'Peste {suma}']);
@@ -459,10 +477,12 @@ if (!$faraBrowser) {
         // În modul cadourilor: înălțimea aleasă (30% pe calculator, 45% pe telefon) și textele scrise, ca lista să se deruleze.
         $cuInaltime = $mod === 'cadouri';
         $salveaza(['activ' => '1', 'mod' => $mod, 'max' => '6'] + ($cuInaltime ? ['inaltime_desktop' => '30', 'inaltime_telefon' => '45',
-            'text_deblocat' => 'Gata: alege-l în coș', 'text_lipsa' => 'Încă {suma}'] : []));
+            'text_deblocat' => 'Gata: alege-l în coș', 'text_lipsa' => 'Încă {suma}', 'culoare_buton' => '#7c3aed', 'culoare_buton_text' => '#fde68a',
+            'culoare_cos' => '#e11d48', 'culoare_cos_text' => '#ffffff'] : []));
         $env = ['CMS_DEV_URL=' . $baza, 'CMS_DEV_MOD=' . $mod, 'CMS_DEV_PRODUS_COS=' . $pCos, 'CMS_DEV_CAPTURI=' . $dosarCapturi, 'NO_PROXY=*', 'no_proxy=*'];
         if ($cuInaltime) {
-            array_push($env, 'CMS_DEV_INALTIME_DESKTOP=30', 'CMS_DEV_INALTIME_TELEFON=45', 'CMS_DEV_DEBLOCAT=Gata: alege-l în coș', 'CMS_DEV_LIPSA=Încă 100,00 lei');
+            array_push($env, 'CMS_DEV_INALTIME_DESKTOP=30', 'CMS_DEV_INALTIME_TELEFON=45', 'CMS_DEV_DEBLOCAT=Gata: alege-l în coș', 'CMS_DEV_LIPSA=Încă 100,00 lei',
+                'CMS_DEV_CULORI=rgb(124, 58, 237)|rgb(253, 230, 138)|rgb(225, 29, 72)|rgb(255, 255, 255)');
         }
         $iesire = [];
         exec('env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u all_proxy ' . implode(' ', array_map('escapeshellarg', $env))

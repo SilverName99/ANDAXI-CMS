@@ -543,8 +543,8 @@ foreach ((isset($jsonLd) && is_array($jsonLd) ? $jsonLd : []) as $jsonLdNod) {
     <?php endif; ?>
 
     <?php if ($bbdSidebarEnabled): ?>
-    <?= /* Pluginul sertar_oferte: lista se derulează și pe calculator (panoul în coloană, lista cât rămâne), plus înălțimea aleasă. */
-        $sertarOferte !== null ? '<style>' . \App\Support\SertarOferte::cssBaza() . \App\Support\SertarOferte::cssInaltime($sertarOferte) . "</style>\n    " : '' ?><aside class="bv-bbd-sidebar" data-bv-bbd-sidebar>
+    <?= /* Pluginul sertar_oferte: lista se derulează și pe calculator (panoul în coloană, lista cât rămâne), plus înălțimea și culorile alese. */
+        $sertarOferte !== null ? '<style>' . \App\Support\SertarOferte::cssBaza() . \App\Support\SertarOferte::cssInaltime($sertarOferte) . \App\Support\SertarOferte::cssCulori($sertarOferte) . "</style>\n    " : '' ?><aside class="bv-bbd-sidebar" data-bv-bbd-sidebar>
         <button
             class="bv-bbd-sidebar__handle"
             type="button"

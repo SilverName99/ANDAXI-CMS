@@ -89,6 +89,17 @@ async function sertar(browser, latime) {
       && praguri[0].includes(process.env.CMS_DEV_DEBLOCAT || 'Deblocat') && praguri[1].includes(process.env.CMS_DEV_LIPSA || 'Mai adaugă 100,00 lei')
       && await aside.locator('.bv-sertar-cadouri__cos a').isVisible(), JSON.stringify(praguri));
   }
+  // Culorile alese (CMS_DEV_CULORI = „fundal buton,text buton,fundal coș,text coș” în rgb(...)): cele calculate de browser.
+  if (process.env.CMS_DEV_CULORI) {
+    const asteptat = process.env.CMS_DEV_CULORI.split('|');
+    const vazut = await aside.evaluate((a) => {
+      const h = getComputedStyle(a.querySelector('.bv-bbd-sidebar__handle'));
+      const cos = a.querySelector('.bv-sertar-cadouri__cos a');
+      const c = cos ? getComputedStyle(cos) : null;
+      return [h.backgroundColor, h.color, c ? c.backgroundColor : '', c ? c.color : ''];
+    });
+    nota(eticheta + ': culorile alese (butonul de pe margine și „Vezi coșul”)', JSON.stringify(vazut) === JSON.stringify(asteptat), JSON.stringify(vazut));
+  }
   // Înălțimea aleasă (CMS_DEV_INALTIME_DESKTOP / _TELEFON, % din ecran): sertarul deschis o are, iar lista se derulează.
   const inaltime = Number(latime < 500 ? process.env.CMS_DEV_INALTIME_TELEFON || 0 : process.env.CMS_DEV_INALTIME_DESKTOP || 0);
   if (inaltime > 0) {

@@ -1257,7 +1257,7 @@ Cerut de proprietar pe 2 decembrie 2026, generic, **gratuit** (prețul 0 îl pun
 `views/layout.php` (același `<aside class="bv-bbd-sidebar">`, aceleași stiluri și același script), testele
 `tools/dev/test-sertar-oferte.php` (poarta G-sertar, și în testul de fum pe „toate”) și `tools/dev/sertar-oferte-browser.cjs`. Nu e în niciun pachet și în nicio
 licență de dezvoltare; „toate” îl are. **Are nevoie de**: magazin. Fără tabele: setările stau în `settings` (`sertar_oferte_activ`,
-`_mod`, `_titlu`, `_buton`, `_max`, `_inaltime_desktop`, `_inaltime_telefon`, `_text_<cheie>`; gol = implicit).
+`_mod`, `_titlu`, `_buton`, `_max`, `_inaltime_desktop`, `_inaltime_telefon`, `_text_<cheie>`, `_culoare_<cheie>`; gol = implicit).
 
 - **Conține**: Produse → **Sertar oferte** (`GET`/`POST /admin/products/sertar-oferte`; administratorul general și rolul magazin, ca
   orice pagină din Produse; jetonul formularului, un rând în Jurnal activitate `sertar_oferte_salvat`, cache-ul paginilor golit):
@@ -1268,6 +1268,10 @@ licență de dezvoltare; „toate” îl are. **Are nevoie de**: magazin. Fără
   înălțimea ecranului, 30–100 (o valoare mai mare devine 100, una mai mică 30; gol sau nevalidă = înălțimea de până acum,
   `SertarOferte::inaltime`). Se scrie ca `<style>` lângă sertar (`SertarOferte::cssInaltime`, `vh` și `dvh`); pe telefon, cu o
   înălțime aleasă, lista nu mai are limita ei de 248 px.
+- **Culorile sertarului** (cerute pe 2 decembrie 2026, lângă înălțime): fundalul și textul butonului de pe margine, fundalul și
+  textul butonului „Vezi coșul” (`SertarOferte::CULORI`), fiecare cu pătrățelul de culoare și codul (#rrggbb sau #rgb). Gol,
+  nevalid sau exact culoarea implicită = culoarea de până acum (se salvează gol). Doar culorile scrise intră în `<style>`-ul de
+  lângă sertar (`SertarOferte::cssCulori`); valorile sunt doar coduri hexazecimale, deci nu pot ieși din regula CSS.
 - **Lista se derulează și pe calculator**: cu pluginul pornit, panoul sertarului e o coloană cât sertarul, iar lista ia cât
   rămâne și se derulează (cu rotița sau degetul; `SertarOferte::cssBaza`, tot un `<style>` lângă sertar). Înainte, pe calculator,
   cadourile (sau ofertele) care nu încăpeau erau tăiate, fără derulare. Fără pluginul acesta (doar `oferte_bbd`), sertarul e

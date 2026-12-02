@@ -4,7 +4,7 @@
  * sertarul de pe marginea site-ului, pornit sau oprit, conținutul, titlul, butonul și numărul maxim de produse.
  *
  * @var array{activ: bool, mod: string, titlu: string, buton: string, max: int, inaltime_desktop: int, inaltime_telefon: int,
- *     texte: array<string, string>} $sertar setările sertarului (SertarOferte::setari)
+ *     texte: array<string, string>, culori: array<string, string>} $sertar setările sertarului (SertarOferte::setari)
  * @var bool $cadouriDisponibile
  * @var bool $cuBbd
  * @var int $oferteAcum
@@ -68,11 +68,27 @@ admin_componenta('antet-pagina', [
             <label>Înălțimea sertarului deschis (% din înălțimea ecranului)</label>
             <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end;">
                 <label style="display:flex;flex-direction:column;gap:4px;font-weight:500;">Pe calculator
-                    <input type="number" name="inaltime_desktop" min="<?= SertarOferte::INALTIME_MIN ?>" max="<?= SertarOferte::INALTIME_MAX ?>" step="1" value="<?= $sertar['inaltime_desktop'] > 0 ? (int) $sertar['inaltime_desktop'] : '' ?>" placeholder="automat" style="max-width:120px;"></label>
+                    <input type="number" name="inaltime_desktop" min="<?= SertarOferte::INALTIME_MIN ?>" max="<?= SertarOferte::INALTIME_MAX ?>" step="1" value="<?= $sertar['inaltime_desktop'] > 0 ? (int) $sertar['inaltime_desktop'] : '' ?>" placeholder="automat" style="width:130px;"></label>
                 <label style="display:flex;flex-direction:column;gap:4px;font-weight:500;">Pe telefon
-                    <input type="number" name="inaltime_telefon" min="<?= SertarOferte::INALTIME_MIN ?>" max="<?= SertarOferte::INALTIME_MAX ?>" step="1" value="<?= $sertar['inaltime_telefon'] > 0 ? (int) $sertar['inaltime_telefon'] : '' ?>" placeholder="automat" style="max-width:120px;"></label>
+                    <input type="number" name="inaltime_telefon" min="<?= SertarOferte::INALTIME_MIN ?>" max="<?= SertarOferte::INALTIME_MAX ?>" step="1" value="<?= $sertar['inaltime_telefon'] > 0 ? (int) $sertar['inaltime_telefon'] : '' ?>" placeholder="automat" style="width:130px;"></label>
             </div>
             <small class="muted">Între <?= SertarOferte::INALTIME_MIN ?> și <?= SertarOferte::INALTIME_MAX ?>. Gol: ca acum (cel mult 74% pe calculator, 68% pe telefon). Lista din sertar se derulează.</small>
+        </div>
+        <div class="field" style="grid-column:1/-1;">
+            <label>Culorile sertarului</label>
+            <div style="display:flex;gap:16px;flex-wrap:wrap;">
+<?php foreach (SertarOferte::CULORI as $cheie => [$eticheta, $implicit]): ?>
+<?php $culoareScrisa = (string) ($sertar['culori'][$cheie] ?? ''); ?>
+                <div style="display:flex;flex-direction:column;gap:4px;min-width:200px;">
+                    <label for="sertar-culoare-<?= adm_e($cheie) ?>" style="font-weight:500;"><?= adm_e($eticheta) ?></label>
+                    <div style="display:flex;gap:6px;align-items:center;">
+                        <input type="color" aria-label="<?= adm_e($eticheta) ?> (alege)" data-sertar-culoare="sertar-culoare-<?= adm_e($cheie) ?>" data-implicit="<?= adm_e($implicit) ?>" value="<?= adm_e($culoareScrisa !== '' ? $culoareScrisa : $implicit) ?>" style="width:48px;height:38px;padding:2px;">
+                        <input type="text" id="sertar-culoare-<?= adm_e($cheie) ?>" name="culoare_<?= adm_e($cheie) ?>" maxlength="7" value="<?= adm_e($culoareScrisa) ?>" placeholder="<?= adm_e($implicit) ?>" style="max-width:110px;font-family:ui-monospace,monospace;">
+                    </div>
+                </div>
+<?php endforeach; ?>
+            </div>
+            <small class="muted">Alege din pătrățel sau scrie codul (de exemplu #e11d48). Gol: culoarea de acum.</small>
         </div>
     </div>
 <?php admin_componenta('sectiune-formular', ['id' => 'sertar-oferte', 'titlu' => 'Sertarul', 'continut' => (string) ob_get_clean()]); ?>
@@ -91,3 +107,20 @@ admin_componenta('antet-pagina', [
         <button class="btn" type="submit">Salvează</button>
     </div>
 </form>
+<script>
+(function () {
+    // Pătrățelul de culoare și codul scris: oricare se schimbă, celălalt îl urmează; codul gol = culoarea implicită.
+    document.querySelectorAll('[data-sertar-culoare]').forEach(function (alegator) {
+        var text = document.getElementById(alegator.getAttribute('data-sertar-culoare'));
+        if (!text) { return; }
+        alegator.addEventListener('input', function () { text.value = alegator.value; });
+        text.addEventListener('input', function () {
+            var v = String(text.value || '').trim().toLowerCase();
+            var m = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/.exec(v);
+            if (m) { v = '#' + m[1] + m[1] + m[2] + m[2] + m[3] + m[3]; }
+            if (/^#[0-9a-f]{6}$/.test(v)) { alegator.value = v; }
+            else if (v === '') { alegator.value = alegator.getAttribute('data-implicit'); }
+        });
+    });
+})();
+</script>

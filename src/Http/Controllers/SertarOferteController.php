@@ -72,6 +72,11 @@ final class SertarOferteController
             $t = \App\Support\CadouriCheckout::text($_POST['text_' . $cheie] ?? '', SertarOferte::MAX_TEXT);
             $texte['sertar_oferte_text_' . $cheie] = $t === $implicit ? '' : $t;
         }
+        // Culorile: doar #rrggbb sau #rgb; altceva, gol sau exact culoarea implicită rămâne gol (culoarea de până acum).
+        foreach (SertarOferte::CULORI as $cheie => [, $implicit]) {
+            $c = SertarOferte::culoare($_POST['culoare_' . $cheie] ?? '');
+            $texte['sertar_oferte_culoare_' . $cheie] = $c === $implicit ? '' : $c;
+        }
         $inaltimeDesktop = SertarOferte::inaltime($_POST['inaltime_desktop'] ?? '');
         $inaltimeTelefon = SertarOferte::inaltime($_POST['inaltime_telefon'] ?? '');
         // Un text scris exact ca implicitul modului (sau gol) rămâne gol: urmează implicitul și la schimbarea modului.

@@ -41,6 +41,16 @@ final class SertarOferte
      * Textele sertarului în modul „Cadouri pe praguri”, editabile din admin (gol = textul implicit). `{suma}` se înlocuiește cu
      * suma (scăpată), de exemplu „250 lei”.
      */
+    /**
+     * Culorile sertarului, alese din admin (gol = culoarea de până acum): cheia => [eticheta, culoarea implicită].
+     */
+    public const CULORI = [
+        'buton' => ['Butonul de pe margine', '#16a34a'],
+        'buton_text' => ['Textul butonului de pe margine', '#ffffff'],
+        'cos' => ['Butonul „Vezi coșul”', '#2b8a57'],
+        'cos_text' => ['Textul butonului „Vezi coșul”', '#ffffff'],
+    ];
+
     public const TEXTE_CADOURI = [
         'prag' => ['Pragul unui cadou', 'Peste {suma}'],
         'prag_zero' => ['Cadourile fără prag', 'La orice comandă'],
@@ -67,7 +77,7 @@ final class SertarOferte
      *
      * @param array<string, mixed> $setari Settings::all
      * @return array{activ: bool, mod: string, titlu: string, buton: string, max: int, inaltime_desktop: int, inaltime_telefon: int,
-     *     texte: array<string, string>}
+     *     texte: array<string, string>, culori: array<string, string>}
      */
     public static function setari(array $setari): array
     {
@@ -86,6 +96,7 @@ final class SertarOferte
             'inaltime_desktop' => self::inaltime($setari['sertar_oferte_inaltime_desktop'] ?? ''),
             'inaltime_telefon' => self::inaltime($setari['sertar_oferte_inaltime_telefon'] ?? ''),
             'texte' => $texte,
+            'culori' => self::culori($setari),
         ];
     }
 
@@ -96,7 +107,7 @@ final class SertarOferte
      *
      * @param array<string, mixed> $setari Settings::all
      * @return array{afiseaza: bool, mod: string, titlu: string, buton: string, max: int, inaltime_desktop: int, inaltime_telefon: int,
-     *     texte: array<string, string>}|null
+     *     texte: array<string, string>, culori: array<string, string>}|null
      */
     public static function configurare(array $setari): ?array
     {
@@ -114,6 +125,7 @@ final class SertarOferte
             'inaltime_desktop' => $s['inaltime_desktop'],
             'inaltime_telefon' => $s['inaltime_telefon'],
             'texte' => self::texte($s['texte']),
+            'culori' => $s['culori'],
         ];
     }
 
@@ -157,6 +169,61 @@ final class SertarOferte
     {
         return '.bv-bbd-sidebar__panel{display:flex;flex-direction:column;max-height:inherit;min-height:0;}'
             . '.bv-bbd-sidebar__panel>.bv-bbd-sidebar__list{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;}';
+    }
+
+    /** O culoare scrisă ca #rrggbb sau #rgb (normalizată la #rrggbb, litere mici); orice altceva = ''. */
+    public static function culoare(mixed $valoare): string
+    {
+        $text = strtolower(trim(is_scalar($valoare) ? (string) $valoare : ''));
+        if (preg_match('/^#[0-9a-f]{6}$/', $text) === 1) {
+            return $text;
+        }
+        if (preg_match('/^#([0-9a-f])([0-9a-f])([0-9a-f])$/', $text, $m) === 1) {
+            return '#' . $m[1] . $m[1] . $m[2] . $m[2] . $m[3] . $m[3];
+        }
+        return '';
+    }
+
+    /**
+     * Culorile scrise (gol = cea de până acum).
+     *
+     * @param array<string, mixed> $setari Settings::all
+     * @return array<string, string>
+     */
+    public static function culori(array $setari): array
+    {
+        $out = [];
+        foreach (self::CULORI as $cheie => $_) {
+            $out[$cheie] = self::culoare($setari['sertar_oferte_culoare_' . $cheie] ?? '');
+        }
+        return $out;
+    }
+
+    /**
+     * CSS-ul culorilor alese (doar cele scrise; fără niciuna, '' și sertarul are culorile de până acum). Culorile sunt doar
+     * #rrggbb (SertarOferte::culoare), deci nu pot ieși din regula CSS.
+     */
+    public static function cssCulori(array $conf): string
+    {
+        $c = [];
+        foreach (self::CULORI as $cheie => $_) {
+            $c[$cheie] = self::culoare($conf['culori'][$cheie] ?? '');
+        }
+        $css = '';
+        if ($c['buton'] !== '' || $c['buton_text'] !== '') {
+            $css .= '.bv-bbd-sidebar .bv-bbd-sidebar__handle{'
+                . ($c['buton'] !== '' ? 'background:' . $c['buton'] . ' !important;' : '')
+                . ($c['buton_text'] !== '' ? 'color:' . $c['buton_text'] . ' !important;' : '') . '}';
+        }
+        if ($c['cos'] !== '' || $c['cos_text'] !== '') {
+            $css .= '.bv-bbd-sidebar .bv-sertar-cadouri__cos a{'
+                . ($c['cos'] !== '' ? 'background:' . $c['cos'] . ';' : '')
+                . ($c['cos_text'] !== '' ? 'color:' . $c['cos_text'] . ';' : '') . '}';
+            if ($c['cos'] !== '') {
+                $css .= '.bv-bbd-sidebar .bv-sertar-cadouri__cos a:focus-visible{outline-color:' . $c['cos'] . ';}';
+            }
+        }
+        return $css;
     }
 
     /**
