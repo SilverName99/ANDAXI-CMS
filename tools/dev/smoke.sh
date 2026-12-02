@@ -790,6 +790,22 @@ if [ "$PACHET" = "toate" ]; then
     fi
 fi
 
+# Pluginul cadouri_checkout (2 dec 2026): tools/dev/test-cadouri.php, pe licența „toate”, pe serverul pornit aici: pragul, alegerea,
+# refuzurile, stocul, comanda cu liniile la 0 (totaluri și plăți neschimbate), emailul, contul, adminul, ERP-ul, pluginul oprit
+# octet cu octet, Chromium pe desktop și pe telefon. Pune la loc toată baza (CHECKSUM TABLE).
+if [ "$PACHET" = "toate" ]; then
+    scrie ""
+    scrie "== Cadourile din coș (tools/dev/test-cadouri.php)"
+    if "$RADACINA/tools/dev/php.sh" "$RADACINA/tools/dev/test-cadouri.php" > "$TMP/test-cadouri.log" 2>&1; then
+        TRECUTE=$((TRECUTE + 1))
+        scrie "  OK    $(tail -1 "$TMP/test-cadouri.log" | sed 's/ Raport: .*//')"
+    else
+        ESECURI=$((ESECURI + 1))
+        scrie "  EȘEC  test-cadouri.php:"
+        grep -E 'EȘEC|EROARE|Rezultat' "$TMP/test-cadouri.log" | head -20 | sed 's/^/        /' | tee -a "$RAPORT"
+    fi
+fi
+
 # Consecvența prețurilor comenzilor (16 nov 2026): tools/dev/test-preturi-comenzi.php, pe licența „toate”, pe serverul pornit aici:
 # comenzi plasate prin site cu oferta campaniei, cupoane, puncte, transport, plăți, apoi fiecare suprafață (coșul, checkout-ul,
 # comanda, emailurile de comandă și de expediere, contul, adminul, ERP-ul, EuPlătesc) față de rândul comenzii. Pune la loc toată

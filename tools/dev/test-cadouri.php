@@ -1,0 +1,752 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Testele pluginului `cadouri_checkout` (cerut de proprietar pe 2 dec 2026; docs/PLUGINURI.md, „Cadouri în Checkout”; poarta
+ * G-cadouri), cu serverul de dezvoltare, pe baza de test cu datele demo și cadouri inventate:
+ *
+ *   tools/dev/php.sh tools/dev/test-cadouri.php                 # A–G
+ *   tools/dev/php.sh tools/dev/test-cadouri.php --fara-browser  # fără partea F (Chromium)
+ *
+ * A. Fără server: baza pragului (cu cupon, puncte, TVA adăugat, fără transport), pragul la bani întregi, textele curățate,
+ *    formularul adminului (refuzurile), stocul (produsul de pe site: bifa „epuizat”, stocul din ERP știut; codul din ERP: doar
+ *    stocul din ERP, necunoscut = nu se arată), perioada, ordinea.
+ * B. Adminul: lista goală, salvarea fără jeton refuzată, refuzurile formularului (fără nume, fără conținut, cod ERP greșit, poza
+ *    din afara galeriei), cadourile salvate (și cu un produs inactiv), numele cu HTML scăpat, „stoc necunoscut — nu se afișează”
+ *    la codul din ERP, previzualizarea cardurilor, ștergerea, jurnalul adminilor.
+ * C. Coșul și checkout-ul: cuponul mutat în „Sumar comandă”, cardurile (deblocat, blocate cu lacăt și „Mai adaugă X lei”, pragul
+ *    socotit după cupon), alegerea (formularul și JSON), schimbarea, renunțarea, refuzurile (blocat, oprit, din afara perioadei,
+ *    șters, două cadouri, jetonul lipsă), scoaterea singură sub prag și la stoc epuizat (cu nota), cadoul fără stoc ascuns,
+ *    codul din ERP cu stoc știut (arătat) și necunoscut (ascuns), alegerea compactă din checkout.
+ * D. Comanda: liniile cadoului la 0 („(Cadou)”, codul din ERP), totalurile, TVA-ul și suma de plată identice cu aceeași comandă
+ *    fără cadou, la ramburs, OP, EuPlătesc (suma din formularul semnat), Stripe și BT (totalul comenzii); verificarea din nou
+ *    la plasare (sub prag, oprit între timp: întors în coș, nicio comandă); emailul „Comandă nouă”, contul clientului, Admin →
+ *    Comenzi (cadoul arătat, produsele needitabile, refuzul serverului), payload-ul ERP (`cadou: true`, prețul 0, codul).
+ * E. Pluginul oprit și „se oprește”: coșul, checkout-ul și comanda octet cu octet ca fără plugin (cu cadouri în bază și o alegere
+ *    rămasă în sesiune), POST /cos/cadou 404, adminul 403; pornit fără niciun cadou: coșul identic cu cel cu pluginul oprit.
+ * F. În Chromium (tools/dev/cadouri-browser.cjs), desktop 1366 px și telefon 390 px: cuponul în sumar, cardurile blocate cu
+ *    lacăt, clicul care alege (fără reîncărcare), pe telefon cadourile înaintea sumarului, ținte de atingere mari, fără
+ *    derulare laterală; checkout-ul; editorul din admin; comanda din admin. Capturile în $CMS_DEV_DIR/cadouri/
+ *    (sau CMS_DEV_CAPTURI_CADOURI).
+ * G. Curățenia: toată baza (fiecare tabel) e pusă la loc, verificat cu CHECKSUM TABLE; licența „toate”, cache-ul paginilor și
+ *    sesiunile; jurnalul PHP fără avertismente noi.
+ *
+ * Raportul: $CMS_DEV_DIR/test-cadouri-raport.txt. Cod de ieșire 0 doar dacă totul a trecut.
+ */
+
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+
+$radacina = dirname(__DIR__, 2);
+require_once $radacina . '/bootstrap.php';
+require_once __DIR__ . '/lib/salvari-admin.php';
+
+use App\Support\CadouriCheckout;
+use App\Support\Database;
+use App\Support\Paths;
+use App\Support\ResponseCache;
+
+$faraBrowser = in_array('--fara-browser', $argv, true);
+$dosarDev = rtrim((string) (getenv('CMS_DEV_DIR') ?: $radacina . '/storage/logs/dev'), '/');
+$fisierRaport = $dosarDev . '/test-cadouri-raport.txt';
+@file_put_contents($fisierRaport, '');
+$trecute = 0;
+$esuate = 0;
+$scrie = static function (string $linie) use ($fisierRaport): void {
+    echo $linie, "\n";
+    file_put_contents($fisierRaport, $linie . "\n", FILE_APPEND);
+};
+$verifica = static function (string $eticheta, bool $ok, string $detalii = '') use (&$trecute, &$esuate, $scrie): void {
+    if ($ok) {
+        $trecute++;
+        $scrie('  OK    ' . $eticheta);
+    } else {
+        $esuate++;
+        $scrie('  EȘEC  ' . $eticheta . ($detalii !== '' ? ': ' . mb_substr($detalii, 0, 1500) : ''));
+    }
+};
+$scrie('Test pluginul cadouri_checkout ANDAXI-CMS — ' . date('Y-m-d H:i:s') . ', PHP ' . PHP_VERSION);
+
+// ── A. Fără server ───────────────────────────────────────────────────────────────────────────────────────────────────
+$scrie('');
+$scrie('== A. Regulile, fără server');
+$verifica('baza pragului: produsele cu TVA, minus cupon și puncte, plus TVA-ul adăugat, fără transport',
+    CadouriCheckout::bazaPrag(['subtotal' => 200.0, 'discount' => 20.0, 'points_discount' => 5.0, 'vat_additional' => 0.0, 'shipping' => 19.0]) === 175.0
+    && CadouriCheckout::bazaPrag(['subtotal' => 100.0, 'discount' => 0.0, 'vat_additional' => 21.0, 'shipping' => 19.0]) === 121.0
+    && CadouriCheckout::bazaPrag(['subtotal' => 10.0, 'discount' => 30.0]) === 0.0);
+$verifica('pragul la bani întregi: 99,995 nu atinge 100; 100,00 da; 0 e deblocat de orice coș',
+    !CadouriCheckout::deblocat(99.994, 100.0) && CadouriCheckout::deblocat(100.0, 100.0) && CadouriCheckout::deblocat(0.0, 0.0));
+$verifica('sumele în lei, cu virgulă („Mai adaugă 45,00 lei”)', CadouriCheckout::lei(45.0) === '45,00 lei' && CadouriCheckout::lei(1234.5) === '1.234,50 lei');
+$verifica('textele: fără caractere de control și separatori de rând, tăiate', CadouriCheckout::text("a\x00b\u{2028}c\n d", 160) === 'a b c d'
+    && mb_strlen(CadouriCheckout::text(str_repeat('ă', 400), 160)) === 160);
+$verifica('câmpul de dată: datetime-local sau nimic', CadouriCheckout::dinCamp('2026-12-24T18:30') === '2026-12-24 18:30:00'
+    && CadouriCheckout::dinCamp('ieri') === null && CadouriCheckout::dinCamp('') === null);
+$verifica('starea în listă: activ, programat, încheiat, oprit', CadouriCheckout::stareAdmin(['activ' => 1], '2026-12-02 10:00:00') === 'activ'
+    && CadouriCheckout::stareAdmin(['activ' => 1, 'valabil_de' => '2026-12-05 00:00:00'], '2026-12-02 10:00:00') === 'programat'
+    && CadouriCheckout::stareAdmin(['activ' => 1, 'valabil_pana' => '2026-12-01 00:00:00'], '2026-12-02 10:00:00') === 'incheiat'
+    && CadouriCheckout::stareAdmin(['activ' => 0], '2026-12-02 10:00:00') === 'oprit');
+$verifica('numele liniei de cadou: „(Cadou)” la capăt, în 190 de caractere', CadouriCheckout::numeLinie('Ceai Demo') === 'Ceai Demo (Cadou)'
+    && mb_strlen(CadouriCheckout::numeLinie(str_repeat('x', 300))) <= 190);
+
+// ── Serverul și baza ─────────────────────────────────────────────────────────────────────────────────────────────────
+$port = (int) (getenv('CMS_DEV_PORT') ?: '8701');
+$baza = 'http://127.0.0.1:' . $port;
+$browser = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
+$cerere = static function (string $metoda, string $cale, ?string $jar = null, array|string $date = [], array $antete = []) use ($baza, $browser): array {
+    $primite = [];
+    $c = curl_init($baza . $cale);
+    $date0 = ['user-agent' => 'User-Agent: ' . $browser, 'accept' => 'Accept: text/html,application/xhtml+xml,*/*;q=0.8'];
+    foreach ($antete as $antet) {
+        unset($date0[strtolower(trim(explode(':', $antet, 2)[0]))]);
+    }
+    curl_setopt_array($c, [
+        CURLOPT_CUSTOMREQUEST => $metoda, CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_NOPROXY => '*',
+        CURLOPT_PROXY => '', CURLOPT_TIMEOUT => 60, CURLOPT_HTTPHEADER => array_merge(array_values($date0), $antete),
+        CURLOPT_HEADERFUNCTION => static function ($c, string $linie) use (&$primite): int {
+            if (str_contains($linie, ':')) {
+                [$nume, $valoare] = explode(':', $linie, 2);
+                $primite[strtolower(trim($nume))] = trim($valoare);
+            }
+            return strlen($linie);
+        },
+    ]);
+    if ($metoda === 'POST') {
+        curl_setopt($c, CURLOPT_POSTFIELDS, is_string($date) ? $date : http_build_query($date));
+    }
+    if ($jar !== null) {
+        curl_setopt($c, CURLOPT_COOKIEFILE, $jar);
+        curl_setopt($c, CURLOPT_COOKIEJAR, $jar);
+    }
+    $corp = (string) curl_exec($c);
+    $cod = (int) curl_getinfo($c, CURLINFO_RESPONSE_CODE);
+    curl_close($c);
+    return ['cod' => $cod, 'antete' => $primite, 'corp' => $corp];
+};
+$amPornitServerul = false;
+if ($cerere('GET', '/health')['cod'] !== 200) {
+    exec(escapeshellarg($radacina . '/tools/dev/server.sh') . ' 2>&1', $iesire, $codServer);
+    if ($codServer !== 0) {
+        $scrie('EROARE: serverul nu pornește: ' . implode(' ', $iesire));
+        exit(1);
+    }
+    $amPornitServerul = true;
+}
+$app = require $radacina . '/config/app.php';
+$db = Database::connection((array) $app['db']);
+if (!$db instanceof PDO || (int) $db->query('SELECT COUNT(*) FROM products WHERE deleted_at IS NULL AND is_active = 1')->fetchColumn() < 10) {
+    $scrie('EROARE: baza de test nu are datele demo; rulează întâi tools/dev/instaleaza.sh');
+    exit(1);
+}
+if (!CadouriCheckout::disponibil($db)) {
+    $scrie('EROARE: baza nu are tabelele migrării cadouri_checkout/0087 (tools/dev/php.sh scripts/migreaza.php --aplica)');
+    exit(1);
+}
+$unu = static function (string $sql, array $param = []) use ($db): string {
+    $stmt = $db->prepare($sql);
+    $stmt->execute($param);
+    $valoare = $stmt->fetchColumn();
+    return $valoare === false || $valoare === null ? '' : (string) $valoare;
+};
+
+// Instantaneul întregii baze: fiecare tabel, pus la loc la final și verificat cu CHECKSUM TABLE.
+$tabeleBaza = [];
+foreach ($db->query("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE'
+    ORDER BY TABLE_NAME")->fetchAll(PDO::FETCH_COLUMN) as $tabel) {
+    $chei = $db->prepare("SELECT COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t AND CONSTRAINT_NAME = 'PRIMARY'");
+    $chei->execute(['t' => $tabel]);
+    $coloaneCheie = $chei->fetchAll(PDO::FETCH_COLUMN);
+    $tabeleBaza[] = ['tabel' => (string) $tabel, 'unde' => '1 = 1', 'cheie' => count($coloaneCheie) === 1 ? (string) $coloaneCheie[0] : null];
+}
+$sumeBaza = static function () use ($db, $tabeleBaza): array {
+    $sume = [];
+    $lista = implode(', ', array_map(static fn (array $t): string => '`' . $t['tabel'] . '`', $tabeleBaza));
+    foreach ($db->query('CHECKSUM TABLE ' . $lista)->fetchAll(PDO::FETCH_NUM) as $rand) {
+        $sume[(string) $rand[0]] = (string) $rand[1];
+    }
+    return $sume;
+};
+$instantaneu = salvari_instantaneu($db, $tabeleBaza);
+$sumeInainte = $sumeBaza();
+$sesiuniInainte = glob(Paths::stocare('sessions') . '/sess_*') ?: [];
+$mailuriInainte = glob($dosarDev . '/mail/*') ?: [];
+$cacheErp = Paths::stocare('cache/erp-stock.json');
+$cacheErpInainte = is_file($cacheErp) ? (string) file_get_contents($cacheErp) : null;
+$fisierErori = $dosarDev . '/php-erori.log';
+$pozitieErori = is_file($fisierErori) ? (int) filesize($fisierErori) : 0;
+$parolaAdmin = trim((string) @file_get_contents($dosarDev . '/admin-parola.txt'));
+$adminEmail = (string) (getenv('CMS_DEV_ADMIN_EMAIL') ?: 'admin@exemplu.ro');
+$jarAdmin = $dosarDev . '/test-cadouri-admin-' . getmypid() . '.txt';
+$jar = $dosarDev . '/test-cadouri-cos-' . getmypid() . '.txt';
+$licentaSchimbata = false;
+
+$puneLaLoc = static function () use (&$licentaSchimbata, $db, $tabeleBaza, $instantaneu, $radacina, $jarAdmin, $jar, $sesiuniInainte,
+    $amPornitServerul, $mailuriInainte, $dosarDev, $cacheErp, $cacheErpInainte): void {
+    if ($licentaSchimbata) {
+        exec(escapeshellarg($radacina . '/tools/dev/php.sh') . ' ' . escapeshellarg($radacina . '/tools/dev/licenta.php') . ' toate >/dev/null 2>&1');
+        $licentaSchimbata = false;
+    }
+    $db->exec('SET FOREIGN_KEY_CHECKS = 0');
+    salvari_pune_la_loc($db, $tabeleBaza, $instantaneu);
+    $db->exec('SET FOREIGN_KEY_CHECKS = 1');
+    ResponseCache::purgePageCache();
+    \App\Support\ErpStock::flush();
+    if ($cacheErpInainte !== null) {
+        @file_put_contents($cacheErp, $cacheErpInainte);
+    }
+    foreach (array_diff(glob(Paths::stocare('sessions') . '/sess_*') ?: [], $sesiuniInainte) as $sesiune) {
+        @unlink($sesiune);
+    }
+    foreach (array_diff(glob($dosarDev . '/mail/*') ?: [], $mailuriInainte) as $mail) {
+        @unlink($mail);
+    }
+    @unlink($jarAdmin);
+    @unlink($jar);
+    if ($amPornitServerul) {
+        exec(escapeshellarg($radacina . '/tools/dev/server.sh') . ' --opreste >/dev/null 2>&1');
+    }
+};
+register_shutdown_function(static function () use ($puneLaLoc): void {
+    $puneLaLoc();
+});
+$licenta = static function (string ...$argumente) use ($radacina, &$licentaSchimbata): bool {
+    exec(escapeshellarg($radacina . '/tools/dev/php.sh') . ' ' . escapeshellarg($radacina . '/tools/dev/licenta.php') . ' '
+        . implode(' ', array_map('escapeshellarg', $argumente)) . ' 2>&1', $iesire, $cod);
+    $licentaSchimbata = $argumente !== ['toate'];
+    ResponseCache::purgePageCache();
+    return $cod === 0;
+};
+$flash = static function (string $html): string {
+    return preg_match('#<div class="adm-mesaj [^"]*" id="ax-mesaj-(?:succes|eroare)"[^>]*>(.*?)</div>\s*</div>#s', $html, $m) === 1
+        ? trim(html_entity_decode(strip_tags($m[1]), ENT_QUOTES, 'UTF-8')) : '';
+};
+$csrf = static fn (string $html): string => preg_match('/name="_csrf" value="([^"]+)"/', $html, $m) === 1 ? $m[1] : '';
+$jetonCadou = static fn (string $html): string => preg_match('/name="jeton" value="([a-f0-9]{32})"/', $html, $m) === 1 ? $m[1] : '';
+$setare = static function (string $cheie, string $valoare) use ($db): void {
+    $db->prepare('INSERT INTO settings (`key`, `value`) VALUES (:k, :v) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)')
+        ->execute(['k' => $cheie, 'v' => $valoare]);
+};
+// Cardurile din pagina coșului: id => ['blocat' => bool, 'lipsa' => text, 'ales' => bool].
+$carduri = static function (string $html): array {
+    $out = [];
+    if (preg_match_all('#<(button|div) [^>]*class="cadouri__card([^"]*)"[^>]*data-cadou="(-?\d+)"[^>]*>(.*?)</\1>#s', $html, $m, PREG_SET_ORDER) > 0) {
+        foreach ($m as $card) {
+            preg_match('#data-cadou-lipsa>([^<]*)<#', $card[4], $lipsa);
+            $out[(int) $card[3]] = ['blocat' => str_contains($card[2], 'is-blocat'), 'ales' => str_contains($card[2], 'is-ales'),
+                'lipsa' => trim(html_entity_decode($lipsa[1] ?? '', ENT_QUOTES, 'UTF-8')), 'lacat' => str_contains($card[4], 'cadouri__lacat')];
+        }
+    }
+    return $out;
+};
+
+if (!$licenta('toate')) {
+    $scrie('EROARE: licența „toate” nu s-a pus');
+    exit(1);
+}
+$licentaSchimbata = false;
+// Livrarea fără curier live și fără prag atins (transportul se vede, dar nu intră în baza pragului), fără ERP și fără plăți cu cardul.
+foreach (['shipping_fixed_enabled' => '0', 'fan_live_tariff_enabled' => '0', 'shipping_free_province' => '500', 'shipping_cost_province' => '19',
+    'shipping_free_bucharest' => '500', 'shipping_cost_bucharest' => '12', 'shipping_include_coupons' => '1', 'erp_enabled' => '0',
+    'erp_stock_enabled' => '0', 'stripe_enabled' => '0', 'bt_ipay_enabled' => '0', 'euplatesc_enabled' => '0'] as $cheie => $valoare) {
+    $setare($cheie, $valoare);
+}
+foreach (['new_order'] as $tipMail) {
+    $setare(\App\Support\OrderMailer::templateRecipientModeKey($tipMail), 'customer');
+}
+
+// Produsele testului: trei produse active fără reducere, unul inactiv (dat doar cadou) și unul cu cod ERP.
+$faraReducere = ' AND (sale_price IS NULL OR sale_price <= 0 OR sale_price >= price) AND COALESCE(bbd_enabled, 0) = 0'
+    . " AND (sale_price_periods_json IS NULL OR sale_price_periods_json IN ('', '[]')) AND COALESCE(preorder_enabled, 0) = 0";
+$active = array_map('intval', $db->query('SELECT id FROM products WHERE deleted_at IS NULL AND is_active = 1 AND out_of_stock = 0 AND slug <> ""'
+    . $faraReducere . ' ORDER BY id LIMIT 3')->fetchAll(PDO::FETCH_COLUMN));
+[$pCos, $pCadou1, $pCadou2] = $active;
+$db->prepare('UPDATE products SET price = 50.00, sale_price = NULL, vat_percent = 21, vat_included = 1, free_shipping = 0 WHERE id = :id')->execute(['id' => $pCos]);
+$db->prepare("INSERT INTO products (name, slug, sku, price, is_active, out_of_stock, stock, short_description) VALUES
+    ('Mostră demo inactivă', 'mostra-demo-inactiva-cadou', 'DEMO-MOSTRA-CADOU', 9.00, 0, 0, 0, 'Dată doar cadou')")->execute();
+$pInactiv = (int) $db->lastInsertId();
+$numeCos = $unu('SELECT name FROM products WHERE id = :id', ['id' => $pCos]);
+
+// ── B. Adminul ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+$scrie('');
+$scrie('== B. Adminul');
+$r = $cerere('POST', '/admin/login', $jarAdmin, ['email' => $adminEmail, 'password' => $parolaAdmin]);
+$verifica('logarea administratorului general', $r['cod'] === 302, (string) $r['cod']);
+$lista = $cerere('GET', '/admin/cadouri', $jarAdmin);
+$verifica('Marketing → Cadouri: lista goală, cu „Cadou nou” și intrarea din meniu', $lista['cod'] === 200 && str_contains($lista['corp'], 'Niciun cadou încă')
+    && str_contains($lista['corp'], 'href="/admin/cadouri/nou"') && str_contains($lista['corp'], 'href="/admin/cadouri"'), (string) $lista['cod']);
+$formular = $cerere('GET', '/admin/cadouri/nou', $jarAdmin);
+$jeton = $csrf($formular['corp']);
+$verifica('formularul unui cadou nou: jetonul, produsele (și cel inactiv, marcat), galeria, rândurile conținutului', $formular['cod'] === 200 && $jeton !== ''
+    && str_contains($formular['corp'], 'value="' . $pInactiv . '"') && str_contains($formular['corp'], '(inactiv)')
+    && str_contains($formular['corp'], 'name="continut_tip[]"') && str_contains($formular['corp'], 'data-cadou-poze'), (string) $formular['cod']);
+$pozaGalerie = $unu("SELECT image_url FROM gallery_images WHERE image_url <> '' ORDER BY id LIMIT 1");
+$camp = static fn (array $extra, array $continut) => http_build_query(array_merge(['_csrf' => $jeton, 'id' => '0', 'nume' => 'Ceai Demo cadou',
+    'descriere' => 'Un ceai din partea noastră', 'prag' => '50', 'ordine' => '1', 'activ' => '1', 'valabil_de' => '', 'valabil_pana' => '',
+    'imagine' => ''], $extra)) . '&' . implode('&', array_map(static fn (array $a): string => implode('&', array_map(
+    static fn (string $camp, mixed $valoare): string => rawurlencode($camp . '[]') . '=' . rawurlencode((string) $valoare),
+    ['continut_tip', 'continut_produs', 'continut_cod', 'continut_nume', 'continut_cantitate'], $a)), $continut));
+$numar = static fn (): int => (int) $db->query('SELECT COUNT(*) FROM cadouri')->fetchColumn();
+$r = $cerere('POST', '/admin/cadouri/salveaza', $jarAdmin, $camp(['_csrf' => ''], [['produs', $pCadou1, '', '', '1']]));
+$verifica('salvarea fără jetonul formularului: refuzată, nimic scris', $r['cod'] === 302 && $numar() === 0, (string) $r['cod']);
+$refuzuri = [
+    'fără nume' => [['nume' => ''], [['produs', $pCadou1, '', '', '1']], 'Scrie numele cadoului'],
+    'fără conținut' => [[], [], 'Adaugă cel puțin un produs'],
+    'cod ERP cu caractere nepermise' => [[], [['erp', '', 'X<script>', 'Mostră', '1']], 'Codul din ERP'],
+    'cod ERP fără nume' => [[], [['erp', '', 'DEMO-ERP-1', '', '1']], 'Scrie numele produsului'],
+    'pragul negativ' => [['prag' => '-5'], [['produs', $pCadou1, '', '', '1']], 'Pragul trebuie'],
+    'perioada întoarsă' => [['valabil_de' => '2026-12-20T10:00', 'valabil_pana' => '2026-12-10T10:00'], [['produs', $pCadou1, '', '', '1']], 'se termină înainte'],
+    'poza din afara galeriei' => [['imagine' => 'javascript:alert(1)'], [['produs', $pCadou1, '', '', '1']], 'nu e în galerie'],
+    'cantitatea 0' => [[], [['produs', $pCadou1, '', '', '0']], 'Cantitatea fiecărui produs'],
+];
+foreach ($refuzuri as $nume => [$extra, $continut, $text]) {
+    $r = $cerere('POST', '/admin/cadouri/salveaza', $jarAdmin, $camp($extra, $continut));
+    $verifica('refuzat (422, mesajul, nimic scris): ' . $nume, $r['cod'] === 422 && str_contains($r['corp'], $text) && $numar() === 0,
+        $r['cod'] . ' ' . mb_substr(strip_tags((string) preg_replace('#<(script|style)[^>]*>.*?</\1>#s', '', $r['corp'])), 0, 200));
+}
+// Cele patru cadouri: deblocat la 50 lei, „Set mostre demo” la 150 (două produse, unul inactiv), unul la 300 cu numele în HTML
+// (scăpat), unul doar cu un cod din ERP (stoc necunoscut fără ERP: ascuns).
+$salveaza = static function (array $extra, array $continut) use ($cerere, $jarAdmin, $camp, $db): int {
+    $r = $cerere('POST', '/admin/cadouri/salveaza', $jarAdmin, $camp($extra, $continut));
+    return $r['cod'] === 302 && preg_match('#/admin/cadouri/(\d+)$#', (string) ($r['antete']['location'] ?? ''), $m) === 1 ? (int) $m[1] : 0;
+};
+$c1 = $salveaza(['imagine' => $pozaGalerie], [['produs', $pCadou1, '', '', '1']]);
+$c2 = $salveaza(['nume' => 'Set mostre demo', 'prag' => '150', 'ordine' => '2', 'descriere' => 'Două mostre'],
+    [['produs', $pCadou2, '', '', '1'], ['produs', $pInactiv, '', '', '2']]);
+$c3 = $salveaza(['nume' => 'Cutie <b>demo</b> & "cadou"', 'prag' => '300', 'ordine' => '3', 'descriere' => '<script>alert("x")</script>'],
+    [['produs', $pCadou1, '', '', '2']]);
+$c4 = $salveaza(['nume' => 'Mostră din ERP', 'prag' => '10', 'ordine' => '4'], [['erp', '', 'DEMO-ERP-CADOU', 'Mostră ERP demo', '1']]);
+$verifica('cele patru cadouri salvate (unul cu poza din galerie, unul cu un produs inactiv, unul doar cu un cod din ERP)',
+    $c1 > 0 && $c2 > 0 && $c3 > 0 && $c4 > 0 && $unu('SELECT imagine FROM cadouri WHERE id = :id', ['id' => $c1]) === $pozaGalerie
+    && $unu('SELECT COUNT(*) FROM cadouri_continut WHERE cadou_id = :id', ['id' => $c2]) === '2'
+    && $unu('SELECT cod_erp FROM cadouri_continut WHERE cadou_id = :id', ['id' => $c4]) === 'DEMO-ERP-CADOU', "$c1 $c2 $c3 $c4 "
+    . json_encode([$unu('SELECT imagine FROM cadouri WHERE id = :id', ['id' => $c1]), $pozaGalerie,
+        $unu('SELECT COUNT(*) FROM cadouri_continut WHERE cadou_id = :id', ['id' => $c2]), $pInactiv]));
+$editor = $cerere('GET', '/admin/cadouri/' . $c4, $jarAdmin);
+$verifica('editorul codului din ERP: „stoc necunoscut — nu se afișează” (fără stocul din ERP)', $flash($editor['corp']) === 'Cadoul a fost salvat.'
+    && str_contains($editor['corp'], 'data-cadou-stoc="necunoscut"') && str_contains($editor['corp'], 'stoc necunoscut — nu se afișează'), $flash($editor['corp']));
+$editor = $cerere('GET', '/admin/cadouri/' . $c3, $jarAdmin);
+$verifica('numele și descrierea cu HTML: scăpate în editor, în previzualizare și în listă (niciun <script> scris de admin)',
+    str_contains($editor['corp'], 'Cutie &lt;b&gt;demo&lt;/b&gt; &amp; &quot;cadou&quot;') && !str_contains($editor['corp'], '<script>alert("x")')
+    && str_contains($editor['corp'], 'data-cadou-previzualizare'), '');
+$lista = $cerere('GET', '/admin/cadouri', $jarAdmin);
+$verifica('lista: patru rânduri, starea, pragul în lei, „stoc necunoscut” la codul din ERP, previzualizarea cardurilor (codul ERP lipsește din ea)',
+    substr_count($lista['corp'], '<tr data-cadou=') === 4 && str_contains($lista['corp'], 'Activ acum') && str_contains($lista['corp'], '150,00 lei')
+    && str_contains($lista['corp'], 'stoc necunoscut — nu se afișează') && str_contains($lista['corp'], 'data-cadouri-previzualizare')
+    && !str_contains($lista['corp'], '<script>alert("x")') && !isset($carduri($lista['corp'])[$c4]) && count($carduri($lista['corp'])) === 3,
+    json_encode($carduri($lista['corp'])));
+$verifica('previzualizarea la pragul cel mai mic de pe site: primul deblocat, celelalte blocate',
+    ($carduri($lista['corp'])[$c1]['blocat'] ?? true) === false && ($carduri($lista['corp'])[$c2]['blocat'] ?? false) === true);
+$verifica('jurnalul activității adminilor: „cadou_salvat”', (int) $unu("SELECT COUNT(*) FROM admin_activity_log WHERE action = 'cadou_salvat'") >= 4);
+$cTemp = $salveaza(['nume' => 'De șters', 'prag' => '1'], [['produs', $pCadou1, '', '', '1']]);
+$editorTemp = $cerere('GET', '/admin/cadouri/' . $cTemp, $jarAdmin);
+$r = $cerere('POST', '/admin/cadouri/' . $cTemp . '/sterge', $jarAdmin, ['_csrf' => $csrf($editorTemp['corp'])]);
+$verifica('ștergerea (cu jetonul): cadoul și conținutul lui', $r['cod'] === 302 && $unu('SELECT COUNT(*) FROM cadouri WHERE id = :id', ['id' => $cTemp]) === '0'
+    && $unu('SELECT COUNT(*) FROM cadouri_continut WHERE cadou_id = :id', ['id' => $cTemp]) === '0', (string) $r['cod']);
+$r = $cerere('POST', '/admin/cadouri/' . $c1 . '/sterge', $jarAdmin, ['_csrf' => '']);
+$verifica('ștergerea fără jeton: refuzată', $unu('SELECT COUNT(*) FROM cadouri WHERE id = :id', ['id' => $c1]) === '1');
+
+// ── C. Coșul și checkout-ul ────────────────────────────────────────────────────────────────────────────────────────────
+$scrie('');
+$scrie('== C. Coșul și checkout-ul');
+$umple = static function (int $cantitate) use ($cerere, $jar, $pCos): void {
+    @unlink($jar);
+    $cerere('POST', '/cos/adauga/' . $pCos, $jar, ['quantity' => (string) $cantitate]);
+};
+$sumar = static fn (): array => (array) json_decode($cerere('GET', '/api/cart/summary', $jar, [], ['Accept: application/json'])['corp'], true);
+$alege = static function (string|array $cadou, ?string $jeton = null, bool $json = true) use ($cerere, $jar, $jetonCadou): array {
+    $jeton ??= $jetonCadou($cerere('GET', '/cos', $jar)['corp']);
+    $corp = is_array($cadou) ? http_build_query(['jeton' => $jeton, 'cadou' => $cadou, 'redirect_to' => '/cos'])
+        : http_build_query(['jeton' => $jeton, 'cadou' => $cadou, 'redirect_to' => '/cos']);
+    $r = $cerere('POST', '/cos/cadou', $jar, $corp, $json ? ['Accept: application/json'] : []);
+    return $r + ['json' => (array) json_decode($r['corp'], true)];
+};
+$ales = static fn (): int => (int) ((array) json_decode($cerere('POST', '/cos/cadou', $jar, ['jeton' => 'x'], ['Accept: application/json'])['corp'], true))['ales'];
+
+$umple(2); // 2 × 50 = 100 lei
+$cos = $cerere('GET', '/cos', $jar)['corp'];
+$c = $carduri($cos);
+$verifica('coșul de 100 lei: trei carduri (codul din ERP fără stoc știut lipsește), în ordinea lor', array_keys($c) === [$c1, $c2, $c3], json_encode($c));
+$verifica('„Ceai Demo cadou” (50 lei) deblocat; „Set mostre demo” (150) blocat, cu lacăt și „Mai adaugă 50,00 lei”; 300: „Mai adaugă 200,00 lei”',
+    !$c[$c1]['blocat'] && $c[$c2]['blocat'] && $c[$c2]['lacat'] && $c[$c2]['lipsa'] === 'Mai adaugă 50,00 lei'
+    && $c[$c3]['lipsa'] === 'Mai adaugă 200,00 lei', json_encode($c, JSON_UNESCAPED_UNICODE));
+$verifica('cuponul e în „Sumar comandă” (dreapta), nu sub produse', preg_match('#<aside class="bv-cart-v2__aside">.*id="cupon-sumar".*</aside>#s', $cos) === 1
+    && preg_match('#bv-cart-v2__coupon-area[^"]*">\s*<form method="post" action="/cos/cupon"#s', $cos) === 0
+    && str_contains($cos, 'bv-cart-v2__coupon-area--fara-cupon'), '');
+$verifica('cadourile stau sub produse, înaintea sumarului (în coloana din stânga)', preg_match('#<article class="bv-cart-v2__main">.*id="cadouri".*</article>\s*<aside#s', $cos) === 1);
+$verifica('numele și descrierea cu HTML: scăpate pe site', str_contains($cos, 'Cutie &lt;b&gt;demo&lt;/b&gt; &amp; &quot;cadou&quot;')
+    && !str_contains($cos, '<script>alert("x")') && !str_contains($cos, '<b>demo</b>'));
+// Pragul cu cuponul: 150 lei cu DEMO10 (−10%) = 135 < 150.
+$umple(3);
+$c = $carduri($cerere('GET', '/cos', $jar)['corp']);
+$verifica('150 lei fără cupon: „Set mostre demo” (150) deblocat', !$c[$c2]['blocat'], json_encode($c));
+$cerere('POST', '/cos/cupon', $jar, ['coupon_code' => 'DEMO10']);
+$s = $sumar();
+$c = $carduri($cerere('GET', '/cos', $jar)['corp']);
+$verifica('150 lei cu DEMO10 (−15 lei): baza 135, „Set mostre demo” blocat cu „Mai adaugă 15,00 lei” (transportul nu intră)',
+    abs((float) ($s['discount'] ?? 0) - 15.0) < 0.001 && $c[$c2]['blocat'] && $c[$c2]['lipsa'] === 'Mai adaugă 15,00 lei' && (float) ($s['shipping'] ?? 0) > 0,
+    json_encode(['discount' => $s['discount'] ?? null, 'shipping' => $s['shipping'] ?? null, 'c' => $c], JSON_UNESCAPED_UNICODE));
+$cerere('POST', '/cos/cupon/sterge', $jar);
+
+$umple(2);
+$r = $alege((string) $c1);
+$verifica('alegerea (JSON): ok, cadoul ales, blocul refăcut cu cardul ales', $r['cod'] === 200 && ($r['json']['ok'] ?? false) === true
+    && (int) ($r['json']['ales'] ?? 0) === $c1 && ($carduri((string) ($r['json']['html'] ?? ''))[$c1]['ales'] ?? false), $r['corp']);
+$cos = $cerere('GET', '/cos', $jar)['corp'];
+$verifica('în coș: cardul ales („✓ Ales”) și „Renunț la cadou”', ($carduri($cos)[$c1]['ales'] ?? false) && str_contains($cos, 'data-cadouri-renunta'));
+$r = $alege((string) $c2);
+$verifica('tamper: un cadou blocat (sub prag) e refuzat (422), alegerea rămâne', $r['cod'] === 422 && $ales() === $c1, $r['corp']);
+$r = $alege([(string) $c1, (string) $c3]);
+$verifica('tamper: două cadouri odată (cadou[]=…&cadou[]=…) refuzate: „un singur cadou”', $r['cod'] === 422
+    && str_contains((string) ($r['json']['mesaj'] ?? ''), 'un singur cadou') && $ales() === $c1, $r['corp']);
+$r = $alege((string) $c4);
+$verifica('tamper: codul din ERP fără stoc știut (ascuns) e refuzat', $r['cod'] === 422 && $ales() === $c1);
+$r = $alege('999999');
+$verifica('tamper: un id care nu există e refuzat', $r['cod'] === 422 && $ales() === $c1);
+$r = $alege((string) $c3, 'f' . str_repeat('0', 31));
+$verifica('tamper: jetonul greșit: 403, nimic schimbat', $r['cod'] === 403 && $ales() === $c1, (string) $r['cod']);
+$r = $cerere('POST', '/cos/cadou', $jar, ['cadou' => (string) $c3], ['Accept: application/json']);
+$verifica('tamper: fără jeton (alt site): 403', $r['cod'] === 403 && $ales() === $c1);
+$db->prepare('UPDATE cadouri SET activ = 0 WHERE id = :id')->execute(['id' => $c3]);
+$db->prepare('UPDATE cadouri SET prag = 0 WHERE id = :id')->execute(['id' => $c3]);
+$r = $alege((string) $c3);
+$verifica('tamper: un cadou oprit (deblocat de prag) e refuzat', $r['cod'] === 422 && $ales() === $c1);
+$db->prepare('UPDATE cadouri SET activ = 1, valabil_de = :d WHERE id = :id')->execute(['id' => $c3, 'd' => date('Y-m-d H:i:s', time() + 86400)]);
+$r = $alege((string) $c3);
+$c = $carduri($cerere('GET', '/cos', $jar)['corp']);
+$verifica('perioada: un cadou care începe mâine nu apare și e refuzat', $r['cod'] === 422 && !isset($c[$c3]), json_encode($c));
+$db->prepare('UPDATE cadouri SET valabil_de = NULL, valabil_pana = :p WHERE id = :id')->execute(['id' => $c3, 'p' => date('Y-m-d H:i:s', time() - 60)]);
+$c = $carduri($cerere('GET', '/cos', $jar)['corp']);
+$verifica('perioada: un cadou încheiat acum un minut nu apare', !isset($c[$c3]));
+$db->prepare('UPDATE cadouri SET valabil_de = :d, valabil_pana = :p WHERE id = :id')->execute(['id' => $c3, 'd' => date('Y-m-d H:i:s', time() - 60),
+    'p' => date('Y-m-d H:i:s', time() + 3600)]);
+$r = $alege((string) $c3);
+$verifica('perioada în curs, prag 0: se poate alege; și se schimbă (un singur cadou ales)', $r['cod'] === 200 && $ales() === $c3);
+$r = $alege('0');
+$verifica('„Renunț la cadou” (0): nimic ales', $r['cod'] === 200 && $ales() === 0);
+$db->prepare('UPDATE cadouri SET prag = 300, valabil_de = NULL, valabil_pana = NULL WHERE id = :id')->execute(['id' => $c3]);
+// Formularul fără JavaScript: 303 la /cos#cadouri.
+$r = $alege((string) $c1, null, false);
+$verifica('formularul fără JavaScript: 303 la /cos#cadouri, alegerea făcută', $r['cod'] === 303 && ($r['antete']['location'] ?? '') === '/cos#cadouri'
+    && $ales() === $c1, $r['cod'] . ' ' . ($r['antete']['location'] ?? ''));
+// Scoaterea singură sub prag: 1 × 50 = 50 (încă ok), apoi coșul scade la 1 bucată dintr-un produs de 50 → 50; prag 50 → scădem prețul.
+$cerere('POST', '/cos/actualizeaza', $jar, ['quantities' => [(string) $pCos => '1']]);
+$c = $carduri($cerere('GET', '/cos', $jar)['corp']);
+$verifica('50 lei: tot deblocat, alegerea rămâne', ($c[$c1]['ales'] ?? false) && $ales() === $c1, json_encode($c));
+$db->prepare('UPDATE cadouri SET prag = 60 WHERE id = :id')->execute(['id' => $c1]);
+$cos = $cerere('GET', '/cos', $jar)['corp'];
+$verifica('sub prag: alegerea se scoate singură, cu nota „a fost scos … sub 60,00 lei”', $ales() === 0
+    && str_contains(html_entity_decode($cos, ENT_QUOTES, 'UTF-8'), 'Cadoul „Ceai Demo cadou” a fost scos: valoarea produselor din coș a scăzut sub 60,00 lei.'), '');
+$db->prepare('UPDATE cadouri SET prag = 50 WHERE id = :id')->execute(['id' => $c1]);
+// Stocul: produsul cadoului epuizat → cadoul nu mai apare deloc, alegerea se scoate cu notă.
+$alege((string) $c1);
+$db->prepare('UPDATE products SET out_of_stock = 1 WHERE id = :id')->execute(['id' => $pCadou1]);
+$cos = $cerere('GET', '/cos', $jar)['corp'];
+$c = $carduri($cos);
+$verifica('produsul cadoului epuizat: cadoul nu apare deloc (nici gri), alegerea scoasă cu nota', !isset($c[$c1]) && $ales() === 0
+    && str_contains($cos, 'Cadoul ales nu mai este disponibil'), json_encode($c));
+$verifica('cadoul cu un produs epuizat e refuzat și dacă e trimis direct', $alege((string) $c1)['cod'] === 422);
+$db->prepare('UPDATE products SET out_of_stock = 0 WHERE id = :id')->execute(['id' => $pCadou1]);
+// Stocul din ERP (cache-ul ErpStock, fără cerere spre ERP): codul cu stoc știut apare, cu 0 nu; produsul de pe site după ERP.
+$setare('erp_enabled', '1');
+$setare('erp_stock_enabled', '1');
+$setare('erp_url', 'http://127.0.0.1:9');
+$skuCadou1 = strtoupper($unu('SELECT sku FROM products WHERE id = :id', ['id' => $pCadou1]));
+$scrieErp = static function (array $stocuri) use ($cacheErp): void {
+    @mkdir(dirname($cacheErp), 0775, true);
+    file_put_contents($cacheErp, (string) json_encode($stocuri));
+    touch($cacheErp);
+};
+$scrieErp(['DEMO-ERP-CADOU' => 5, $skuCadou1 => 4]);
+$c = $carduri($cerere('GET', '/cos', $jar)['corp']);
+$verifica('stocul din ERP: codul din ERP cu 5 bucăți apare', isset($c[$c4]) && !$c[$c4]['blocat'], json_encode($c));
+$scrieErp(['DEMO-ERP-CADOU' => 0, $skuCadou1 => 0]);
+$c = $carduri($cerere('GET', '/cos', $jar)['corp']);
+$verifica('stocul din ERP 0: codul din ERP și produsul de pe site (după ERP, deși pe site are stoc) nu apar', !isset($c[$c4]) && !isset($c[$c1]), json_encode($c));
+$scrieErp([$skuCadou1 => 4]);
+$c = $carduri($cerere('GET', '/cos', $jar)['corp']);
+$verifica('codul din ERP pe care ERP-ul nu-l știe (ERP-ul nu răspunde): stoc necunoscut, nu apare; produsul de pe site da', !isset($c[$c4]) && isset($c[$c1]));
+$editor = $cerere('GET', '/admin/cadouri/' . $c4, $jarAdmin);
+$verifica('editorul: tot „stoc necunoscut — nu se afișează” la codul pe care ERP-ul nu-l știe', str_contains($editor['corp'], 'data-cadou-stoc="necunoscut"'));
+$setare('erp_enabled', '0');
+$setare('erp_stock_enabled', '0');
+\App\Support\ErpStock::flush();
+// Checkout: alegerea compactă, și pentru un client venit direct.
+$alege((string) $c1);
+$checkout = $cerere('GET', '/checkout', $jar)['corp'];
+$verifica('checkout: blocul compact „Cadoul tău” în rezumat, cu cardul ales și „Renunț la cadou”',
+    str_contains($checkout, 'cadouri--checkout') && ($carduri($checkout)[$c1]['ales'] ?? false) && str_contains($checkout, 'name="redirect_to" value="/checkout"'));
+$jetonCh = $jetonCadou($checkout);
+$r = $cerere('POST', '/cos/cadou', $jar, ['jeton' => $jetonCh, 'cadou' => '0', 'redirect_to' => '/checkout']);
+$verifica('din checkout (fără JavaScript): 303 înapoi la /checkout#cadouri', $r['cod'] === 303 && ($r['antete']['location'] ?? '') === '/checkout#cadouri');
+$r = $cerere('POST', '/cos/cadou', $jar, ['jeton' => $jetonCh, 'cadou' => '0', 'redirect_to' => 'https://altsite.exemplu/']);
+$verifica('întoarcerea doar spre /cos sau /checkout (nicio redirecționare deschisă)', ($r['antete']['location'] ?? '') === '/cos#cadouri');
+
+// ── D. Comanda ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+$scrie('');
+$scrie('== D. Comanda');
+$setare('euplatesc_enabled', '1');
+$setare('euplatesc_merchant_id', 'comerciant-test');
+$setare('euplatesc_secret_key', '00112233445566778899AABBCCDDEEFF');
+$setare('bank_transfer_enabled', '1');
+$plaseaza = static function (string $metoda, ?callable $intreTimp = null) use ($cerere, $jar, $db): array {
+    // Limita încercărilor de comandă de pe aceeași adresă (anti-robot): testul plasează multe comenzi la rând.
+    $db->exec('DELETE FROM checkout_submit_logs');
+    $pagina = $cerere('GET', '/checkout', $jar)['corp'];
+    preg_match('/name="checkout_form_token" value="([^"]*)"/', $pagina, $jeton);
+    preg_match('/name="checkout_form_rendered_at" value="([^"]*)"/', $pagina, $randat);
+    sleep(3);
+    if ($intreTimp !== null) {
+        $intreTimp(); // ce se schimbă între pagina checkout-ului și trimiterea comenzii
+    }
+    $ultima = (int) $db->query('SELECT COALESCE(MAX(id), 0) FROM orders')->fetchColumn();
+    $trimis = $cerere('POST', '/checkout', $jar, [
+        'checkout_form_token' => $jeton[1] ?? '', 'checkout_form_rendered_at' => $randat[1] ?? '',
+        'billing_first_name' => 'Client', 'billing_last_name' => 'Cadou', 'billing_phone' => '0700000787',
+        'billing_email' => 'client.cadou@exemplu.ro', 'billing_street' => 'Strada Exemplului', 'billing_street_no' => '7',
+        'billing_city' => 'Cluj-Napoca', 'billing_county' => 'Cluj', 'billing_postcode' => '400001',
+        'shipping_same_as_billing' => '1', 'payment_method' => $metoda, 'accept_terms' => '1',
+    ]);
+    $comanda = $db->query('SELECT * FROM orders WHERE id > ' . $ultima . ' ORDER BY id DESC LIMIT 1')->fetch(PDO::FETCH_ASSOC);
+    $linii = is_array($comanda) ? $db->query('SELECT * FROM order_items WHERE order_id = ' . (int) $comanda['id'] . ' ORDER BY id')->fetchAll(PDO::FETCH_ASSOC) : [];
+    return [$trimis, is_array($comanda) ? $comanda : null, $linii];
+};
+$sume = static fn (?array $o): array => $o === null ? [] : array_map(static fn ($v): string => number_format((float) $v, 2, '.', ''),
+    array_intersect_key($o, array_flip(['subtotal', 'total', 'discount_total', 'shipping_cost', 'loyalty_points_discount'])));
+$sumaEuPlatesc = static fn (string $html): string => preg_match('/name="amount" value="([^"]*)"/', $html, $m) === 1 ? $m[1] : '';
+$metode = ['cod' => 'ramburs', 'bank_transfer' => 'OP', 'euplatesc' => 'EuPlătesc'];
+$comandaCuCadou = null;
+$comandaFaraCadou = null;
+foreach ($metode as $metoda => $eticheta) {
+    $umple(2);
+    $cerere('POST', '/cos/cupon', $jar, ['coupon_code' => 'DEMO10']); // 100 − 10 = 90 ≥ 50
+    [$fara, $oFara, $lFara] = $plaseaza($metoda);
+    $umple(2);
+    $cerere('POST', '/cos/cupon', $jar, ['coupon_code' => 'DEMO10']);
+    $alege((string) $c1);
+    [$cu, $oCu, $lCu] = $plaseaza($metoda);
+    $cadouLinii = array_values(array_filter($lCu, static fn (array $l): bool => (int) ($l['cadou_id'] ?? 0) > 0));
+    $verifica($eticheta . ': comanda cu cadou are linia „(Cadou)” la 0 lei, cantitatea, produsul și cadoul pe comandă', $oCu !== null && count($cadouLinii) === 1
+        && (float) $cadouLinii[0]['unit_price'] === 0.0 && (float) $cadouLinii[0]['line_total'] === 0.0 && str_ends_with((string) $cadouLinii[0]['product_name'], '(Cadou)')
+        && (int) $cadouLinii[0]['product_id'] === $pCadou1 && (int) ($oCu['cadou_id'] ?? 0) === $c1 && (string) ($oCu['cadou_nume'] ?? '') === 'Ceai Demo cadou',
+        json_encode([$oCu['id'] ?? null, $cadouLinii, $cu['cod'], $cu['antete']['location'] ?? ''], JSON_UNESCAPED_UNICODE));
+    $verifica($eticheta . ': subtotalul, cuponul, transportul și totalul identice cu aceeași comandă fără cadou', $oFara !== null && $sume($oFara) === $sume($oCu)
+        && count($lFara) === count($lCu) - 1 && (int) ($oFara['cadou_id'] ?? 0) === 0, json_encode([$sume($oFara), $sume($oCu)]));
+    if ($metoda === 'euplatesc') {
+        $verifica('EuPlătesc: suma din formularul semnat e aceeași, cu și fără cadou', $sumaEuPlatesc($fara['corp']) !== ''
+            && $sumaEuPlatesc($fara['corp']) === $sumaEuPlatesc($cu['corp']) && $sumaEuPlatesc($cu['corp']) === number_format((float) $oCu['total'], 2, '.', ''),
+            $sumaEuPlatesc($fara['corp']) . ' / ' . $sumaEuPlatesc($cu['corp']));
+    }
+    if ($metoda === 'cod') {
+        $comandaCuCadou = $oCu;
+        $comandaFaraCadou = $oFara;
+        $verifica('ramburs: după plasare coșul (și alegerea cadoului) e gol', $ales() === 0 && ($sumar()['lines'] ?? []) === []);
+    }
+}
+// Stripe și BT: suma trimisă la procesator e totalul comenzii (din sumar); procesatorii nu răspund aici (gaura neagră), deci
+// comanda se marchează eșuată, dar rămâne cu totalul ei.
+$setare('stripe_enabled', '1');
+$setare('stripe_secret_key', 'sk_test_inventata');
+$setare('bt_ipay_enabled', '1');
+$setare('bt_ipay_admin_only', '0');
+foreach (['stripe' => 'Stripe'] as $metoda => $eticheta) {
+    $umple(2);
+    [, $oFara] = $plaseaza($metoda);
+    $umple(2);
+    $alege((string) $c1);
+    [, $oCu, $lCu] = $plaseaza($metoda);
+    $verifica($eticheta . ': totalul (suma de plată) și liniile: identic cu și fără cadou, cadoul pe linia lui la 0', $oFara !== null && $oCu !== null
+        && $sume($oFara) === $sume($oCu) && count(array_filter($lCu, static fn (array $l): bool => (int) ($l['cadou_id'] ?? 0) > 0 && (float) $l['line_total'] === 0.0)) === 1
+        && (string) $oCu['payment_method'] === $metoda, json_encode([$sume($oFara), $sume($oCu), $oCu['payment_method'] ?? null]));
+}
+// BT nu se oferă în checkout pe serverul de dezvoltare (doar în modul live configurat; BT_IPAY_MODE=test aici). Suma cerută băncii e
+// totalul comenzii (BtIpayPayments::pornestePlata: round(orders.total × 100)), deci aceeași cu și fără cadou dacă totalul e același.
+$verifica('BT: suma cerută băncii (totalul comenzii, în bani) e aceeași cu și fără cadou (comenzile ramburs de mai sus)',
+    $comandaCuCadou !== null && $comandaFaraCadou !== null
+    && (int) round((float) $comandaCuCadou['total'] * 100) === (int) round((float) $comandaFaraCadou['total'] * 100)
+    && str_contains((string) file_get_contents($radacina . '/src/Support/BtIpayPayments.php'), "\$suma = (int) round((float) (\$comanda['total'] ?? 0) * 100);"));
+foreach (['stripe_enabled', 'bt_ipay_enabled', 'euplatesc_enabled'] as $cheie) {
+    $setare($cheie, '0');
+}
+// Verificarea din nou la plasare: alegerea făcută, apoi pragul urcă / cadoul se oprește fără ca omul să vadă coșul.
+$umple(2);
+$alege((string) $c1);
+[$r, $o] = $plaseaza('cod', static function () use ($db, $c1): void {
+    $db->prepare('UPDATE cadouri SET prag = 500 WHERE id = :id')->execute(['id' => $c1]);
+});
+$verifica('la plasare, sub prag (pragul a urcat între timp): nicio comandă, întors în coș, alegerea scoasă', $o === null && $r['cod'] === 302
+    && ($r['antete']['location'] ?? '') === '/cos' && $ales() === 0, $r['cod'] . ' ' . ($r['antete']['location'] ?? ''));
+$db->prepare('UPDATE cadouri SET prag = 50 WHERE id = :id')->execute(['id' => $c1]);
+$alege((string) $c1);
+[$r, $o] = $plaseaza('cod', static function () use ($db, $c1): void {
+    $db->prepare('UPDATE cadouri SET activ = 0 WHERE id = :id')->execute(['id' => $c1]);
+});
+$verifica('la plasare, cadoul oprit între timp: nicio comandă, întors în coș', $o === null && ($r['antete']['location'] ?? '') === '/cos');
+$db->prepare('UPDATE cadouri SET activ = 1 WHERE id = :id')->execute(['id' => $c1]);
+// Comanda cu un cod din ERP (stoc știut în ERP): linia fără produs, cu codul.
+$setare('erp_enabled', '1');
+$setare('erp_stock_enabled', '1');
+$scrieErp(['DEMO-ERP-CADOU' => 5]);
+$umple(2);
+$alege((string) $c4);
+[, $oErp, $lErp] = $plaseaza('cod');
+$liniaErp = array_values(array_filter($lErp, static fn (array $l): bool => (int) ($l['cadou_id'] ?? 0) > 0))[0] ?? [];
+$verifica('codul din ERP pe comandă: linia „Mostră ERP demo (Cadou)” fără produs, cu codul DEMO-ERP-CADOU', $oErp !== null
+    && array_key_exists('product_id', $liniaErp) && $liniaErp['product_id'] === null && ($liniaErp['cadou_cod_erp'] ?? '') === 'DEMO-ERP-CADOU'
+    && ($liniaErp['product_name'] ?? '') === 'Mostră ERP demo (Cadou)', json_encode($liniaErp, JSON_UNESCAPED_UNICODE));
+$payload = $oErp !== null ? \App\Support\ErpSync::buildPayload($db, $oErp) : [];
+$liniiErp = (array) ($payload['linii'] ?? []);
+$cadouriErp = array_values(array_filter($liniiErp, static fn (array $l): bool => ($l['cadou'] ?? false) === true));
+$verifica('payload-ul ERP: linia cumpărată fără cheia `cadou`, cadoul cu `cadou: true`, prețul 0, codul din ERP, „(Cadou)”; totalul comenzii',
+    count($liniiErp) === 2 && !array_key_exists('cadou', $liniiErp[0]) && count($cadouriErp) === 1 && $cadouriErp[0]['sku'] === 'DEMO-ERP-CADOU'
+    && (float) $cadouriErp[0]['pretUnitar'] === 0.0 && $cadouriErp[0]['cantitate'] === 1 && str_ends_with((string) $cadouriErp[0]['denumire'], '(Cadou)')
+    && abs((float) ($payload['total'] ?? 0) - (float) $oErp['total']) < 0.001, json_encode($liniiErp, JSON_UNESCAPED_UNICODE));
+$payload2 = $comandaCuCadou !== null ? \App\Support\ErpSync::buildPayload($db, $comandaCuCadou) : [];
+$cadouSite = array_values(array_filter((array) ($payload2['linii'] ?? []), static fn (array $l): bool => ($l['cadou'] ?? false) === true))[0] ?? [];
+$verifica('payload-ul ERP, cadoul din produsele site-ului: SKU-ul produsului, prețul 0, `cadou: true`',
+    ($cadouSite['sku'] ?? '') === $skuCadou1 && (float) ($cadouSite['pretUnitar'] ?? 1) === 0.0, json_encode($cadouSite, JSON_UNESCAPED_UNICODE));
+// Produsul dat cadou nu schimbă comanda plătită: transportul gratuit al produsului, precomanda, bonusul categoriei la puncte.
+$idCuCadou = (int) ($comandaCuCadou['id'] ?? 0);
+$inainteCadou1 = $db->query('SELECT free_shipping, preorder_enabled, category_id FROM products WHERE id = ' . $pCadou1)->fetch(PDO::FETCH_ASSOC);
+$db->prepare('UPDATE products SET free_shipping = 1, preorder_enabled = 1 WHERE id = :id')->execute(['id' => $pCadou1]);
+$categorieCadou = (int) ($inainteCadou1['category_id'] ?? 0);
+$categorieCumparata = (int) $unu('SELECT COALESCE(category_id, 0) FROM products WHERE id = :id', ['id' => $pCos]);
+$areCategoria = new ReflectionMethod(\App\Support\LoyaltyService::class, 'orderHasCategory');
+$verifica('linia de cadou nu dă transport gratuit, nu face comanda precomandă și nu aduce bonusul categoriei (produsul cadoului le are)',
+    $idCuCadou > 0 && !\App\Support\CheckoutCalculator::comandaAreTransportGratuit($db, $idCuCadou)
+    && !\App\Support\Precomanda::comandaArePrecomanda($db, $idCuCadou)
+    && \App\Support\Precomanda::cantitatePrecomandata($db, $pCadou1) === 0
+    && ($categorieCadou <= 0 || $categorieCadou === $categorieCumparata || $areCategoria->invoke(null, $db, $idCuCadou, $categorieCadou) === false),
+    json_encode([$idCuCadou, $categorieCadou, $categorieCumparata]));
+$db->prepare('UPDATE products SET free_shipping = :f, preorder_enabled = :p WHERE id = :id')
+    ->execute(['f' => (int) ($inainteCadou1['free_shipping'] ?? 0), 'p' => (int) ($inainteCadou1['preorder_enabled'] ?? 0), 'id' => $pCadou1]);
+$setare('erp_enabled', '0');
+$setare('erp_stock_enabled', '0');
+\App\Support\ErpStock::flush();
+// Emailul „Comandă nouă” (ramburs, cu cadou): linia cadoului, totalul neschimbat, TVA-ul arătat.
+$mailuri = array_diff(glob($dosarDev . '/mail/*') ?: [], $mailuriInainte);
+$mailCadou = '';
+foreach ($mailuri as $fisierMail) {
+    $text = quoted_printable_decode((string) file_get_contents($fisierMail));
+    if ($comandaCuCadou !== null && str_contains($text, (string) $comandaCuCadou['order_number']) && str_contains($text, '(Cadou)')) {
+        $mailCadou = $text;
+    }
+}
+$verifica('emailul „Comandă nouă”: linia cadoului „(Cadou)” la 0,00 lei, totalul comenzii (neschimbat)',
+    $mailCadou !== '' && str_contains($mailCadou, $unu('SELECT name FROM products WHERE id = :id', ['id' => $pCadou1]) . ' (Cadou)')
+    && str_contains($mailCadou, '0,00 lei')
+    && str_contains($mailCadou, number_format((float) ($comandaCuCadou['total'] ?? 0), 2, ',', '.') . ' lei'),
+    mb_substr(strip_tags($mailCadou), 0, 400));
+// Admin → Comenzi: cadoul arătat, editarea produselor refuzată.
+$comenzi = $cerere('GET', '/admin/orders?q=' . rawurlencode((string) ($comandaCuCadou['order_number'] ?? '')), $jarAdmin)['corp'];
+$verifica('Admin → Comenzi: linia „(Cadou)”, numele cadoului și caseta lui, produsele doar de citit', str_contains($comenzi, '(Cadou)')
+    && str_contains($comenzi, 'Ceai Demo cadou') && str_contains($comenzi, 'data-cadou-comanda') && str_contains($comenzi, 'cuCadou'), '');
+$pagComenzi = $cerere('GET', '/admin/orders', $jarAdmin)['corp'];
+$r = $cerere('POST', '/admin/orders/' . (int) ($comandaCuCadou['id'] ?? 0) . '/items', $jarAdmin,
+    ['_csrf' => $csrf($pagComenzi), 'product_id' => [(string) $pCos], 'quantity' => ['1']], ['Accept: application/json', 'X-Requested-With: XMLHttpRequest']);
+$verifica('Admin → Comenzi: salvarea produselor unei comenzi cu cadou e refuzată de server, liniile rămân',
+    str_contains(html_entity_decode($r['corp'], ENT_QUOTES, 'UTF-8'), 'Comanda are un cadou')
+    && $unu('SELECT COUNT(*) FROM order_items WHERE order_id = :id AND cadou_id IS NOT NULL', ['id' => (int) ($comandaCuCadou['id'] ?? 0)]) === '1',
+    mb_substr($r['corp'], 0, 300));
+// Contul clientului: comanda cu linia cadoului.
+$clientEmail = 'andrei.exemplu@exemplu.ro';
+$idClient = (int) $unu('SELECT id FROM users WHERE email = :e', ['e' => $clientEmail]);
+$db->prepare('UPDATE orders SET user_id = :u WHERE id = :id')->execute(['u' => $idClient, 'id' => (int) ($comandaCuCadou['id'] ?? 0)]);
+$jarClient = $dosarDev . '/test-cadouri-client-' . getmypid() . '.txt';
+$cerere('POST', '/login', $jarClient, ['email' => $clientEmail, 'password' => $parolaAdmin]);
+$cont = '';
+foreach (['/contul-meu?section=orders'] as $caleCont) {
+    $pag = $cerere('GET', $caleCont, $jarClient)['corp'];
+    if (str_contains($pag, (string) ($comandaCuCadou['order_number'] ?? '--'))) {
+        $cont = $pag;
+        break;
+    }
+}
+$verifica('contul clientului: comanda arată linia cadoului', $idClient > 0 && $cont !== '' && str_contains($cont, '(Cadou)'), $idClient . ' ' . strlen($cont));
+@unlink($jarClient);
+
+// ── E. Pluginul oprit și „se oprește” ────────────────────────────────────────────────────────────────────────────────
+$scrie('');
+$scrie('== E. Pluginul oprit și „se oprește”: totul ca fără plugin');
+$normal = static fn (string $html): string => (string) preg_replace(['/name="checkout_form_token" value="[^"]*"/',
+    '/name="checkout_form_rendered_at" value="[^"]*"/', '/checkout-[0-9a-f]{10}/', '/"_csrf" value="[^"]*"/', '/data-checkout-instance="[^"]*"/'], '', $html);
+$umple(2);
+$alege((string) $c1); // o alegere rămasă în sesiune
+$cuPlugin = [$cerere('GET', '/cos', $jar)['corp'], $cerere('GET', '/checkout', $jar)['corp']];
+$licenta('toate', 'cadouri_checkout=oprit');
+$opritCos = $normal($cerere('GET', '/cos', $jar)['corp']);
+$opritCheckout = $normal($cerere('GET', '/checkout', $jar)['corp']);
+$verifica('oprit: coșul și checkout-ul fără niciun semn al cadourilor, cuponul la locul lui (sub produse)', !str_contains($opritCos, 'cadouri')
+    && !str_contains($opritCheckout, 'data-cadouri') && !str_contains($opritCos, 'cupon-sumar')
+    && preg_match('#bv-cart-v2__coupon-area">\s*<form method="post" action="/cos/cupon"#s', $opritCos) === 1, '');
+$r = $cerere('POST', '/cos/cadou', $jar, ['jeton' => $jetonCadou($cuPlugin[0]), 'cadou' => (string) $c1]);
+$verifica('oprit: POST /cos/cadou → 404', $r['cod'] === 404, (string) $r['cod']);
+$verifica('oprit: /admin/cadouri → 403 „Modulul nu este inclus în abonament”', $cerere('GET', '/admin/cadouri', $jarAdmin)['cod'] === 403);
+[, $oOprit, $lOprit] = $plaseaza('cod');
+$verifica('oprit: comanda plasată cu o alegere rămasă în sesiune nu primește nicio linie de cadou', $oOprit !== null
+    && array_filter($lOprit, static fn (array $l): bool => (int) ($l['cadou_id'] ?? 0) > 0) === [] && ($oOprit['cadou_id'] ?? null) === null);
+// Pornit, fără niciun cadou de arătat: același coș și checkout ca oprit (octet cu octet, după jetoanele formularului).
+$umple(2);
+$cerere('GET', '/cos', $jar); // mesajul „Produs adăugat în coș” se arată o dată
+$opritCos = $normal($cerere('GET', '/cos', $jar)['corp']);
+$opritCheckout = $normal($cerere('GET', '/checkout', $jar)['corp']);
+$licenta('toate');
+$db->exec('UPDATE cadouri SET activ = 0');
+$pornitCos = $normal($cerere('GET', '/cos', $jar)['corp']);
+$pornitCheckout = $normal($cerere('GET', '/checkout', $jar)['corp']);
+if ($pornitCos !== $opritCos) {
+    file_put_contents($dosarDev . '/test-cadouri-cos-oprit.html', $opritCos);
+    file_put_contents($dosarDev . '/test-cadouri-cos-pornit.html', $pornitCos);
+}
+$verifica('pornit fără niciun cadou activ: coșul octet cu octet ca oprit', $pornitCos === $opritCos, strlen($pornitCos) . ' / ' . strlen($opritCos));
+$verifica('pornit fără niciun cadou activ: checkout-ul octet cu octet ca oprit', $pornitCheckout === $opritCheckout,
+    strlen($pornitCheckout) . ' / ' . strlen($opritCheckout));
+$db->exec('UPDATE cadouri SET activ = 1');
+$licenta('toate', 'cadouri_checkout=se_opreste');
+$cos = $normal($cerere('GET', '/cos', $jar)['corp']);
+$verifica('„se oprește”: coșul fără cadouri (nimic nou), adminul încă deschis', !str_contains($cos, 'data-cadouri') && $cos === $opritCos
+    && $cerere('GET', '/admin/cadouri', $jarAdmin)['cod'] === 200);
+$licenta('toate');
+
+// ── F. Chromium ───────────────────────────────────────────────────────────────────────────────────────────────────────
+if (!$faraBrowser) {
+    $scrie('');
+    $scrie('== F. În Chromium (desktop 1366 px, telefon 390 px)');
+    $dosarCapturi = (string) (getenv('CMS_DEV_CAPTURI_CADOURI') ?: $dosarDev . '/cadouri');
+    @mkdir($dosarCapturi, 0775, true);
+    // Capturile cu nume obișnuite (numele cu HTML al cadoului al treilea și-a făcut treaba în C); comanda cu cadou din admin e cea
+    // de la ramburs.
+    $db->prepare("UPDATE cadouri SET nume = 'Cutie cadou demo', descriere = 'Trei ceaiuri demo, într-o cutie' WHERE id = :id")->execute(['id' => $c3]);
+    $db->prepare("UPDATE cadouri SET descriere = 'Un ceai demo din partea noastră' WHERE id = :id")->execute(['id' => $c1]);
+    $env = ['CMS_DEV_URL=' . $baza, 'CMS_DEV_PRODUS_COS=' . $pCos, 'CMS_DEV_CADOU=' . $c1, 'CMS_DEV_CADOU_BLOCAT=' . $c2, 'CMS_DEV_CADOU_EDITOR=' . $c2,
+        'CMS_DEV_COMANDA=' . (string) ($comandaCuCadou['order_number'] ?? ''), 'CMS_DEV_ADMIN_EMAIL=' . $adminEmail, 'CMS_DEV_PAROLA=' . $parolaAdmin,
+        'CMS_DEV_CAPTURI=' . $dosarCapturi, 'NO_PROXY=*', 'no_proxy=*'];
+    $iesire = [];
+    exec('env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u all_proxy ' . implode(' ', array_map('escapeshellarg', $env))
+        . ' node ' . escapeshellarg(__DIR__ . '/cadouri-browser.cjs') . ' 2>&1', $iesire, $codNode);
+    $rezultate = json_decode((string) end($iesire), true);
+    if (!is_array($rezultate) || $rezultate === []) {
+        $verifica('Chromium a rulat', false, 'cod ' . $codNode . ': ' . implode("\n", array_slice($iesire, -15)));
+    } else {
+        foreach ($rezultate as $rezultat) {
+            $verifica((string) $rezultat['eticheta'], (bool) $rezultat['ok'], (string) $rezultat['detalii']);
+        }
+        $scrie('  INFO  capturile: ' . $dosarCapturi);
+    }
+}
+
+// ── G. Curățenia ───────────────────────────────────────────────────────────────────────────────────────────────────────
+$scrie('');
+$scrie('== G. Curățenia');
+$puneLaLoc();
+$verifica('baza pusă la loc: CHECKSUM TABLE identic pe fiecare tabel', $sumeBaza() === $sumeInainte,
+    implode(', ', array_keys(array_diff_assoc($sumeBaza(), $sumeInainte))));
+clearstatcache();
+$eroriNoi = is_file($fisierErori) ? (string) file_get_contents($fisierErori, false, null, $pozitieErori) : '';
+$verifica('jurnalul PHP fără avertismente sau erori noi', !preg_match('/PHP (Warning|Fatal|Parse|Notice|Deprecated)/', $eroriNoi), mb_substr($eroriNoi, 0, 800));
+
+$scrie('');
+$scrie('Rezultat: ' . $trecute . ' trecute, ' . $esuate . ' eșuate. Raport: ' . $fisierRaport);
+exit($esuate === 0 ? 0 : 1);
