@@ -2146,7 +2146,8 @@ vinde pachete).
   citesc din produsul ales la fiecare afișare, un produs șters e sărit, sloturile necompletate ies goale. **„Ce conține pachetul”**
   (`PacheteProduse::sectiuneContinut`): pe pagina unui pachet al cărui șablon NU folosește sloturile (aspectul implicit al paginii
   de produs, sub butonul de coș, sau un șablon fără `{{bundle_item_…}}`, după el), o secțiune cu produsele lui, în ordine: poza,
-  numele cu linkul spre pagina lui (un produs inactiv fără link), cantitatea („Cantitate: …”), cu stilurile din
+  numele cu linkul spre pagina lui (un produs inactiv fără link), cantitatea („Cantitate: …”) și descrierea proprie din pachet,
+  dacă e scrisă (fără ea, nimic: descrierea scurtă a produsului rămâne doar pentru sloturi), cu stilurile din
   `pachete-produse.css`, încărcate doar atunci. Cu un șablon cu sloturi nu se schimbă nimic. **`{{product_bundles_section}}`**
   (constructorul de șabloane, „Coduri generale produse”, cardul „Pachete din care face parte produsul”, doar cu pluginul): pe pagina
   unui produs, secțiunea „Face parte din pachetele:” cu cardul produselor similare (`ProduseSimilare::cardHtml`: poza, numele,

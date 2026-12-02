@@ -813,6 +813,7 @@ final class PacheteProduse
                 . ($url !== '' ? '<a class="pachet-continut__nume" href="' . $e($url) . '">' . $e($nume) . '</a>'
                     : '<span class="pachet-continut__nume">' . $e($nume) . '</span>')
                 . ($intrare['qty'] !== '' ? '<span class="pachet-continut__cant">Cantitate: ' . $e($intrare['qty']) . '</span>' : '')
+                . ($intrare['desc'] !== '' ? '<span class="pachet-continut__desc">' . $e($intrare['desc']) . '</span>' : '')
                 . '</span></li>';
         }
         if ($randuri === '') {

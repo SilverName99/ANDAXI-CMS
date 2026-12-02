@@ -479,7 +479,7 @@ $verifica('rolul magazin: intrarea din meniu și paginile pachetelor', $r['cod']
 $scrie('');
 $scrie('== C. Pe site: „Ce conține pachetul” și {{product_bundles_section}}');
 $db->prepare('UPDATE products SET bundle_items_json = :b WHERE id = :id')->execute(['id' => $idPachet,
-    'b' => json_encode([['id' => $pB, 'qty' => '3', 'desc' => ''], ['id' => $pA, 'qty' => '2 cutii', 'desc' => ''], ['id' => $pInactiv, 'qty' => '', 'desc' => '']])]);
+    'b' => json_encode([['id' => $pB, 'qty' => '3', 'desc' => ''], ['id' => $pA, 'qty' => '2 cutii', 'desc' => 'Pentru <seară> & dimineață'], ['id' => $pInactiv, 'qty' => '', 'desc' => '']])]);
 $html = $pagina('pachet-test-de-seara');
 $sectiune = preg_match('#<section class="pachet-continut".*?</section>#s', $html, $m) === 1 ? $m[0] : '';
 preg_match_all('#<li class="pachet-continut__produs">(.*?)</li>#s', $sectiune, $produseSectiune);
@@ -491,6 +491,10 @@ $verifica('fiecare cu poza, numele cu linkul, cantitatea; produsul inactiv făr�
     str_contains($produseSectiune[1][0], 'href="/produs/' . rawurlencode($slugDe($pB)) . '"') && str_contains($produseSectiune[1][0], 'Cantitate: 3')
     && str_contains($produseSectiune[1][1], 'Cantitate: 2 cutii') && str_contains($produseSectiune[1][0], '<img class="pachet-continut__img"')
     && !str_contains($produseSectiune[1][2] ?? '', 'href=') && !str_contains($produseSectiune[1][2] ?? '', 'Cantitate'), $produseSectiune[1][2] ?? '');
+$verifica('descrierea proprie din pachet, escapată, doar unde e scrisă (fără ea, nicio descriere)',
+    str_contains($produseSectiune[1][1], '<span class="pachet-continut__desc">Pentru &lt;seară&gt; &amp; dimineață</span>')
+    && !str_contains($produseSectiune[1][0], 'pachet-continut__desc') && !str_contains($produseSectiune[1][2] ?? '', 'pachet-continut__desc'),
+    $produseSectiune[1][1] ?? '');
 $db->prepare('UPDATE products SET product_template_id = :t WHERE id = :id')->execute(['t' => $idSablonFara, 'id' => $idPachet]);
 $html = $pagina('pachet-test-de-seara');
 $verifica('șablon fără sloturi: secțiunea vine după șablon', str_contains($html, 'id="test-fara-sloturi"')

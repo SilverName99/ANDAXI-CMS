@@ -5006,7 +5006,7 @@ final class AdminController
         $db = $this->db();
 
         if (!$db instanceof PDO) {
-            header('Location: ' . $this->adresaDupaProdus('/admin/products', $productId ?? 0));
+            header('Location: ' . $this->adresaDupaProdus('/admin/products', 0));
             return;
         }
         $this->ensureOptionalSchema($db);
