@@ -114,7 +114,7 @@ $formularMarimi = static function (array $c) use ($e, $ales, $variantaAleasa, $i
         . '            <span class="cadouri__dialog-poza"><img src="' . $e(CadouriCheckout::pozaCard($c)) . '" alt="" loading="lazy" decoding="async"></span>' . "\n"
         . '            <div class="cadouri__dialog-titluri"><h4 class="cadouri__dialog-titlu" id="' . $e($titluId) . '">Alege mărimea</h4>'
         . '<p class="cadouri__sub">' . $e((string) $c['nume']) . '</p></div>' . "\n"
-        . '            <a class="cadouri__inchide" href="' . $inapoi . '#cadouri" data-cadouri-inchide aria-label="Închide">×</a>' . "\n"
+        . '            <a class="cadouri__inchide" href="' . $inapoi . '#cadouri" data-cadouri-inchide aria-label="Închide"><span aria-hidden="true">×</span></a>' . "\n"
         . '        </div>' . "\n"
         . '        <fieldset class="cadouri__marimi"><legend class="cadouri__ascuns">Mărimea pentru ' . $e((string) $c['nume']) . '</legend>' . "\n";
     foreach ($variante as $v) {
@@ -124,7 +124,7 @@ $formularMarimi = static function (array $c) use ($e, $ales, $variantaAleasa, $i
     $html .= '        </fieldset>' . "\n" . '        <div class="cadouri__dialog-actiuni">' . "\n";
     $html .= $compact
         ? '            <a class="cadouri__buton cadouri__buton--secundar" href="/checkout?cadouri=alege#cadouri" data-cadouri-inapoi="' . $e($idAlege) . '">Înapoi</a>' . "\n"
-        : '            <a class="cadouri__buton cadouri__buton--secundar" href="/cos#cadouri" data-cadouri-inchide>Renunță</a>' . "\n";
+        : '            <button type="submit" name="cadou" value="0" formnovalidate class="cadouri__buton cadouri__buton--secundar" data-cadouri-renunta-marime>Renunță</button>' . "\n";
     return $html . '            <button type="submit" class="cadouri__buton" data-cadouri-confirma>Confirmă</button>' . "\n"
         . '        </div>' . "\n" . '        </form>' . "\n";
 };
@@ -255,7 +255,7 @@ $formularMarimi = static function (array $c) use ($e, $ales, $variantaAleasa, $i
         <div class="cadouri__dialog-cap">
             <div class="cadouri__dialog-titluri"><h4 class="cadouri__dialog-titlu" id="<?= $idAlege ?>-titlu"><?= $e($texte['cadouri_text_titlu']) ?></h4>
                 <p class="cadouri__sub"><?= $e($texte['cadouri_text_subtitlu']) ?></p></div>
-            <a class="cadouri__inchide" href="/checkout#cadouri" data-cadouri-inchide aria-label="Închide">×</a>
+            <a class="cadouri__inchide" href="/checkout#cadouri" data-cadouri-inchide aria-label="Închide"><span aria-hidden="true">×</span></a>
         </div>
         <form method="post" action="/cos/cadou" data-cadouri-form>
 <?= $campuriFormular() ?>

@@ -133,6 +133,24 @@ async function cos(browser, latime, eticheta) {
       await alesM.isVisible() && (await alesM.innerText()).includes('mărimea 27-30') && await pagina.evaluate(() => window.__faraReincarcare === 1)
       && (await pagina.locator('dialog[open]').count()) === 0
       && (await pagina.locator('[data-cadouri-ales]').innerText()).includes('mărimea 27-30'));
+    // „×” rămâne doar „×” (scriptul numărului din coș nu-i adaugă „(N)”), iar „Renunță” scoate cadoul, fără să ceară mărimea;
+    // apoi aceeași mărime aleasă din nou, ca restul testului să aibă cadoul.
+    await pagina.locator('button.cadouri__card[data-cadou="' + cadouMarimi + '"]').click();
+    await fereastra.waitFor({ state: 'visible', timeout: 5000 }).catch(() => null);
+    const texteButoane = await fereastra.evaluate((d) => [d.querySelector('.cadouri__inchide').textContent.trim(),
+      d.querySelector('[data-cadouri-renunta-marime]').textContent.trim()]).catch((e) => [String(e)]);
+    nota(eticheta + ': în fereastra mărimilor „×” și „Renunță”, fără numărul din coș', JSON.stringify(texteButoane) === '["×","Renunță"]',
+      JSON.stringify(texteButoane));
+    await fereastra.locator('[data-cadouri-renunta-marime]').click();
+    await pagina.waitForFunction((id) => !document.querySelector('button.cadouri__card.is-ales[data-cadou="' + id + '"]'), cadouMarimi,
+      { timeout: 5000 }).catch(() => null);
+    nota(eticheta + ': „Renunță” din fereastra mărimilor scoate cadoul ales, fără reîncărcare',
+      (await pagina.locator('button.cadouri__card.is-ales').count()) === 0 && (await pagina.locator('dialog[open]').count()) === 0
+      && await pagina.evaluate(() => window.__faraReincarcare === 1));
+    await pagina.locator('button.cadouri__card[data-cadou="' + cadouMarimi + '"]').click();
+    await fereastra.locator('label.cadouri__marime', { hasText: '27-30' }).click();
+    await fereastra.locator('[data-cadouri-confirma]').click();
+    await pagina.waitForSelector('button.cadouri__card.is-ales[data-cadou="' + cadouMarimi + '"]', { timeout: 5000 }).catch(() => null);
   }
 
   // Checkout-ul compact: cadoul ales cu „Modifică”; fereastra în doi pași (cadoul, apoi mărimea); ce s-a scris în formular rămâne.

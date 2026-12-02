@@ -2281,7 +2281,9 @@ cadouri_checkout=pornit` (sau „toate”, care îl are). **Are nevoie de**: mag
   câte unul pe rând, cu ținte de atingere de cel puțin 72 px. Punctele de fidelitate rămân sub produse. Cardul unui cadou cu mărimi
   arată doar numele și poza; clicul deschide **fereastra mărimilor** (un `<dialog>` modal: focusul în ea, Esc și clicul pe fundal
   o închid; pe telefon, foaie jos pe ecran), cu mărimile cu stoc ca butoane radio mari (cel puțin 44 px), „Renunță” și
-  „Confirmă”; ales, cardul spune „Cadoul tău · mărimea 23-26”.
+  „Confirmă”; ales, cardul spune „Cadoul tău · mărimea 23-26”. „Renunță” (cerut pe 3 decembrie 2026) scoate cadoul ales
+  (`cadou=0`, fără să ceară mărimea): clientul care nu vrea cadou nu rămâne cu el; „×” doar închide. Textul lui „×” stă într-un
+  `<span>`, ca scriptul numărului din coș (layout, linkurile text spre `/cos`) să nu-i adauge „(3)”.
 - **În checkout**, compact, în „Rezumat comandă”, sub produse („Cadoul tău”), fără lista cardurilor (prea lungă pe telefon): cu un
   cadou ales, poza, numele, „Mărimea X” și butonul **„Modifică”**; fără cadou ales și cu cel puțin unul deblocat, butonul **„Alege
   cadoul”**; fără niciunul deblocat, doar rândul **„Mai adaugă X lei ca să primești un cadou”** (cea mai mică lipsă până la un prag,
