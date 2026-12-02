@@ -279,8 +279,16 @@ final class CadouriCheckout
                     $continut[(int) $r['cadou_id']][] = self::articol($r);
                 }
                 break;
-            } catch (Throwable) {
+            } catch (Throwable $e) {
                 $continut = [];
+                // A doua citire (fără coloană) doar când lipsește coloana `varianta` (MySQL/MariaDB 1054, SQLSTATE 42S22).
+                // Orice altă eroare lasă cadourile fără conținut (nu se mai oferă), ca un cadou cu mărimi să nu treacă drept
+                // unul fără mărimi și să pună pe comandă toate mărimile.
+                $info = $e instanceof \PDOException ? $e->errorInfo : null;
+                $coloanaLipsa = (is_array($info) && (int) ($info[1] ?? 0) === 1054) || ($e instanceof \PDOException && (string) $e->getCode() === '42S22');
+                if (!$coloanaLipsa) {
+                    break;
+                }
             }
         }
         foreach ($cadouri as &$c) {
