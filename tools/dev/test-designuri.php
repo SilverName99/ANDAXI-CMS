@@ -345,6 +345,52 @@ $primaGrila = substr($r['corp'], (int) strpos($r['corp'], '<section class="bv-tp
 $primaGrila = substr($primaGrila, 0, (int) strpos($primaGrila, '</section>'));
 $verifica('sursa noi: cele mai noi 4 produse active, în ordinea id-ului', $idDinCarduri($primaGrila) === $iduriNoi, json_encode([$idDinCarduri($primaGrila), $iduriNoi]));
 
+// products_by_template cu filtre=da: bara „Conține produsul” (din produsele pachetelor) și „Ordonează”, datele în ordinea cardurilor.
+$pagina('{{products_by_template:sablon-demo-produs|filtre=da}}{{products_by_template:sablon-demo-produs|limit=2}}');
+$r = $cerere('GET', '/proba-designuri');
+$numeProdus = static fn (int $i): string => (string) $unu('SELECT name FROM products WHERE id = :i', ['i' => $i]);
+$asteptateOptiuni = [];
+foreach ([$pMenta, $pMusetel, $pSencha, $pMiereS, $pMiereT, $pTei] as $i) {
+    $asteptateOptiuni[$numeProdus($i)] = $i;
+}
+uksort($asteptateOptiuni, static fn (string $a, string $b): int => strcoll(mb_strtolower($a), mb_strtolower($b)));
+preg_match_all('#<option value="(\d+)">([^<]*) \((\d+)\)</option>#', $r['corp'], $opt, PREG_SET_ORDER);
+$optiuniVazute = [];
+foreach ($opt as $o) {
+    $optiuniVazute[html_entity_decode($o[2], ENT_QUOTES, 'UTF-8')] = (int) $o[1];
+}
+preg_match('#<script type="application/json" data-tpl-filtre-date>(.*?)</script>#s', $r['corp'], $jd);
+$dateFiltre = json_decode($jd[1] ?? '', true);
+$primaSectiune = substr($r['corp'], (int) strpos($r['corp'], '<section class="bv-tpl-products">'));
+$primaSectiune = substr($primaSectiune, 0, (int) strpos($primaSectiune, '</section>'));
+$randSet = null;
+foreach ((array) ($dateFiltre['randuri'] ?? []) as $rand) {
+    if ((int) $rand['id'] === $pSet) {
+        $randSet = $rand;
+    }
+}
+$verifica('filtre=da: bara (ascunsă până pornește scriptul), „Conține produsul” cu produsele celor două pachete, după nume, câte 1',
+    substr_count($r['corp'], 'data-tpl-filtre hidden') === 1 && $optiuniVazute === $asteptateOptiuni && count($opt) === 6
+    && str_contains($r['corp'], '<option value="pret-asc">Preț crescător</option>'), json_encode([$optiuniVazute, $asteptateOptiuni], JSON_UNESCAPED_UNICODE));
+$verifica('filtre=da: datele în ordinea cardurilor (id, prețul, baza; la set, produsele lui), a doua secțiune fără bară',
+    is_array($dateFiltre) && array_map(static fn (array $x): int => (int) $x['id'], $dateFiltre['randuri']) === $idDinCarduri($primaSectiune)
+    && $randSet !== null && $randSet['produse'] === [$pMenta, $pMusetel, $pSencha] && substr_count($r['corp'], '<script type="application/json" data-tpl-filtre-date>') === 1
+    && substr_count($r['corp'], '<section class="bv-tpl-products">') === 2, json_encode([$randSet, [$pMenta, $pMusetel, $pSencha],
+    array_map(static fn (array $x): int => (int) $x['id'], (array) ($dateFiltre['randuri'] ?? [])), $idDinCarduri($primaSectiune)]));
+
+$iesireFiltre = shell_exec('env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY NO_PROXY=* no_proxy=* CMS_DEV_URL='
+    . escapeshellarg($baza . '/proba-designuri') . ' CMS_DEV_PRODUS=' . $pMiereS . ' CMS_DEV_ASTEPTAT=1 node '
+    . escapeshellarg(__DIR__ . '/filtre-sectiune-browser.cjs') . ' 2>/dev/null');
+
+$rezFiltre = json_decode((string) $iesireFiltre, true);
+if (!is_array($rezFiltre) || $rezFiltre === []) {
+    $verifica('bara de filtre în Chromium', false, 'scriptul nu a răspuns: ' . substr((string) $iesireFiltre, 0, 300));
+} else {
+    foreach ($rezFiltre as $rez) {
+        $verifica('Chromium, filtre: ' . $rez['eticheta'], (bool) $rez['ok'], (string) $rez['detalii']);
+    }
+}
+
 // Sursele.
 $sold = $db->query("SELECT oi.product_id FROM order_items oi INNER JOIN orders o ON o.id = oi.order_id INNER JOIN products p ON p.id = oi.product_id
     WHERE o.status = 'completed' AND p.deleted_at IS NULL AND p.is_active = 1 AND p.hidden_in_catalog = 0 GROUP BY oi.product_id

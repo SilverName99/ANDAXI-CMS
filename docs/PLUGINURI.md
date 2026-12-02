@@ -823,7 +823,13 @@ dispar, iar linkurile spre el se scot din pagini.
     șablon ca markup cu `catalog_camp_html_brut` = `1` (BV), altfel escapat ca textul (Bioscem, vertij, grafoanaytis);
   - codurile `{{products_by_template:slug-sablon|limit=…|link=…|text=…|titlu=…|subtitlu=…}}` (produsele unui șablon, în
     cardurile catalogului: `views/site/components/product-card.php` și `product-card-styles.php`, aceleași în
-    `{{shop_catalog}}`; un `link` doar spre o adresă a site-ului sau `http(s)://`), `{{produse_serviciu}}` (pe o pagină
+    `{{shop_catalog}}`; un `link` doar spre o adresă a site-ului sau `http(s)://`; cu `filtre=da`, cerut pe 3 decembrie
+    2026, deasupra cardurilor bara „Conține produsul”, produsele din pachetele secțiunii, după nume, cu câte pachete le au,
+    doar cu pluginul `pachete_produse` și „Ordonează”: Recomandate, adică ordinea paginii, Preț crescător, Preț
+    descrescător, Reducere mare, Cele mai noi. Totul în pagină, fără reîncărcare, așa că pagina din cache rămâne aceeași.
+    Datele vin într-un `<script type="application/json">` în ordinea cardurilor (`SiteController::dateFiltreSectiune`).
+    Bara e ascunsă până pornește scriptul. Fără `filtre=da`, și cu `design=`, secțiunea e cea de până acum. Testul e în
+    G-designuri: PHP și Chromium, `tools/dev/filtre-sectiune-browser.cjs`), `{{produse_serviciu}}` (pe o pagină
     de serviciu, produsele categoriei cu slug-ul ultimului segment al paginii, în ordinea catalogului) și, în șabloanele
     de produs, `{{product_produse_similare}}` (produsele similare în cardurile simple `produse-categorie.php`, fără
     preț, stele și coș; titlul și subtitlul din `catalog_similare_titlu`/`_subtitlu`; legătura „Cere ofertă” doar cu

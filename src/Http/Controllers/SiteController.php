@@ -5890,7 +5890,8 @@ final class SiteController
                     (string) ($optiuni['link'] ?? ''),
                     (string) ($optiuni['text'] ?? ''),
                     (string) ($optiuni['titlu'] ?? ''),
-                    (string) ($optiuni['subtitlu'] ?? '')
+                    (string) ($optiuni['subtitlu'] ?? ''),
+                    in_array(mb_strtolower((string) ($optiuni['filtre'] ?? '')), ['da', '1', 'true'], true)
                 );
             },
             $html
@@ -5905,7 +5906,8 @@ final class SiteController
         string $link = '',
         string $textLink = '',
         string $titlu = '',
-        string $subtitlu = ''
+        string $subtitlu = '',
+        bool $cuFiltre = false
     ): string {
         $slugSablon = trim($slugSablon);
         if ($slugSablon === '' || !$db instanceof PDO) {
@@ -5937,14 +5939,78 @@ final class SiteController
         if ($link !== '' && preg_match('#^(/(?!/)|https?://)#i', $link) !== 1) {
             $link = '';
         }
+        $produse = $this->enrichShopCatalogProducts($db, $produse);
         return $this->renderPhpView('site/components/products-by-template', [
-            'products' => $this->enrichShopCatalogProducts($db, $produse),
+            'products' => $produse,
             'descriereImplicita' => (string) ($this->cachedSettings($db)['catalog_descriere_implicita'] ?? ''),
             'sectionTitle' => $titlu,
             'sectionSubtitle' => $subtitlu,
             'bannerUrl' => $link,
             'bannerText' => $textLink,
+            // `filtre=da`: bara cu „Conține produsul” (la pachete) și ordonarea, în pagină, fără reîncărcare.
+            'filtre' => $cuFiltre ? $this->dateFiltreSectiune($db, $produse) : null,
         ]);
+    }
+
+    /**
+     * Datele barei de filtre a unei secțiuni products_by_template (`filtre=da`), în ordinea cardurilor: prețul de azi, prețul
+     * de bază și, cu pluginul pachete_produse, produsele din fiecare pachet; plus lista acelor produse (numele, câte pachete
+     * le au), după nume. Fără pachete, lista e goală și bara are doar ordonarea.
+     *
+     * @param list<array<string, mixed>> $produse
+     * @return array{randuri: list<array{id: int, pret: float, baza: float, produse: list<int>}>, produse: list<array{id: int, nume: string, numar: int}>}
+     */
+    private function dateFiltreSectiune(PDO $db, array $produse): array
+    {
+        $continut = [];
+        $iduri = array_values(array_filter(array_map(static fn (array $p): int => (int) ($p['id'] ?? 0), $produse)));
+        if ($iduri !== [] && \App\Support\PacheteProduse::activ()) {
+            try {
+                $stmt = $db->prepare('SELECT id, bundle_items_json FROM products WHERE id IN ('
+                    . implode(',', array_fill(0, count($iduri), '?')) . ')');
+                $stmt->execute($iduri);
+                foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $rand) {
+                    $continut[(int) $rand['id']] = array_map(static fn (array $e): int => (int) $e['id'],
+                        \App\Support\PacheteProduse::normalizeaza($rand['bundle_items_json'] ?? '[]'));
+                }
+            } catch (Throwable) {
+                $continut = [];
+            }
+        }
+        $toateComponentele = array_values(array_unique(array_merge([], ...array_values($continut ?: [[]]))));
+        $nume = [];
+        if ($toateComponentele !== []) {
+            try {
+                $stmt = $db->prepare('SELECT id, name FROM products WHERE id IN ('
+                    . implode(',', array_fill(0, count($toateComponentele), '?')) . ') AND deleted_at IS NULL');
+                $stmt->execute($toateComponentele);
+                foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $rand) {
+                    $n = trim((string) ($rand['name'] ?? ''));
+                    if ($n !== '') {
+                        $nume[(int) $rand['id']] = $n;
+                    }
+                }
+            } catch (Throwable) {
+                $nume = [];
+            }
+        }
+        $randuri = [];
+        $numar = [];
+        foreach ($produse as $p) {
+            $id = (int) ($p['id'] ?? 0);
+            $componente = array_values(array_filter($continut[$id] ?? [], static fn (int $c): bool => isset($nume[$c])));
+            foreach ($componente as $c) {
+                $numar[$c] = ($numar[$c] ?? 0) + 1;
+            }
+            $pret = (float) ($p['price'] ?? 0);
+            $randuri[] = ['id' => $id, 'pret' => $pret, 'baza' => max($pret, (float) ($p['base_price'] ?? $pret)), 'produse' => $componente];
+        }
+        $lista = [];
+        foreach ($numar as $c => $n) {
+            $lista[] = ['id' => $c, 'nume' => $nume[$c], 'numar' => $n];
+        }
+        usort($lista, static fn (array $a, array $b): int => strcoll(mb_strtolower($a['nume']), mb_strtolower($b['nume'])) ?: $a['id'] <=> $b['id']);
+        return ['randuri' => $randuri, 'produse' => $lista];
     }
 
     /**

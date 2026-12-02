@@ -35,7 +35,7 @@ final class CoduriEditoare
                 $v('shop_category') ? ['cod' => '{{shop_category}}', 'descriere' => 'Numele categoriei deschise în magazin (gol pe toate produsele).'] : null,
                 $v('produse') ? ['cod' => '{{produse:SURSA}}', 'descriere' => 'O secțiune de produse: sablon=slug, categorie=slug, reduse, noi, populare sau alese=id,id. Opțional design, limit, titlu, subtitlu, link, text, ordine.',
                     'exemplu' => '{{produse:noi|design=carusel|limit=8|titlu=Noutăți}}'] : null,
-                $v('products_by_template') ? ['cod' => '{{products_by_template:slug-template}}', 'descriere' => 'Produsele care folosesc un template de produs, în cardurile catalogului. Opțional, despărțite prin |: limit=4, link=/pachete, text=Vezi toate pachetele, titlu=…, subtitlu=…, design=….',
+                $v('products_by_template') ? ['cod' => '{{products_by_template:slug-template}}', 'descriere' => 'Produsele care folosesc un template de produs, în cardurile catalogului. Opțional, despărțite prin |: limit=4, link=/pachete, text=Vezi toate pachetele, titlu=…, subtitlu=…, design=…, filtre=da (bara „Conține produsul” și „Ordonează”).',
                     'exemplu' => '{{products_by_template:template-pachete|limit=4|link=/pachete|text=Vezi toate pachetele}}'] : null,
                 $v('produse_serviciu') ? ['cod' => '{{produse_serviciu}}', 'descriere' => 'Pe o pagină de serviciu: produsele categoriei cu slug-ul ultimului segment al paginii (servicii/lipire-cutii → categoria lipire-cutii), fără preț și coș.'] : null,
                 $v('featured_products') ? ['cod' => '{{featured_products}}', 'descriere' => 'Cele mai noi produse, ca listă simplă (implicit 4; numărul după „:”).', 'exemplu' => '{{featured_products:8}}'] : null,
