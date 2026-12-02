@@ -1516,8 +1516,8 @@ poarta `tools/dev/test-automatizari.php` (G-automatizari, și în testul de fum)
   numărătorile (**Intrate** = câți au intrat, **În procesare** = câți sunt acum pe drum, de exemplu într-o așteptare, **Ieșite**
   = câți au terminat sau au ieșit) și emailurile lor (trimise, deschise, clicuri), Editează / Duplică / Șterge, și „Automatizare
   nouă” cu șabloanele: **Flux gol**, **Bun venit** (abonat confirmat → email → 3 zile → al doilea email), **Coș abandonat**
-  (o oră → amintirea coșului → o zi → dacă n-a cumpărat, cod de reducere și al doilea email), **Mulțumire după prima comandă**
-  (prima comandă finalizată → 3 zile → cod de reducere și mulțumire), **Recâștigă clienții inactivi** (90 de zile fără comandă →
+  (o oră → amintirea coșului → o zi → dacă n-a cumpărat, cod unic de reducere și al doilea email), **Mulțumire după prima comandă**
+  (prima comandă finalizată → 3 zile → cod unic de reducere și mulțumire), **Recâștigă clienții inactivi** (90 de zile fără comandă →
   cod → email → 7 zile → dacă a apăsat un link, eticheta „Reactivat”, altfel o ultimă amintire), iar cu pluginul `membri` și
 **Bun venit membru** (prima cotizație plătită → o zi → bun venit cu codul de membru) și **Reamintire cotizație** (cu 14 zile
 înainte de expirare → amintire → 7 zile → încă una; iese dacă plătește), iar cu pluginul `donatii` **Mulțumire donație** (prima
@@ -1525,7 +1525,7 @@ donație → 2 zile → un mulțumesc, pe lângă chitanță) și **Plata donaț
 alt card; iese dacă plata trece), iar cu conturile de clienți **Confirmă adresa** (contul neconfirmat de 2 zile → linkul spre pagina
 de intrare, de unde se cere un link nou → 5 zile → „Ultima amintire”; iese la confirmare). Un șablon e o ciornă: se citește,
   se schimbă, apoi se pornește. Administratorul general și „Administrator email-uri” (ca la newslettere); ceilalți nu. Pasul
-  „Cod de reducere” face cupoane adevărate, deci îl adaugă sau îi schimbă setările doar cine are acces la Cupoane (administratorul
+  „Cod unic de reducere” face cupoane adevărate, deci îl adaugă sau îi schimbă setările doar cine are acces la Cupoane (administratorul
   general): „Administrator email-uri” îl vede, îl poate muta sau șterge, dar o salvare cu un cod nou sau schimbat e refuzată (403).
 - **Editorul** (`/admin/automatizari/{id}`): bara de sus (← Automatizări, numele, starea Activă / Oprită / Ciornă, „au intrat / în
   curs / au terminat”, Oprește / Pornește, Salvează și Ctrl+S); pânza cu puncte: cardul „Pornește când”, apoi pașii unul sub
@@ -1623,10 +1623,21 @@ adresă de email; o condiție al cărei plugin e oprit e „Nu”, iar fluxul cu
   (conținutul în builderul newsletterului, varianta C: `/admin/emails/builder?type=automatizare&id=<email>`, același builder,
   aceleași blocuri, „← Înapoi” la pasul din editor; în panou previzualizarea izolată și „Trimite un test”), **Anunță-mă pe email**
   (administratorul: destinatarii pasului sau adresa de contact a site-ului, cu adresa abonatului și numărul comenzii),
-  **Cod de reducere** (pluginul `cupoane`: un cupon unic, de o singură folosire, procent sau lei, valabil N zile, în lotul
-  `automatizare-<id>` din Cupoane → Coduri unice; codul e făcut din semnătura rulării, deci o rulare reluată primește același cod),
+  **Cod unic de reducere** (pluginul `cupoane`: un cupon unic, de o singură folosire, procent sau lei, valabil N zile, implicit
+  14, în lotul `automatizare-<id>` din Cupoane → Coduri unice; codul e făcut din semnătura rulării, deci o rulare reluată primește
+  același cod; până pe 2 dec 2026 pasul se numea „Cod de reducere”: s-a schimbat doar numele arătat, cheia `cod_reducere`, datele
+  salvate și migrările au rămas; lângă titlul panoului, un „?” explică pasul, mai jos),
   **Adaugă etichetă** / **Scoate eticheta**, **Mută în listă** (din toate celelalte liste sau dintr-una anume; lista implicită
   rămâne) și **Adaugă în listă**. Nu există, voit: acțiune proprie, schimbarea rolului, schimbarea statusului comenzii.
+- **„?” la „Cod unic de reducere”** (2 dec 2026, cerut de proprietar): lângă titlul panoului pasului, butonul „?” al componentei
+  de ajutor a adminului (`adm-ajutor__buton` / `adm-ajutor`, din `componente.js`: clicul sau atingerea, Enter și Spațiu îl deschid
+  și îl închid, Esc îl închide; `aria-label`, `aria-expanded`, `aria-controls`). În plus, în editor, trecerea mouse-ului îl
+  deschide, iar ieșirea din antetul panoului îl închide, dacă nu l-a fixat un clic. Explică pe scurt: fiecare om care ajunge la
+  pas primește un cod doar al lui, făcut automat, bun o singură dată; codurile sunt în Cupoane → Coduri unice; valabilitatea de 14
+  zile (de la început, se schimbă la „Valabil (zile)”); omul primește codul doar printr-un pas „Trimite email” de după, cu
+  `{{cod_reducere}}`, `{{cod_reducere_valoare}}` și `{{cod_reducere_expira}}`; cu bifa „Doar adresele abonate prima dată” a
+  declanșatorului „Abonat nou (confirmat)” nimeni nu primește două coduri. La ceilalți pași și la declanșator „?” nu apare. Testul:
+  `tools/dev/test-automatizari.php` (A, G și H: numele în fereastra „+”, pe card și în panou, mouse, clic, tastatură, atingere).
 - **Codurile din emailuri** (subiect și text): `{{prenume}}` (sau „acolo”), `{{nume}}`, `{{email}}`, `{{cod_reducere}}`,
   `{{cod_reducere_valoare}}`, `{{cod_reducere_expira}}`, `{{numar_comanda}}`, `{{total_comanda}}`, `{{magazin}}`; la declanșatorii
   membrilor și `{{cod_membru}}`, `{{categoria}}`, `{{data_expirarii}}` (zi.lună.an), `{{zile_ramase}}` și `{{link_cotizatie}}`
@@ -1650,8 +1661,8 @@ adresă de email; o condiție al cărei plugin e oprit e „Nu”, iar fluxul cu
     validă și nu e internă `@local.invalid` (`adresa_invalida`), omul nu a oprit emailurile de acest fel (`oprit_de_destinatar`),
     contul fluxului există (`cont_sters`) și are aceeași adresă (`cont_schimbat`); unui cont șters nu i se mai trimite nimic. Fiecare
     email are subsolul „de ce primești acest email” (cu datele firmei, ca la newsletter) și linkul **„Nu mai vreau aceste emailuri”**
-    (mai jos), plus antetele `List-Unsubscribe` / `List-Unsubscribe-Post` spre el. Un flux de serviciu **nu poate avea „Cod de
-    reducere”** (pasul nu se oferă, iar fluxul cu el nu pornește), iar pașii cu etichete și liste nu fac nimic pentru cine nu e
+    (mai jos), plus antetele `List-Unsubscribe` / `List-Unsubscribe-Post` spre el. Un flux de serviciu **nu poate avea „Cod unic
+    de reducere”** (pasul nu se oferă, iar fluxul cu el nu pornește), iar pașii cu etichete și liste nu fac nimic pentru cine nu e
     abonat (**nu abonăm pe nimeni**). Emailurile de serviciu trec prin același buget al trimiterii; în istoricul emailurilor au tipul
     `automatizare_serviciu`.
 - **Linkul „Nu mai vreau aceste emailuri”** (doar la emailurile de serviciu): `GET` și `POST /automatizari/oprire/{tip}/{amprenta}/{token}`

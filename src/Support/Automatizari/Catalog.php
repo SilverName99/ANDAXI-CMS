@@ -82,7 +82,7 @@ final class Catalog
         'daca' => ['eticheta' => 'Dacă / altfel', 'grup' => 'timp'],
         'email' => ['eticheta' => 'Trimite email', 'grup' => 'mesaje'],
         'anunta' => ['eticheta' => 'Anunță-mă pe email', 'grup' => 'mesaje'],
-        'cod_reducere' => ['eticheta' => 'Cod de reducere', 'grup' => 'mesaje'],
+        'cod_reducere' => ['eticheta' => 'Cod unic de reducere', 'grup' => 'mesaje'],
         'eticheta_adauga' => ['eticheta' => 'Adaugă etichetă', 'grup' => 'abonat'],
         'eticheta_scoate' => ['eticheta' => 'Scoate eticheta', 'grup' => 'abonat'],
         'lista_muta' => ['eticheta' => 'Mută în listă', 'grup' => 'abonat'],

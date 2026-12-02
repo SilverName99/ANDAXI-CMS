@@ -130,6 +130,9 @@ for ($i = 15; $i >= 1; $i--) {
 $verifica('arborele greșit: prea multe ramuri una în alta', $erori !== [], json_encode($erori));
 $verifica('tipurile de pas sunt exact cele cerute (fără acțiune proprie, rol, status de comandă)', array_keys(Catalog::PASI) === ['asteapta', 'daca', 'email',
     'anunta', 'cod_reducere', 'eticheta_adauga', 'eticheta_scoate', 'lista_muta', 'lista_adauga']);
+// 2 dec 2026: pasul se numește „Cod unic de reducere” (doar numele arătat; cheia `cod_reducere` și datele rămân).
+$verifica('pasul `cod_reducere` se numește „Cod unic de reducere” (cheia și grupul neschimbate)',
+    Catalog::PASI['cod_reducere'] === ['eticheta' => 'Cod unic de reducere', 'grup' => 'mesaje']);
 $fereastra = ['cat' => 1, 'unitate' => 'ore', 'doar_ziua' => true, 'ora_de' => 9, 'ora_pana' => 20];
 $verifica('așteptarea cu intervalul orar: 19:30 + 1 oră → a doua zi la 9:00; 03:00 + 1 oră → 9:00; 10:00 + 1 oră → 11:00',
     Motor::scadentaAsteptare('2026-12-01 19:30:00', $fereastra)->format('Y-m-d H:i') === '2026-12-02 09:00'
@@ -1133,6 +1136,17 @@ $editor = $cerere('GET', '/admin/automatizari/' . $idNou, $jarAdmin);
 $verifica('editorul: pânza, panoul, datele în JSON (fără </script> nescăpat), scriptul', $editor['cod'] === 200 && str_contains($editor['corp'], 'id="af-flux"')
     && str_contains($editor['corp'], 'id="af-date"') && str_contains($editor['corp'], 'automatizari-editor.js') && str_contains($editor['corp'], 'au intrat'),
     (string) $editor['cod']);
+// „?” de lângă titlul panoului, la „Cod unic de reducere”: componenta de ajutor (ascunsă până la un pas de cod), cu explicația.
+$ajutorCod = (string) (preg_match('~<div class="adm-ajutor af-panou-ajutor" id="af-panou-ajutor"[^>]*hidden>(.*?)</div>~s', $editor['corp'], $mAj) ? $mAj[1] : '');
+$verifica('editorul: „?” la „Cod unic de reducere” (aria-label, aria-expanded, aria-controls, ascuns), cu explicația: un cod pe om, '
+    . 'Cupoane → Coduri unice, 14 zile, emailul de după cu cele trei coduri, bifa abonaților noi',
+    (bool) preg_match('~<button type="button" class="adm-ajutor__buton" id="af-panou-ajutor-buton" aria-expanded="false" aria-controls="af-panou-ajutor"\s+'
+        . 'aria-label="Ce face pasul „Cod unic de reducere”\?" hidden>\?</button>~u', $editor['corp'])
+    && str_contains($ajutorCod, 'bun o singură dată') && str_contains($ajutorCod, 'Cupoane → Coduri unice') && str_contains($ajutorCod, '14 zile')
+    && str_contains($ajutorCod, '„Trimite email” pus după acesta') && str_contains($ajutorCod, '{{cod_reducere}}')
+    && str_contains($ajutorCod, '{{cod_reducere_valoare}}') && str_contains($ajutorCod, '{{cod_reducere_expira}}')
+    && str_contains($ajutorCod, '„Doar adresele abonate prima dată”') && str_contains($ajutorCod, 'nimeni nu primește două coduri')
+    && str_contains($editor['corp'], '"cod_reducere":{"eticheta":"Cod unic de reducere"'), $ajutorCod);
 $csrfEd = $jeton($editor['corp']);
 $fluxBun = ['nume' => 'Bun venit <script>alert(1)</script>', 'declansator' => 'abonat_confirmat', 'setari' => ['lista_id' => 0], 'permite_reintrarea' => false,
     'pasi' => Flux::arbore(Flux::pasi($db, $idNou))];
@@ -1237,11 +1251,11 @@ $fluxCod = $fluxBun;
 $fluxCod['nume'] = 'Bun venit cu cod';
 $fluxCod['pasi'][] = ['cheie' => 'pcod', 'tip' => 'cod_reducere', 'setari' => ['tip' => 'percent', 'valoare' => 90, 'zile' => 365]];
 $r = $cerere('POST', '/admin/automatizari/' . $idNou . '/salveaza', $jarEmailuri, ['_csrf' => $csrfEmailuri, 'flux' => json_encode($fluxCod)]);
-$verifica('„Administrator email-uri”: un pas „Cod de reducere” nou e refuzat (403), nimic salvat; editorul știe (poate_cupoane false)',
+$verifica('„Administrator email-uri”: un pas „Cod unic de reducere” nou e refuzat (403), nimic salvat; editorul știe (poate_cupoane false)',
     $r['cod'] === 403 && $unu('SELECT COUNT(*) FROM automatizari_pasi WHERE automatizare_id = :a', ['a' => $idNou]) === $pasiInainteCod
     && str_contains($edEmailuri['corp'], '"poate_cupoane":false') && str_contains($editor['corp'], '"poate_cupoane":true'), $r['cod'] . ' ' . $r['corp']);
 $r = $cerere('POST', '/admin/automatizari/' . $idNou . '/salveaza', $jarAdmin, ['_csrf' => $csrfEd, 'flux' => json_encode($fluxCod)]);
-$verifica('administratorul general adaugă pasul „Cod de reducere”', $r['cod'] === 200
+$verifica('administratorul general adaugă pasul „Cod unic de reducere”', $r['cod'] === 200
     && $unu("SELECT COUNT(*) FROM automatizari_pasi WHERE automatizare_id = :a AND tip = 'cod_reducere'", ['a' => $idNou]) === '1', $r['corp']);
 $fluxCodNume = $fluxCod;
 $fluxCodNume['nume'] = 'Bun venit, salvat de emailuri';
@@ -1278,9 +1292,13 @@ if (!$faraBrowser) {
     // Și una pentru bifa „Doar adresele abonate prima dată”.
     $idNoiB = Flux::creeaza($db, 'Bun venit abonaților noi', 'abonat_confirmat', ['lista_id' => 0],
         [['cheie' => 'p1', 'tip' => 'asteapta', 'setari' => ['cat' => 1, 'unitate' => 'zile']]]);
+    // Și una cu pasul „Cod unic de reducere” (numele și „?” de lângă titlul panoului).
+    $idCodB = Flux::creeaza($db, 'Cod unic abonaților noi', 'abonat_confirmat', ['lista_id' => 0, 'doar_noi' => true],
+        [['cheie' => 'p1', 'tip' => 'cod_reducere', 'setari' => ['tip' => 'percent', 'valoare' => 10, 'zile' => 14]],
+            ['cheie' => 'p2', 'tip' => 'asteapta', 'setari' => ['cat' => 1, 'unitate' => 'zile']]]);
     exec('node ' . escapeshellarg(__DIR__ . '/automatizari-browser.cjs') . ' ' . escapeshellarg($baza) . ' ' . escapeshellarg($parolaAdmin) . ' '
         . escapeshellarg((string) $idCopie) . ' ' . escapeshellarg($dosarDev . '/automatizari') . ' ' . escapeshellarg((string) $idMembriB) . ' '
-        . escapeshellarg((string) $idNoiB) . ' 2>&1', $iesireB, $codB);
+        . escapeshellarg((string) $idNoiB) . ' ' . escapeshellarg((string) $idCodB) . ' 2>&1', $iesireB, $codB);
     $rezB = json_decode((string) end($iesireB), true);
     if (!is_array($rezB)) {
         $verifica('scriptul din browser a rulat', false, implode("\n", array_slice($iesireB, -15)));

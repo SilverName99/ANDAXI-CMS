@@ -1,6 +1,6 @@
 // Partea H a testului tools/dev/test-automatizari.php: editorul vizual al automatizărilor în Chromium (Playwright).
 //   node tools/dev/automatizari-browser.cjs <baza> <parola-admin> <id-automatizare> <dosar-capturi> [<id-ciorna-membri>]
-//     [<id-ciorna-abonati-noi>]
+//     [<id-ciorna-abonati-noi>] [<id-ciorna-cod-unic>]
 // Ultima linie de ieșire e un JSON {verificari: [[eticheta, ok, detalii], …]}.
 'use strict';
 const path = require('path');
@@ -13,7 +13,7 @@ try {
 }
 
 (async () => {
-  const [baza, parola, id, dosar, idMembri, idNoi] = process.argv.slice(2);
+  const [baza, parola, id, dosar, idMembri, idNoi, idCod] = process.argv.slice(2);
   fs.mkdirSync(dosar, { recursive: true });
   const verificari = [];
   const verifica = (eticheta, ok, detalii = '') => verificari.push([eticheta, !!ok, String(detalii || '')]);
@@ -127,6 +127,79 @@ try {
       verifica('bifa abonaților noi: nicio eroare JavaScript', eroriN.length === 0, eroriN.join(' | '));
       pn.on('dialog', (d) => d.accept());
       await ctxN.close();
+    }
+
+    // „Cod unic de reducere” (2 dec 2026): numele în fereastra „+”, pe card și în panou; „?” de lângă titlu se deschide la
+    // trecerea mouse-ului, la clic (rămâne fixat), la atingere și din tastatură (Enter, Spațiu; Esc îl închide).
+    if (idCod) {
+      const ctxC = await browser.newContext({ viewport: { width: 1440, height: 900 }, hasTouch: true });
+      const pc = await logare(ctxC);
+      const eroriC = [];
+      pc.on('pageerror', (e) => eroriC.push(String(e)));
+      pc.on('console', (m) => { if (m.type() === 'error') eroriC.push(m.text()); });
+      await pc.goto(baza + '/admin/automatizari/' + idCod);
+      await pc.waitForSelector('.af-card[data-cheie="p1"]');
+      await pc.locator('.af-plus').first().click();
+      await pc.fill('#af-alege-cauta', 'cod unic');
+      const butoaneCod = await pc.locator('#af-alege-grupuri button').allTextContents();
+      await pc.keyboard.press('Escape');
+      verifica('fereastra „+”: pasul se numește „Cod unic de reducere” (găsit după „cod unic”)', butoaneCod.length === 1
+        && butoaneCod[0].trim() === 'Cod unic de reducere' && (await pc.locator('#af-alege-grupuri button[data-tip="cod_reducere"]').count()) === 1,
+        JSON.stringify(butoaneCod));
+      const buton = pc.locator('#af-panou-ajutor-buton');
+      const ajutor = pc.locator('#af-panou-ajutor');
+      const deschis = async () => (await buton.getAttribute('aria-expanded')) === 'true' && (await ajutor.isVisible());
+      const inchis = async () => (await buton.getAttribute('aria-expanded')) === 'false' && !(await ajutor.isVisible());
+      const laDeclansator = !(await buton.isVisible());
+      await pc.locator('.af-card[data-cheie="p1"]').click();
+      const eticheta = await pc.locator('.af-card[data-cheie="p1"] .af-tip').evaluate((el) => el.innerText);
+      const titluCod = await pc.locator('#af-panou-titlu').textContent();
+      verifica('cardul „COD UNIC DE REDUCERE” și panoul „Cod unic de reducere”, cu „?” lângă titlu (nu și la declanșator)',
+        eticheta === 'COD UNIC DE REDUCERE' && titluCod === 'Cod unic de reducere' && laDeclansator && (await buton.isVisible()) && (await inchis()),
+        eticheta + ' / ' + titluCod);
+      verifica('„?”: buton cu aria-label, aria-expanded, aria-controls, în ordinea Tab',
+        (await buton.getAttribute('aria-label')) === 'Ce face pasul „Cod unic de reducere”?' && (await buton.getAttribute('aria-controls')) === 'af-panou-ajutor'
+        && (await buton.evaluate((el) => el.tagName === 'BUTTON' && el.tabIndex === 0)));
+      await buton.hover();
+      const laHover = await deschis();
+      await pc.mouse.move(400, 500);
+      const dupaHover = await inchis();
+      verifica('„?” la trecerea mouse-ului: se deschide, iar ieșirea din antetul panoului îl închide', laHover && dupaHover);
+      await buton.click();
+      await pc.mouse.move(400, 500);
+      const fixat = await deschis();
+      await pc.screenshot({ path: path.join(dosar, 'cod-unic-ajutor.png') });
+      await pc.locator('.af-panou').screenshot({ path: path.join(dosar, 'cod-unic-ajutor-panou.png') });
+      const text = (await ajutor.innerText()).replace(/\s+/g, ' ');
+      await buton.click();
+      const inchisLaClic = await inchis();
+      verifica('„?” la clic: se deschide și rămâne deschis după ce mouse-ul pleacă; al doilea clic îl închide', fixat && inchisLaClic);
+      verifica('explicația: un cod pe om, folosibil o dată; Cupoane → Coduri unice; 14 zile; emailul de după, cu cele trei coduri; bifa abonaților noi',
+        ['primește un cod de reducere doar al lui, făcut automat, bun o singură dată', 'Cupoane → Coduri unice', 'valabil 14 zile',
+          '„Trimite email” pus după acesta', '{{cod_reducere}}', '{{cod_reducere_valoare}}', '{{cod_reducere_expira}}',
+          '„Doar adresele abonate prima dată”', 'nimeni nu primește două coduri'].every((t) => text.includes(t)), text);
+      await buton.focus();
+      await pc.keyboard.press('Enter');
+      const laEnter = await deschis();
+      await pc.keyboard.press('Escape');
+      const laEsc = (await inchis()) && (await pc.evaluate(() => document.activeElement && document.activeElement.id === 'af-panou-ajutor-buton'));
+      await pc.keyboard.press(' ');
+      const laSpatiu = await deschis();
+      await pc.keyboard.press(' ');
+      verifica('„?” din tastatură: Enter îl deschide, Esc îl închide (focusul rămâne pe „?”), Spațiu îl deschide și îl închide',
+        laEnter && laEsc && laSpatiu && (await inchis()));
+      await buton.tap();
+      const laAtingere = await deschis();
+      await buton.tap();
+      verifica('„?” la atingere (ecran tactil): se deschide și se închide', laAtingere && (await inchis()));
+      await buton.click();
+      await pc.locator('.af-card[data-cheie="p2"]').click();
+      const altPas = !(await buton.isVisible()) && !(await ajutor.isVisible()) && (await buton.getAttribute('aria-expanded')) === 'false';
+      await pc.locator('.af-card[data-cheie="p1"]').click();
+      verifica('la alt pas „?” și explicația dispar; înapoi la cod, „?” e închis', altPas && (await buton.isVisible()) && (await inchis()));
+      verifica('„Cod unic de reducere”: nicio eroare JavaScript', eroriC.length === 0, eroriC.join(' | '));
+      pc.on('dialog', (d) => d.accept());
+      await ctxC.close();
     }
 
     // Mișcarea redusă: nicio animație la adăugare.

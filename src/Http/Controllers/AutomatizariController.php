@@ -275,7 +275,7 @@ final class AutomatizariController
             return;
         }
         $arbore = is_array($date['pasi'] ?? null) ? $date['pasi'] : [];
-        // Pasul „Cod de reducere” face cupoane adevărate ale magazinului: doar cine are acces la Cupoane îl poate adăuga sau
+        // Pasul „Cod unic de reducere” face cupoane adevărate ale magazinului: doar cine are acces la Cupoane îl poate adăuga sau
         // schimba („Administrator email-uri” nu are; poate doar păstra, muta sau șterge un pas pus de altcineva).
         if (!\App\Support\Auth::canAccessPath('/admin/coupons') && self::coduriSchimbate($db, $id, $arbore)) {
             $this->jsonResponse(['ok' => false, 'mesaj' => 'Codurile de reducere le poate adăuga sau schimba doar cine are acces la Cupoane.'], 403);
@@ -299,7 +299,7 @@ final class AutomatizariController
             'stare' => (string) (Flux::citeste($db, $id)['stare'] ?? 'ciorna')]);
     }
 
-    /** Arborele salvat are un pas „Cod de reducere” nou sau cu alte setări decât cel cu aceeași cheie din bază? */
+    /** Arborele salvat are un pas „Cod unic de reducere” nou sau cu alte setări decât cel cu aceeași cheie din bază? */
     private static function coduriSchimbate(PDO $db, int $id, array $arbore): bool
     {
         $vechi = [];

@@ -84,6 +84,13 @@ $stareEticheta = \App\Support\Automatizari\Flux::STARI[(string) $date['stare']] 
 .af-panou-antet{padding:18px 20px 10px;border-bottom:1px solid #e5e7eb;display:flex;flex-direction:column;gap:2px;}
 .af-panou-antet span{font-size:12px;color:#6b7280;text-transform:uppercase;letter-spacing:.05em;}
 .af-panou-antet strong{font-size:18px;font-weight:600;}
+.af-panou-titlu-rand{display:flex;align-items:center;gap:8px;}
+.af-panou-titlu-rand .adm-ajutor__buton{flex-shrink:0;}
+.af-panou-titlu-rand .adm-ajutor__buton[hidden]{display:none;}
+.af-panou-titlu-rand .adm-ajutor__buton:focus-visible{outline:3px solid #93c5fd;outline-offset:2px;}
+.af-panou-ajutor{margin:8px 0 2px;}
+.af-panou-ajutor[hidden]{display:none;}
+.af-panou-ajutor code{font-size:12px;background:#fff;padding:1px 4px;border-radius:4px;}
 .af-panou-corp{flex:1;overflow:auto;padding:18px 20px;display:flex;flex-direction:column;gap:14px;overscroll-behavior:contain;}
 .af-camp{font-size:13px;color:#4b5563;display:flex;flex-direction:column;gap:6px;}
 .af-panou-corp select,.af-panou-corp input[type=text],.af-panou-corp input[type=email],.af-panou-corp input[type=number],.af-panou-corp input[type=search],.af-panou-corp textarea{height:44px;border:1px solid #d1d5db;border-radius:8px;padding:0 10px;font:inherit;font-size:14px;color:#111827;background:#fff;box-sizing:border-box;width:100%;}
@@ -151,9 +158,23 @@ $stareEticheta = \App\Support\Automatizari\Flux::STARI[(string) $date['stare']] 
       </div>
     </main>
     <aside class="af-panou" aria-labelledby="af-panou-titlu">
-      <div class="af-panou-antet">
+      <div class="af-panou-antet" id="af-panou-antet">
         <span id="af-panou-tip">Declanșator</span>
-        <strong id="af-panou-titlu">—</strong>
+        <div class="af-panou-titlu-rand">
+          <strong id="af-panou-titlu">—</strong>
+          <?php // „?” de lângă titlu (doar la „Cod unic de reducere”): componenta de ajutor a adminului (adm-ajutor, componente.js:
+                // clicul, Enter, Spațiu, Esc); automatizari-editor.js o deschide și la trecerea mouse-ului. ?>
+          <button type="button" class="adm-ajutor__buton" id="af-panou-ajutor-buton" aria-expanded="false" aria-controls="af-panou-ajutor"
+            aria-label="Ce face pasul „Cod unic de reducere”?" hidden>?</button>
+        </div>
+        <div class="adm-ajutor af-panou-ajutor" id="af-panou-ajutor" role="note" aria-label="Despre pasul „Cod unic de reducere”" hidden>
+          <p>Fiecare om care ajunge la acest pas primește un cod de reducere doar al lui, făcut automat, bun o singură dată.</p>
+          <p>Codurile le găsești în Cupoane → Coduri unice.</p>
+          <p>Un cod e valabil 14 zile (atât e pus la început; schimbi mai jos, la „Valabil (zile)”).</p>
+          <p>Omul primește codul doar printr-un pas „Trimite email” pus după acesta: în email scrii <code>{{cod_reducere}}</code> (codul),
+            <code>{{cod_reducere_valoare}}</code> (reducerea) și <code>{{cod_reducere_expira}}</code> (până când e bun).</p>
+          <p>Cu bifa „Doar adresele abonate prima dată” de la declanșatorul „Abonat nou (confirmat)”, nimeni nu primește două coduri.</p>
+        </div>
       </div>
       <div class="af-panou-corp" id="af-panou-corp"></div>
       <div class="af-panou-subsol" id="af-panou-subsol" hidden></div>

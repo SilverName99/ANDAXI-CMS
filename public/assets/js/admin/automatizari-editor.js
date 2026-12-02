@@ -41,6 +41,9 @@
   const alegeCauta = document.getElementById('af-alege-cauta');
   const panouCorp = document.getElementById('af-panou-corp');
   const panouSubsol = document.getElementById('af-panou-subsol');
+  const ajutorAntet = document.getElementById('af-panou-antet');
+  const ajutorButon = document.getElementById('af-panou-ajutor-buton');
+  const ajutorText = document.getElementById('af-panou-ajutor');
 
   // ── Desenul: iconițe și culori pe tip (ca în machetă) ─────────────────────────────────────────────────────────────
   const CULORI = {
@@ -232,7 +235,7 @@
       }
       case 'anunta': return ['Anunță-mă', s.subiect || 'Email către administrator', s.destinatari || D.email_contact || 'adresa de contact a site-ului', ''];
       case 'cod_reducere':
-        return ['Cod de reducere', (s.tip === 'fixed' ? (s.valoare || 0) + ' lei' : (s.valoare || 0) + '%') + ' reducere',
+        return ['Cod unic de reducere', (s.tip === 'fixed' ? (s.valoare || 0) + ' lei' : (s.valoare || 0) + '%') + ' reducere',
           'cod unic, valabil ' + durata(s.zile || 14, 'zile'), ''];
       case 'eticheta_adauga': return ['Adaugă etichetă', numeEticheta(s.eticheta_id) || 'Alege eticheta', '', ''];
       case 'eticheta_scoate': return ['Scoate eticheta', numeEticheta(s.eticheta_id) || 'Alege eticheta', '', ''];
@@ -818,9 +821,35 @@
     return b;
   }
 
+  // „?” de lângă titlul panoului (doar la „Cod unic de reducere”). Clicul, atingerea, Enter, Spațiu și Esc sunt ale componentei
+  // de ajutor a adminului (componente.js: deschide / închide, aria-expanded); aici doar trecerea mouse-ului: îl deschide, iar
+  // ieșirea din antetul panoului îl închide, dacă nu l-a fixat un clic.
+  function arataAjutor(deschis) {
+    ajutorText.hidden = !deschis;
+    ajutorButon.setAttribute('aria-expanded', deschis ? 'true' : 'false');
+    if (!deschis) delete ajutorButon.dataset.hover;
+  }
+  ajutorButon.addEventListener('pointerenter', (ev) => {
+    if (ev.pointerType !== 'mouse' || ajutorButon.getAttribute('aria-expanded') === 'true') return;
+    arataAjutor(true);
+    ajutorButon.dataset.hover = '1';
+  });
+  ajutorAntet.addEventListener('pointerleave', (ev) => {
+    if (ev.pointerType === 'mouse' && ajutorButon.dataset.hover) arataAjutor(false);
+  });
+  // Un clic pe ajutorul deschis de mouse îl fixează: îl arătăm închis, iar componente.js (după noi, pe document) îl deschide.
+  ajutorButon.addEventListener('click', () => {
+    if (!ajutorButon.dataset.hover) return;
+    delete ajutorButon.dataset.hover;
+    ajutorButon.setAttribute('aria-expanded', 'false');
+  });
+
   function panou() {
     const tip = document.getElementById('af-panou-tip');
     const titlu = document.getElementById('af-panou-titlu');
+    const cuAjutor = ales !== '__decl' && (cauta(ales) || {}).nod?.tip === 'cod_reducere';
+    if (!cuAjutor) arataAjutor(false);
+    ajutorButon.hidden = !cuAjutor;
     if (ales === '__decl' || !cauta(ales)) {
       ales = '__decl';
       tip.textContent = 'Declanșator';
