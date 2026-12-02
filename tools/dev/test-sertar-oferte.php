@@ -73,7 +73,8 @@ $scrie('Test pluginul sertar_oferte ANDAXI-CMS — ' . date('Y-m-d H:i:s') . ', 
 $scrie('');
 $scrie('== A. Regulile, fără server');
 $verifica('setările implicite: pornit, „Oferte”, fără texte scrise, 10 produse', SertarOferte::setari([])
-    === ['activ' => true, 'mod' => 'oferte', 'titlu' => '', 'buton' => '', 'max' => 10]);
+    === ['activ' => true, 'mod' => 'oferte', 'titlu' => '', 'buton' => '', 'max' => 10, 'inaltime_desktop' => 0, 'inaltime_telefon' => 0,
+        'texte' => array_fill_keys(array_keys(SertarOferte::TEXTE_CADOURI), '')]);
 $verifica('normalizarea: oprit doar cu „0”, modul necunoscut = „Oferte”, maximul între 1 și 24, textele de o linie, tăiate',
     SertarOferte::setari(['sertar_oferte_activ' => '0'])['activ'] === false && SertarOferte::setari(['sertar_oferte_mod' => 'altceva'])['mod'] === 'oferte'
     && SertarOferte::setari(['sertar_oferte_max' => '99'])['max'] === 24 && SertarOferte::setari(['sertar_oferte_max' => '0'])['max'] === 1
@@ -263,14 +264,15 @@ $setare('store_bbd_sidebar_enabled', '1');
 $licenta('toate');
 $identice = [];
 foreach ($pagini as $cale) {
-    $nou = $normal($cerere('GET', $cale)['corp']);
+    // Singura diferență: stilul sertarului cu pluginul pornit (lista derulabilă și pe calculator).
+    $nou = str_replace("<style>" . SertarOferte::cssBaza() . "</style>\n    ", '', $normal($cerere('GET', $cale)['corp']));
     if ($nou !== $vechi[$cale]) {
         $identice[] = $cale;
         file_put_contents($dosarDev . '/test-sertar-' . md5($cale) . '-vechi.html', $vechi[$cale]);
         file_put_contents($dosarDev . '/test-sertar-' . md5($cale) . '-nou.html', $nou);
     }
 }
-$verifica('pluginul pornit, setările implicite: ' . implode(', ', $pagini) . ' octet cu octet ca sertarul de până acum', $identice === [],
+$verifica('pluginul pornit, setările implicite: ' . implode(', ', $pagini) . ' octet cu octet ca sertarul de până acum (în afară de stilul listei derulabile)', $identice === [],
     'diferite: ' . implode(', ', $identice));
 $setare('store_bbd_sidebar_enabled', '0');
 $verifica('pluginul pornit: bifa veche din Setări magazin nu mai contează (sertarul rămâne)', $sertar($cerere('GET', '/')['corp']) !== null);
@@ -359,6 +361,23 @@ $s = $sertar($cerere('GET', '/', $jar)['corp']);
 $verifica('coșul de 100 lei: pragul de 50 „Deblocat”, la 200 „Mai adaugă 100,00 lei”', $s !== null
     && $s['praguri'] === ['Peste 50 lei | Deblocat: îl alegi în coș', 'Peste 200 lei | Mai adaugă 100,00 lei'],
     json_encode($s ? $s['praguri'] : null, JSON_UNESCAPED_UNICODE));
+$salveaza(['activ' => '1', 'mod' => 'cadouri', 'max' => '10', 'inaltime_desktop' => '55', 'inaltime_telefon' => '999',
+    'text_prag' => 'De la {suma} <b>', 'text_lipsa' => 'Încă {suma}', 'text_deblocat' => 'Gata', 'text_cos' => 'Spre coș', 'text_fara_descriere' => '']);
+$corp = $cerere('GET', '/', $jar)['corp'];
+$s = $sertar($corp);
+$verifica('textele scrise (scăpate, cu {suma}) și înălțimile (55% pe calculator, 999 → 100% pe telefon) apar pe site', $s !== null
+    && $s['praguri'] === ['De la 50 lei <b> | Gata', 'De la 200 lei <b> | Încă 100,00 lei'] && str_contains($s['html'], 'De la 50 lei &lt;b&gt;')
+    && !str_contains($s['html'], 'lei <b>') && str_contains($s['html'], 'Spre coș')
+    && str_contains($corp, 'height:55vh;') && str_contains($corp, 'height:100vh;') && $unu("SELECT `value` FROM settings WHERE `key` = 'sertar_oferte_text_fara_descriere'") === '',
+    json_encode($s ? $s['praguri'] : null, JSON_UNESCAPED_UNICODE));
+$pagina = $cerere('GET', '/admin/products/sertar-oferte', $jarAdmin)['corp'];
+$verifica('pagina din admin arată textele și înălțimile salvate', str_contains($pagina, 'name="inaltime_desktop" min="30" max="100" step="1" value="55"')
+    && str_contains($pagina, 'value="Încă {suma}"') && str_contains($pagina, 'placeholder="Vezi coșul"'), '');
+$salveaza(['activ' => '1', 'mod' => 'cadouri', 'max' => '10', 'inaltime_desktop' => 'abc', 'text_prag' => 'Peste {suma}']);
+$corp = $cerere('GET', '/', $jar)['corp'];
+$verifica('înălțime nevalidă = cea de până acum; textul scris exact ca implicitul rămâne gol', !str_contains($corp, 'height:55vh')
+    && $unu("SELECT `value` FROM settings WHERE `key` = 'sertar_oferte_text_prag'") === ''
+    && $unu("SELECT `value` FROM settings WHERE `key` = 'sertar_oferte_inaltime_desktop'") === '');
 $salveaza(['activ' => '1', 'mod' => 'cadouri', 'max' => '2']);
 $s = $sertar($cerere('GET', '/', $jar)['corp']);
 $verifica('maximul (2) se aplică și cadourilor', $s !== null && $s['produse'] === 2);
@@ -437,8 +456,14 @@ if (!$faraBrowser) {
     @mkdir($dosarCapturi, 0775, true);
     $db->prepare("UPDATE cadouri SET nume = 'Ceai demo cadou' WHERE id = :id")->execute(['id' => $g1]);
     foreach (['oferte', 'cadouri'] as $mod) {
-        $salveaza(['activ' => '1', 'mod' => $mod, 'max' => '6']);
+        // În modul cadourilor: înălțimea aleasă (30% pe calculator, 45% pe telefon) și textele scrise, ca lista să se deruleze.
+        $cuInaltime = $mod === 'cadouri';
+        $salveaza(['activ' => '1', 'mod' => $mod, 'max' => '6'] + ($cuInaltime ? ['inaltime_desktop' => '30', 'inaltime_telefon' => '45',
+            'text_deblocat' => 'Gata: alege-l în coș', 'text_lipsa' => 'Încă {suma}'] : []));
         $env = ['CMS_DEV_URL=' . $baza, 'CMS_DEV_MOD=' . $mod, 'CMS_DEV_PRODUS_COS=' . $pCos, 'CMS_DEV_CAPTURI=' . $dosarCapturi, 'NO_PROXY=*', 'no_proxy=*'];
+        if ($cuInaltime) {
+            array_push($env, 'CMS_DEV_INALTIME_DESKTOP=30', 'CMS_DEV_INALTIME_TELEFON=45', 'CMS_DEV_DEBLOCAT=Gata: alege-l în coș', 'CMS_DEV_LIPSA=Încă 100,00 lei');
+        }
         $iesire = [];
         exec('env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u all_proxy ' . implode(' ', array_map('escapeshellarg', $env))
             . ' node ' . escapeshellarg(__DIR__ . '/sertar-oferte-browser.cjs') . ' 2>&1', $iesire, $codNode);

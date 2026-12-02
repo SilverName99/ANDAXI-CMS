@@ -66,8 +66,18 @@ final class SertarOferteController
         $max = ctype_digit($maxText) ? max(1, min(SertarOferte::MAX_PRODUSE, (int) $maxText)) : SertarOferte::MAX_IMPLICIT;
         $titlu = \App\Support\CadouriCheckout::text($_POST['titlu'] ?? '', SertarOferte::MAX_TITLU);
         $buton = \App\Support\CadouriCheckout::text($_POST['buton'] ?? '', SertarOferte::MAX_BUTON);
+        // Textele cadourilor pe praguri: un text scris exact ca implicitul (sau gol) rămâne gol.
+        $texte = [];
+        foreach (SertarOferte::TEXTE_CADOURI as $cheie => [, $implicit]) {
+            $t = \App\Support\CadouriCheckout::text($_POST['text_' . $cheie] ?? '', SertarOferte::MAX_TEXT);
+            $texte['sertar_oferte_text_' . $cheie] = $t === $implicit ? '' : $t;
+        }
+        $inaltimeDesktop = SertarOferte::inaltime($_POST['inaltime_desktop'] ?? '');
+        $inaltimeTelefon = SertarOferte::inaltime($_POST['inaltime_telefon'] ?? '');
         // Un text scris exact ca implicitul modului (sau gol) rămâne gol: urmează implicitul și la schimbarea modului.
-        Settings::save($db, [
+        Settings::save($db, $texte + [
+            'sertar_oferte_inaltime_desktop' => $inaltimeDesktop > 0 ? (string) $inaltimeDesktop : '',
+            'sertar_oferte_inaltime_telefon' => $inaltimeTelefon > 0 ? (string) $inaltimeTelefon : '',
             'sertar_oferte_activ' => isset($_POST['activ']) ? '1' : '0',
             'sertar_oferte_mod' => $mod,
             'sertar_oferte_titlu' => $titlu === SertarOferte::TITLU_IMPLICIT[$mod] ? '' : $titlu,

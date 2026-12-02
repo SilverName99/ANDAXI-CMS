@@ -81,13 +81,36 @@ async function sertar(browser, latime) {
   await pagina.waitForTimeout(400);
   const titlu = (await aside.locator('h3').innerText().catch(() => '')).trim();
   nota(eticheta + ': clicul deschide sertarul, cu titlul și rândurile lui', await aside.evaluate((a) => a.classList.contains('is-open'))
-    && titlu === (mod === 'cadouri' ? 'Cadouri la comandă' : 'Produse cu preț redus')
+    && titlu === (process.env.CMS_DEV_TITLU || (mod === 'cadouri' ? 'Cadouri la comandă' : 'Produse cu preț redus'))
     && await aside.locator('.bv-bbd-sidebar__item').first().isVisible(), titlu);
   if (mod === 'cadouri') {
     const praguri = await aside.locator('.bv-sertar-cadouri__prag').allInnerTexts();
     nota(eticheta + ': pragurile: 50 lei deblocat, 200 lei „Mai adaugă 100,00 lei”, linkul „Vezi coșul”', praguri.length === 2
-      && praguri[0].includes('Deblocat') && praguri[1].includes('Mai adaugă 100,00 lei')
+      && praguri[0].includes(process.env.CMS_DEV_DEBLOCAT || 'Deblocat') && praguri[1].includes(process.env.CMS_DEV_LIPSA || 'Mai adaugă 100,00 lei')
       && await aside.locator('.bv-sertar-cadouri__cos a').isVisible(), JSON.stringify(praguri));
+  }
+  // Înălțimea aleasă (CMS_DEV_INALTIME_DESKTOP / _TELEFON, % din ecran): sertarul deschis o are, iar lista se derulează.
+  const inaltime = Number(latime < 500 ? process.env.CMS_DEV_INALTIME_TELEFON || 0 : process.env.CMS_DEV_INALTIME_DESKTOP || 0);
+  if (inaltime > 0) {
+    const m = await aside.evaluate((a) => {
+      const lista = a.querySelector('.bv-bbd-sidebar__list');
+      const inainte = lista.scrollTop;
+      lista.scrollTop = 10000;
+      return { h: a.getBoundingClientRect().height, ecran: window.innerHeight, derulabila: lista.scrollHeight > lista.clientHeight + 2,
+        derulat: lista.scrollTop > inainte, jos: lista.getBoundingClientRect().bottom <= a.getBoundingClientRect().bottom + 1 };
+    });
+    nota(eticheta + ': înălțimea aleasă (' + inaltime + '% din ecran) și lista se derulează până jos',
+      Math.abs(m.h - m.ecran * inaltime / 100) <= 3 && m.derulabila && m.derulat && m.jos, JSON.stringify(m));
+    if (latime >= 500) {
+      // Rotița mouse-ului peste listă o derulează (pe calculator, înainte, lista nu se derula deloc).
+      const lista = aside.locator('.bv-bbd-sidebar__list');
+      await lista.evaluate((l) => { l.scrollTop = 0; });
+      const box = await lista.boundingBox();
+      await pagina.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await pagina.mouse.wheel(0, 400);
+      await pagina.waitForTimeout(300);
+      nota(eticheta + ': rotița mouse-ului derulează lista din sertar', await lista.evaluate((l) => l.scrollTop > 0));
+    }
   }
   nota(eticheta + ': fără derulare laterală', await pagina.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
   if (capturi) {

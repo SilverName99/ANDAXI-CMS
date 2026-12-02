@@ -7,11 +7,13 @@
  * admin).
  *
  * @var list<array{prag: float, lipsa: float, cadouri: list<array<string, mixed>>}> $praguri
+ * @var array<string, string> $texte textele sertarului (SertarOferte::texte; gol = cele implicite)
  */
 use App\Support\CadouriCheckout;
 use App\Support\SertarOferte;
 
 $praguri = is_array($praguri ?? null) ? $praguri : [];
+$texte = SertarOferte::texte(is_array($texte ?? null) ? $texte : []);
 $e = static fn (string $t): string => htmlspecialchars($t, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 ?>
                 <li hidden><style>
@@ -24,8 +26,8 @@ $e = static fn (string $t): string => htmlspecialchars($t, ENT_QUOTES | ENT_SUBS
                 </style></li>
 <?php foreach ($praguri as $p): ?>
                 <li class="bv-sertar-cadouri__prag<?= (float) $p['lipsa'] <= 0 ? ' is-deblocat' : '' ?>" data-sertar-prag="<?= $e(number_format((float) $p['prag'], 2, '.', '')) ?>">
-                    <strong><?= $e((float) $p['prag'] > 0 ? 'Peste ' . SertarOferte::leiScurt((float) $p['prag']) : 'La orice comandă') ?></strong>
-                    <span data-sertar-lipsa><?= $e((float) $p['lipsa'] > 0 ? 'Mai adaugă ' . CadouriCheckout::lei((float) $p['lipsa']) : 'Deblocat: îl alegi în coș') ?></span>
+                    <strong><?= $e((float) $p['prag'] > 0 ? SertarOferte::cuSuma($texte['prag'], SertarOferte::leiScurt((float) $p['prag'])) : $texte['prag_zero']) ?></strong>
+                    <span data-sertar-lipsa><?= $e((float) $p['lipsa'] > 0 ? SertarOferte::cuSuma($texte['lipsa'], CadouriCheckout::lei((float) $p['lipsa'])) : $texte['deblocat']) ?></span>
                 </li>
 <?php foreach ($p['cadouri'] as $c): ?>
 <?php
@@ -38,10 +40,10 @@ $e = static fn (string $t): string => htmlspecialchars($t, ENT_QUOTES | ENT_SUBS
                         <img src="<?= $e($poza) ?>" alt="<?= $e($nume) ?>"<?= \App\Support\PozeOptimizate::dimensiuni($poza) ?> loading="lazy">
                         <div>
                             <h4 class="bv-bbd-sidebar__item-name"><?= $e($nume) ?></h4>
-                            <p class="bv-bbd-sidebar__item-label"><?= $e($descriere !== '' ? $descriere : 'Cadou la comandă') ?></p>
+                            <p class="bv-bbd-sidebar__item-label"><?= $e($descriere !== '' ? $descriere : $texte['fara_descriere']) ?></p>
                         </div>
                     </a>
                 </li>
 <?php endforeach; ?>
 <?php endforeach; ?>
-                <li class="bv-sertar-cadouri__cos"><a href="/cos#cadouri">Vezi coșul</a></li>
+                <li class="bv-sertar-cadouri__cos"><a href="/cos#cadouri"><?= $e($texte['cos']) ?></a></li>

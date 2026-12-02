@@ -1257,13 +1257,25 @@ Cerut de proprietar pe 2 decembrie 2026, generic, **gratuit** (prețul 0 îl pun
 `views/layout.php` (același `<aside class="bv-bbd-sidebar">`, aceleași stiluri și același script), testele
 `tools/dev/test-sertar-oferte.php` (poarta G-sertar, și în testul de fum pe „toate”) și `tools/dev/sertar-oferte-browser.cjs`. Nu e în niciun pachet și în nicio
 licență de dezvoltare; „toate” îl are. **Are nevoie de**: magazin. Fără tabele: setările stau în `settings` (`sertar_oferte_activ`,
-`_mod`, `_titlu`, `_buton`, `_max`; gol = implicit).
+`_mod`, `_titlu`, `_buton`, `_max`, `_inaltime_desktop`, `_inaltime_telefon`, `_text_<cheie>`; gol = implicit).
 
 - **Conține**: Produse → **Sertar oferte** (`GET`/`POST /admin/products/sertar-oferte`; administratorul general și rolul magazin, ca
   orice pagină din Produse; jetonul formularului, un rând în Jurnal activitate `sertar_oferte_salvat`, cache-ul paginilor golit):
   bifa „Afișează sertarul pe site”, **conținutul** („Oferte” sau „Cadouri pe praguri”), titlul din sertar, textul butonului de pe
   margine (cel mult 20 de caractere) și câte produse (sau cadouri) apar, 1–24 (implicit 10). Un text lăsat gol (sau scris exact ca
   implicitul) folosește implicitul conținutului ales.
+- **Înălțimea sertarului deschis** (cerută pe 2 decembrie 2026): separat pe calculator (peste 768 px) și pe telefon, în procente din
+  înălțimea ecranului, 30–100 (o valoare mai mare devine 100, una mai mică 30; gol sau nevalidă = înălțimea de până acum,
+  `SertarOferte::inaltime`). Se scrie ca `<style>` lângă sertar (`SertarOferte::cssInaltime`, `vh` și `dvh`); pe telefon, cu o
+  înălțime aleasă, lista nu mai are limita ei de 248 px.
+- **Lista se derulează și pe calculator**: cu pluginul pornit, panoul sertarului e o coloană cât sertarul, iar lista ia cât
+  rămâne și se derulează (cu rotița sau degetul; `SertarOferte::cssBaza`, tot un `<style>` lângă sertar). Înainte, pe calculator,
+  cadourile (sau ofertele) care nu încăpeau erau tăiate, fără derulare. Fără pluginul acesta (doar `oferte_bbd`), sertarul e
+  neatins.
+- **Textele „Cadouri pe praguri”** (secțiunea „Textele cadourilor pe praguri” din pagină, câte un rând, cel mult 80 de caractere,
+  `SertarOferte::TEXTE_CADOURI`): pragul („Peste {suma}”), cadourile fără prag („La orice comandă”), cât mai are de adăugat
+  clientul („Mai adaugă {suma}”), pragul atins („Deblocat: îl alegi în coș”), sub cadourile fără descriere („Cadou la comandă”) și
+  butonul de jos („Vezi coșul”). `{suma}` se înlocuiește cu suma; textele sunt scăpate pe site. Gol (sau exact implicitul) = implicitul.
 - **„Oferte”**: produsele cu preț redus (prețul vechi tăiat, inclusiv perioadele de reducere) și, cu pluginul `oferte_bbd` pornit,
   loturile BBD (`BbdSidebarOffers::load`, cu `$cuBbd`); titlul implicit „Produse cu preț redus”, butonul „Oferte”.
 - **„Cadouri pe praguri”** (se poate alege doar cu pluginul `cadouri_checkout` pornit; salvarea lui altfel e refuzată, iar dacă
@@ -1278,7 +1290,7 @@ licență de dezvoltare; „toate” îl are. **Are nevoie de**: magazin. Fără
 - **Cu pluginul pornit, setările lui câștigă**: bifa veche din Setări magazin (`store_bbd_sidebar_enabled`) nu mai contează, iar în
   locul ei caseta arată o notă cu linkul spre Produse → Sertar oferte. **Cu setările implicite** (nimic salvat), sertarul e octet cu
   octet cel de până acum (titlul, butonul, eticheta pentru cititorul de ecran, 10 oferte; testul compară `/`, `/magazin`, `/cos` și o
-  pagină de produs cu pluginul oprit; G-cmp pe „toate”).
+  pagină de produs cu pluginul oprit, în afară de stilul listei derulabile de mai sus; G-cmp pe „toate”).
 - **Paginile campaniilor fără antet și subsol** (`Campanii::faraAntetSubsol`) nu arată sertarul, în orice mod.
 - **Se oprește** / **Oprit**: sertarul e din nou cel de până acum, al pluginului `oferte_bbd` (cu bifa din Setări magazin, care se
   vede din nou acolo în locul notei), sau niciunul fără `oferte_bbd`; în „se oprește” pagina din admin spune că setările ei nu se

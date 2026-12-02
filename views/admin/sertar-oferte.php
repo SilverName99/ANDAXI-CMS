@@ -3,7 +3,8 @@
  * Produse → „Sertar oferte” (pluginul sertar_oferte; App\Http\Controllers\SertarOferteController, App\Support\SertarOferte):
  * sertarul de pe marginea site-ului, pornit sau oprit, conținutul, titlul, butonul și numărul maxim de produse.
  *
- * @var array{activ: bool, mod: string, titlu: string, buton: string, max: int} $sertar setările sertarului (SertarOferte::setari)
+ * @var array{activ: bool, mod: string, titlu: string, buton: string, max: int, inaltime_desktop: int, inaltime_telefon: int,
+ *     texte: array<string, string>} $sertar setările sertarului (SertarOferte::setari)
  * @var bool $cadouriDisponibile
  * @var bool $cuBbd
  * @var int $oferteAcum
@@ -63,8 +64,29 @@ admin_componenta('antet-pagina', [
             <label for="sertar-max">Câte produse (sau cadouri) cel mult</label>
             <input type="number" id="sertar-max" name="max" min="1" max="<?= SertarOferte::MAX_PRODUSE ?>" step="1" value="<?= (int) $sertar['max'] ?>" style="max-width:120px;">
         </div>
+        <div class="field">
+            <label>Înălțimea sertarului deschis (% din înălțimea ecranului)</label>
+            <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end;">
+                <label style="display:flex;flex-direction:column;gap:4px;font-weight:500;">Pe calculator
+                    <input type="number" name="inaltime_desktop" min="<?= SertarOferte::INALTIME_MIN ?>" max="<?= SertarOferte::INALTIME_MAX ?>" step="1" value="<?= $sertar['inaltime_desktop'] > 0 ? (int) $sertar['inaltime_desktop'] : '' ?>" placeholder="automat" style="max-width:120px;"></label>
+                <label style="display:flex;flex-direction:column;gap:4px;font-weight:500;">Pe telefon
+                    <input type="number" name="inaltime_telefon" min="<?= SertarOferte::INALTIME_MIN ?>" max="<?= SertarOferte::INALTIME_MAX ?>" step="1" value="<?= $sertar['inaltime_telefon'] > 0 ? (int) $sertar['inaltime_telefon'] : '' ?>" placeholder="automat" style="max-width:120px;"></label>
+            </div>
+            <small class="muted">Între <?= SertarOferte::INALTIME_MIN ?> și <?= SertarOferte::INALTIME_MAX ?>. Gol: ca acum (cel mult 74% pe calculator, 68% pe telefon). Lista din sertar se derulează.</small>
+        </div>
     </div>
 <?php admin_componenta('sectiune-formular', ['id' => 'sertar-oferte', 'titlu' => 'Sertarul', 'continut' => (string) ob_get_clean()]); ?>
+<?php ob_start(); ?>
+    <p class="muted" style="margin:0 0 10px;">Textele din sertar când arată cadourile pe praguri. <code>{suma}</code> se înlocuiește cu suma (de exemplu „250 lei”). Un câmp gol folosește textul implicit.</p>
+    <div class="form-grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr));">
+<?php foreach (SertarOferte::TEXTE_CADOURI as $cheie => [$eticheta, $implicit]): ?>
+        <div class="field">
+            <label for="sertar-text-<?= adm_e($cheie) ?>"><?= adm_e($eticheta) ?></label>
+            <input type="text" id="sertar-text-<?= adm_e($cheie) ?>" name="text_<?= adm_e($cheie) ?>" maxlength="<?= SertarOferte::MAX_TEXT ?>" value="<?= adm_e((string) ($sertar['texte'][$cheie] ?? '')) ?>" placeholder="<?= adm_e($implicit) ?>">
+        </div>
+<?php endforeach; ?>
+    </div>
+<?php admin_componenta('sectiune-formular', ['id' => 'sertar-oferte-texte', 'titlu' => 'Textele cadourilor pe praguri', 'continut' => (string) ob_get_clean()]); ?>
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin:16px 0;">
         <button class="btn" type="submit">Salvează</button>
     </div>

@@ -543,7 +543,8 @@ foreach ((isset($jsonLd) && is_array($jsonLd) ? $jsonLd : []) as $jsonLdNod) {
     <?php endif; ?>
 
     <?php if ($bbdSidebarEnabled): ?>
-    <aside class="bv-bbd-sidebar" data-bv-bbd-sidebar>
+    <?= /* Pluginul sertar_oferte: lista se derulează și pe calculator (panoul în coloană, lista cât rămâne), plus înălțimea aleasă. */
+        $sertarOferte !== null ? '<style>' . \App\Support\SertarOferte::cssBaza() . \App\Support\SertarOferte::cssInaltime($sertarOferte) . "</style>\n    " : '' ?><aside class="bv-bbd-sidebar" data-bv-bbd-sidebar>
         <button
             class="bv-bbd-sidebar__handle"
             type="button"
@@ -561,7 +562,7 @@ foreach ((isset($jsonLd) && is_array($jsonLd) ? $jsonLd : []) as $jsonLdNod) {
             </div>
             <ul class="bv-bbd-sidebar__list">
                 <?php if ($sertarPraguri !== []): ?>
-<?= \App\Support\View::fragment('site/components/sertar-cadouri', ['praguri' => $sertarPraguri]) ?>
+<?= \App\Support\View::fragment('site/components/sertar-cadouri', ['praguri' => $sertarPraguri, 'texte' => $sertarOferte['texte'] ?? []]) ?>
                 <?php elseif ($bbdSidebarOffers === []): ?>
                     <li>
                         <a class="bv-bbd-sidebar__item" href="<?= htmlspecialchars(\App\Support\Catalog::url($designSettings), ENT_QUOTES) ?>">
