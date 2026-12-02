@@ -88,6 +88,8 @@ poarta G-limita-smtp "limita zilnică a SMTP-ului (App\\Support\\LimitaSmtp): nu
     "tools/dev/php.sh tools/dev/test-limita-smtp.php ;; CMS_DEV_PHP=php$MINIM tools/dev/php.sh tools/dev/test-limita-smtp.php" SMTP
 poarta G-cadouri "cadourile din coș și din checkout (pluginul cadouri_checkout): pragul cu cupon și puncte, un singur cadou, scoaterea sub prag și la stoc epuizat, perioada, stocul din ERP (și necunoscut), refuzurile (blocat, oprit, două cadouri, jetonul), liniile la 0 cu totalurile și plata neschimbate (ramburs, OP, EuPlătesc, Stripe, BT), emailul, contul, Admin → Comenzi, payload-ul ERP, cadoul lângă pachetele cu stoc din produsele componente (stocul, pragul, payload-ul), pluginul oprit = octet cu octet ca înainte, adminul, Chromium 1366/390 px; și cu php$MINIM" \
     "tools/dev/php.sh tools/dev/test-cadouri.php ;; CMS_DEV_PHP=php$MINIM tools/dev/php.sh tools/dev/test-cadouri.php --fara-browser" CAD
+poarta G-designuri "designurile listelor de produse ({{produse:…}}, {{shop_catalog|design=…}}): sursele, parametrii (lista albă, escaparea), fiecare design pe o pagină cu produse, oferta (stocul cunoscut, termenul), comparația, pachetele, catalogul cu aceleași filtre, sortări și adrese (un design necunoscut = pagina de azi), cutiile de promoție, lista codurilor din editoare, Chromium 1280/390 px; și cu php$MINIM" \
+    "tools/dev/php.sh tools/dev/test-designuri.php ;; CMS_DEV_PHP=php$MINIM tools/dev/php.sh tools/dev/test-designuri.php --fara-browser" DES
 
 # WP → porți, din „Acceptance” și „Bioscem identity” ale fiecărui WP (planul, §5). „Toate porțile”
 # = cele care există la acel WP. WP-14 mută G-cmp pe --site=bioscem (se schimbă aici, atunci).
@@ -222,14 +224,20 @@ declare -A PORTI=(
     # Bioscem neschimbat (G-cmp: pluginul e în „toate”, fără cadouri nimic nu se schimbă), pluginurile (G-plug), adminul și tastatura
     # (G-admin, G-tastatura: intrarea „Cadouri” și paginile noi), pachetele (G-pachet), poarta lui (G-cadouri) și testul de fum.
     [CAD]="G-rute G-mig G-cmp G-plug G-admin G-tastatura G-pachet G-cadouri G-smoke G-php"
+    # Designurile listelor de produse (dec 2026, pluginul catalog): rutele noi (Cutii de promoție) și catalogul (G-rute), pluginurile și
+    # tokenul nou „produse” (G-plug), adminul și tastatura (G-admin, G-tastatura: lista codurilor din cele patru editoare, intrarea
+    # „Cutii de promoție”), pachetele (G-pachet), golden master-ul (G-calc: paginile fără codurile noi neschimbate), poarta lor
+    # (G-designuri) și sintaxa (G-php). G-cmp nu: editoarele de cod din admin au acum lista nouă a codurilor (diferență voită față de
+    # Bioscem, nedeclarată încă în compara-cu-baza.php).
+    [DES]="G-rute G-plug G-admin G-tastatura G-pachet G-calc G-designuri G-php"
 )
 ORDINE_WP="WP-01 WP-02 WP-03 WP-04 WP-05 WP-06 WP-07 WP-08a WP-08 WP-09 WP-10 WP-11 WP-11b BV-pachet WP-12 WP-12b WP-13 WP-14
 WP-15 WP-16 WP-17 WP-18 WP-19 WP-20 WP-21 WP-22 WP-23 WP-24 WP-25 WP-26 WP-27 WP-28 WP-29 WP-30 WP-31 WP-32 WP-33
-WP-34 WP-35 WP-36 WP-37 WP-38 WP-39 WP-40 WP-41 WP-R E2-deploy AUT SMTP PLG CAD"
+WP-34 WP-35 WP-36 WP-37 WP-38 WP-39 WP-40 WP-41 WP-R E2-deploy AUT SMTP PLG CAD DES"
 
 if [ "$LISTA" = 1 ]; then
     echo "Porțile:"
-    for p in G-rute G-cmp G-cmp-istoric G-plug G-plug-fiecare G-smoke G-seo G-php G-runner G-baza G-mig G-nestrict G-inst G-vechi G-paths G-verif G-sonde G-calc G-vizual G-pachet G-lic G-admin G-tastatura G-deploy G-automatizari G-limita-smtp G-pluginuri G-cadouri; do
+    for p in G-rute G-cmp G-cmp-istoric G-plug G-plug-fiecare G-smoke G-seo G-php G-runner G-baza G-mig G-nestrict G-inst G-vechi G-paths G-verif G-sonde G-calc G-vizual G-pachet G-lic G-admin G-tastatura G-deploy G-automatizari G-limita-smtp G-pluginuri G-cadouri G-designuri; do
         printf '  %-15s %s (din %s)\n' "$p" "${DESCRIERE[$p]}" "${ADUSA_DE[$p]}"
     done
     echo

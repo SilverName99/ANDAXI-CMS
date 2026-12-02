@@ -156,33 +156,20 @@ admin_componenta('antet-pagina', [
                 </div>
             </div>
 
-            <?php if ($section === 'header'): ?>
-                <details class="panel" style="margin-bottom:12px;background:var(--ax-suprafata-2);border-color:var(--ax-linie-tare);">
-                    <summary style="cursor:pointer;font-weight:700;color:var(--ax-text-2);">Coduri disponibile pentru Header <span style="color:var(--ax-text-3);font-weight:400;font-size:.9em;">(click pentru arată/ascunde)</span></summary>
-                    <p style="margin:10px 0;color:var(--ax-text-3);">
-                        Poți folosi token-urile de mai jos în HTML-ul de header:
-                    </p>
-                    <div style="display:grid;gap:8px;">
-                        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-                            <code><?= htmlspecialchars($menuEmbedToken, ENT_QUOTES) ?></code>
-                            <span style="color:var(--ax-text-3);">→ meniul desktop (din secțiunea Meniu)</span>
-                            <button type="button" class="btn btn-secondary" id="insert-menu-token">Inserează în HTML</button>
-                        </div>
-                        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-                            <code><?= htmlspecialchars($mobileMenuEmbedToken, ENT_QUOTES) ?></code>
-                            <span style="color:var(--ax-text-3);">→ buton hamburger + sertar mobil</span>
-                            <button type="button" class="btn btn-secondary" id="insert-mobile-menu-token">Inserează în HTML</button>
-                        </div>
-                    </div>
-                </details>
-            <?php endif; ?>
-<?= \App\Support\Dev::marcaj('gr:an-ajutor') ?>
 <?php if ($section === 'header' || $section === 'footer'): ?>
-                <p style="margin:0 0 12px;color:var(--ax-text-3);">
-                    În HTML-ul de header și de footer poți folosi <code>{{an}}</code> pentru anul curent (de exemplu „© {{an}} Firma”).
-                </p>
+<?php
+// Codurile antetului și ale subsolului (meniurile, doar în antet; anul curent), cu „Copiază” și „Inserează” la cursor (decembrie
+// 2026; App\Support\CoduriEditoare, componenta coduri-disponibile). Aceleași coduri ca înainte.
+admin_componenta('coduri-disponibile', [
+    'id' => 'coduri-antet',
+    'titlu' => $section === 'header' ? 'Coduri disponibile pentru Header' : 'Coduri disponibile pentru Footer',
+    'descriere' => $section === 'header' ? 'Poți folosi codurile de mai jos în HTML-ul de header; „Inserează” le scrie la cursor.'
+        : 'Poți folosi codul de mai jos în HTML-ul de footer; „Inserează” îl scrie la cursor.',
+    'tinta' => 'design-html',
+    'grupuri' => \App\Support\CoduriEditoare::antet($menuEmbedToken, $mobileMenuEmbedToken, $section === 'header'),
+]);
+?>
 <?php endif; ?>
-<?= \App\Support\Dev::marcaj('gr:an-ajutor', true) ?>
 
             <div class="editor-grid" id="design-editor-grid">
                 <div class="code-column" id="design-code-column">
@@ -353,8 +340,6 @@ admin_componenta('antet-pagina', [
     const menuLivePreview = document.getElementById('menu-live-preview');
     const copyMenuEmbed = document.getElementById('copy-menu-embed');
     const menuEmbedInput = document.getElementById('menu-embed-token');
-    const insertMenuToken = document.getElementById('insert-menu-token');
-    const insertMobileMenuToken = document.getElementById('insert-mobile-menu-token');
     const designCodeSearchBtn = document.getElementById('design-code-search-btn');
     const designCodeBeautifyBtn = document.getElementById('design-code-beautify-btn');
     const designCodeFullscreenBtn = document.getElementById('design-code-fullscreen-btn');
@@ -779,16 +764,6 @@ ${footerHtml}
         designCodeFullscreenBtn.textContent = codeColumn.classList.contains('is-fullscreen') ? 'Exit fullscreen' : 'Fullscreen';
     });
 
-    insertMenuToken?.addEventListener('click', () => {
-        editors.html?.insertAtCursor?.(menuToken);
-        editors.html?.save?.();
-        renderPreview();
-    });
-    insertMobileMenuToken?.addEventListener('click', () => {
-        editors.html?.insertAtCursor?.(mobileMenuToken);
-        editors.html?.save?.();
-        renderPreview();
-    });
 
     copyMenuEmbed?.addEventListener('click', async () => {
         const token = menuEmbedInput?.value || menuToken;

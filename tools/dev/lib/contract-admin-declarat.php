@@ -580,4 +580,26 @@ return [
         'meniu-pluginuri' => ['ce' => 'adaugat', 'rand' => '^link /admin/pluginuri$', 'rol' => 'adm',
             'motiv' => 'linkul „Pluginuri” din bara de jos a meniului (toate pluginurile de vânzare, cu prețul și starea lor; doar administratorul general)'],
     ],
+    // Designurile listelor de produse (decembrie 2026; docs/PLUGINURI.md, „Designurile listelor de produse”). Intrarea „Cutii de promoție”
+    // din Produse (pagina însăși e nouă, deci nu e în contract; ce trimite verifică tools/dev/test-designuri.php, D) și lista codurilor
+    // din cele patru editoare de cod: componenta coduri-disponibile (grupurile, căutarea, „Copiază”, „Inserează”, constructorul) în locul
+    // listelor de dinainte (tab-urile șablonului de produs, butoanele „Inserează în HTML” ale antetului). Aceleași coduri, nicio cerere
+    // nouă: doar atributele data-* ale componentei se schimbă.
+    'designuri-produse' => [
+        'meniu-cutii-promo' => ['ce' => 'adaugat', 'rand' => '^link /admin/products/cutii-promo$',
+            'motiv' => 'intrarea „Cutii de promoție” din Produse (cutiile grilei magazinului în designul „mixt”) și linkul din constructorul codurilor'],
+        'coduri-componenta' => ['ce' => 'adaugat', 'cale' => '^/admin/(pages/(new|\\d+/edit)|products/templates/\\d+/builder|blog/templates/\\d+/builder|design)',
+            'rand' => '^data data-(adm-cod-rand|adm-coduri|adm-coduri-cauta|adm-coduri-gol|adm-coduri-grup|adm-coduri-mesaj|adm-copiaza|adm-insereaza) = $',
+            'motiv' => 'lista codurilor ca o singură componentă: rândurile codurilor, grupurile, căutarea, „Copiază” și „Inserează”'],
+        'coduri-tinta' => ['ce' => 'adaugat', 'cale' => '^/admin/(pages/(new|\\d+/edit)|products/templates/\\d+/builder|blog/templates/\\d+/builder|design)',
+            'rand' => '^data data-tinta = (html-code|design-html)$', 'motiv' => 'editorul HTML în care „Inserează” scrie codul, la cursor'],
+        'coduri-constructor' => ['ce' => 'adaugat', 'cale' => '^/admin/pages/(new|\\d+/edit)$',
+            'rand' => '^data data-(adm-constructor|adm-constructor-cod|adm-constructor-panou = (produse|magazin)|adm-constructor-tab = (produse|magazin)|'
+                . 'c = (sursa|categorie|sablon|alese|design|limit|ordine|titlu|subtitlu|link|text|prag_stoc|pana|recomandat|intrebare|categorii)|'
+                . 'c-pentru = (categorie|sablon|alese)|c-design = (oferta|comparatie|banner-categorie|ghid|mixt))( = )?$',
+            'motiv' => 'constructorul codurilor {{produse:…}} și {{shop_catalog|design=…}} din editorul paginilor (câmpurile lui nu se trimit: nu au nume)'],
+        'coduri-taburi-vechi' => ['ce' => 'scos', 'cale' => '^/admin/products/templates/\\d+/builder$',
+            'rand' => '^data data-token-(panel|tab) = (general|all|extra|reviews|icons)$',
+            'motiv' => 'tab-urile listei de dinainte a șablonului de produs (Coduri generale, Toate, Câmpuri, Recenzii, Iconițe), acum grupuri cu căutare'],
+    ],
 ];

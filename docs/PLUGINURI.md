@@ -830,7 +830,8 @@ dispar, iar linkurile spre el se scot din pagini.
     `cereri_oferta` portat și pe site, WP-26, altfel „Vezi produsul”). Fără magazin, cardul catalogului nu mai are
     rândul de jos gol.
 - **Designurile listelor de produse** (decembrie 2026, ales de proprietar din mostre; `App\Support\DesignuriProduse`,
-  vederile `views/site/components/produse-design.php`, `shop-catalog-design.php` și `produs-buton.php`). **Fără `design=` și fără codul nou, paginile ies octet cu octet ca
+  vederile `views/site/components/produse-design.php`, `shop-catalog-design.php` și `produs-buton.php`; testele:
+  `tools/dev/test-designuri.php`, poarta G-designuri). **Fără `design=` și fără codul nou, paginile ies octet cu octet ca
   înainte** (codurile de azi trec pe aceleași căi). Culoarea designurilor e a temei site-ului (`tema.json` →
   `culoare_principala`), fonturile sunt ale paginii, iar cardurile sunt cele ale catalogului (`product-card.php`): prețul,
   reducerea, coșul, ofertele BBD („Alege oferta”), precomanda, „Stoc epuizat”, insigna campaniei și regulile pluginurilor
@@ -878,6 +879,16 @@ dispar, iar linkurile spre el se scot din pagini.
     lățimea (una sau două coloane), cel mult 12. Se țin în setarea `magazin_cutii_promo` (JSON); o cutie cu poziția peste
     numărul produselor din listă nu apare; fără cutii, grila n-are cutii. Salvarea cere jetonul CSRF, golește cache-ul
     paginilor și intră în jurnalul adminilor (`cutii_promo_salvate`).
+  - Listele de coduri din editoarele de cod (pagini, șabloane de produs și de blog, antetul și subsolul din Design site) sunt
+    o singură componentă (`views/admin/componente/coduri-disponibile.php`, codurile în `App\Support\CoduriEditoare`): pe
+    grupuri (Produse, Coș și comandă, Cont client, Blog, Evenimente, Altele; la șablonul de produs Produs, Pachete, Câmpuri
+    suplimentare, Recenzii, Iconițe), cu căutare, o propoziție și un exemplu la fiecare cod, „Copiază” (clipboard; fără el,
+    textul rămâne selectat) și „Inserează” la cursor în editorul HTML (CodeMirror). În editorul paginilor, și constructorul
+    codurilor `{{produse:…}}` și `{{shop_catalog|design=…}}`: se aleg sursa, designul, limita, titlul și restul, iar codul se
+    scrie pe loc. Aceleași coduri ca înainte, doar ale pluginurilor de pe site; la șablonul de produs se adaugă codurile pe
+    care pagina produsului le înlocuia deja fără să fie în listă (prețul redus, stocul, greutatea, marca, etichetele,
+    sloturile `{{bundle_item_N_*}}` ale pachetului), iar la pagini `{{shop_title}}`, `{{shop_category}}`,
+    `{{featured_products}}`, `{{product_categories}}` și `{{latest_posts}}`.
 - **Are nevoie de**: nimic.
 - **Se oprește**: ca pornit (nu începe nimic cu bani; produsele rămân vizibile cât
   magazinul își termină comenzile).

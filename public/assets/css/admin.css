@@ -960,3 +960,42 @@ body.ax-admin .ax-nota-salt kbd { background: transparent; color: inherit; borde
 .adm-plugin-cerere { display: grid; gap: 6px; }
 .adm-plugin-cerere textarea { width: 100%; min-height: 84px; }
 .adm-plugin-cerere .btn { justify-self: start; }
+
+/* Lista codurilor din editoarele de cod (componenta coduri-disponibile, decembrie 2026): grupurile, căutarea, „Copiază” și
+   „Inserează”, constructorul codurilor {{produse:…}} și {{shop_catalog|design=…}}. */
+.adm-coduri { margin-top: 12px; border: 1px solid var(--ax-linie-tare); border-radius: var(--ax-raza-mare); background: var(--ax-suprafata-2, #f9fafb); }
+.adm-coduri__cap { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 12px 14px; cursor: pointer; font-weight: 700; color: var(--ax-text-2, var(--ax-text)); }
+.adm-coduri__numar { font-weight: 400; font-size: var(--ax-text-mic); color: var(--ax-text-3, var(--ax-text-slab)); }
+.adm-coduri__corp { padding: 0 14px 14px; display: grid; gap: 14px; }
+.adm-coduri__descriere { margin: 0; color: var(--ax-text-3, var(--ax-text-slab)); }
+.adm-coduri__unelte { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; position: sticky; top: 0; z-index: 2; background: var(--ax-suprafata-2, #f9fafb); padding: 4px 0; }
+.adm-coduri__cauta { flex: 1 1 320px; max-width: 520px; }
+.adm-coduri__cauta input { width: 100%; }
+.adm-coduri__mesaj { font-size: var(--ax-text-mic); color: var(--ax-text-slab); }
+.adm-coduri__grup-titlu { margin: 0 0 8px; font-size: var(--ax-text-mic); text-transform: uppercase; letter-spacing: .05em; color: var(--ax-text-slab); }
+.adm-coduri__lista { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 8px; }
+.adm-coduri__cod { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--ax-linie); border-radius: var(--ax-raza); background: var(--ax-suprafata); }
+.adm-coduri__cod[hidden], .adm-coduri__grup[hidden] { display: none; }
+.adm-coduri__text { display: grid; gap: 3px; min-width: 0; }
+.adm-coduri__sir { font-family: var(--ax-font-mono); font-size: var(--ax-text-mic); font-weight: 600; overflow-wrap: anywhere; }
+.adm-coduri__ce { font-size: var(--ax-text-mic); color: var(--ax-text); }
+.adm-coduri__exemplu { font-size: var(--ax-text-mai-mic); color: var(--ax-text-slab); overflow-wrap: anywhere; }
+.adm-coduri__exemplu code { font-size: inherit; }
+.adm-coduri__butoane { display: flex; flex-direction: column; gap: 4px; flex: 0 0 auto; }
+.adm-coduri__butoane .btn, .adm-coduri__rezultat .btn { min-height: 32px; padding: 4px 10px; font-size: var(--ax-text-mai-mic); }
+.adm-coduri__constructor { border: 1px dashed var(--ax-linie-tare); border-radius: var(--ax-raza); padding: 12px; background: var(--ax-suprafata); }
+.adm-coduri__taburi { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.adm-coduri__tab { border: 1px solid var(--ax-linie-tare); background: var(--ax-suprafata); border-radius: 999px; padding: 5px 12px; font: inherit; font-size: var(--ax-text-mic); cursor: pointer; }
+.adm-coduri__tab.is-activ { background: var(--ax-accent); border-color: var(--ax-accent); color: var(--ax-accent-text); }
+.adm-coduri__forma { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px 12px; }
+.adm-coduri__forma label { display: grid; gap: 3px; font-size: var(--ax-text-mic); font-weight: 600; }
+.adm-coduri__forma label[hidden], .adm-coduri__forma p[hidden], .adm-coduri__forma[hidden] { display: none; }
+.adm-coduri__forma input, .adm-coduri__forma select { width: 100%; font-weight: 400; }
+.adm-coduri__nota { margin: 0; align-self: end; font-size: var(--ax-text-mic); }
+.adm-coduri__rezultat { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.adm-coduri__rezultat code { flex: 1 1 260px; padding: 8px 10px; border-radius: var(--ax-raza); background: var(--ax-pagina); font-family: var(--ax-font-mono); font-size: var(--ax-text-mic); overflow-wrap: anywhere; }
+.adm-coduri__gol { margin: 0; color: var(--ax-text-slab); }
+@media (max-width: 640px) {
+    .adm-coduri__cod { flex-direction: column; }
+    .adm-coduri__butoane { flex-direction: row; }
+}

@@ -546,9 +546,11 @@ $verifica('un produs care nu e în niciun pachet: codul iese gol, sloturile goal
     str_contains($html, '<div id="test-pachete-produs"></div><p id="test-sloturi-pachete">||||||</p>') && !str_contains($html, 'pachete-produse.css'),
     preg_match('#<div id="test-pachete-produs">.*?</p>#s', $html, $m) ? $m[0] : '');
 $constructor = $cerere('GET', '/admin/products/templates/' . $idSablonProdus . '/builder', $jarAdmin)['corp'];
-$verifica('constructorul de șabloane, „Coduri generale produse”: „Pachete din care face parte produsul” cu {{product_bundles_section}} și sloturile',
-    str_contains($constructor, 'Pachete din care face parte produsul') && str_contains($constructor, '<code>{{product_bundles_section}}</code>')
-    && str_contains($constructor, '<code>{{product_bundle_1_price}}</code>') && str_contains($constructor, '<code>{{product_bundles_count}}</code>'));
+// Lista codurilor din editoare (decembrie 2026, componenta coduri-disponibile): codurile pachetelor în grupul „Pachete”.
+$verifica('constructorul de șabloane, grupul „Pachete”: „Pachete din care face parte produsul” cu {{product_bundles_section}} și sloturile',
+    str_contains($constructor, 'Pachete din care face parte produsul') && str_contains($constructor, '<code class="adm-coduri__sir">{{product_bundles_section}}</code>')
+    && str_contains($constructor, '<code class="adm-coduri__sir">{{product_bundle_1_price}}</code>')
+    && str_contains($constructor, '<code class="adm-coduri__sir">{{product_bundles_count}}</code>') && str_contains($constructor, '>Pachete</h4>'));
 foreach ($pachetePeA as $id) {
     $db->prepare('UPDATE products SET deleted_at = NOW() WHERE id = :id')->execute(['id' => $id]);
 }
@@ -707,7 +709,7 @@ $verifica('pagina pachetului: fără „Ce conține pachetul”, fără foaia de
 $html = $pagina($slugDe($pA));
 $verifica('{{product_bundles_section}} și sloturile ies goale', str_contains($html, '<div id="test-pachete-produs"></div><p id="test-sloturi-pachete">||||||</p>'));
 $verifica('constructorul de șabloane nu mai oferă codul (rămâne doar în HTML-ul șablonului)', !str_contains($cerere('GET', '/admin/products/templates/'
-    . $idSablonProdus . '/builder', $jarAdmin)['corp'], '<code>{{product_bundles_section}}</code>'));
+    . $idSablonProdus . '/builder', $jarAdmin)['corp'], '<code class="adm-coduri__sir">{{product_bundles_section}}</code>'));
 $licenta('toate');
 
 // ── F. Curățenia ───────────────────────────────────────────────────────────────────────────────────────────────────────
