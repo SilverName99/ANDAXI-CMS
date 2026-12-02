@@ -202,6 +202,9 @@ return [
                 // WP-35 (IA-02): câmpurile suplimentare și șabloanele produselor sunt o pagină cu două tab-uri (ambele adrese rămân).
                 ['grup' => 'produse', 'ordine' => 30, 'eticheta' => 'Câmpuri și șabloane', 'href' => '/admin/products/fields',
                     'icon' => 'design', 'activ' => ['/admin/products/fields', '/admin/products/templates']],
+                // Decembrie 2026: cutiile de promoție ale grilei magazinului ({{shop_catalog|design=mixt}}; CutiiPromoAdminController).
+                ['grup' => 'produse', 'ordine' => 35, 'eticheta' => 'Cutii de promoție', 'href' => '/admin/products/cutii-promo',
+                    'icon' => 'design', 'activ' => ['/admin/products/cutii-promo']],
             ],
             'tabele' => ['products', 'product_categories', 'product_category_links', 'product_extra_fields',
                 'product_extra_field_values', 'product_templates', 'product_template_fields',

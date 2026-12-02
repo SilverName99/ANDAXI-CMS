@@ -29,6 +29,7 @@ use App\Http\Controllers\ConfirmareEmailController;
 use App\Http\Controllers\DesktopApiController;
 use App\Http\Controllers\DonatiiController;
 use App\Http\Controllers\FisiereCloudController;
+use App\Http\Controllers\CutiiPromoAdminController;
 use App\Http\Controllers\IstoricEmailController;
 use App\Http\Controllers\MembriController;
 use App\Http\Controllers\PluginuriController;
@@ -423,6 +424,10 @@ return static function (Router $router): void {
     $router->get('/admin/products/pachete', [PacheteProduseAdminController::class, 'lista']);
     $router->get('/admin/products/pachete/nou', [PacheteProduseAdminController::class, 'nou']);
     $router->get('/admin/products/pachete/{id}', [PacheteProduseAdminController::class, 'editor']);
+    // Produse → „Cutii de promoție” (decembrie 2026, pluginul catalog; App\Support\DesignuriProduse): cutiile grilei magazinului
+    // în designul „mixt” ({{shop_catalog|design=mixt}}).
+    $router->get('/admin/products/cutii-promo', [CutiiPromoAdminController::class, 'pagina']);
+    $router->post('/admin/products/cutii-promo', [CutiiPromoAdminController::class, 'salveaza']);
     // Pluginul automatizari (26 nov 2026; App\Support\Automatizari\*): Marketing → Automatizări newsletter (lista, șabloanele,
     // editorul vizual, pornirea și oprirea, copia, ștergerea, emailul de test) și, mereu deschise, pixelul și linkurile de clic
     // din emailurile trimise de un flux.

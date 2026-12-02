@@ -780,7 +780,8 @@ final class Plugins
      * arate nici bucata pluginului, nici codul tokenului. Lista lor e în
      * catalog („tokenuri”). Un titlu pus de client chiar înaintea tokenului
      * (`<h2>Din blog</h2>{{latest_posts:3}}`, doar spații între ele) e titlul
-     * bucății și pleacă odată cu ea; orice alt text din jur rămâne.
+     * bucății și pleacă odată cu ea; orice alt text din jur rămâne. Și forma cu
+     * opțiuni după „|” (`{{shop_catalog|design=coloana}}`, decembrie 2026).
      */
     public static function curataTokenuri(string $html): string
     {
@@ -799,7 +800,7 @@ final class Plugins
             return $html;
         }
         $titlu = '(?:<h([1-6])\b[^>]*>(?:(?!<\/?h[1-6]\b)[^{}]){0,300}?<\/h\1>\s*)?';
-        return preg_replace('/' . $titlu . '\{\{\s*(?:' . implode('|', $nume) . ')\s*(?::[^}]*)?\}\}/i', '', $html) ?? $html;
+        return preg_replace('/' . $titlu . '\{\{\s*(?:' . implode('|', $nume) . ')\s*(?:[:|][^}]*)?\}\}/i', '', $html) ?? $html;
     }
 
     /**

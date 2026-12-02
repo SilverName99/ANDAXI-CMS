@@ -358,6 +358,8 @@ admin_componenta('panou-seo', [
         }
         if (shopCatalogCodeToken !== '') {
             html = html.split(shopCatalogCodeToken).join(shopCatalogSectionHtml);
+            // {{shop_catalog|design=…}}: previzualizarea arată catalogul (designul se vede pe pagina publică).
+            html = html.replace(/\{\{\s*shop_catalog\s*\|[^{}]*\}\}/g, () => shopCatalogSectionHtml);
         }
         if (blogPostsCodeToken !== '') {
             html = html.split(blogPostsCodeToken).join(blogPostsSectionHtml);

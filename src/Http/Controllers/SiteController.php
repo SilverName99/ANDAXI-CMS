@@ -339,20 +339,23 @@ final class SiteController
             ? ($tip === 'brand' ? $eticheta : 'Produse: ' . $eticheta)
             : 'Nu am găsit produse';
         $produseAfisate = [];
+        $shopPage = $this->findPublishedPageBySlug('magazin');
+        // {{shop_catalog|design=…}} pe pagina „magazin” (DesignuriProduse): același design și aici.
+        $optiuniCatalog = is_array($shopPage) ? $this->optiuniCatalogDinPagina($shopPage) : [];
         $catalog = $this->renderShopCatalogSection(
             $db instanceof PDO ? $db : null,
             '',
-            ['tip' => $tip, 'slug' => $slug],
+            ['tip' => $tip, 'slug' => $slug, 'eticheta' => $eticheta],
             // Sortarea rămâne pe pagina mărcii sau a etichetei.
             $eticheta !== '' ? ($tip === 'brand' ? '/marca/' : '/eticheta/') . rawurlencode($slug) : \App\Support\Catalog::url($this->cachedSettings($this->db())),
-            $produseAfisate
+            $produseAfisate,
+            $optiuniCatalog
         );
 
         if ($eticheta !== '' && $db instanceof PDO) {
             // WP-37: textul scris deasupra listei mărcii sau etichetei (gol = lista ca înainte).
             $catalog = $this->introLista(\App\Support\Seo::citeste($db, $tip === 'brand' ? 'brand' : 'tag', $slug)['intro_html']) . $catalog;
         }
-        $shopPage = $this->findPublishedPageBySlug('magazin');
         if (is_array($shopPage)) {
             $settings = $this->cachedSettings($db instanceof PDO ? $db : null);
             View::render('site/custom-page', array_merge([
@@ -506,12 +509,15 @@ final class SiteController
             $caleCategorie = \App\Support\LinkuriCategorii::cale($pdo, $shopCategoryLabel);
         }
         $produseAfisate = [];
+        // {{shop_catalog|design=…}} (DesignuriProduse); fără opțiuni, catalogul de azi.
+        $optiuniCatalog = is_array($shopPage) ? $this->optiuniCatalogDinPagina($shopPage) : [];
         $catalogHtml = $this->renderShopCatalogSection(
             $db,
             $categoryFilter,
             null,
             $shopCategoryLabel !== '' && $caleCategorie !== '' ? $caleCategorie : $urlCatalog,
-            $produseAfisate
+            $produseAfisate,
+            $optiuniCatalog
         );
         $seoLista = $this->seoListaMagazin($pdo, $shopCategoryLabel, $caleCategorie, $produseAfisate, $shopPage);
         // WP-39 (B4): lista produselor afișate (ItemList), lângă firimiturile categoriei.
@@ -5337,6 +5343,9 @@ final class SiteController
             $page['html_content'] = str_replace('{{produse_serviciu}}', $this->renderProduseServiciuSection($db, $slug),
                 (string) $page['html_content']);
         }
+        // {{shop_catalog|design=…}} pe pagina catalogului (DesignuriProduse); fără opțiuni, catalogul de azi.
+        $optiuniCatalog = $slug === $paginaCatalog ? $this->optiuniCatalogDinPagina($page) : [];
+        $nimic = null;
         $checkoutSuccessOrderInfoHtml = '';
         if ($slug === 'checkout/succes' && str_contains($pageHtmlContent, self::CHECKOUT_SUCCESS_ORDER_INFO_TOKEN)) {
             $orderNumber = trim((string) ($_GET['order_number'] ?? ''));
@@ -5348,7 +5357,8 @@ final class SiteController
             'title' => (string) $page['title'],
             'page' => $page,
             'mannequinSectionHtml' => $this->renderMannequinSection($db, $settings),
-            'shopCatalogHtml' => $slug === $paginaCatalog ? $this->renderShopCatalogSection($db, $this->requestCategoryFilter()) : '',
+            'shopCatalogHtml' => $slug === $paginaCatalog ? $this->renderShopCatalogSection($db, $this->requestCategoryFilter(), null, '/magazin', $nimic,
+                $optiuniCatalog) : '',
             'blogPostsHtml' => $slug === 'blog' ? $this->renderBlogPostsSection($db, \App\Support\SeoIndexare::titluBlogCaH1($pageHtmlContent)) : '',
             'cartFormHtml' => $cartFormHtml,
             'checkoutFormHtml' => $checkoutFormHtml,
@@ -6110,7 +6120,8 @@ final class SiteController
         string $categoryFilter = '',
         ?array $filtruExtra = null,
         string $baseUrl = '/magazin',
-        ?array &$produseAfisate = null
+        ?array &$produseAfisate = null,
+        array $optiuniDesign = []
     ): string {
         $categoryFilter = trim($categoryFilter);
         $sort = $this->requestShopCatalogSort();
@@ -6154,6 +6165,10 @@ final class SiteController
         }
         $setari = Settings::all($db);
         $urlCatalog = \App\Support\Catalog::url($setari);
+        if (($optiuniDesign['design'] ?? '') !== '') {
+            return $this->renderShopCatalogDesign($db, $optiuniDesign, $products, $categories, $categoryUrls, $categoryFilter, $sort,
+                $baseUrl !== '' ? $baseUrl : $urlCatalog, $urlCatalog, $setari, $filtruExtra);
+        }
         return $this->renderPhpView('site/components/shop-catalog', [
             'products' => $products,
             'descriereImplicita' => (string) ($setari['catalog_descriere_implicita'] ?? ''),
@@ -6178,6 +6193,122 @@ final class SiteController
     private static function faraAscunseDinCatalog(array $produse): array
     {
         return array_values(array_filter($produse, static fn (array $p): bool => (int) ($p['hidden_in_catalog'] ?? 0) !== 1));
+    }
+
+    /**
+     * Opțiunile lui {{shop_catalog|…}} din textul paginii catalogului (DesignuriProduse::optiuniMagazin), din primul cod cu
+     * opțiuni; fiecare cod cu opțiuni devine apoi {{shop_catalog}}, ca vederea paginii să-l înlocuiască la fel ca azi. O pagină
+     * fără opțiuni nu se atinge (și dă []: catalogul de azi). Un design necunoscut dă tot catalogul de azi.
+     *
+     * @param array<string, mixed> $pagina
+     * @return array<string, mixed>
+     */
+    private function optiuniCatalogDinPagina(array &$pagina): array
+    {
+        $html = (string) ($pagina['html_content'] ?? '');
+        if (!str_contains($html, 'shop_catalog') || preg_match('/\{\{\s*shop_catalog\s*\|([^{}]*)\}\}/i', $html, $m) !== 1) {
+            return [];
+        }
+        $pagina['html_content'] = (string) preg_replace('/\{\{\s*shop_catalog\s*\|[^{}]*\}\}/i', '{{shop_catalog}}', $html);
+        $optiuni = \App\Support\DesignuriProduse::optiuniMagazin(\App\Support\DesignuriProduse::parseazaOptiuni((string) $m[1]));
+        return $optiuni['design'] !== '' ? $optiuni : [];
+    }
+
+    /**
+     * Catalogul într-un design (DesignuriProduse::DESIGNURI_MAGAZIN; views/site/components/shop-catalog-design.php): aceleași
+     * produse, categorii, adrese ale filtrelor și ale sortării ca shop-catalog.php; în plus bannerul categoriei (titlul,
+     * descrierea și poza din SEO-ul ei, Admin → Categorii; altfel poza produsului recomandat, cel mai popular din listă), plăcile
+     * ghidului (categoriile alese în cod sau toate) și cutiile de promoție (Produse → Cutii de promoție, setarea
+     * magazin_cutii_promo).
+     *
+     * @param array<string, mixed> $optiuni
+     * @param list<array<string, mixed>> $products
+     * @param array<string, mixed> $setari
+     */
+    private function renderShopCatalogDesign(?PDO $db, array $optiuni, array $products, array $categories, array $categoryUrls,
+        string $categoryFilter, string $sort, string $baseUrl, string $urlCatalog, array $setari, ?array $filtruExtra): string
+    {
+        $design = (string) $optiuni['design'];
+        $banner = null;
+        if ($design === 'banner-categorie') {
+            $banner = ['eticheta' => 'Magazin', 'titlu' => trim((string) $optiuni['titlu']), 'descriere' => trim((string) $optiuni['subtitlu']),
+                'imagine' => '', 'produs' => null];
+            if ($banner['titlu'] === '') {
+                $banner['titlu'] = 'Toate produsele';
+            }
+            $seo = null;
+            if ($categoryFilter !== '') {
+                $idCategorie = $this->idCategoriePentruNume($db, $categoryFilter);
+                $seo = $idCategorie > 0 ? \App\Support\Seo::citeste($db, 'category', (string) $idCategorie) : null;
+                $banner['eticheta'] = 'Categorie';
+                $banner['titlu'] = $categoryFilter;
+                $banner['descriere'] = '';
+            } elseif (is_array($filtruExtra) && trim((string) ($filtruExtra['eticheta'] ?? '')) !== '') {
+                $seo = \App\Support\Seo::citeste($db, $filtruExtra['tip'] === 'brand' ? 'brand' : 'tag', (string) $filtruExtra['slug']);
+                $banner['eticheta'] = $filtruExtra['tip'] === 'brand' ? 'Marcă' : 'Etichetă';
+                $banner['titlu'] = trim((string) $filtruExtra['eticheta']);
+                $banner['descriere'] = '';
+            }
+            if (is_array($seo)) {
+                $banner['descriere'] = trim((string) ($seo['description'] ?? ''));
+                $banner['imagine'] = trim((string) ($seo['image_url'] ?? ''));
+            }
+            // Produsul recomandat: cel mai popular din listă (sortarea „Popularitate”).
+            $populare = $products !== [] ? $this->applyShopCatalogSort($products, 'featured') : [];
+            $banner['produs'] = $populare[0] ?? null;
+        }
+        $placi = [];
+        if ($design === 'ghid') {
+            $dupaNume = [];
+            foreach ($categories as $categorie) {
+                $valoare = trim((string) ($categorie['value'] ?? ''));
+                if ($valoare !== '') {
+                    $dupaNume[mb_strtolower($valoare)] = $categorie;
+                }
+            }
+            $alese = [];
+            foreach ((array) $optiuni['categorii'] as $cerut) {
+                $nume = \App\Support\LinkuriCategorii::numePentruSlug($db, (string) $cerut['slug']);
+                $categorie = $dupaNume[mb_strtolower($nume)] ?? null;
+                if (is_array($categorie)) {
+                    $alese[] = [$categorie, (string) $cerut['eticheta']];
+                }
+            }
+            if ($alese === []) {
+                foreach ($categories as $categorie) {
+                    if ((int) ($categorie['count'] ?? 0) > 0 && trim((string) ($categorie['value'] ?? '')) !== '') {
+                        $alese[] = [$categorie, ''];
+                    }
+                }
+                $alese = array_slice($alese, 0, 8);
+            }
+            foreach ($alese as [$categorie, $eticheta]) {
+                $valoare = trim((string) $categorie['value']);
+                $placi[] = [
+                    'eticheta' => $eticheta !== '' ? $eticheta : trim((string) ($categorie['label'] ?? $valoare)),
+                    'url' => (string) ($categoryUrls[$valoare] ?? ($urlCatalog . '?categorie=' . rawurlencode($valoare))),
+                    'activa' => mb_strtolower($valoare) === mb_strtolower($categoryFilter),
+                ];
+            }
+        }
+        return $this->renderPhpView('site/components/shop-catalog-design', [
+            'design' => $design,
+            'optiuni' => $optiuni,
+            'products' => $products,
+            'descriereImplicita' => (string) ($setari['catalog_descriere_implicita'] ?? ''),
+            'categories' => $categories,
+            'categoryUrls' => $categoryUrls,
+            'activeCategory' => $categoryFilter,
+            'sort' => $sort,
+            'sortOptions' => $this->shopCatalogSortOptions(),
+            'baseUrl' => $baseUrl,
+            'urlCatalog' => $urlCatalog,
+            'sortareVizibila' => \App\Support\Catalog::sortareVizibila($setari),
+            'banner' => $banner,
+            'placi' => $placi,
+            'cutii' => $design === 'mixt' ? \App\Support\DesignuriProduse::cutiiPromo($setari) : [],
+            'culoare' => \App\Support\Tema::culoarePrincipala(),
+        ]);
     }
 
     /**
