@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 use App\Http\Controllers\AbonamentController;
 use App\Http\Controllers\OferteBbdController;
+use App\Http\Controllers\SertarOferteController;
 use App\Http\Controllers\PacheteProduseAdminController;
 use App\Http\Controllers\PacheteProduseController;
 use App\Http\Controllers\AdminController;
@@ -395,6 +396,9 @@ return static function (Router $router): void {
     $router->post('/admin/pluginuri/cere', [PluginuriController::class, 'cere']);
     // WP-35 (IA-05): „Oferte BBD”, toate ofertele cu dată minimă de valabilitate din toate produsele (doar citire).
     $router->get('/admin/products/oferte-bbd', [OferteBbdController::class, 'lista']);
+    // Pluginul sertar_oferte (2 dec 2026; App\Support\SertarOferte): Produse → „Sertar oferte”, setările sertarului lateral.
+    $router->get('/admin/products/sertar-oferte', [SertarOferteController::class, 'pagina']);
+    $router->post('/admin/products/sertar-oferte', [SertarOferteController::class, 'salveaza']);
     // WP-36 (faza D): căutarea în tot adminul (Ctrl+K): JSON pentru fereastra ei, pagina rezultatelor fără JavaScript.
     $router->get('/admin/cauta', [CautareAdminController::class, 'cauta']);
     // WP-37 (B1): verificările panoului SEO (lipsă, prea lung, duplicat; JSON, doar citire), sub paginile fiecărui rol:

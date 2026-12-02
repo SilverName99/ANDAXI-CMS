@@ -12,7 +12,7 @@ declare(strict_types=1);
  *   tools/dev/php.sh tools/dev/test-pluginuri-pagina.php --imagini-din=DIR   # verificarea pozelor pe alt dosar (DIR/config/…,
  *                                                                           # DIR/public/assets/img/pluginuri/), de exemplu o copie
  *
- * A. Fără rețea: pluginurile de pe pagină (cele 29 vândute, fără unealta internă), categoriile, adresele CRM-ului făcute din
+ * A. Fără rețea: pluginurile de pe pagină (cele 31 vândute, fără unealta internă), categoriile, adresele CRM-ului făcute din
  *    LICENTA_URL, verificarea răspunsului /abonament (fiecare regulă, pe rând), regula R și formatul banilor și al datelor,
  *    „Are nevoie și de” (lista „cel puțin unul dintre”: cel mai ieftin, la egalitate primul), pozele din manifest (un manifest
  *    al testului, într-un dosar temporar; galeria din detalii) și, dacă există, manifestul adevărat
@@ -27,7 +27,7 @@ declare(strict_types=1);
  * C0. Pagina ascunsă (fără date de la CRM, cu `pagina_pluginuri` lipsă sau `false`): 404 pe /admin/pluginuri,
  *    /admin/pluginuri/{cheie} (și corpul sertarului) și POST /admin/pluginuri/cere (nicio cerere la CRM), ca o adresă de admin
  *    care nu există, și fără logare; niciun link în bara de jos, nicio intrare în căutare. Cu `true`: pagina și linkul.
- * C. Pagina, pe serverul testului (comutatorul pornit): licențele „toate”, „fara” și „bioscem” (exact cele 29 de carduri, starea fiecăruia, niciun
+ * C. Pagina, pe serverul testului (comutatorul pornit): licențele „toate”, „fara” și „bioscem” (exact cele 31 de carduri, starea fiecăruia, niciun
  *    cuvânt despre unealta internă), prețurile doar cu datele de la CRM, cardul abonamentului în fiecare variantă (fără,
  *    lunar, la 6 luni, anual, suspendat, încheiat), un `<script>` în denumire scăpat, detaliile (pagina întreagă și corpul
  *    sertarului), rolurile (doar administratorul general vede linkul și pagina), căutarea.
@@ -236,7 +236,7 @@ $configureaza($dosar);
 Licenta::instaleaza($licentaText($toate));
 Plugins::reseteaza();
 
-$verifica('29 de pluginuri pe pagină, în ordinea catalogului, fără unealta internă', PaginaPluginuri::chei() === $vandute && count($vandute) === 29
+$verifica('31 de pluginuri pe pagină (din 2 dec și cadouri_checkout, sertar_oferte), în ordinea catalogului, fără unealta internă', PaginaPluginuri::chei() === $vandute && count($vandute) === 31
     && $interne === ['migrare_wordpress'] && !PaginaPluginuri::arata('migrare_wordpress') && PaginaPluginuri::plugin('migrare_wordpress') === null,
     implode(',', PaginaPluginuri::chei()));
 $verifica('pluginurile făcute pentru un client apar ca oricare altul', PaginaPluginuri::arata('fisiere_cloud') && PaginaPluginuri::arata('concurenta')
@@ -793,12 +793,12 @@ foreach ($licente as $numeLicenta => $lista) {
     }
     $cheiGasite = array_keys($gasite);
     sort($cheiGasite);
-    $verifica('licența „' . $numeLicenta . '”: exact cele 29 de carduri, starea fiecăruia ca în Plugins::stari()', $pagina['cod'] === 200
+    $verifica('licența „' . $numeLicenta . '”: exact cele 31 de carduri, starea fiecăruia ca în Plugins::stari()', $pagina['cod'] === 200
         && $cheiGasite === $asteptate && $nepotrivite === [], 'cod ' . $pagina['cod'] . '; ' . count($gasite) . ' carduri; ' . implode(', ', $nepotrivite));
     $verifica('licența „' . $numeLicenta . '”: niciun cuvânt despre unealta internă („migrare_wordpress”, „' . $numeIntern . '”)',
         !str_contains($pagina['corp'], 'migrare_wordpress') && !str_contains($pagina['corp'], $numeIntern));
     $verifica('licența „' . $numeLicenta . '”: fără prețuri de la CRM, niciun preț („Preț la cerere” pe fiecare card) și nicio sumă în euro',
-        array_filter(array_column($gasite, 'pret'), static fn ($p): bool => $p !== null) === [] && substr_count($pagina['corp'], 'Preț la cerere') === 29
+        array_filter(array_column($gasite, 'pret'), static fn ($p): bool => $p !== null) === [] && substr_count($pagina['corp'], 'Preț la cerere') === 31
         && !str_contains($pagina['corp'], '€'));
 }
 $puneLicenta((array) $catalog['licente_dev']['bioscem']);
@@ -816,7 +816,7 @@ ksort($preturiPrimite);
 $preturiAsteptate = $preturiTest;
 ksort($preturiAsteptate);
 $verifica('cu datele de la CRM: data-pret pe fiecare card, exact prețurile primite; „9 €/lună” pe catalog', $preturiPrimite === $preturiAsteptate
-    && count($preturiPrimite) === 29 && preg_match('#data-plugin="catalog".*?9 €/lună#s', $pagina['corp']) === 1);
+    && count($preturiPrimite) === 31 && preg_match('#data-plugin="catalog".*?9 €/lună#s', $pagina['corp']) === 1);
 $verifica('fără un total calculat al listei', !str_contains($text($pagina['corp']), 'Total') && !str_contains($pagina['corp'], 'În total'));
 $verifica('salturile la categorii și secțiunile lor (#categorie-<cheie>, „<n> active din <m>”)', substr_count($pagina['corp'], 'href="#categorie-') === 5
     && substr_count($pagina['corp'], '<section class="adm-pluginuri-categorie" id="categorie-') === 5 && preg_match('#\d+ active? din \d+#u', $text($pagina['corp'])) === 1);

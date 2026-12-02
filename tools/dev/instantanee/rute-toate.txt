@@ -1,8 +1,8 @@
 # Instantaneul rutelor pentru licența „toate”. Nu se scrie de mână: tools/dev/php.sh tools/dev/instantaneu-rute.php --actualizeaza
-# Pe site: catalog, magazin, livrare_fan, plata_stripe, plata_euplatesc, plata_bt, link_plata, erp, cupoane, fidelitate, recenzii, precomenzi, oferte_bbd, produse_promo, pachete_produse, conturi_clienti, blog, newsletter, automatizari, chat_live, donatii, membri, cereri_oferta, fisiere_cloud, concurenta, manechin, acorduri_gdpr, campanii, cadouri_checkout, statistici, migrare_wordpress
+# Pe site: catalog, magazin, livrare_fan, plata_stripe, plata_euplatesc, plata_bt, link_plata, erp, cupoane, fidelitate, recenzii, precomenzi, oferte_bbd, sertar_oferte, produse_promo, pachete_produse, conturi_clienti, blog, newsletter, automatizari, chat_live, donatii, membri, cereri_oferta, fisiere_cloud, concurenta, manechin, acorduri_gdpr, campanii, cadouri_checkout, statistici, migrare_wordpress
 # MEREU = adresă mereu deschisă; CONTROLLER = ajunge la controller; 403 = „Modulul nu este inclus în abonament”; 404 = pagina 404
 
-RUTE (415)
+RUTE (417)
 GET  / -> CONTROLLER [nucleu]
 GET  /_andaxi/export/{token} -> CONTROLLER [nucleu]
 GET  /_andaxi/ping -> CONTROLLER [nucleu]
@@ -87,6 +87,7 @@ GET  /admin/products/pachete/nou -> CONTROLLER [pachete_produse]
 GET  /admin/products/pachete/{id} -> CONTROLLER [pachete_produse]
 GET  /admin/products/reviews -> CONTROLLER [recenzii]
 GET  /admin/products/seo-verifica -> CONTROLLER [catalog]
+GET  /admin/products/sertar-oferte -> CONTROLLER [sertar_oferte]
 GET  /admin/products/templates -> CONTROLLER [catalog]
 GET  /admin/products/templates/builder -> CONTROLLER [catalog]
 GET  /admin/products/templates/new -> CONTROLLER [catalog]
@@ -307,6 +308,7 @@ POST /admin/products/fields -> CONTROLLER [catalog]
 POST /admin/products/image-upload -> CONTROLLER [catalog]
 POST /admin/products/reviews -> CONTROLLER [recenzii]
 POST /admin/products/reviews/import -> CONTROLLER [recenzii]
+POST /admin/products/sertar-oferte -> CONTROLLER [sertar_oferte]
 POST /admin/products/templates -> CONTROLLER [catalog]
 POST /admin/products/templates/create-basic -> CONTROLLER [catalog]
 POST /admin/products/{id}/delete -> CONTROLLER [catalog]
@@ -419,7 +421,7 @@ POST /webhook/bt-ipay -> MEREU [plata_bt]
 POST /webhook/euplatesc -> MEREU [plata_euplatesc]
 POST /webhook/stripe -> MEREU [plata_stripe]
 
-MENIU (57)
+MENIU (58)
 Acasă -> /admin [nucleu]
 Comenzi > Comenzi -> /admin/orders [magazin]
 Comenzi > Cereri de ofertă -> /admin/cereri-oferta [cereri_oferta]
@@ -428,6 +430,7 @@ Produse > Pachete produse -> /admin/products/pachete [pachete_produse]
 Produse > Categorii produse -> /admin/categories [catalog]
 Produse > Câmpuri și șabloane -> /admin/products/fields [catalog]
 Produse > Oferte BBD -> /admin/products/oferte-bbd [oferte_bbd]
+Produse > Sertar oferte -> /admin/products/sertar-oferte [sertar_oferte]
 Produse > Recenzii -> /admin/products/reviews [recenzii]
 Produse > Produse promoționale -> /admin/promo-products [produse_promo]
 Produse > Analiza competiție -> /admin/competition [concurenta]

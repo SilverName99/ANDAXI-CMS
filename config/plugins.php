@@ -491,6 +491,31 @@ return [
             'tabele' => ['products.bbd_*', 'order_items.bbd_key'],
         ],
 
+        // Cerut de proprietar pe 2 dec 2026, generic, gratuit (prețul îl pune CRM-ul): sertarul lateral „Oferte” ca plugin separat,
+        // cu setările lui (Produse → „Sertar oferte”): pornit/oprit, conținutul („Oferte”: produsele cu preț redus și, cu oferte_bbd,
+        // loturile BBD; „Cadouri pe praguri”: doar cu cadouri_checkout), titlul, butonul, numărul maxim. Pornit, setările lui câștigă
+        // peste bifa din Setări magazin; fără el, site-urile cu oferte_bbd își păstrează sertarul de până acum. Nu e în niciun pachet și
+        // în nicio licență de dezvoltare. App\Support\SertarOferte, SertarOferteController; docs/PLUGINURI.md, „Sertar lateral „Oferte””.
+        'sertar_oferte' => [
+            'nume' => 'Sertar lateral „Oferte”',
+            'descriere' => 'Sertarul de pe marginea site-ului, cu produsele la preț redus (și loturile BBD, cu pluginul lor) sau cu '
+                . 'cadourile pe praguri și cât mai are clientul de adăugat; pornit sau oprit, cu titlul, butonul și numărul de produse alese în admin.',
+            'categorie' => 'produse',
+            'scurt' => 'Un sertar pe marginea site-ului, cu ofertele sau cu cadourile pe praguri.',
+            'ce_poti_face' => [
+                'Arăți pe orice pagină un sertar cu produsele la preț redus, cu prețul vechi tăiat.',
+                'Sau arăți cadourile pe praguri și cât mai are clientul de adăugat până la fiecare.',
+                'Alegi titlul, textul butonului și câte produse apar.',
+                'Îl pornești sau îl oprești dintr-o bifă.',
+            ],
+            'necesita' => ['magazin'],
+            'rute_admin' => ['/admin/products/sertar-oferte'],
+            'meniu' => [
+                ['grup' => 'produse', 'ordine' => 36, 'eticheta' => 'Sertar oferte', 'href' => '/admin/products/sertar-oferte',
+                    'icon' => 'products', 'activ' => ['/admin/products/sertar-oferte']],
+            ],
+        ],
+
         'produse_promo' => [
             'nume' => 'Produse promoționale',
             'descriere' => 'Mostre și cadouri adăugate în comenzi, cu raport pe client.',

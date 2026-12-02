@@ -88,6 +88,8 @@ poarta G-limita-smtp "limita zilnică a SMTP-ului (App\\Support\\LimitaSmtp): nu
     "tools/dev/php.sh tools/dev/test-limita-smtp.php ;; CMS_DEV_PHP=php$MINIM tools/dev/php.sh tools/dev/test-limita-smtp.php" SMTP
 poarta G-cadouri "cadourile din coș și din checkout (pluginul cadouri_checkout): pragul cu cupon și puncte, un singur cadou, scoaterea sub prag și la stoc epuizat, perioada, stocul din ERP (și necunoscut), refuzurile (blocat, oprit, două cadouri, jetonul), liniile la 0 cu totalurile și plata neschimbate (ramburs, OP, EuPlătesc, Stripe, BT), emailul, contul, Admin → Comenzi, payload-ul ERP, cadoul lângă pachetele cu stoc din produsele componente (stocul, pragul, payload-ul), mărimile dintr-un cadou (stocul pe mărime, comanda, ERP-ul), checkout-ul compact și textele editabile, pluginul oprit = octet cu octet ca înainte, adminul, Chromium 1366/390 px; și cu php$MINIM" \
     "tools/dev/php.sh tools/dev/test-cadouri.php ;; CMS_DEV_PHP=php$MINIM tools/dev/php.sh tools/dev/test-cadouri.php --fara-browser" CAD
+poarta G-sertar "sertarul lateral „Oferte” (pluginul sertar_oferte): setările, sertarul de până acum (oferte_bbd) neschimbat și octet cu octet la fel cu pluginul pornit și setările implicite, Produse → „Sertar oferte” (jetonul, textele scăpate, maximul, oprit), „Oferte” fără BBD, „Cadouri pe praguri” după coșul vizitatorului, pluginul oprit și „se oprește”, Chromium 1366/390 px; și cu php$MINIM; apoi campaniile (pagina fără antet și subsol ascunde sertarul)" \
+    "tools/dev/php.sh tools/dev/test-sertar-oferte.php ;; CMS_DEV_PHP=php$MINIM tools/dev/php.sh tools/dev/test-sertar-oferte.php --fara-browser ;; tools/dev/php.sh tools/dev/test-campanii.php" SRT
 
 # WP → porți, din „Acceptance” și „Bioscem identity” ale fiecărui WP (planul, §5). „Toate porțile”
 # = cele care există la acel WP. WP-14 mută G-cmp pe --site=bioscem (se schimbă aici, atunci).
@@ -222,14 +224,19 @@ declare -A PORTI=(
     # Bioscem neschimbat (G-cmp: pluginul e în „toate”, fără cadouri nimic nu se schimbă), pluginurile (G-plug), adminul și tastatura
     # (G-admin, G-tastatura: intrarea „Cadouri” și paginile noi), pachetele (G-pachet), poarta lui (G-cadouri) și testul de fum.
     [CAD]="G-rute G-mig G-cmp G-plug G-admin G-tastatura G-pachet G-cadouri G-smoke G-php"
+    # Sertarul lateral „Oferte” ca plugin (2 dec 2026, sertar_oferte, gratuit): rutele și catalogul (G-rute), Bioscem neschimbat (G-cmp:
+    # pluginul e în „toate”, cu setările implicite sertarul e cel de până acum), pluginurile (G-plug: sertarul fără oferte_bbd),
+    # adminul și tastatura (G-admin, G-tastatura: intrarea „Sertar oferte”, nota din Setări magazin), poarta lui (G-sertar), cadourile
+    # (G-cadouri) și testul de fum.
+    [SRT]="G-rute G-cmp G-plug G-admin G-tastatura G-sertar G-cadouri G-smoke G-php"
 )
 ORDINE_WP="WP-01 WP-02 WP-03 WP-04 WP-05 WP-06 WP-07 WP-08a WP-08 WP-09 WP-10 WP-11 WP-11b BV-pachet WP-12 WP-12b WP-13 WP-14
 WP-15 WP-16 WP-17 WP-18 WP-19 WP-20 WP-21 WP-22 WP-23 WP-24 WP-25 WP-26 WP-27 WP-28 WP-29 WP-30 WP-31 WP-32 WP-33
-WP-34 WP-35 WP-36 WP-37 WP-38 WP-39 WP-40 WP-41 WP-R E2-deploy AUT SMTP PLG CAD"
+WP-34 WP-35 WP-36 WP-37 WP-38 WP-39 WP-40 WP-41 WP-R E2-deploy AUT SMTP PLG CAD SRT"
 
 if [ "$LISTA" = 1 ]; then
     echo "Porțile:"
-    for p in G-rute G-cmp G-cmp-istoric G-plug G-plug-fiecare G-smoke G-seo G-php G-runner G-baza G-mig G-nestrict G-inst G-vechi G-paths G-verif G-sonde G-calc G-vizual G-pachet G-lic G-admin G-tastatura G-deploy G-automatizari G-limita-smtp G-pluginuri G-cadouri; do
+    for p in G-rute G-cmp G-cmp-istoric G-plug G-plug-fiecare G-smoke G-seo G-php G-runner G-baza G-mig G-nestrict G-inst G-vechi G-paths G-verif G-sonde G-calc G-vizual G-pachet G-lic G-admin G-tastatura G-deploy G-automatizari G-limita-smtp G-pluginuri G-cadouri G-sertar; do
         printf '  %-15s %s (din %s)\n' "$p" "${DESCRIERE[$p]}" "${ADUSA_DE[$p]}"
     done
     echo

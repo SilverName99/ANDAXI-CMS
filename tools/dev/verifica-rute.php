@@ -80,7 +80,9 @@ $cheiHotarate = ['catalog', 'magazin', 'livrare_fan', 'plata_stripe', 'plata_eup
     // Pluginul nou cerut de proprietar pe 26 nov 2026 (automatizările newsletterului; docs/PLUGINURI.md).
     'automatizari',
     // Pluginul nou cerut de proprietar pe 2 dec 2026 (cadourile din coș și din checkout; docs/PLUGINURI.md).
-    'cadouri_checkout'];
+    'cadouri_checkout',
+    // Pluginul nou cerut de proprietar pe 2 dec 2026 (sertarul lateral „Oferte” ca plugin separat, gratuit; docs/PLUGINURI.md).
+    'sertar_oferte'];
 $lipsa = array_diff($cheiHotarate, array_keys($pluginuri));
 $inPlus = array_diff(array_keys($pluginuri), $cheiHotarate);
 if ($lipsa !== []) {

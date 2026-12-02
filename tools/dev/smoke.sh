@@ -806,6 +806,22 @@ if [ "$PACHET" = "toate" ]; then
     fi
 fi
 
+# Pluginul sertar_oferte (2 dec 2026): tools/dev/test-sertar-oferte.php, pe licența „toate”, pe serverul pornit aici: sertarul de
+# până acum neschimbat (și octet cu octet la fel cu pluginul pornit și setările implicite), pagina din Produse, ambele conținuturi,
+# pluginul oprit, Chromium pe desktop și pe telefon. Pune la loc toată baza (CHECKSUM TABLE).
+if [ "$PACHET" = "toate" ]; then
+    scrie ""
+    scrie "== Sertarul lateral „Oferte” (tools/dev/test-sertar-oferte.php)"
+    if "$RADACINA/tools/dev/php.sh" "$RADACINA/tools/dev/test-sertar-oferte.php" > "$TMP/test-sertar-oferte.log" 2>&1; then
+        TRECUTE=$((TRECUTE + 1))
+        scrie "  OK    $(tail -1 "$TMP/test-sertar-oferte.log" | sed 's/ Raport: .*//')"
+    else
+        ESECURI=$((ESECURI + 1))
+        scrie "  EȘEC  test-sertar-oferte.php:"
+        grep -E 'EȘEC|EROARE|Rezultat' "$TMP/test-sertar-oferte.log" | head -20 | sed 's/^/        /' | tee -a "$RAPORT"
+    fi
+fi
+
 # Consecvența prețurilor comenzilor (16 nov 2026): tools/dev/test-preturi-comenzi.php, pe licența „toate”, pe serverul pornit aici:
 # comenzi plasate prin site cu oferta campaniei, cupoane, puncte, transport, plăți, apoi fiecare suprafață (coșul, checkout-ul,
 # comanda, emailurile de comandă și de expediere, contul, adminul, ERP-ul, EuPlătesc) față de rândul comenzii. Pune la loc toată

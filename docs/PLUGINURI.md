@@ -1183,6 +1183,38 @@ dispar, iar linkurile spre el se scot din pagini.
   oferte își păstrează prețul.
 - **Oprit**: la fel, plus câmpurile din admin (rămân salvate pe produs) și pagina Oferte BBD
   („Modulul nu este inclus”).
+- **Sertarul** rămâne al acestui plugin cât pluginul `sertar_oferte` (mai jos) nu e pornit: exact ca până acum, cu bifa din
+  Setări magazin. Cu `sertar_oferte` pornit, sertarul și setările lui sunt ale aceluia (caseta din Setări magazin arată doar o notă).
+
+### Sertar lateral „Oferte” (`sertar_oferte`)
+
+Cerut de proprietar pe 2 decembrie 2026, generic, **gratuit** (prețul 0 îl pune CRM-ul). `App\Support\SertarOferte`,
+`SertarOferteController`, vederile `views/admin/sertar-oferte.php` și `views/site/components/sertar-cadouri.php`, sertarul din
+`views/layout.php` (același `<aside class="bv-bbd-sidebar">`, aceleași stiluri și același script), testele
+`tools/dev/test-sertar-oferte.php` (poarta G-sertar, și în testul de fum pe „toate”) și `tools/dev/sertar-oferte-browser.cjs`. Nu e în niciun pachet și în nicio
+licență de dezvoltare; „toate” îl are. **Are nevoie de**: magazin. Fără tabele: setările stau în `settings` (`sertar_oferte_activ`,
+`_mod`, `_titlu`, `_buton`, `_max`; gol = implicit).
+
+- **Conține**: Produse → **Sertar oferte** (`GET`/`POST /admin/products/sertar-oferte`; administratorul general și rolul magazin, ca
+  orice pagină din Produse; jetonul formularului, un rând în Jurnal activitate `sertar_oferte_salvat`, cache-ul paginilor golit):
+  bifa „Afișează sertarul pe site”, **conținutul** („Oferte” sau „Cadouri pe praguri”), titlul din sertar, textul butonului de pe
+  margine (cel mult 20 de caractere) și câte produse (sau cadouri) apar, 1–24 (implicit 10). Un text lăsat gol (sau scris exact ca
+  implicitul) folosește implicitul conținutului ales.
+- **„Oferte”**: produsele cu preț redus (prețul vechi tăiat, inclusiv perioadele de reducere) și, cu pluginul `oferte_bbd` pornit,
+  loturile BBD (`BbdSidebarOffers::load`, cu `$cuBbd`); titlul implicit „Produse cu preț redus”, butonul „Oferte”.
+- **„Cadouri pe praguri”** (se poate alege doar cu pluginul `cadouri_checkout` pornit; salvarea lui altfel e refuzată, iar dacă
+  pluginul cadourilor se oprește după, sertarul nu mai apare și pagina din admin spune de ce): cadourile active, în perioadă, cu stoc
+  (aceeași regulă ca în coș, cu coșul vizitatorului), pe praguri, crescător: „Peste 200 lei”, cât mai are clientul de adăugat după
+  coșul lui („Mai adaugă 37,02 lei”) sau „Deblocat: îl alegi în coș”, apoi cadourile pragului (poza, numele, descrierea), fiecare cu
+  linkul spre `/cos#cadouri`, și „Vezi coșul” la final. Fără niciun cadou de arătat, fără sertar. Titlul implicit „Cadouri la
+  comandă”, butonul „Cadouri”. Paginile din cache (doar ale vizitatorilor fără coș) au coșul gol, deci pragurile întregi.
+- **Cu pluginul pornit, setările lui câștigă**: bifa veche din Setări magazin (`store_bbd_sidebar_enabled`) nu mai contează, iar în
+  locul ei caseta arată o notă cu linkul spre Produse → Sertar oferte. **Cu setările implicite** (nimic salvat), sertarul e octet cu
+  octet cel de până acum (titlul, butonul, eticheta pentru cititorul de ecran, 10 oferte; testul compară `/`, `/magazin`, `/cos` și o
+  pagină de produs cu pluginul oprit; G-cmp pe „toate”).
+- **Paginile campaniilor fără antet și subsol** (`Campanii::faraAntetSubsol`) nu arată sertarul, în orice mod.
+- **Se oprește** / **Oprit**: sertarul e din nou cel de până acum, al pluginului `oferte_bbd` (cu bifa din Setări magazin), sau
+  niciunul fără `oferte_bbd`; oprit, și pagina din admin 403 și intrarea din meniu lipsesc. Setările rămân în bază.
 
 ### Produse promoționale (`produse_promo`)
 

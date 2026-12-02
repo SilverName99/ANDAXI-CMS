@@ -1208,7 +1208,8 @@ try {
                 }
                 $vizibil = $faraCod($r['corp']);
                 foreach ($semneVizibile as $plugin => $semne) {
-                    if (Plugins::vizibil($plugin)) {
+                    // Sertarul lateral e și al pluginului sertar_oferte (2 dec 2026): cu el pornit, sertarul apare și fără oferte_bbd.
+                    if (Plugins::vizibil($plugin) || ($plugin === 'oferte_bbd' && Plugins::vizibil('sertar_oferte'))) {
                         continue;
                     }
                     foreach ($semne as $semn) {

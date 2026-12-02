@@ -393,6 +393,21 @@ return [
         'meniu-cadouri' => ['ce' => 'adaugat', 'rand' => '^link /admin/cadouri$', 'licenta' => 'toate', 'rol' => 'adm',
             'motiv' => 'intrarea „Cadouri” din Marketing (cadourile alese de client în coș și în checkout)'],
     ],
+    // Pluginul sertar_oferte (2 dec 2026, gratuit): intrarea nouă „Sertar oferte” din Produse (pagina lui e nouă, fără contract la
+    // etichetă: o plimbă G-tastatura, iar ce trimite verifică tools/dev/test-sertar-oferte.php), doar cu pluginul pornit (licența
+    // „toate”; nu e în nicio licență de dezvoltare a unui site), pentru cine are voie la produse. Cu el pornit, setările lui câștigă:
+    // în Setări magazin, caseta „Sertar lateral „Oferte”” pierde formularul cu bifa veche (store_bbd_sidebar_enabled, ignorată) și
+    // arată o notă cu linkul spre pagina pluginului.
+    'sertar_oferte' => [
+        'meniu-sertar' => ['ce' => 'adaugat', 'rand' => '^link /admin/products/sertar-oferte$', 'licenta' => 'toate', 'rol' => ['adm', 'magazin'],
+            'motiv' => 'intrarea „Sertar oferte” din Produse (setările sertarului lateral; în Setări magazin, linkul din nota casetei)'],
+        'setari-nota' => ['ce' => 'adaugat', 'cale' => '^/admin/settings/store$', 'rand' => '^data data-sertar-oferte-nota = $', 'licenta' => 'toate',
+            'rol' => 'adm', 'motiv' => 'nota din caseta „Sertar lateral „Oferte”” (sertarul se setează din Produse → Sertar oferte)'],
+        'setari-bifa-veche' => ['ce' => 'scos', 'cale' => '^/admin/settings/store$', 'licenta' => 'toate', 'rol' => 'adm',
+            'rand' => '^(form POST /admin/settings/store|camp POST /admin/settings/store (input:checkbox store_bbd_sidebar_enabled = 1'
+                . '|input:hidden action = save_bbd_sidebar))$',
+            'motiv' => 'formularul cu bifa „Afișează sertarul „Oferte” pe site”: cu pluginul sertar_oferte pornit, bifa nu mai contează'],
+    ],
     // Pluginul automatizari (26 nov 2026): intrarea nouă „Automatizări newsletter” din Marketing, doar cu pluginul pornit (licența
     // „toate”; nu e în nicio licență de dezvoltare a unui site), pentru administratorul general și „Administrator emailuri”
     // (Auth::canAccessPath). Paginile lui sunt noi: ce trimit le verifică tools/dev/test-automatizari.php (G).

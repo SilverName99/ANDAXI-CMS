@@ -195,6 +195,12 @@ if (!\App\Support\Plugins::permiteInceput('cupoane')) {
 // Sertarul lateral „Oferte” se poate dezactiva din Admin -> Setări magazin.
 // Pluginul „Oferte BBD”: ofertele noi se arată doar cât pluginul e pornit.
 $bbdSidebarEnabled = \App\Support\Plugins::permiteInceput('oferte_bbd') && (string) ($designSettings['store_bbd_sidebar_enabled'] ?? '1') !== '0';
+// Pluginul sertar_oferte (App\Support\SertarOferte): pornit, setările lui câștigă (Produse → „Sertar oferte”; bifa de mai sus nu
+// mai contează): oferte (și loturile BBD, cu oferte_bbd) sau cadourile pe praguri. Fără el (null), sertarul de până acum.
+$sertarOferte = \App\Support\SertarOferte::configurare($designSettings);
+if ($sertarOferte !== null) {
+    $bbdSidebarEnabled = $sertarOferte['afiseaza'];
+}
 // Pluginul campanii: pagina campaniei cu „fără antetul și subsolul site-ului” (Campanii::faraAntetSubsol, doar pe
 // /campanie/<slug>): fără antet, subsol, sertarul „Oferte” și butonul coșului plutitor (scriptul lui rămâne, pentru „Adaugă
 // în coș” din {{campanie_produse}}); bara „Înapoi”, cookie-urile, GTM-ul și scripturile rămân. În rest false: pagina e cea
@@ -203,7 +209,17 @@ $faraAntetSubsol = \App\Support\Campanii::faraAntetSubsol();
 if ($faraAntetSubsol) {
     $bbdSidebarEnabled = false;
 }
-$bbdSidebarOffers = $bbdSidebarEnabled ? \App\Support\BbdSidebarOffers::load($db, 10) : [];
+$sertarPraguri = [];
+if ($bbdSidebarEnabled && $sertarOferte !== null && $sertarOferte['mod'] === 'cadouri') {
+    // Cadourile pe praguri: fără niciun cadou de arătat, fără sertar.
+    $sertarPraguri = \App\Support\SertarOferte::praguri($db, $designSettings, $sertarOferte['max']);
+    $bbdSidebarEnabled = $sertarPraguri !== [];
+}
+$bbdSidebarOffers = !$bbdSidebarEnabled || $sertarPraguri !== [] ? []
+    : ($sertarOferte !== null ? \App\Support\SertarOferte::oferte($db, $sertarOferte['max']) : \App\Support\BbdSidebarOffers::load($db, 10));
+// Textele sertarului: cele de până acum, altfel ale pluginului sertar_oferte.
+$sertarTitlu = $sertarOferte !== null ? $sertarOferte['titlu'] : 'Produse cu preț redus';
+$sertarButon = $sertarOferte !== null ? $sertarOferte['buton'] : 'Oferte';
 $siteFaviconUrl = trim((string) ($designSettings['store_favicon_url'] ?? ''));
 if ($siteFaviconUrl === '') {
     $siteFaviconUrl = '/assets/img/product-placeholder.svg';
@@ -531,20 +547,22 @@ foreach ((isset($jsonLd) && is_array($jsonLd) ? $jsonLd : []) as $jsonLdNod) {
         <button
             class="bv-bbd-sidebar__handle"
             type="button"
-            aria-label="Deschide ofertele BBD"
+            aria-label="<?= $sertarPraguri !== [] ? 'Deschide cadourile' : ($sertarOferte !== null && !\App\Support\Plugins::permiteInceput('oferte_bbd') ? 'Deschide ofertele' : 'Deschide ofertele BBD') ?>"
             aria-expanded="false"
             aria-controls="bv-bbd-sidebar-panel"
             data-bv-bbd-sidebar-handle
-        ><span>Oferte</span></button>
+        ><span><?= htmlspecialchars($sertarButon, ENT_QUOTES) ?></span></button>
         <div class="bv-bbd-sidebar__panel" id="bv-bbd-sidebar-panel">
             <div class="bv-bbd-sidebar__head">
                 <div>
-                    <h3>Produse cu preț redus</h3>
+                    <h3><?= htmlspecialchars($sertarTitlu, ENT_QUOTES) ?></h3>
                 </div>
                 <button type="button" class="bv-bbd-sidebar__close" data-bv-bbd-sidebar-close aria-label="Închide panoul">×</button>
             </div>
             <ul class="bv-bbd-sidebar__list">
-                <?php if ($bbdSidebarOffers === []): ?>
+                <?php if ($sertarPraguri !== []): ?>
+<?= \App\Support\View::fragment('site/components/sertar-cadouri', ['praguri' => $sertarPraguri]) ?>
+                <?php elseif ($bbdSidebarOffers === []): ?>
                     <li>
                         <a class="bv-bbd-sidebar__item" href="<?= htmlspecialchars(\App\Support\Catalog::url($designSettings), ENT_QUOTES) ?>">
                             <img src="/assets/img/product-placeholder.svg" alt="Produse" loading="lazy">
