@@ -1,5 +1,6 @@
 // Partea H a testului tools/dev/test-automatizari.php: editorul vizual al automatizărilor în Chromium (Playwright).
 //   node tools/dev/automatizari-browser.cjs <baza> <parola-admin> <id-automatizare> <dosar-capturi> [<id-ciorna-membri>]
+//     [<id-ciorna-abonati-noi>]
 // Ultima linie de ieșire e un JSON {verificari: [[eticheta, ok, detalii], …]}.
 'use strict';
 const path = require('path');
@@ -12,7 +13,7 @@ try {
 }
 
 (async () => {
-  const [baza, parola, id, dosar, idMembri] = process.argv.slice(2);
+  const [baza, parola, id, dosar, idMembri, idNoi] = process.argv.slice(2);
   fs.mkdirSync(dosar, { recursive: true });
   const verificari = [];
   const verifica = (eticheta, ok, detalii = '') => verificari.push([eticheta, !!ok, String(detalii || '')]);
@@ -98,6 +99,34 @@ try {
       verifica('declanșatorul membrilor: nicio eroare JavaScript', eroriM.length === 0, eroriM.join(' | '));
       pm.on('dialog', (d) => d.accept());
       await ctxM.close();
+    }
+
+    // „Abonat nou (confirmat)”: bifa „Doar adresele abonate prima dată” în panou, pe card („· doar abonați noi”), salvată.
+    if (idNoi) {
+      const ctxN = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const pn = await logare(ctxN);
+      const eroriN = [];
+      pn.on('pageerror', (e) => eroriN.push(String(e)));
+      pn.on('console', (m) => { if (m.type() === 'error') eroriN.push(m.text()); });
+      await pn.goto(baza + '/admin/automatizari/' + idNoi);
+      await pn.waitForSelector('.af-card[data-cheie="__decl"]');
+      await pn.locator('.af-card[data-cheie="__decl"]').click();
+      const bifaNoi = pn.locator('#af-panou-corp label.af-bifa', { hasText: 'Doar adresele abonate prima dată (n-au mai fost niciodată abonate)' }).locator('input');
+      const debifata = (await bifaNoi.count()) === 1 && !(await bifaNoi.isChecked());
+      const cardInainte = await pn.locator('.af-card[data-cheie="__decl"]').textContent();
+      await bifaNoi.check();
+      await pn.waitForTimeout(100);
+      const cardDupa = await pn.locator('.af-card[data-cheie="__decl"]').textContent();
+      const ajutor = (await pn.locator('#af-panou-corp').textContent()).includes('cine s-a mai abonat vreodată nu intră');
+      await pn.screenshot({ path: path.join(dosar, 'declansator-abonati-noi.png') });
+      await pn.click('#af-salveaza');
+      await pn.waitForFunction(() => document.getElementById('af-salvare').dataset.stare !== 'salveaza');
+      verifica('„Abonat nou (confirmat)”: bifa „Doar adresele abonate prima dată” (oprită la început), explicația, cardul „în orice listă · doar abonați noi”, salvat',
+        debifata && ajutor && !/doar abonați noi/.test(cardInainte) && /în orice listă · doar abonați noi/.test(cardDupa)
+        && (await pn.locator('#af-salvare').getAttribute('data-stare')) === 'salvat', cardInainte + ' → ' + cardDupa);
+      verifica('bifa abonaților noi: nicio eroare JavaScript', eroriN.length === 0, eroriN.join(' | '));
+      pn.on('dialog', (d) => d.accept());
+      await ctxN.close();
     }
 
     // Mișcarea redusă: nicio animație la adăugare.

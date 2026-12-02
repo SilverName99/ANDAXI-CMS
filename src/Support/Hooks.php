@@ -51,7 +51,8 @@ namespace App\Support;
  *    în „Profilul meu”); `continut.nota_titlu($db)` → titlul notei; `admin.utilizatori.coloane($randuri)` →
  *    `{cap, celule: id => HTML, numar}` (Admin → Utilizatori).
  *  - Evenimentele pentru automatizări (26 nov 2026, pluginul `automatizari`, doar pornit): `newsletter.abonare_confirmata($db,
- *    $idAbonat, $email)` (NewsletterService::confirmaAbonare, după dubla confirmare), `newsletter.eticheta_adaugata($db,
+ *    $idAbonat, $email, $inainte)` (NewsletterService::confirmaAbonare, după dubla confirmare; `$inainte`: rândul abonatului
+ *    chiar înaintea clicului, `{status, confirmed_at, suprimat}`), `newsletter.eticheta_adaugata($db,
  *    $idAbonat, $idEticheta)` (NewsletterEtichete::adauga), `cont.creat($db, $idUtilizator, $email)` (înregistrarea din cont și
  *    prima intrare cu Google), `comanda.plasata($db, $idComanda)` (checkout-ul, după tranzacția comenzii), `comanda.status($db,
  *    $idComanda, $din, $in)` (fiecare schimbare de status din admin, AWB și ERP). Agățarea nu are voie să arunce: o greșeală a

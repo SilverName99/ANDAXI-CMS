@@ -1483,7 +1483,9 @@ dispar, iar linkurile spre el se scot din pagini.
   scot pașii automatizărilor, iar o etichetă nouă pe un abonat cheamă punctul `newsletter.eticheta_adaugata` („Primește o
   etichetă”). `newsletter_subscribers.fara_urmarire` = 1: abonatul a refuzat urmărirea (emailurile automatizărilor pleacă fără
   pixel și fără linkuri rescrise). Deocamdată fără ecran în Liste abonați: le folosesc doar automatizările (mai jos); campaniile nu
-  se schimbă. Confirmarea dublei abonări cheamă `newsletter.abonare_confirmata` (fără agățări, nimic).
+  se schimbă. Confirmarea dublei abonări cheamă `newsletter.abonare_confirmata` (fără agățări, nimic), cu rândul abonatului
+  de chiar dinaintea clicului (starea, data unei confirmări mai vechi, dacă adresa era pe lista „nu trimite”), citit înainte ca
+  confirmarea să le schimbe (2 dec 2026; le folosește „Doar adresele abonate prima dată” a automatizărilor).
 - **Are nevoie de**: nimic.
 - **Se oprește**: campaniile pornite se termină (cronul le duce la capăt); „Trimite
   acum” și „Programează” sunt refuzate, iar cronul nu mai pornește campaniile
@@ -1537,7 +1539,8 @@ de intrare, de unde se cere un link nou → 5 zile → „Ultima amintire”; ie
   singură, cu motivul pe pânză.
 - **Declanșatorii** (fiecare doar cu pluginul lui pe site; în editor pe grupuri: Newsletter, Magazin, Conturi clienți, Membri,
   Donații):
-  - **Abonat nou (confirmat)** — după dubla confirmare (`NewsletterService::confirmaAbonare`), opțional doar pentru o listă;
+  - **Abonat nou (confirmat)** — după dubla confirmare (`NewsletterService::confirmaAbonare`), opțional doar pentru o listă și
+    **„Doar adresele abonate prima dată (n-au mai fost niciodată abonate)”** (mai jos);
   - **Comandă plasată** — după tranzacția comenzii din checkout, opțional doar cu anumite produse sau categorii (principală sau
     suplimentară); o comandă plătită cu cardul sau prin OP așteaptă confirmarea plății (cel mult 3 zile, apoi iese:
     `plata_neconfirmata`), una anulată iese (`comanda_anulata`), oricând, înaintea pasului următor (și după o așteptare);
@@ -1668,6 +1671,37 @@ adresă de email; o condiție al cărei plugin e oprit e „Nu”, iar fluxul cu
   sursei vizitei), iar pagina 404 de acolo are capul de dinainte de livrarea SEO (cu canonical și `og:url`, fără `og:site_name`
   / `og:locale`), ca la `/automatizari/d/` și `/automatizari/c/`. Doar aceste adrese, care înainte nu existau, se văd altfel pe un
   site fără plugin.
+- **Doar adresele abonate prima dată** (bifa declanșatorului „Abonat nou (confirmat)”, setarea `doar_noi`, oprită implicit; 2 dec
+  2026, cerută de proprietar pentru fluxul „abonat nou → cod de reducere → email”): fără reintrare, o adresă intră oricum o singură
+  dată, dar cine s-a mai abonat înainte să existe fluxul (sau înainte de o ștergere) ar primi un cod nou. Cu bifa, cine s-a mai
+  abonat vreodată nu intră (fără email, fără cod, fără rând în jurnal); pe card, „· doar abonați noi”, în listă „(doar abonați
+  noi)”. Verdictul (`Declansatoare::abonareAnterioara`) se ia o dată pe confirmare, înaintea oricărei intrări (rularea făcută chiar
+  atunci de alt flux nu contează), și doar dacă un flux activ are bifa (altfel nicio cerere în plus). O adresă **nu e nouă** dacă
+  are măcar una dintre urmele de mai jos, în ordinea verificării:
+  1. **Starea de dinainte a rândului** nu era „pending” (de obicei „unsubscribed”: s-a dezabonat singur, din linkul newsletterului,
+     sau din admin). Un rând se naște „pending” din formular sau „active” din admin / import și nu redevine „pending” niciodată,
+     deci „pending” înseamnă că rândul n-a fost activ. Starea o dă confirmarea (`$inainte`, citit înaintea UPDATE-ului, care o
+     suprascrie). Dubla confirmare (rândul „pending”, oricâte cereri, apoi clicul) e deci o abonare nouă; un abonat activ care se
+     abonează și la altă listă nu trece deloc pe aici (formularul îi adaugă lista, fără email de confirmare: `deja_activ`).
+  2. **O confirmare mai veche** (`confirmed_at` al rândului înaintea clicului; tot din `$inainte`).
+  3. **Lista „nu trimite”** (`newsletter_suprimate`): adresa unui abonat șters din admin. Confirmarea o scoate de pe listă
+     înaintea agățărilor, deci contează valoarea citită înainte (și, pentru o chemare fără ea, lista de acum). Lista nu spune dacă
+     rândul șters fusese confirmat: o adresă ștearsă cât aștepta confirmarea e socotită tot abonată (fără cod, ca la orice dubiu).
+  4. **O campanie trimisă** adresei (`newsletter_campaign_sends`, după adresă, fără litere mari): campaniile pleacă doar la
+     abonații activi, iar rândurile rămân și după ștergerea abonatului (de exemplu una de dinainte de lista „nu trimite”).
+  5. **„Emailuri trimise”** (`email_send_history`) are spre adresă o campanie (`newsletter_campaign`) sau un email al unei
+     automatizări de marketing (`newsletter_automatizare`): doar abonaților activi; rămân și după ștergerea campaniei sau a
+     automatizării. Confirmările abonării (`newsletter_confirmare`), testele și emailurile de serviciu nu contează (pleacă și
+     adreselor neabonate).
+  6. **O rulare de automatizare ca abonat activ** (`automatizari_rulari` cu `abonat_id`): `abonat_id` se pune doar când adresa
+     era abonat activ la intrare (la fluxurile de serviciu e gol pentru cine nu e abonat).
+
+  Ce nu e o urmă, voit: **listele** (`newsletter_list_subscribers`): adresa are un singur rând (`email` unic), legăturile cu listele
+  se fac la cerere, înaintea confirmării, iar o a doua cerere neconfirmată ar arăta o legătură „mai veche”; o abonare în altă listă
+  se vede deja la 1 sau 2. **Emailurile de confirmare** și **comenzile / conturile** (nu sunt abonări). O adresă scrisă altfel (alt
+  domeniu, un alias) e altă adresă. Ce nu se mai poate ști: un abonat șters înainte de lista „nu trimite” care n-a primit nicio
+  campanie păstrată și niciun email de automatizare. Cererile 4 și 5 citesc tabele fără index pe adresă; rulează doar la o
+  confirmare și doar cu bifa. Testul: `tools/dev/test-automatizari.php` (B1b, plus salvarea din G și bifa din H).
 - **O singură dată pe persoană**: implicit, un abonat intră o singură dată într-o automatizare (cheia unică = amprenta adresei).
   Debifat („permite reintrarea”): după fiecare eveniment nou (altă comandă, alt coș, altă confirmare) intră din nou, dar același
   eveniment tot o singură dată (și când bifa se schimbă după ce automatizarea a rulat: un coș care a primit deja o amintire sau

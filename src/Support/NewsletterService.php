@@ -699,6 +699,9 @@ final class NewsletterService
         if (!$rezultat['ok']) {
             return $rezultat;
         }
+        // Cum arăta adresa înainte de clic: după UPDATE-ul și DELETE-ul de mai jos starea veche, o confirmare mai veche și
+        // lista „nu trimite” nu se mai văd. Le primesc agățările (automatizările: „Doar adresele abonate prima dată”).
+        $inainte = self::abonareInainteDeConfirmare($db, (int) $rezultat['id'], (string) $rezultat['email']);
         $confirmare = $db->prepare(
             'UPDATE newsletter_subscribers
              SET status = "active", confirmed_at = NOW(), pending_at = NULL
@@ -709,9 +712,26 @@ final class NewsletterService
             ->execute(['h' => self::amprentaAdresa($rezultat['email'])]);
         // Abonarea tocmai a devenit activă: punctul pentru automatizări („Abonat nou confirmat”); fără agățări, nimic.
         if ($confirmare->rowCount() === 1) {
-            Hooks::ruleaza('newsletter.abonare_confirmata', $db, (int) $rezultat['id'], (string) $rezultat['email']);
+            Hooks::ruleaza('newsletter.abonare_confirmata', $db, (int) $rezultat['id'], (string) $rezultat['email'], $inainte);
         }
         return $rezultat;
+    }
+
+    /**
+     * Rândul abonatului chiar înaintea confirmării: `status` („pending” la o adresă nouă, „unsubscribed” la cine s-a
+     * dezabonat), `confirmed_at` (o confirmare mai veche, altfel gol) și `suprimat` (adresa e pe lista „nu trimite”: un
+     * abonat șters).
+     *
+     * @return array{status: string, confirmed_at: string, suprimat: bool}
+     */
+    private static function abonareInainteDeConfirmare(PDO $db, int $id, string $email): array
+    {
+        $stmt = $db->prepare('SELECT status, confirmed_at FROM newsletter_subscribers WHERE id = :id LIMIT 1');
+        $stmt->execute(['id' => $id]);
+        $rand = $stmt->fetch(PDO::FETCH_ASSOC);
+        return ['status' => (string) (is_array($rand) ? ($rand['status'] ?? '') : ''),
+            'confirmed_at' => (string) (is_array($rand) ? ($rand['confirmed_at'] ?? '') : ''),
+            'suprimat' => self::esteSuprimat($db, $email)];
     }
 
     /**

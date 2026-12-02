@@ -322,7 +322,9 @@ final class Catalog
     public static function setariDeclansator(string $declansator, array $cfg): array
     {
         return match ($declansator) {
-            'abonat_confirmat' => ['lista_id' => self::intre($cfg['lista_id'] ?? 0, 0, PHP_INT_MAX, 0)],
+            // `doar_noi`: doar adresele care n-au mai fost niciodată abonate (Declansatoare::abonareAnterioara).
+            'abonat_confirmat' => ['lista_id' => self::intre($cfg['lista_id'] ?? 0, 0, PHP_INT_MAX, 0),
+                'doar_noi' => self::bifa($cfg['doar_noi'] ?? false)],
             'comanda_plasata' => [
                 'produse' => self::iduri($cfg['produse'] ?? []),
                 'categorii' => self::iduri($cfg['categorii'] ?? []),

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support\Automatizari;
 
+use App\Support\NewsletterService;
 use App\Support\Plugins;
 use App\Support\Settings;
 use PDO;
@@ -42,23 +43,97 @@ final class Declansatoare
         }
     }
 
-    public static function laAbonareConfirmata(PDO $db, int $abonatId, string $email): void
+    /**
+     * „Abonat nou (confirmat)”. `$inainte` (NewsletterService::confirmaAbonare): rândul abonatului chiar înaintea clicului,
+     * `{status, confirmed_at, suprimat}`; fără el (o chemare directă) contează doar urmele din bază (abonareAnterioara).
+     */
+    public static function laAbonareConfirmata(PDO $db, int $abonatId, string $email, array $inainte = []): void
     {
-        self::sigur(static function () use ($db, $abonatId, $email): void {
+        self::sigur(static function () use ($db, $abonatId, $email, $inainte): void {
             if (!Flux::disponibil($db)) {
                 return;
             }
             $confirmat = $db->prepare('SELECT confirmed_at FROM newsletter_subscribers WHERE id = :id LIMIT 1');
             $confirmat->execute(['id' => $abonatId]);
             $moment = (string) ($confirmat->fetchColumn() ?: Ceas::sql());
-            foreach (Flux::activeCu($db, 'abonat_confirmat') as $a) {
+            $automatizari = Flux::activeCu($db, 'abonat_confirmat');
+            // „Doar adresele abonate prima dată”: verdictul se ia o dată, înaintea oricărei intrări (rularea făcută acum de
+            // alt flux nu e o abonare de dinainte), și doar dacă vreun flux îl cere (altfel nicio cerere în plus).
+            $anterioara = null;
+            foreach ($automatizari as $a) {
+                if (!empty($a['setari']['doar_noi'])) {
+                    $anterioara = self::abonareAnterioara($db, $email, $inainte);
+                    break;
+                }
+            }
+            foreach ($automatizari as $a) {
                 $lista = (int) ($a['setari']['lista_id'] ?? 0);
                 if ($lista > 0 && !self::inLista($db, $abonatId, $lista)) {
+                    continue;
+                }
+                if (!empty($a['setari']['doar_noi']) && $anterioara !== null) {
                     continue;
                 }
                 Rulari::intra($db, $a, $email, [], 'abonare:' . $moment);
             }
         });
+    }
+
+    /** Felurile de emailuri din „Emailuri trimise” care pleacă doar la abonații activi (o campanie, un email de automatizare). */
+    public const ISTORIC_DOAR_ABONATI = ['newsletter_campaign', Trimitere::TIP_ISTORIC];
+
+    /**
+     * A mai fost adresa abonată vreodată, înaintea acestei confirmări? Întoarce prima urmă găsită (motivul) sau null pentru o
+     * adresă abonată prima dată. Urmele (docs/PLUGINURI.md, „Doar adresele abonate prima dată”), de la cele mai ieftine:
+     *
+     *  - `stare`: rândul nu era „pending” înaintea clicului (un rând se naște „pending” din formular și nu mai devine
+     *    „pending”; „unsubscribed” = s-a dezabonat, singur sau din admin);
+     *  - `confirmare`: rândul avea deja o confirmare (`confirmed_at`), mai veche;
+     *  - `nu_trimite`: adresa era (sau e) pe lista „nu trimite” (`newsletter_suprimate`: un abonat șters din admin);
+     *  - `campanie`: o campanie i-a fost trimisă (`newsletter_campaign_sends`: doar abonaților activi; rămâne și după ștergerea
+     *    abonatului);
+     *  - `istoric`: „Emailuri trimise” are o campanie sau un email de automatizare de marketing spre adresă (rămân și după
+     *    ștergerea campaniei; confirmările abonării nu contează, ele pleacă și adreselor noi);
+     *  - `automatizare`: adresa a intrat cândva într-o automatizare ca abonat activ (`automatizari_rulari.abonat_id`).
+     *
+     * Listele (`newsletter_list_subscribers`) nu sunt o urmă: o adresă are un singur rând (`email` unic), iar legăturile cu
+     * listele se fac la cerere, înaintea confirmării (și o a doua cerere neconfirmată ar arăta „mai veche”).
+     *
+     * @param array{status?: string, confirmed_at?: string, suprimat?: bool} $inainte
+     */
+    public static function abonareAnterioara(PDO $db, string $email, array $inainte): ?string
+    {
+        $email = strtolower(trim($email));
+        $stare = (string) ($inainte['status'] ?? '');
+        if ($stare !== '' && $stare !== 'pending') {
+            return 'stare';
+        }
+        if (trim((string) ($inainte['confirmed_at'] ?? '')) !== '') {
+            return 'confirmare';
+        }
+        if (!empty($inainte['suprimat']) || NewsletterService::esteSuprimat($db, $email)) {
+            return 'nu_trimite';
+        }
+        $cauta = static function (string $sql, array $parametri) use ($db): bool {
+            try {
+                $stmt = $db->prepare($sql);
+                $stmt->execute($parametri);
+                return (bool) $stmt->fetchColumn();
+            } catch (Throwable) {
+                return false;
+            }
+        };
+        if ($cauta('SELECT 1 FROM newsletter_campaign_sends WHERE LOWER(email) = :e LIMIT 1', ['e' => $email])) {
+            return 'campanie';
+        }
+        $tipuri = implode(', ', array_map(static fn (string $t): string => $db->quote($t), self::ISTORIC_DOAR_ABONATI));
+        if ($cauta("SELECT 1 FROM email_send_history WHERE email_type IN ({$tipuri}) AND LOWER(recipient) = :e LIMIT 1", ['e' => $email])) {
+            return 'istoric';
+        }
+        if ($cauta('SELECT 1 FROM automatizari_rulari WHERE email = :e AND abonat_id IS NOT NULL LIMIT 1', ['e' => $email])) {
+            return 'automatizare';
+        }
+        return null;
     }
 
     public static function laEtichetaAdaugata(PDO $db, int $abonatId, int $etichetaId): void

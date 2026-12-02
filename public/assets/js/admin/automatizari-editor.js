@@ -179,7 +179,9 @@
     const d = D.declansatoare[S.declansator] || { eticheta: S.declansator };
     let sub = '';
     switch (S.declansator) {
-      case 'abonat_confirmat': sub = Number(s.lista_id) > 0 ? 'în lista „' + numeLista(s.lista_id) + '”' : 'în orice listă'; break;
+      case 'abonat_confirmat':
+        sub = (Number(s.lista_id) > 0 ? 'în lista „' + numeLista(s.lista_id) + '”' : 'în orice listă') + (s.doar_noi ? ' · doar abonați noi' : '');
+        break;
       case 'comanda_plasata': sub = filtruProduse(s); break;
       case 'comanda_finalizata': sub = filtruProduse(s) + (s.doar_prima ? ' · doar prima comandă' : ''); break;
       case 'cos_abandonat': sub = 'după ' + durata(s.dupa || 60, s.unitate || 'minute'); break;
@@ -552,7 +554,9 @@
     switch (S.declansator) {
       case 'abonat_confirmat':
         bucati.push(camp('Doar pentru', select(s.lista_id || 0, optiuniListe(true, 'Orice listă'), (v) => seteaza(s, 'lista_id', Number(v)))),
-          nota('Pornește când omul confirmă abonarea din emailul primit (dubla confirmare).'));
+          nota('Pornește când omul confirmă abonarea din emailul primit (dubla confirmare).'),
+          bifa('Doar adresele abonate prima dată (n-au mai fost niciodată abonate)', s.doar_noi, (v) => seteaza(s, 'doar_noi', v)),
+          nota('Bifat: cine s-a mai abonat vreodată nu intră, de exemplu cine s-a dezabonat și revine, un abonat mai vechi decât automatizarea sau o adresă ștearsă din abonați. Așa un cod de reducere de bun venit ajunge doar la abonații noi.'));
         break;
       case 'comanda_plasata':
         bucati.push(...filtru(s), nota('O comandă plătită cu cardul sau prin ordin de plată intră în flux după confirmarea plății (cel mult 3 zile).'));

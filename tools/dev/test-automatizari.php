@@ -13,7 +13,9 @@ declare(strict_types=1);
  *
  * A. Regulile, fără server: setările curățate, arborele verificat (tipuri, chei, „Dacă” doar la capăt, adâncimea), așteptarea
  *    cu intervalul orar, amprenta subiectului (aceeași în PHP și în SQL), bugetul.
- * B. Fiecare declanșator, din calea lui adevărată: abonat confirmat (POST /newsletter/confirmare, cu și fără lista aleasă),
+ * B. Fiecare declanșator, din calea lui adevărată: abonat confirmat (POST /newsletter/confirmare, cu și fără lista aleasă; „doar
+ *    abonați noi”: adresa nouă și dubla confirmare intră, dezabonatul revenit, adresa de pe lista „nu trimite”, abonatul altei
+ *    liste și urmele unui abonat șters nu; bifa oprită face exact ce făcea fluxul înainte),
  *    comandă plasată (punctul comanda.plasata, cu filtrul pe categorie și pe produs, plata cu cardul așteptată, comanda anulată),
  *    comandă finalizată (POST /admin/orders/{id}/status; doar prima comandă), coș abandonat (cronul; regula fără emailuri duble
  *    față de emailul clasic), client inactiv (fereastra de 30 de zile, o dată pe oră), cont nou (POST /register), etichetă primită.
@@ -393,6 +395,135 @@ $r = $cerere('POST', (string) parse_url($url, PHP_URL_PATH));
 $verifica('al doilea clic pe același link nu mai face o rulare', count($rulari($aConfirmat)) === 1);
 $verifica('jurnalul: „intrat” și „pas”, fără adresa de email în detalii', $unu('SELECT COUNT(*) FROM automatizari_jurnal WHERE automatizare_id = :a AND eveniment IN (\'intrat\', \'pas\')',
     ['a' => $aConfirmat]) === '2' && $unu("SELECT COUNT(*) FROM automatizari_jurnal WHERE detalii LIKE '%@%'") === '0');
+
+// B1b. „Doar adresele abonate prima dată” (setarea `doar_noi` a declanșatorului; Declansatoare::abonareAnterioara): fluxul
+// proprietarului (cod de reducere unic, apoi emailul) primește doar adresele care n-au mai fost niciodată abonate. Cererea
+// trece prin formular (NewsletterService::cerereAbonare), confirmarea prin linkul adevărat (POST /newsletter/confirmare).
+$verifica('„doar abonați noi”: bifa curățată ca lista, implicit oprită', Catalog::setariDeclansator('abonat_confirmat', ['lista_id' => '3', 'doar_noi' => 'on'])
+    === ['lista_id' => 3, 'doar_noi' => true] && Catalog::setariDeclansator('abonat_confirmat', []) === ['lista_id' => 0, 'doar_noi' => false]
+    && Catalog::setariDeclansator('abonat_confirmat', ['lista_id' => 0, 'doar_noi' => 'nu'])['doar_noi'] === false);
+Flux::schimbaStarea($db, $aConfirmat, 'oprita');
+$pasiNoi = [['cheie' => 'p1', 'tip' => 'cod_reducere', 'setari' => ['tip' => 'percent', 'valoare' => 10, 'zile' => 14, 'prefix' => 'NOU']],
+    ['cheie' => 'p2', 'tip' => 'email', 'setari' => ['email' => 'e1']]];
+$emailNoi = ['e1' => ['Bun venit! Codul tău: {{cod_reducere}}', 'Codul {{cod_reducere}} îți dă {{cod_reducere_valoare}}.']];
+$aDoarNoi = $automatizare('abonat_confirmat', ['lista_id' => 0, 'doar_noi' => true], $pasiNoi, $emailNoi, false, 'Bun venit doar abonaților noi');
+$aToti = $automatizare('abonat_confirmat', ['lista_id' => 0, 'doar_noi' => false], $pasiNoi, $emailNoi, false, 'Bun venit tuturor');
+// Un flux salvat înainte de setare (fără cheia `doar_noi`): trebuie să meargă exact ca unul cu bifa oprită.
+$aVechi = $automatizare('abonat_confirmat', ['lista_id' => 0], $pasiNoi, $emailNoi, false, 'Bun venit, salvat înainte de bifă');
+$db->prepare('UPDATE automatizari SET setari_json = :s WHERE id = :a')->execute(['s' => '{"lista_id":0}', 'a' => $aVechi]);
+$verifica('„doar abonați noi”: setarea ajunge în bază; un flux de dinainte (fără cheie) se citește cu bifa oprită',
+    json_decode($unu('SELECT setari_json FROM automatizari WHERE id = :a', ['a' => $aDoarNoi]), true) === ['lista_id' => 0, 'doar_noi' => true]
+    && Flux::citeste($db, $aVechi)['setari'] === ['lista_id' => 0, 'doar_noi' => false]);
+$emailuriRulari = static fn (int $a): array => array_column($rulari($a), 'email');
+$ipNoi = 40;
+$idAdresa = static fn (string $email): int => (int) $unu('SELECT id FROM newsletter_subscribers WHERE email = :e', ['e' => $email]);
+/** Cererea din formular, apoi clicul pe linkul de confirmare (calea adevărată, prin server). */
+$cereSiConfirma = static function (string $email, int $lista = 0) use ($db, $setari, $cerere, &$ipNoi, $idAdresa): array {
+    $ipNoi++;
+    $stare = NewsletterService::cerereAbonare($db, $lista, $email, 'Elena Exemplu', '198.51.100.' . $ipNoi, $setari)['stare'];
+    $id = $idAdresa($email);
+    $cod = 0;
+    if ($stare === 'trimis') {
+        $cod = $cerere('POST', (string) parse_url(NewsletterService::urlConfirmare($id, $email, time()), PHP_URL_PATH))['cod'];
+    }
+    return ['stare' => $stare, 'cod' => $cod, 'id' => $id];
+};
+// 1. O adresă nouă: intră (emailul de confirmare din „Emailuri trimise” nu e o abonare de dinainte).
+$s1 = $cereSiConfirma('prima.data@exemplu.ro');
+$verifica('„doar abonați noi”: o adresă nouă, cerută din formular și confirmată din email, intră (confirmarea din istoric nu contează)',
+    $s1['stare'] === 'trimis' && $s1['cod'] === 200 && in_array('prima.data@exemplu.ro', $emailuriRulari($aDoarNoi), true)
+    && $unu("SELECT COUNT(*) FROM email_send_history WHERE recipient = 'prima.data@exemplu.ro' AND email_type = 'newsletter_confirmare'") === '1'
+    && $unu("SELECT status FROM newsletter_subscribers WHERE email = 'prima.data@exemplu.ro'") === 'active', json_encode($s1));
+// 2. Dubla confirmare: rândul „pending” de acum 3 zile (cu lista legată atunci), o a doua cerere azi, apoi clicul: tot nou.
+$db->exec("INSERT INTO newsletter_subscribers (email, name, status, pending_at, created_at) VALUES ('asteapta.confirmarea@exemplu.ro', 'Mihai Exemplu',
+    'pending', NOW() - INTERVAL 3 DAY, NOW() - INTERVAL 3 DAY)");
+$idAsteapta = (int) $db->lastInsertId();
+$db->prepare('INSERT INTO newsletter_list_subscribers (list_id, subscriber_id, created_at) VALUES (:l, :s, NOW() - INTERVAL 3 DAY)')
+    ->execute(['l' => $listaA, 's' => $idAsteapta]);
+$s2 = $cereSiConfirma('asteapta.confirmarea@exemplu.ro', $listaA);
+$verifica('„doar abonați noi”: dubla confirmare (rândul „pending” de acum 3 zile, a doua cerere azi, apoi clicul) intră',
+    $s2['stare'] === 'trimis' && $s2['id'] === $idAsteapta && $s2['cod'] === 200 && in_array('asteapta.confirmarea@exemplu.ro', $emailuriRulari($aDoarNoi), true),
+    json_encode($s2));
+// 3. Abonat dinaintea automatizării, dezabonat din linkul newsletterului, revenit din formular: nu intră.
+$idRevine = $abonat('revine.dupa.dezabonare@exemplu.ro', 'active', [$listaA], 0, 'Sorin Exemplu');
+$db->prepare('UPDATE newsletter_subscribers SET confirmed_at = NOW() - INTERVAL 200 DAY WHERE id = :id')->execute(['id' => $idRevine]);
+$tokenDez = basename((string) parse_url(NewsletterService::unsubscribeUrlForSubscriber(['id' => $idRevine, 'email' => 'revine.dupa.dezabonare@exemplu.ro']), PHP_URL_PATH));
+$rDez = $cerere('POST', '/newsletter/unsubscribe/' . $tokenDez);
+$dezabonat = $unu('SELECT status FROM newsletter_subscribers WHERE id = :id', ['id' => $idRevine]);
+$s3 = $cereSiConfirma('revine.dupa.dezabonare@exemplu.ro', $listaB);
+$verifica('„doar abonați noi”: dezabonat (linkul din newsletter), apoi reabonat din formular și confirmat: nu intră; fără bifă intră',
+    $rDez['cod'] === 200 && $dezabonat === 'unsubscribed' && $s3['cod'] === 200
+    && $unu('SELECT status FROM newsletter_subscribers WHERE id = :id', ['id' => $idRevine]) === 'active'
+    && !in_array('revine.dupa.dezabonare@exemplu.ro', $emailuriRulari($aDoarNoi), true)
+    && in_array('revine.dupa.dezabonare@exemplu.ro', $emailuriRulari($aToti), true), $rDez['cod'] . ' ' . $dezabonat . ' ' . json_encode($s3));
+// 3b. Un abonat vechi din import (fără `confirmed_at`), dezabonat: tot nu e nou.
+$db->exec("INSERT INTO newsletter_subscribers (email, name, status) VALUES ('import.vechi@exemplu.ro', 'Vlad Exemplu', 'unsubscribed')");
+$s3b = $cereSiConfirma('import.vechi@exemplu.ro');
+$verifica('„doar abonați noi”: un abonat vechi din import (fără dată de confirmare), dezabonat, revenit: nu intră',
+    $s3b['cod'] === 200 && !in_array('import.vechi@exemplu.ro', $emailuriRulari($aDoarNoi), true)
+    && in_array('import.vechi@exemplu.ro', $emailuriRulari($aToti), true), json_encode($s3b));
+// 4. Un abonat șters din admin (lista „nu trimite”), revenit din formular: confirmarea scoate amprenta, dar fluxul o vede.
+NewsletterService::suprima($db, 'sters.din.admin@exemplu.ro');
+$s4 = $cereSiConfirma('sters.din.admin@exemplu.ro');
+$verifica('„doar abonați noi”: o adresă de pe lista „nu trimite” (abonat șters), reabonată și confirmată: nu intră; amprenta iese de pe listă ca înainte',
+    $s4['stare'] === 'trimis' && $s4['cod'] === 200 && !in_array('sters.din.admin@exemplu.ro', $emailuriRulari($aDoarNoi), true)
+    && in_array('sters.din.admin@exemplu.ro', $emailuriRulari($aToti), true) && !NewsletterService::esteSuprimat($db, 'sters.din.admin@exemplu.ro'),
+    json_encode($s4));
+// 5. Abonat activ într-o listă care cere și alta: fără confirmare, fără flux; agățarea chemată totuși pe un abonat activ: nu e nou.
+$idAltaLista = $abonat('alta.lista@exemplu.ro', 'active', [$listaA], 0, 'Irina Exemplu');
+$s5 = $cereSiConfirma('alta.lista@exemplu.ro', $listaB);
+$faraRulari = !in_array('alta.lista@exemplu.ro', array_merge($emailuriRulari($aDoarNoi), $emailuriRulari($aToti)), true);
+Declansatoare::laAbonareConfirmata($db, $idAltaLista, 'alta.lista@exemplu.ro', ['status' => 'active', 'confirmed_at' => '2026-01-10 10:00:00', 'suprimat' => false]);
+$verifica('„doar abonați noi”: abonat activ în lista A care se abonează și la B: lista B adăugată, nicio confirmare și nicio rulare; chemat ca abonare, tot nu intră',
+    $s5['stare'] === 'deja_activ' && Declansatoare::inLista($db, $idAltaLista, $listaB) && $faraRulari
+    && !in_array('alta.lista@exemplu.ro', $emailuriRulari($aDoarNoi), true) && in_array('alta.lista@exemplu.ro', $emailuriRulari($aToti), true),
+    json_encode($s5));
+// 6. Urmele unui abonat al cărui rând nu mai există (șters înainte de lista „nu trimite”): o campanie trimisă, „Emailuri trimise”,
+// o rulare ca abonat activ.
+$db->exec("INSERT INTO newsletter_campaign_sends (campaign_id, subscriber_id, email, status, attempts, sent_at)
+    VALUES (990001, 990001, 'Campanie.Veche@exemplu.ro', 'sent', 1, NOW() - INTERVAL 400 DAY)");
+$db->exec("INSERT INTO email_send_history (email_type, source, recipient, subject, status, sent_at)
+    VALUES ('newsletter_campaign', 'newsletter_campaign_send', 'istoric.vechi@exemplu.ro', 'Noutăți', 'sent', NOW() - INTERVAL 300 DAY)");
+$db->prepare("INSERT INTO automatizari_rulari (automatizare_id, cheie_unica, email, abonat_id, stare, urmatoarea_la, intrata_la, terminata_la)
+    VALUES (:a, :c, 'rulare.veche@exemplu.ro', 990002, 'terminata', NOW() - INTERVAL 100 DAY, NOW() - INTERVAL 100 DAY, NOW() - INTERVAL 99 DAY)")
+    ->execute(['a' => $aConfirmatLista, 'c' => Rulari::amprenta('rulare.veche@exemplu.ro')]);
+$urme = [];
+$urmeAsteptate = [];
+foreach (['campanie.veche@exemplu.ro' => 'campanie', 'istoric.vechi@exemplu.ro' => 'istoric', 'rulare.veche@exemplu.ro' => 'automatizare'] as $e => $motiv) {
+    $urmaInainte = Declansatoare::abonareAnterioara($db, $e, ['status' => 'pending']);
+    $s6 = $cereSiConfirma($e);
+    $urme[$e] = [$urmaInainte, $s6['cod'], in_array($e, $emailuriRulari($aDoarNoi), true), in_array($e, $emailuriRulari($aToti), true)];
+    $urmeAsteptate[$e] = [$motiv, 200, false, true];
+}
+$verifica('„doar abonați noi”: o campanie primită cândva (și cu altă scriere a adresei), o campanie în „Emailuri trimise”, o rulare ca abonat activ: nu intră',
+    $urme === $urmeAsteptate, json_encode($urme));
+$verifica('„doar abonați noi”: urmele, în ordine (starea de dinainte, confirmarea veche, lista „nu trimite”); o adresă fără nicio urmă e nouă',
+    Declansatoare::abonareAnterioara($db, 'oricine@exemplu.ro', ['status' => 'unsubscribed']) === 'stare'
+    && Declansatoare::abonareAnterioara($db, 'oricine@exemplu.ro', ['status' => 'pending', 'confirmed_at' => '2025-05-01 10:00:00']) === 'confirmare'
+    && Declansatoare::abonareAnterioara($db, 'oricine@exemplu.ro', ['status' => 'pending', 'suprimat' => true]) === 'nu_trimite'
+    && Declansatoare::abonareAnterioara($db, 'oricine@exemplu.ro', ['status' => 'pending', 'confirmed_at' => '', 'suprimat' => false]) === null
+    && Declansatoare::abonareAnterioara($db, 'oricine@exemplu.ro', []) === null);
+// 7. Bifa oprită = exact ca înainte: aceleași rulări, octet cu octet, ca fluxul salvat înainte de setare; doar bifa le filtrează.
+// Fără id-uri și fără ora intrării (ceasul adevărat al serverului; cele două fluxuri intră în aceeași cerere, la cel mult o secundă).
+$oreRulare = ['pas_inceput_la' => 1, 'urmatoarea_la' => 1, 'intrata_la' => 1];
+$coloaneRulare = static fn (int $a): array => array_map(static fn (array $r): array => array_diff_key($r, ['id' => 1, 'automatizare_id' => 1] + $oreRulare),
+    $rulari($a));
+$oreApropiate = true;
+foreach (array_map(null, $rulari($aToti), $rulari($aVechi)) as [$rT, $rV]) {
+    foreach (array_keys($oreRulare) as $coloana) {
+        $oreApropiate = $oreApropiate && is_array($rT) && is_array($rV) && abs(strtotime((string) $rT[$coloana]) - strtotime((string) $rV[$coloana])) <= 1;
+    }
+}
+$asteptateToti = ['prima.data@exemplu.ro', 'asteapta.confirmarea@exemplu.ro', 'revine.dupa.dezabonare@exemplu.ro', 'import.vechi@exemplu.ro',
+    'sters.din.admin@exemplu.ro', 'alta.lista@exemplu.ro', 'campanie.veche@exemplu.ro', 'istoric.vechi@exemplu.ro', 'rulare.veche@exemplu.ro'];
+$verifica('„doar abonați noi” oprită: aceleași rulări (cheia, adresa, abonatul, contextul, pasul, starea) ca fluxul salvat înainte de bifă, pentru toți cei 9; bifată: doar cei 2 noi',
+    $coloaneRulare($aToti) === $coloaneRulare($aVechi) && $oreApropiate && $emailuriRulari($aToti) === $asteptateToti
+    && $emailuriRulari($aDoarNoi) === ['prima.data@exemplu.ro', 'asteapta.confirmarea@exemplu.ro'],
+    json_encode([$emailuriRulari($aToti), $emailuriRulari($aDoarNoi)]));
+foreach ([$aDoarNoi, $aToti, $aVechi] as $idOprit) {
+    Flux::schimbaStarea($db, $idOprit, 'oprita');
+}
+Flux::schimbaStarea($db, $aConfirmat, 'activa');
 
 // B2. Comandă plasată (punctul comanda.plasata, chemat de checkout după tranzacție), cu filtrele.
 $abonat('comanda.automat@exemplu.ro');
@@ -1012,6 +1143,16 @@ $r = $cerere('POST', '/admin/automatizari/' . $idNou . '/salveaza', $jarAdmin, [
 $j = json_decode($r['corp'], true);
 $verifica('salvarea cu jetonul: 4 pași, numele nou', $r['cod'] === 200 && ($j['ok'] ?? false) === true
     && $unu('SELECT COUNT(*) FROM automatizari_pasi WHERE automatizare_id = :a', ['a' => $idNou]) === '4', $r['corp']);
+$fluxNoi = $fluxBun;
+$fluxNoi['setari'] = ['lista_id' => '0', 'doar_noi' => true, 'necunoscuta' => 'x'];
+$r = $cerere('POST', '/admin/automatizari/' . $idNou . '/salveaza', $jarAdmin, ['_csrf' => $csrfEd, 'flux' => json_encode($fluxNoi)]);
+$listaNoi = $cerere('GET', '/admin/automatizari', $jarAdmin);
+$verifica('salvarea cu „Doar adresele abonate prima dată” bifat: setarea curățată în bază, lista arată „(doar abonați noi)”', $r['cod'] === 200
+    && json_decode($unu('SELECT setari_json FROM automatizari WHERE id = :a', ['a' => $idNou]), true) === ['lista_id' => 0, 'doar_noi' => true]
+    && str_contains($listaNoi['corp'], 'Abonat nou (confirmat) (doar abonați noi)'), $r['corp']);
+$r = $cerere('POST', '/admin/automatizari/' . $idNou . '/salveaza', $jarAdmin, ['_csrf' => $csrfEd, 'flux' => json_encode($fluxBun)]);
+$verifica('salvată din nou fără bifă: `doar_noi` oprit', $r['cod'] === 200
+    && json_decode($unu('SELECT setari_json FROM automatizari WHERE id = :a', ['a' => $idNou]), true) === ['lista_id' => 0, 'doar_noi' => false], $r['corp']);
 $fluxRau = $fluxBun;
 $fluxRau['pasi'] = [['cheie' => 'q1', 'tip' => 'daca', 'setari' => [], 'da' => [], 'nu' => []], ['cheie' => 'q2', 'tip' => 'asteapta', 'setari' => []]];
 $r = $cerere('POST', '/admin/automatizari/' . $idNou . '/salveaza', $jarAdmin, ['_csrf' => $csrfEd, 'flux' => json_encode($fluxRau)]);
@@ -1134,8 +1275,12 @@ if (!$faraBrowser) {
     $iesireB = [];
     // O ciornă goală pentru declanșatorii membrilor (grupul „Membri” din lista declanșatorilor).
     $idMembriB = Flux::creeaza($db, 'Browser membri', 'abonat_confirmat', [], [['cheie' => 'p1', 'tip' => 'asteapta', 'setari' => ['cat' => 1, 'unitate' => 'zile']]]);
+    // Și una pentru bifa „Doar adresele abonate prima dată”.
+    $idNoiB = Flux::creeaza($db, 'Bun venit abonaților noi', 'abonat_confirmat', ['lista_id' => 0],
+        [['cheie' => 'p1', 'tip' => 'asteapta', 'setari' => ['cat' => 1, 'unitate' => 'zile']]]);
     exec('node ' . escapeshellarg(__DIR__ . '/automatizari-browser.cjs') . ' ' . escapeshellarg($baza) . ' ' . escapeshellarg($parolaAdmin) . ' '
-        . escapeshellarg((string) $idCopie) . ' ' . escapeshellarg($dosarDev . '/automatizari') . ' ' . escapeshellarg((string) $idMembriB) . ' 2>&1', $iesireB, $codB);
+        . escapeshellarg((string) $idCopie) . ' ' . escapeshellarg($dosarDev . '/automatizari') . ' ' . escapeshellarg((string) $idMembriB) . ' '
+        . escapeshellarg((string) $idNoiB) . ' 2>&1', $iesireB, $codB);
     $rezB = json_decode((string) end($iesireB), true);
     if (!is_array($rezB)) {
         $verifica('scriptul din browser a rulat', false, implode("\n", array_slice($iesireB, -15)));
@@ -1150,6 +1295,9 @@ if (!$faraBrowser) {
         $verifica('după „Salvează” din browser: declanșatorul „Cotizația expiră curând” cu 21 de zile și reintrarea forțată, în bază',
             ($membriB['declansator'] ?? '') === 'cotizatie_expira' && (int) ($membriB['setari']['zile'] ?? 0) === 21 && (int) ($membriB['permite_reintrarea'] ?? 0) === 1,
             json_encode([$membriB['declansator'] ?? null, $membriB['setari'] ?? null, $membriB['permite_reintrarea'] ?? null]));
+        $noiB = Flux::citeste($db, $idNoiB);
+        $verifica('după „Salvează” din browser: „Abonat nou (confirmat)” cu „doar abonați noi” în bază', ($noiB['setari'] ?? null) === ['lista_id' => 0, 'doar_noi' => true],
+            json_encode($noiB['setari'] ?? null));
     }
 }
 

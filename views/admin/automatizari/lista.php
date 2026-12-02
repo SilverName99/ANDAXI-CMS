@@ -26,6 +26,7 @@ $descriereDeclansator = static function (array $a) use ($zile): string {
     return match ((string) $a['declansator']) {
         'cos_abandonat' => $text . ', după ' . (int) ($s['dupa'] ?? 60) . (($s['unitate'] ?? 'minute') === 'ore' ? ' h' : ' min'),
         'client_inactiv' => 'Client fără comandă de ' . (int) ($s['zile'] ?? 90) . ' de zile',
+        'abonat_confirmat' => $text . (!empty($s['doar_noi']) ? ' (doar abonați noi)' : ''),
         'comanda_finalizata' => $text . (!empty($s['doar_prima']) ? ' (doar prima comandă)' : ''),
         'cotizatie_expira' => 'Cotizația expiră în ' . $zile((int) ($s['zile'] ?? 14)),
         'cotizatie_expirata' => 'Cotizația a expirat de ' . $zile((int) ($s['zile'] ?? 3)),
