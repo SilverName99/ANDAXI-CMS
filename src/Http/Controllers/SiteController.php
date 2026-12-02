@@ -81,6 +81,8 @@ final class SiteController
                 return;
             }
             $settings = $this->cachedSettings($db);
+            // {{produse:…}} și pe prima pagină (DesignuriProduse); fără cod, pagina rămâne neatinsă.
+            $homePage['html_content'] = $this->inlocuiesteProduse($db instanceof PDO ? $db : null, (string) ($homePage['html_content'] ?? ''));
             View::render('site/custom-page', array_merge([
                 'title' => (string) ($homePage['title'] ?? 'Acasă'),
                 'page' => $homePage,
@@ -527,6 +529,8 @@ final class SiteController
             $settings = $this->cachedSettings($db);
             // WP-19 (C14e): {{products_by_template:…}} și pe pagina catalogului.
             $shopPage['html_content'] = $this->inlocuiesteProduseDupaSablon($pdo, (string) ($shopPage['html_content'] ?? ''));
+            // {{produse:…}} (DesignuriProduse): secțiunile de produse cu sursa și designul lor.
+            $shopPage['html_content'] = $this->inlocuiesteProduse($pdo, (string) $shopPage['html_content']);
             // Categoria validată (goală dacă filtrul din URL nu există),
             // ca pagina să poată afișa titlul categoriei curente.
             $pageTitle = $shopCategoryLabel !== ''
@@ -5328,6 +5332,7 @@ final class SiteController
         }
         // WP-19: {{products_by_template:…}} (C14e) și {{produse_serviciu}} (GR-17), calculate doar când pagina le are.
         $page['html_content'] = $this->inlocuiesteProduseDupaSablon($db, (string) $page['html_content']);
+        $page['html_content'] = $this->inlocuiesteProduse($db, (string) $page['html_content']);
         if (str_contains((string) $page['html_content'], '{{produse_serviciu}}')) {
             $page['html_content'] = str_replace('{{produse_serviciu}}', $this->renderProduseServiciuSection($db, $slug),
                 (string) $page['html_content']);
@@ -5860,6 +5865,14 @@ final class SiteController
                     [$cheie, $valoare] = explode('=', $bucata, 2);
                     $optiuni[strtolower(trim($cheie))] = trim($valoare);
                 }
+                // Cu `design=` din lista albă: secțiunea în acel design (DesignuriProduse), cu aceleași produse. Fără, ca înainte.
+                if (\App\Support\DesignuriProduse::design((string) ($optiuni['design'] ?? ''), \App\Support\DesignuriProduse::DESIGNURI_SECTIUNE) !== '') {
+                    return $this->renderSectiuneProduse(
+                        $db,
+                        ['tip' => 'sablon', 'valoare' => mb_strtolower(trim((string) ($m[1] ?? ''))), 'iduri' => []],
+                        \App\Support\DesignuriProduse::optiuniSectiune(\App\Support\DesignuriProduse::parseazaOptiuni((string) ($m[2] ?? '')), true)
+                    );
+                }
                 return $this->renderProduseDupaSablonSection(
                     $db,
                     (string) ($m[1] ?? ''),
@@ -5922,6 +5935,149 @@ final class SiteController
             'bannerUrl' => $link,
             'bannerText' => $textLink,
         ]);
+    }
+
+    /**
+     * {{produse:SURSA|param=…}} (decembrie 2026; App\Support\DesignuriProduse, docs/PLUGINURI.md, „Designurile listelor de
+     * produse”): o secțiune de produse din sursa dată (șablon, categorie, reduse, noi, populare, alese), în grila de azi sau
+     * într-unul dintre designuri. O sursă necunoscută sau fără produse: codul dispare. Pagina fără cod rămâne neatinsă.
+     */
+    private function inlocuiesteProduse(?PDO $db, string $html): string
+    {
+        if (stripos($html, 'produse') === false || preg_match('/\{\{\s*produse\s*:/i', $html) !== 1) {
+            return $html;
+        }
+        // Fără catalog pe site codul rămâne: îl scoate din pagină, cu titlul lui, Plugins::curataTokenuri (tokenul „produse”).
+        if (!\App\Support\Plugins::vizibil('catalog')) {
+            return $html;
+        }
+        return (string) preg_replace_callback(
+            '/\{\{\s*produse\s*:\s*([^{}]*?)\s*\}\}/iu',
+            function (array $m) use ($db): string {
+                $cod = \App\Support\DesignuriProduse::parseazaCod((string) ($m[1] ?? ''));
+                if ($cod === null) {
+                    return '';
+                }
+                return $this->renderSectiuneProduse($db, $cod['sursa'], \App\Support\DesignuriProduse::optiuniSectiune($cod['optiuni']));
+            },
+            $html
+        );
+    }
+
+    /**
+     * Secțiunea unei surse de produse: produsele catalogului (aceleași rânduri ca products_by_template: prețul de azi,
+     * stocul din ERP, fără cele inactive cu setarea), alese de DesignuriProduse::selecteaza, apoi grila de azi
+     * (products-by-template.php) sau vederea designului (produse-design.php).
+     *
+     * @param array{tip: string, valoare: string, iduri: list<int>} $sursa
+     * @param array<string, mixed> $optiuni din DesignuriProduse::optiuniSectiune
+     */
+    private function renderSectiuneProduse(?PDO $db, array $sursa, array $optiuni): string
+    {
+        if (!$db instanceof PDO) {
+            return '';
+        }
+        $context = [];
+        if ($sursa['tip'] === 'sablon') {
+            try {
+                $stmt = $db->prepare('SELECT id FROM product_templates WHERE slug = :slug LIMIT 1');
+                $stmt->execute(['slug' => $sursa['valoare']]);
+                $context['id_sablon'] = (int) ($stmt->fetchColumn() ?: 0);
+            } catch (Throwable) {
+                return '';
+            }
+            if ($context['id_sablon'] <= 0) {
+                return '';
+            }
+        } elseif ($sursa['tip'] === 'categorie') {
+            $context['nume_categorie'] = $this->resolveCategoryNameBySlug($sursa['valoare']);
+            if ($context['nume_categorie'] === '') {
+                return '';
+            }
+        }
+        [$toate] = $this->loadProducts();
+        if ($sursa['tip'] === 'populare') {
+            // „Popularitate” din catalog: vânzările (cu magazinul), insignele, recenziile (cu pluginul lor).
+            $context['sorteaza_populare'] = fn (array $lista): array
+                => $this->applyShopCatalogSort($this->enrichShopCatalogProducts($db, $lista), 'featured');
+        }
+        $produse = \App\Support\DesignuriProduse::selecteaza($toate, $sursa, $optiuni, $context);
+        if ($produse === []) {
+            return '';
+        }
+        $produse = $this->enrichShopCatalogProducts($db, $produse);
+        $descriereImplicita = (string) ($this->cachedSettings($db)['catalog_descriere_implicita'] ?? '');
+        if ($optiuni['design'] === '') {
+            // Fără design: grila de azi a lui products_by_template, cu aceleași opțiuni.
+            return $this->renderPhpView('site/components/products-by-template', [
+                'products' => $produse,
+                'descriereImplicita' => $descriereImplicita,
+                'sectionTitle' => (string) $optiuni['titlu'],
+                'sectionSubtitle' => (string) $optiuni['subtitlu'],
+                'bannerUrl' => (string) $optiuni['link'],
+                'bannerText' => (string) $optiuni['text'],
+            ]);
+        }
+        $pachete = in_array($optiuni['design'], ['pachet', 'comparatie'], true) ? $this->pacheteDinLista($db, $produse, $toate) : [];
+        return $this->renderPhpView('site/components/produse-design', [
+            'products' => $produse,
+            'descriereImplicita' => $descriereImplicita,
+            'optiuni' => $optiuni,
+            'pachete' => $pachete,
+            'culoare' => \App\Support\Tema::culoarePrincipala(),
+        ]);
+    }
+
+    /**
+     * Pachetele dintre produsele date (pluginul pachete_produse pe site): id → produsele lor (numele, poza, adresa, în
+     * ordinea din editor), câte sunt și economia față de suma prețurilor lor de azi (DesignuriProduse::economiePachet).
+     * Fără plugin sau fără pachete: nimic (designurile arată atunci cardurile obișnuite).
+     *
+     * @param list<array<string, mixed>> $produse
+     * @param list<array<string, mixed>> $toate rândurile catalogului (prețurile produselor din pachete)
+     * @return array<int, array{componente: list<array<string, string>>, numar: int, suma: ?float, economie: ?float}>
+     */
+    private function pacheteDinLista(PDO $db, array $produse, array $toate): array
+    {
+        if (!\App\Support\PacheteProduse::activ()) {
+            return [];
+        }
+        $iduri = array_values(array_filter(array_map(static fn (array $p): int => (int) ($p['id'] ?? 0), $produse)));
+        if ($iduri === []) {
+            return [];
+        }
+        try {
+            $stmt = $db->prepare('SELECT id, bundle_items_json FROM products WHERE id IN (' . implode(',', array_fill(0, count($iduri), '?'))
+                . ') AND deleted_at IS NULL');
+            $stmt->execute($iduri);
+            $randuri = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        } catch (Throwable) {
+            return [];
+        }
+        $dupaId = [];
+        foreach ($toate as $p) {
+            $dupaId[(int) ($p['id'] ?? 0)] = $p;
+        }
+        $pretPachet = [];
+        foreach ($produse as $p) {
+            $pretPachet[(int) ($p['id'] ?? 0)] = (float) ($p['price'] ?? 0);
+        }
+        $rezultat = [];
+        foreach ($randuri as $rand) {
+            $elemente = \App\Support\PacheteProduse::normalizeaza($rand['bundle_items_json'] ?? '[]');
+            if ($elemente === []) {
+                continue;
+            }
+            $id = (int) $rand['id'];
+            $economie = \App\Support\DesignuriProduse::economiePachet($elemente, $dupaId, $pretPachet[$id] ?? 0.0);
+            $rezultat[$id] = [
+                'componente' => \App\Support\PacheteProduse::pentruPagina($db, $elemente),
+                'numar' => count($elemente),
+                'suma' => $economie['suma'] ?? null,
+                'economie' => $economie['economie'] ?? null,
+            ];
+        }
+        return $rezultat;
     }
 
     /**

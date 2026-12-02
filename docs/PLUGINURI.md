@@ -782,7 +782,8 @@ dispar, iar linkurile spre el se scot din pagini.
   Șabloane produse, WP-35); paginile `/magazin`, `/categorie/…`, `/marca/…`,
   `/eticheta/…`, `/produs/…`, căutarea și API-urile de produse; codurile
   `{{shop_catalog}}`, `{{shop_category}}`, `{{shop_title}}`,
-  `{{featured_products}}`, `{{product_categories}}`, `{{products_by_template:…}}`, `{{produse_serviciu}}`; cardul „Produse” din
+  `{{featured_products}}`, `{{product_categories}}`, `{{products_by_template:…}}`, `{{produse_serviciu}}`, `{{produse:…}}`
+  (decembrie 2026, mai jos); cardul „Produse” din
   dashboard; tab-ul „TVA” din Setări magazin; din livrarea 2 SEO (WP-R): adresele
   `/categorie/{slug}` ale categoriilor și 301-ul de la `/magazin?category=…`, rescrierea
   linkurilor vechi spre categorii din pagini, antet, meniu și subsol
@@ -828,6 +829,39 @@ dispar, iar linkurile spre el se scot din pagini.
     preț, stele și coș; titlul și subtitlul din `catalog_similare_titlu`/`_subtitlu`; legătura „Cere ofertă” doar cu
     `cereri_oferta` portat și pe site, WP-26, altfel „Vezi produsul”). Fără magazin, cardul catalogului nu mai are
     rândul de jos gol.
+- **Designurile listelor de produse** (decembrie 2026, ales de proprietar din mostre; `App\Support\DesignuriProduse`,
+  vederile `views/site/components/produse-design.php` și `produs-buton.php`). **Fără `design=` și fără codul nou, paginile ies octet cu octet ca
+  înainte** (codurile de azi trec pe aceleași căi). Culoarea designurilor e a temei site-ului (`tema.json` →
+  `culoare_principala`), fonturile sunt ale paginii, iar cardurile sunt cele ale catalogului (`product-card.php`): prețul,
+  reducerea, coșul, ofertele BBD („Alege oferta”), precomanda, „Stoc epuizat”, insigna campaniei și regulile pluginurilor
+  (fără magazin: fără prețuri și coș; stelele doar cu recenziile) rămân exact ca în catalog. Numele designului se ia doar din
+  lista albă (altfel aspectul de azi), numerele în limite, linkurile doar spre o adresă a site-ului sau `http(s)://`, iar
+  textele se escapează.
+  - `{{produse:SURSA|param=…}}`: o secțiune de produse într-o pagină (pagini, prima pagină, pagina catalogului). Sursa:
+    `sablon=slug` (produsele cu acel șablon de produs, ca `products_by_template`), `categorie=slug` (principală sau
+    suplimentară), `reduse` (prețul de azi sub prețul de bază), `noi` (id-ul descrescător), `populare` (sortarea
+    „Popularitate” a catalogului: cantitatea vândută în comenzile finalizate, fără liniile de cadou, apoi insignele „cel mai
+    vândut” și „popular”, apoi numărul recenziilor; fără comenzi rămân insignele și recenziile, apoi cele mai noi),
+    `alese=12,18,25` (exact acele produse, în ordinea scrisă; un id inexistent sau inactiv se sare). La `categorie`,
+    `reduse`, `noi` și `populare` lipsesc și produsele ascunse din lista magazinului; `sablon` și `alese` le păstrează.
+    Parametrii: `design=`, `limit=` (implicit 8; 5 la `evidentiat`, 4 la `comparatie`; cel mult 48), `titlu=`,
+    `subtitlu=`, `link=` și `text=` (banda „Vezi toate” de jos, ca la `products_by_template`), `ordine=` (`pret-crescator`,
+    `pret-descrescator`, `noi`, `nume`; la `noi` și `populare` așază primele N alese, la celelalte sortează înaintea
+    limitei). O sursă necunoscută, un șablon sau o categorie inexistente, ori nicio potrivire: codul dispare. Fără
+    `design=`: grila de azi a lui `products_by_template` (4 pe rând). `{{products_by_template:…}}` merge ca înainte și
+    primește și el `design=` (atunci fără limită implicită, ca azi).
+  - designurile secțiunilor: `carusel` (un rând care se derulează nativ, cu oprire pe fiecare card, butoanele ‹ › și
+    tastele ← → pe rândul selectat; butoanele dispar când totul încape), `evidentiat` (primul produs mare: poza, descrierea
+    scurtă, prețul, coșul; următoarele patru mici lângă el), `carduri-late` (câte două pe rând, poza în stânga, descrierea
+    și „Vezi produsul” în dreapta), `oferta` (reducerea mare pe poză, prețul vechi tăiat, bara „Mai sunt X bucăți” doar când
+    stocul e cunoscut, adică din ERP sau socotit din produsele unui pachet, peste 0 și cel mult `prag_stoc=` (implicit 15;
+    stocul scris de mână pe site nu se arată, ca la plafonul din coș); cu `pana=AAAA-LL-ZZ HH:MM` (ora României)
+    „Se termină în …”, scris de server și numărat de un script mic, ascuns când trece), `comparatie` (produsele pe coloane:
+    poza, câte produse are pachetul, doar dacă e vreun pachet, prețul, prețul vechi, „Economisești”, „Alege”; `recomandat=<id>`
+    evidențiază o coloană; pe telefon tabelul se derulează lateral, cu prima coloană fixă) și `pachet` (pachetele pluginului
+    `pachete_produse`, cu pozele produselor lor și „+” între ele, lista lor și economia: suma prețurilor de azi ale
+    produselor înmulțite cu cantitatea față de prețul pachetului; un pachet cu preț redus arată reducerea lui; un produs care
+    nu e pachet, sau totul fără plugin, are cardul obișnuit).
 - **Are nevoie de**: nimic.
 - **Se oprește**: ca pornit (nu începe nimic cu bani; produsele rămân vizibile cât
   magazinul își termină comenzile).
