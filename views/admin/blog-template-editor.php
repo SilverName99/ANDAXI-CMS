@@ -69,18 +69,18 @@ $isActive = (int) ($blogTemplate['is_active'] ?? 1) === 1;
             <input type="text" id="template-description" name="description" value="<?= htmlspecialchars($templateDescription, ENT_QUOTES) ?>" placeholder="Ex: layout SEO articol blog">
         </div>
 
-        <article class="panel" style="margin-top:12px;background:var(--ax-suprafata-2);border-color:var(--ax-linie-tare);">
-            <h4 style="margin-top:0;">Coduri disponibile pentru template</h4>
-            <p style="margin:0 0 10px;color:var(--ax-text-3);">Poți copia aceste coduri și le poți insera în HTML/CSS/JS.</p>
-            <div class="template-token-panel is-active" data-token-panel="general" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;">
-                <?php foreach ($generalTokens as $item): ?>
-                    <div style="padding:8px;border:1px solid var(--ax-linie);border-radius:8px;background:var(--ax-suprafata);">
-                        <strong style="display:block;font-size:13px;"><?= htmlspecialchars((string) $item['label'], ENT_QUOTES) ?></strong>
-                        <code><?= htmlspecialchars((string) $item['token'], ENT_QUOTES) ?></code>
-                    </div>
-                <?php endforeach; ?>
-            </div>
-        </article>
+<?php
+// Codurile șablonului de blog pe grupuri (articol, autor, date, eveniment), cu căutare, „Copiază” și „Inserează” (decembrie 2026;
+// App\Support\CoduriEditoare, componenta coduri-disponibile). Aceleași coduri ca lista de dinainte.
+admin_componenta('coduri-disponibile', [
+    'id' => 'coduri-sablon-blog',
+    'titlu' => 'Coduri disponibile pentru template',
+    'descriere' => 'Poți copia aceste coduri și le poți insera în HTML/CSS/JS; „Inserează” le scrie la cursor, în editorul HTML.',
+    'tinta' => 'html-code',
+    'deschis' => true,
+    'grupuri' => \App\Support\CoduriEditoare::sablonBlog($generalTokens),
+]);
+?>
 
         <div class="editor-grid" id="template-editor-grid" style="margin-top:14px;">
             <div class="code-column" id="code-column">
