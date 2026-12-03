@@ -23,6 +23,8 @@ $bEcommerceMeta = $builder['ecommerce_meta'] ?? null;
 $bRecipientMode = (string) ($builder['recipient_mode'] ?? 'client');
 $bAdminRecip    = (string) ($builder['admin_recipients'] ?? '');
 $bTokens        = $builder['available_tokens'] ?? [];
+// Blocul „Cod unic”: doar în emailul unei automatizări care poate avea pasul „Cod unic de reducere” (codurile ei au {{cod_reducere}}).
+$bCodUnic       = $bType === 'automatizare' && in_array('{{cod_reducere}}', (array) $bTokens, true);
 $bBlocksJson     = json_encode($bBlocks, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '[]';
 $bShowStarter    = empty($bBlocks);
 $bNewsletterLists = $builder['newsletter_lists'] ?? [];
@@ -58,6 +60,7 @@ $ebIcon = static function (string $cheie): string {
         'menu' => '<rect x="3" y="4" width="18" height="16" rx="3"></rect><path d="M7 9h10"></path><path d="M7 12h10"></path><path d="M7 15h6"></path>',
         'products' => '<path d="M5 8h14l-1.2 11.2a1 1 0 0 1-1 .8H7.2a1 1 0 0 1-1-.8L5 8z"></path><path d="M9 8V6.5a3 3 0 0 1 6 0V8"></path>',
         'coupon' => '<path d="M3 9V7a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v2a3 3 0 0 0 0 6v2a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-2a3 3 0 0 0 0-6z"></path><path d="M9.5 14.5l5-5"></path><circle cx="10" cy="10" r=".6"></circle><circle cx="14" cy="14" r=".6"></circle>',
+        'coupon_unic' => '<path d="M3 9V7a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v2a3 3 0 0 0 0 6v2a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-2a3 3 0 0 0 0-6z"></path><path d="M9.5 14.5l5-5"></path><circle cx="10" cy="10" r=".6"></circle><circle cx="14" cy="14" r=".6"></circle>',
         'header' => '<path d="M5 5v14"></path><path d="M13 5v14"></path><path d="M5 12h8"></path><path d="M17 10l2-1.5V19"></path>',
         'text' => '<path d="M4 6h16"></path><path d="M4 10h16"></path><path d="M4 14h16"></path><path d="M4 18h10"></path>',
         'image' => '<rect x="3" y="4" width="18" height="16" rx="3"></rect><circle cx="9" cy="9.5" r="1.8"></circle><path d="M21 16l-5-5-9 9"></path>',
@@ -84,6 +87,8 @@ $ebGrupuri = [
         ['menu', 'Meniu', 'categorii linkuri navigare'],
         $bCuCatalog ? ['products', 'Produse', 'produs recomandate vandute noi reduse'] : null,
         $bCuMagazin ? ['coupon', 'Cod reducere', 'cupon voucher discount'] : null,
+        // Codul unic făcut de automatizare pentru fiecare abonat (pasul „Cod unic de reducere”), doar în emailurile ei.
+        $bCuMagazin && $bCodUnic ? ['coupon_unic', 'Cod unic', 'cupon voucher discount reducere abonat automatizare'] : null,
     ]))],
     ['cheie' => 'continut', 'titlu' => 'Conținut', 'blocuri' => [
         ['header', 'Titlu', 'header antet titlul'],
@@ -779,6 +784,12 @@ $ebDate = [
     'cupoane' => $builder['cupoane'] ?? [],
     'cuCatalog' => $bCuCatalog,
     'cuMagazin' => $bCuMagazin,
+    // Textele implicite ale blocului „Cod unic” (doar unde blocul e în paletă; altfel null).
+    'codUnic' => $bCuMagazin && $bCodUnic ? [
+        'cod' => '{{cod_reducere}}',
+        'text' => '{{cod_reducere_valoare}} reducere la prima ta comandă',
+        'nota' => 'Valabil până pe {{cod_reducere_expira}}',
+    ] : null,
     // Blocul „Articole blog”: cele mai noi articole publicate (pânza alege din ele ca serverul la trimitere) și categoriile.
     'cuBlog' => $bCuBlog,
     'articole' => $bCuBlog ? ($builder['articole_blog'] ?? []) : [],

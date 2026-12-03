@@ -96,6 +96,20 @@ $verifica('așteptarea: numărul adus între limite, unitatea necunoscută → z
 $cod = Catalog::setariPas('cod_reducere', ['tip' => 'percent', 'valoare' => 500, 'zile' => 0, 'prefix' => 'ab-c<1>"', 'cumulabil' => 'on']);
 $verifica('codul de reducere: procentul cel mult 90, zilele cel puțin 1, începutul doar litere și cifre (mari)',
     $cod === ['tip' => 'percent', 'valoare' => 90.0, 'zile' => 1, 'prefix' => 'ABC1', 'cumulabil' => true], json_encode($cod));
+// „Cod unic” (3 dec 2026): codurile cunoscute scrise cu litere mari sau cu spații tot se înlocuiesc; blocul „Cod unic” are
+// mereu {{cod_reducere}}, iar în emailul compus apare codul abonatului.
+$valoriTest = \App\Support\Automatizari\Trimitere::valoriCoduri(['cod_reducere' => ['cod' => 'BUN-7K2Q', 'valoare_text' => '10%', 'expira_text' => '17.12.2026'],
+    'prenume' => 'Ana'], 'ana@exemplu.ro', []);
+$inlocuit = \App\Support\Automatizari\Trimitere::faraCoduriRamase(\App\Support\Automatizari\Trimitere::inlocuiesteCodurile(
+    '{{COD_REDUCERE}}|{{ Prenume }}|{{cod_reducere_valoare}}|{{Necunoscut_Aici}}|{{ }}', $valoriTest, true));
+$verifica('codurile cu litere mari sau cu spații: {{COD_REDUCERE}} și {{ Prenume }} înlocuite, unul necunoscut rămâne', $inlocuit === 'BUN-7K2Q|Ana|10%|{{Necunoscut_Aici}}|{{ }}', $inlocuit);
+$blocUnic = NewsletterService::normalizeBlocks([['type' => 'coupon', 'unic' => 1, 'code' => 'ALTCEVA', 'content' => '{{cod_reducere_valoare}} reducere',
+    'note' => 'Valabil până pe {{cod_reducere_expira}}'], ['type' => 'coupon', 'code' => 'DEMO10']]);
+$htmlUnic = \App\Support\Automatizari\Trimitere::inlocuiesteCodurile(NewsletterService::renderHtmlFromBlocks($blocUnic, 'Test', true, true), $valoriTest, true);
+$verifica('blocul „Cod unic”: codul e mereu {{cod_reducere}}, în email codul abonatului, reducerea și data; „Cod reducere” rămâne cuponul ales',
+    ($blocUnic[0]['unic'] ?? 0) === 1 && $blocUnic[0]['code'] === '{{cod_reducere}}' && !isset($blocUnic[1]['unic']) && $blocUnic[1]['code'] === 'DEMO10'
+    && str_contains($htmlUnic, '>BUN-7K2Q</div>') && str_contains($htmlUnic, '10% reducere') && str_contains($htmlUnic, 'Valabil până pe 17.12.2026')
+    && str_contains($htmlUnic, '>DEMO10</div>'), json_encode($blocUnic));
 $conditie = Catalog::setariPas('daca', ['conditie' => 'rau', 'email_pas' => '../x']);
 $verifica('condiția necunoscută → „A deschis”; o cheie de pas greșită se scoate', $conditie === ['conditie' => 'a_deschis', 'email_pas' => ''], json_encode($conditie));
 $verifica('id-urile: doar numere pozitive, fără dubluri, din listă sau text', Catalog::iduri(['3', 3, '-1', 'x', 0, '7']) === [3, 7]
@@ -1201,6 +1215,8 @@ $builder = $cerere('GET', '/admin/emails/builder?type=automatizare&id=' . $email
 $verifica('builderul (varianta C) deschide emailul automatizării: „Email automatizare”, înapoi la editor, codurile', $builder['cod'] === 200
     && str_contains($builder['corp'], 'Email automatizare') && str_contains($builder['corp'], 'href="/admin/automatizari/' . $idNou)
     && str_contains($builder['corp'], '{{cod_reducere}}') && !str_contains($builder['corp'], 'Template activ'), (string) $builder['cod']);
+$verifica('builderul unui email de automatizare de marketing: blocul „Cod unic” în paletă, cu textele lui implicite',
+    str_contains($builder['corp'], 'data-block-type="coupon_unic"') && str_contains($builder['corp'], '"codUnic":{"cod":"{{cod_reducere}}"'));
 $blocuri = [['type' => 'header', 'content' => 'Titlu nou din builder'], ['type' => 'text', 'content' => 'Salut, {{prenume}}!']];
 $r = $cerere('POST', '/admin/emails/builder', $jarAdmin, ['builder_type' => 'automatizare', 'builder_id' => (string) $emailNou, 'builder_name' => 'Email din builder',
     'builder_subject' => 'Subiect din builder', 'builder_blocks_json' => json_encode($blocuri)]);

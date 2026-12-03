@@ -34,6 +34,7 @@ const BLOCK_TYPES = {
   menu:           {label:'Meniu'},
   products:       {label:'Produse'},
   coupon:         {label:'Cod reducere'},
+  coupon_unic:    {label:'Cod unic'},
   articole:       {label:'Articole blog'},
   header:         {label:'Titlu'},
   text:           {label:'Text'},
@@ -52,6 +53,9 @@ const BLOCK_TYPES = {
   columns_3:      {label:'3 coloane'},
 };
 const eticheta = t => (BLOCK_TYPES[t] || {label: t || 'Bloc'}).label;
+// Eticheta unui bloc din email: „Cod unic” e un bloc „coupon” cu `unic` (codul făcut de automatizare pentru fiecare abonat).
+const etichetaBloc = b => (b && b.type === 'coupon' && b.unic) ? eticheta('coupon_unic') : eticheta(b && b.type);
+const COD_UNIC = (D.codUnic && D.codUnic.cod) || '';
 const colWidths = type => {
   if(type==='columns_3')      return [33,34,33];
   if(type==='columns_2_6040') return [60,40];
@@ -62,7 +66,7 @@ const colWidths = type => {
 };
 const eColoane = t => String(t||'').startsWith('columns_');
 // Ce se poate pune într-o coloană (restul nu are sens la o treime de email: meniul, produsele, logo-ul, alte coloane).
-const IN_COLOANA = ['header','text','image','button','divider','spacer','quote','coupon','video'];
+const IN_COLOANA = ['header','text','image','button','divider','spacer','quote','coupon','coupon_unic','video'];
 const SCRIS_PE_PANZA = ['header','text','quote'];
 
 function categoriiImplicite() {
@@ -79,6 +83,10 @@ function blockDefault(type) {
                 button_color:C.principala, button_text_color:'#ffffff', button_label:D.etichetaButonProdus || 'Vezi', show_price:1, show_button:1,
                 padding_top:18, padding_bottom:12, padding_left:8, padding_right:8},
     coupon:    {type:'coupon', code:(D.cupoane && D.cupoane[0]) || 'COD10', content:'Folosește codul în coș și primești reducerea:', note:'',
+                align:'center', background:'#ffffff', text_color:C.text, font_size:24, border_color:C.principala, code_background:C.fundal_deschis,
+                code_color:C.inchisa, padding_top:18, padding_bottom:18},
+    // Codul unic al abonatului, făcut de pasul „Cod unic de reducere” al automatizării (D.codUnic, doar unde blocul e în paletă).
+    coupon_unic: {type:'coupon', unic:1, code:COD_UNIC, content:(D.codUnic && D.codUnic.text) || '', note:(D.codUnic && D.codUnic.nota) || '',
                 align:'center', background:'#ffffff', text_color:C.text, font_size:24, border_color:C.principala, code_background:C.fundal_deschis,
                 code_color:C.inchisa, padding_top:18, padding_bottom:18},
     // Ultimele articole ale blogului, alese la trimitere (ArticoleEmail); doar cu pluginul blog.
@@ -613,8 +621,8 @@ function coloaneHtml(b, cale) {
     const copii = (cols[ci] || []).map((sb, cbi) => {
       const c = cale + '.' + ci + '.' + cbi;
       const esteSel = sel && sel.ci === ci && sel.cbi === cbi && sel.i === +cale;
-      return `<div class="eb-sub${esteSel ? ' is-sel' : ''}" data-sub="${c}" tabindex="0" role="listitem" aria-label="${attr(eticheta(sb.type))} în coloana ${ci+1}">`
-        + (esteSel ? uneltele(eticheta(sb.type), true) : '')
+      return `<div class="eb-sub${esteSel ? ' is-sel' : ''}" data-sub="${c}" tabindex="0" role="listitem" aria-label="${attr(etichetaBloc(sb))} în coloana ${ci+1}">`
+        + (esteSel ? uneltele(etichetaBloc(sb), true) : '')
         + blockHtml(sb, c, true, maxW - 20) + `</div>`;
     }).join('');
     return `<div class="nl-col-div eb-col-cell" data-col-i="${cale}" data-col-ci="${ci}" style="display:inline-block;vertical-align:top;width:100%;max-width:${maxW}px;font-size:14px;text-align:left;">`
@@ -765,8 +773,8 @@ function renderCanvas() {
     canvas.innerHTML = blocks.map((b, i) => {
       const esteSel = sel && !sel.subsol && sel.i === i && sel.ci === undefined;
       const ascuns = [b.hide_desktop?'desktop':'', b.hide_tablet?'tabletă':'', b.hide_mobile?'mobil':''].filter(Boolean);
-      return `<div class="eb-bloc${esteSel?' is-sel':''}" data-block-index="${i}" tabindex="0" role="listitem" aria-label="Blocul ${i+1}: ${attr(eticheta(b.type))}${ascuns.length?' (ascuns pe '+ascuns.join(', ')+')':''}"${esteSel?' aria-current="true"':''}>`
-        + (esteSel ? uneltele(eticheta(b.type) + (ascuns.length ? ' · ascuns pe ' + ascuns.join(', ') : ''), false) : '')
+      return `<div class="eb-bloc${esteSel?' is-sel':''}" data-block-index="${i}" tabindex="0" role="listitem" aria-label="Blocul ${i+1}: ${attr(etichetaBloc(b))}${ascuns.length?' (ascuns pe '+ascuns.join(', ')+')':''}"${esteSel?' aria-current="true"':''}>`
+        + (esteSel ? uneltele(etichetaBloc(b) + (ascuns.length ? ' · ascuns pe ' + ascuns.join(', ') : ''), false) : '')
         + blockHtml(b, String(i), false) + `</div>`;
     }).join('') + `<div class="eb-indicator" id="eb-indicator"></div>`;
   }
@@ -1307,6 +1315,9 @@ function campuri(b) {
       break;
     }
     case 'coupon':
+      if (b.unic) {
+        cont.push(`<div class="eb-info-mic">Fiecare abonat primește codul lui, făcut de pasul <b>„Cod unic de reducere”</b> din automatizare (pune pasul înaintea acestui email). Textele de deasupra și de dedesubt arată, implicit, reducerea și data până la care merge codul.</div>`);
+      } else
       cont.push(camp('Codul', `<input type="text" data-k="code" value="${attr(b.code)}" list="eb-cupoane" maxlength="60" style="text-transform:uppercase">`
         + `<datalist id="eb-cupoane">${(D.cupoane||[]).map(c => `<option value="${attr(c)}">`).join('')}</datalist>`, (D.cupoane||[]).length ? 'Alege unul dintre cupoanele active sau scrie altul.' : 'Codul unui cupon din Marketing → Cupoane.'));
       cont.push(camp('Text deasupra', `<textarea data-k="content" rows="2">${esc(b.content||'')}</textarea>`));
@@ -1387,8 +1398,8 @@ function campuri(b) {
         const cols = b.columns || [];
         colWidths(t).forEach((w, ci) => {
           const lista = cols[ci] || [];
-          cont.push(grupCamp(`Coloana ${ci+1} (${w}%)`, `<div class="eb-lista">${lista.map((sb, cbi) => `<div class="eb-lista-rand"><span class="eb-lista-text">${esc(eticheta(sb.type))}</span><button type="button" class="eb-mic" data-alege-sub="${ci}.${cbi}">Schimbă</button></div>`).join('') || '<span class="eb-nota">Goală: trage aici un bloc din stânga.</span>'}</div>
-            <div class="eb-rand"><select data-col-tip="${ci}" aria-label="Blocul de adăugat în coloana ${ci+1}">${IN_COLOANA.map(x => `<option value="${x}">${esc(eticheta(x))}</option>`).join('')}</select><button type="button" class="eb-buton-lat" data-col-adauga="${ci}">+ Adaugă</button></div>`));
+          cont.push(grupCamp(`Coloana ${ci+1} (${w}%)`, `<div class="eb-lista">${lista.map((sb, cbi) => `<div class="eb-lista-rand"><span class="eb-lista-text">${esc(etichetaBloc(sb))}</span><button type="button" class="eb-mic" data-alege-sub="${ci}.${cbi}">Schimbă</button></div>`).join('') || '<span class="eb-nota">Goală: trage aici un bloc din stânga.</span>'}</div>
+            <div class="eb-rand"><select data-col-tip="${ci}" aria-label="Blocul de adăugat în coloana ${ci+1}">${IN_COLOANA.filter(x => x !== 'coupon_unic' || !!D.codUnic).map(x => `<option value="${x}">${esc(eticheta(x))}</option>`).join('')}</select><button type="button" class="eb-buton-lat" data-col-adauga="${ci}">+ Adaugă</button></div>`));
         });
         asp.push(grupCamp('Fundalul secțiunii', culori('background', b.background, '#ffffff')));
         asp.push(imagineFundal(b));
@@ -1436,7 +1447,7 @@ function renderProps() {
     return;
   }
   const inCol = sel.ci !== undefined;
-  titlu.innerHTML = esc(eticheta(b.type)) + (inCol ? ` <small style="font-weight:400;color:#6b7280;font-size:12px">în coloana ${sel.ci+1}</small><button type="button" data-inapoi-sectiune>← Secțiunea</button>` : '');
+  titlu.innerHTML = esc(etichetaBloc(b)) + (inCol ? ` <small style="font-weight:400;color:#6b7280;font-size:12px">în coloana ${sel.ci+1}</small><button type="button" data-inapoi-sectiune>← Secțiunea</button>` : '');
   taburi.hidden = false; email.hidden = true; corp.hidden = false;
   const f = campuri(b);
   if (!f[tab] || !f[tab].length) tab = f.continut.length ? 'continut' : 'aspect';

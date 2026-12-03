@@ -72,6 +72,12 @@ final class Trimitere
         if (!str_contains($text, '{{')) {
             return $text;
         }
+        // „{{COD_REDUCERE}}”, „{{ Prenume }}”: un cod cunoscut scris cu litere mari sau cu spații devine forma lui (din 3 dec
+        // 2026; câmpul codului din blocul „Cod reducere” arată literele mari, deci așa se scria ușor). Restul rămâne neatins.
+        $text = (string) (preg_replace_callback('/\{\{\s*([A-Za-z][A-Za-z0-9_]{1,39})\s*\}\}/', static function (array $m) use ($valori): string {
+            $forma = '{{' . strtolower($m[1]) . '}}';
+            return array_key_exists($forma, $valori) ? $forma : $m[0];
+        }, $text) ?? $text);
         $inlocuiri = [];
         foreach ($valori as $cod => $valoare) {
             $inlocuiri[$cod] = $html ? htmlspecialchars($valoare, ENT_QUOTES, 'UTF-8') : $valoare;

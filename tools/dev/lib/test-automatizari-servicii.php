@@ -998,8 +998,9 @@ $verifica('salvarea: setările curățate (365 de zile, doar categoria bună), r
     && $salvata['setari'] === ['zile' => 365, 'categorii' => [$catA]] && $salvata['permite_reintrarea'] === true, $r['corp'] . ' ' . json_encode($salvata['setari']));
 $emailReamintire = (int) $unu('SELECT id FROM automatizari_emailuri WHERE automatizare_id = :a ORDER BY id LIMIT 1', ['a' => $idReamintire]);
 $builder = $cerere('GET', '/admin/emails/builder?type=automatizare&id=' . $emailReamintire, $jarAdmin);
-$verifica('builderul: codurile acestui flux (ale membrilor, fără cod de reducere)', $builder['cod'] === 200 && str_contains($builder['corp'], '{{data_expirarii}}')
-    && !str_contains($builder['corp'], '{{cod_reducere_valoare}}'));
+$verifica('builderul: codurile acestui flux (ale membrilor, fără cod de reducere, fără blocul „Cod unic”)', $builder['cod'] === 200 && str_contains($builder['corp'], '{{data_expirarii}}')
+    && !str_contains($builder['corp'], '{{cod_reducere_valoare}}') && !str_contains($builder['corp'], 'data-block-type="coupon_unic"')
+    && str_contains($builder['corp'], '"codUnic":null'));
 $listaDupa = $cerere('GET', '/admin/automatizari', $jarAdmin);
 $verifica('lista: descrierile („Cotizația a expirat de 365 de zile”, „Cotizația expiră în 14 zile”, „(doar prima cotizație)”)',
     str_contains($listaDupa['corp'], 'Cotizația a expirat de 365 de zile') && str_contains($listaDupa['corp'], 'Cotizația expiră în 14 zile')

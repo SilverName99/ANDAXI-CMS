@@ -1773,7 +1773,15 @@ adresă de email; o condiție al cărei plugin e oprit e „Nu”, iar fluxul cu
   confirmare; nu conține niciun jeton); valorile se scapă în HTML. Builderul arată doar codurile
   declanșatorului (fără cele de reducere în fluxurile de serviciu, fără cele ale comenzii la declanșatorii noi). **Un cod necunoscut
   sau scris greșit iese gol** (din 30 nov 2026, în subiect, în text și în anunțul către administrator; înainte rămânea în email
-  ca text). Blocul „Cod reducere” al builderului primește `{{cod_reducere}}` ca cod. Blocul „Produse” „Recomandate” se alege pentru
+  ca text). Un cod cunoscut scris cu litere mari sau cu spații (`{{COD_REDUCERE}}`, `{{ Prenume }}`) se înlocuiește ca forma lui
+  (din 3 dec 2026, `Trimitere::inlocuiesteCodurile`; câmpul codului din blocul „Cod reducere” arată literele mari, deci așa se
+  scria ușor); restul acoladelor rămân neatinse. Blocul „Cod reducere” al builderului primește `{{cod_reducere}}` ca cod.
+  **Blocul „Cod unic”** (din 3 dec 2026, cerut de proprietar): în paleta builderului, grupul Magazin, doar în emailul unei
+  automatizări de marketing (codurile declanșatorului au `{{cod_reducere}}`) și cu magazinul; e un bloc „coupon” cu `unic: 1`, al
+  cărui cod e mereu `{{cod_reducere}}` (`NewsletterService::normalizeBlock` îl rescrie la salvare), fără câmpul codului: panoul
+  spune că fiecare abonat primește codul lui de la pasul „Cod unic de reducere”. Pornește cu „{{cod_reducere_valoare}} reducere la
+  prima ta comandă” deasupra și „Valabil până pe {{cod_reducere_expira}}” dedesubt (textele vin din pagină, `codUnic`, doar unde
+  blocul e în paletă). Aspectul e al blocului „Cod reducere”. Blocul „Produse” „Recomandate” se alege pentru
   fiecare abonat (ca la campanii).
 - **Cine intră și cine primește** (fix pe declanșator, scris în catalog: `public`):
   - **marketing** (toți declanșatorii newsletterului, ai magazinului, „Cont nou creat”, „Donator inactiv” și „Fără logare”): doar **abonații activi** ai

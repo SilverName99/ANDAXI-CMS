@@ -3165,6 +3165,11 @@ final class NewsletterService
         }
         if ($type === 'coupon') {
             $row['code'] = mb_substr(trim((string) ($block['code'] ?? '')), 0, 60);
+            if (!empty($block['unic'])) {
+                // „Cod unic” (din 3 dec 2026): codul făcut de automatizare pentru fiecare abonat, mereu {{cod_reducere}}.
+                $row['unic'] = 1;
+                $row['code'] = '{{cod_reducere}}';
+            }
             $row['content'] = mb_substr((string) ($block['content'] ?? ''), 0, 500);
             $row['note'] = mb_substr((string) ($block['note'] ?? ''), 0, 300);
             $row['align'] = self::aliniere((string) ($block['align'] ?? 'center'));
