@@ -134,6 +134,9 @@ return static function (Router $router): void {
     $router->post('/newsletter/confirmare/{token}', [SiteController::class, 'newsletterConfirmare']);
     $router->get('/newsletter/track/open/{campaignId}/{subscriberId}/{token}', [SiteController::class, 'newsletterTrackOpen']);
     $router->get('/newsletter/track/click/{campaignId}/{subscriberId}/{token}', [SiteController::class, 'newsletterTrackClick']);
+    // Imaginea blocului „Countdown” din emailuri (3 dec 2026; App\Support\NumaratoareEmail): o ia de obicei public/index.php
+    // înaintea sesiunii; aici doar dacă ajunge la router.
+    $router->get('/newsletter/numaratoare/{imagine}', [SiteController::class, 'newsletterNumaratoare']);
     $router->get('/contul-meu', [SiteController::class, 'account']);
     $router->get('/login', [SiteController::class, 'loginPage']);
     $router->get('/register', [SiteController::class, 'registerPage']);

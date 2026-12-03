@@ -37,6 +37,9 @@ declare(strict_types=1);
  *    publicate, categoria, fără ciorne, viitoare, șterse, doar pentru membri, fără articolul cu link deja în email; pluginul blog
  *    oprit: nimic); grupul „Blog” și blocul din paletă doar cu pluginul blog; o campanie trimisă în două loturi, cu un articol
  *    publicat între ele, trimite tuturor aceleași articole (cele de la începutul trimiterii), și „Vezi” le arată pe acestea (S8).
+ * N. Blocul „Countdown” (3 dec 2026): normalizarea, emailul (imaginea semnată, linkul, textul alternativ), modul „până expiră codul”
+ *    (semnul, abonatul, campania), imaginea prin server (200 image/gif, 60 de cadre, no-store, fără cookie; 404 la o semnătură greșită;
+ *    un cadru după sfârșit), timpul și mărimea desenului, cache-ul, paleta, pluginul oprit.
  * G. Builderul în Chromium (tools/dev/newsletter-builder-browser.cjs), pe un newsletter nou, nesalvat: Desktop → Mobil → Editez →
  *    Desktop → Mobil → Desktop arată de fiecare dată emailul (680 / 375 px), într-un cadru izolat nou; înălțimea e a emailului; doar
  *    ultimul clic se pune; o eroare se spune; titlul pus într-o coloană se vede, cu eticheta lui; pânza e lipită și de aceeași înălțime
@@ -1220,6 +1223,111 @@ $verifica('S8 „Articole blog” într-o campanie trimisă în două loturi (ca
         'cuNou' => array_keys(array_filter($corpuriArt, static fn (string $c): bool => str_contains($c, htmlspecialchars($titluNou, ENT_QUOTES)))),
         'mailuri' => count($corpuriArt), 'vezi' => $vezi['stare'] ?? null], JSON_UNESCAPED_UNICODE));
 $db->exec("DELETE FROM blog_posts WHERE slug = 'articol-intre-loturi-test'");
+
+// =====================================================================
+$scrie('');
+$scrie('== N. Blocul „Countdown”: normalizarea, emailul, imaginea semnată, cache-ul, paleta (3 dec 2026)');
+$nu = \App\Support\NumaratoareEmail::class;
+$gifA = \App\Support\GifAnimat::class;
+$blocN = ['type' => 'numaratoare', 'sfarsit' => '2027-01-15T18:30', 'content' => 'Oferta se încheie în:', 'text_final' => 'Oferta s-a încheiat',
+    'eticheta_zile' => 'zile', 'marime' => 'mediu', 'link_url' => '/magazin', 'box_color' => '#be185d', 'background' => '#fdf2f8'];
+$normN = $ns::normalizeBlocks([$blocN, ['type' => 'numaratoare', 'sfarsit' => '2027-02-30T10:00', 'marime' => 'urias', 'mod' => 'altceva'],
+    ['type' => 'numaratoare', 'mod' => 'cod', 'sfarsit' => 'x']]);
+$verifica('N1 normalizarea: data și ora (ora României, forma câmpului datetime-local), o dată greșită golită, mărimea necunoscută → mare, '
+    . 'modul necunoscut → data, „cod” rămâne; etichetele implicite', $normN[0]['type'] === 'numaratoare' && $normN[0]['sfarsit'] === '2027-01-15T18:30'
+    && $normN[0]['mod'] === 'data' && $normN[0]['marime'] === 'mediu' && $normN[0]['eticheta_ore'] === 'ore' && $normN[1]['sfarsit'] === ''
+    && $normN[1]['marime'] === 'mare' && $normN[1]['mod'] === 'data' && $normN[2]['mod'] === 'cod' && $normN[2]['sfarsit'] === '',
+    json_encode($normN, JSON_UNESCAPED_UNICODE));
+$htmlN = $ns::renderHtmlFromBlocks([$normN[0], $normN[1]], 'Countdown', false);
+$urlN = preg_match('#<img src="(https?://[^"]+/newsletter/numaratoare/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}\.gif)" width="480" height="94" alt="([^"]*)"#', $htmlN, $mN) === 1
+    ? html_entity_decode($mN[1], ENT_QUOTES) : '';
+$paramN = $urlN !== '' ? $nu::decodeaza(explode('.', basename($urlN))[0]) : null;
+$verifica('N2 emailul: textul de deasupra, imaginea semnată (480×94, lățimea și înălțimea în etichetă, max-width pentru telefon), textul alternativ '
+    . 'cu data, toată imaginea în linkul ales; parametrii: sfârșitul (ora României), culorile, etichetele cu litere mari, fără adresa de email; '
+    . 'blocul cu data greșită nu desenează nimic', $urlN !== '' && str_contains($htmlN, 'Oferta se încheie în:') && str_contains($mN[2], '15.01.2027, ora 18:30')
+    && str_contains($htmlN, 'max-width:100%') && preg_match('#<a href="https?://[^"]+/magazin"[^>]*><img src="[^"]+numaratoare#', $htmlN) === 1
+    && is_array($paramN) && $paramN['sfarsit'] === (new DateTimeImmutable('2027-01-15 18:30', new DateTimeZone('Europe/Bucharest')))->getTimestamp()
+    && $paramN['cutie'] === '#be185d' && $paramN['fundal'] === '#fdf2f8' && $paramN['zile'] === 'ZILE' && $paramN['final'] === 'OFERTA S-A ÎNCHEIAT'
+    && substr_count($htmlN, '/newsletter/numaratoare/') === 1 && !str_contains($urlN, '@') && !str_contains(json_encode($paramN), '@'), mb_substr($htmlN, 0, 1500) . ' ' . json_encode($paramN, JSON_UNESCAPED_UNICODE));
+// Modul „cod”: la trimitere semnul (înlocuit pentru fiecare abonat), în builder un cod de exemplu, într-o campanie nimic.
+$cuSemn = $ns::renderHtmlFromBlocks([$normN[2]], 'Cod', false, true);
+$faraSemn = $ns::renderHtmlFromBlocks([$normN[2]], 'Cod', false);
+$abonatN = $ns::numaratoareAbonat($cuSemn, '2027-01-05 23:59:59');
+$urlAbonatN = preg_match('#numaratoare/([A-Za-z0-9_-]+)\.#', $abonatN, $mA) === 1 ? $nu::decodeaza($mA[1]) : null;
+$urlExempluN = preg_match('#numaratoare/([A-Za-z0-9_-]+)\.#', $faraSemn, $mE) === 1 ? $nu::decodeaza($mE[1]) : null;
+$verifica('N3 modul „până expiră codul”: la trimitere un semn, înlocuit cu sfârșitul abonatului; fără cod (o campanie) blocul dispare; în builder '
+    . 'și în previzualizări un cod de exemplu, peste 14 zile', str_contains($cuSemn, '<!--nl-numaratoare-cod:') && !str_contains($cuSemn, '<img')
+    && ($urlAbonatN['sfarsit'] ?? 0) === (new DateTimeImmutable('2027-01-05 23:59:59'))->getTimestamp()
+    && !str_contains($ns::numaratoareAbonat($cuSemn, null), 'numaratoare') && !str_contains($ns::numaratoareAbonat($cuSemn, null), '<img')
+    && abs((int) ($urlExempluN['sfarsit'] ?? 0) - (time() + 14 * 86400)) < 86400 + 60, json_encode([$urlAbonatN, $urlExempluN]));
+// Imaginea, prin serverul adevărat.
+$imgN = $cerere('GET', $urlN);
+$infoN = null;
+try {
+    $infoN = $gifA::descrie($imgN['corp']);
+} catch (Throwable $e) {
+    $infoN = $e->getMessage();
+}
+$verifica('N4 GET-ul adresei semnate: 200, image/gif, Cache-Control no-store, fără cookie; GIF89a întreg (antet, sfârșit „;”), 480×94, 60 de cadre '
+    . 'de câte o secundă (60 de extensii de control), fără repetare la nesfârșit', $imgN['cod'] === 200 && ($imgN['antete']['content-type'] ?? '') === 'image/gif'
+    && str_contains($imgN['antete']['cache-control'] ?? '', 'no-store') && !isset($imgN['antete']['set-cookie'])
+    && str_starts_with($imgN['corp'], 'GIF89a') && str_ends_with($imgN['corp'], ';') && is_array($infoN) && $infoN['latime'] === 480 && $infoN['inaltime'] === 94
+    && $infoN['cadre'] === 60 && $infoN['controale'] === 60 && $infoN['netscape'] === false && substr_count($imgN['corp'], "\x21\xF9\x04\x04\x64\x00") >= 60,
+    json_encode([$imgN['cod'], $imgN['antete'], $infoN, strlen($imgN['corp'])]));
+[$parN, $semnN] = explode('.', basename($urlN));
+$altParam = $nu::parametri(['latime' => 600, 'fundal' => '#000000', 'cutie' => '#ff0000', 'cifre' => '#ffffff', 'etichete' => '#ffffff', 'zile' => 'Z',
+    'ore' => 'O', 'min' => 'M', 'sec' => 'S', 'final' => ''], 1900000000);
+$rauSemn = $cerere('GET', '/newsletter/numaratoare/' . $parN . '.' . strrev($semnN) . '.gif');
+$rauParam = $cerere('GET', '/newsletter/numaratoare/' . $altParam . '.' . $semnN . '.gif');
+$rauForma = $cerere('GET', '/newsletter/numaratoare/nimic.gif');
+$cap = $cerere('HEAD', $urlN);
+$verifica('N5 o semnătură greșită, alți parametri cu semnătura altora sau o adresă fără formă: 404, fără imagine; HEAD: 200 fără corp',
+    $rauSemn['cod'] === 404 && $rauParam['cod'] === 404 && $rauForma['cod'] === 404 && !str_contains($rauSemn['corp'], 'GIF8')
+    && !str_contains($rauParam['corp'], 'GIF8') && $cap['cod'] === 200 && $cap['corp'] === '', json_encode([$rauSemn['cod'], $rauParam['cod'], $rauForma['cod'], $cap['cod']]));
+$expiratN = $ns::renderHtmlFromBlocks($ns::normalizeBlocks([['type' => 'numaratoare', 'sfarsit' => '2025-06-01T10:00', 'text_final' => 'Gata']]), 'x', false);
+$urlExpN = preg_match('#src="([^"]+numaratoare[^"]+)"#', $expiratN, $mX) === 1 ? html_entity_decode($mX[1], ENT_QUOTES) : '';
+$imgExpN = $cerere('GET', $urlExpN);
+$infoExpN = null;
+try {
+    $infoExpN = $gifA::descrie($imgExpN['corp']);
+} catch (Throwable $e) {
+    $infoExpN = $e->getMessage();
+}
+$verifica('N6 după sfârșit: un singur cadru (00 și textul de după sfârșit), tot 200 image/gif', $imgExpN['cod'] === 200 && is_array($infoExpN)
+    && $infoExpN['cadre'] === 1 && $infoExpN['latime'] === 600, json_encode([$imgExpN['cod'], $infoExpN]));
+// Cadrele, desenul și cache-ul, direct.
+$setN = $nu::decodeaza($parN);
+$timpiN = [];
+for ($i = 0; $i < 3; $i++) {
+    $t0 = microtime(true);
+    $gifN = $nu::gif(['sfarsit' => time() + 3 * 86400 + 3725] + $nu::setari(['marime' => 'mare']), time());
+    $timpiN[] = (microtime(true) - $t0) * 1000;
+}
+sort($timpiN);
+$finalN = $nu::gif(['sfarsit' => 1000 + 3] + $nu::setari(['marime' => 'mic']), 1000);
+$verifica('N7 desenul: un GIF de 600 px se face repede (mediana sub 200 ms), cel mult 60 de cadre, mic (sub 80 KB); aproape de sfârșit se oprește la 00 (4 cadre)',
+    $timpiN[1] < 200 && strlen($gifN) < 80000 && $gifA::descrie($gifN)['cadre'] === 60 && $gifA::descrie($finalN)['cadre'] === 4,
+    json_encode([$timpiN, strlen($gifN), $gifA::descrie($finalN)]));
+$dosarN = Paths::stocareSite('cache/numaratoare');
+$vechiN = $dosarN . '/vechi-test.gif';
+file_put_contents($vechiN, 'x');
+touch($vechiN, time() - 3600);
+@unlink($dosarN . '/.curatat');
+$acumN = time() + 7;
+$primulN = $nu::dinCache($parN, $setN, $acumN);
+$alDoileaN = $nu::dinCache($parN, $setN, $acumN);
+$verifica('N8 cache-ul: același GIF pentru aceleași setări în aceeași secundă (fișierul din storage/cache/numaratoare); fișierele vechi se șterg',
+    $primulN === $alDoileaN && is_file($dosarN . '/' . sha1($parN) . '-' . $acumN . '.gif') && !is_file($vechiN), json_encode(glob($dosarN . '/*')));
+@unlink($dosarN . '/' . sha1($parN) . '-' . $acumN . '.gif');
+// Paleta builderului și pluginul oprit.
+$builderN = $cerere('GET', '/admin/emails/builder?type=campaign&id=' . $cH, $jarAdmin)['corp'];
+$comandaN = $cerere('GET', '/admin/emails/builder?type=ecommerce&ref=new_order', $jarAdmin)['corp'];
+$licenta('toate', 'newsletter=oprit');
+$opritN = $cerere('GET', $urlN);
+$licenta('toate');
+$verifica('N9 paleta: „Countdown” în newslettere (fără modul codului unic), nu în emailurile comenzilor; cu pluginul newsletter oprit adresa dă 404',
+    str_contains($builderN, 'data-block-type="numaratoare"') && str_contains($builderN, '"numaratoareCod":false')
+    && !str_contains($comandaN, 'data-block-type="numaratoare"') && $opritN['cod'] === 404, json_encode([strlen($builderN), strlen($comandaN), $opritN['cod']]));
 
 // =====================================================================
 if (!$faraBrowser) {

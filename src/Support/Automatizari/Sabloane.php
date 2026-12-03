@@ -213,16 +213,23 @@ final class Sabloane
                     ],
                 ];
             case 'cod_amintire':
-                // Cod unic → emailul cu codul → 13 zile → „A folosit codul de reducere”? Nu: amintirea (codul e valabil 14 zile).
+                // Cod unic → emailul cu codul → 13 zile → „A folosit codul de reducere”? Nu: amintirea (codul e valabil 14 zile), cu un
+                // „Countdown” până expiră codul abonatului (NumaratoareEmail, modul `cod`), sub text.
+                $amintire = $email('Amintire: codul expiră mâine', 'Codul tău {{cod_reducere}} expiră mâine', 'Codul tău expiră mâine',
+                    "Salut, {{prenume}}!\n\nÎți amintim că reducerea ta de {{cod_reducere_valoare}} e valabilă doar până pe {{cod_reducere_expira}}. Scrie codul în coș, la „Cod de reducere”.",
+                    'Folosește codul', $spreMagazin, true);
+                array_splice($amintire['blocuri'], 3, 0, [['type' => 'numaratoare', 'mod' => 'cod', 'content' => 'Timp rămas:',
+                    'text_final' => 'Codul a expirat', 'marime' => 'mare', 'align' => 'center', 'background' => '#ffffff',
+                    'box_color' => self::culoare('inchisa'), 'digit_color' => '#ffffff', 'label_color' => self::culoare('text'),
+                    'text_color' => self::culoare('inchisa'), 'link_url' => $spreMagazin, 'padding_top' => 4, 'padding_bottom' => 12,
+                    'padding_left' => 16, 'padding_right' => 16]]);
                 return [
                     'nume' => 'Cod de bun venit cu amintire', 'declansator' => 'abonat_confirmat', 'setari' => ['lista_id' => 0, 'doar_noi' => true],
                     'emailuri' => [
                         'e1' => $email('Codul de bun venit', '{{cod_reducere_valoare}} reducere pentru tine, {{prenume}}', 'Bine ai venit!',
                             "Salut, {{prenume}}!\n\nMulțumim că te-ai abonat la noutățile {{magazin}}. Ca să începi cu dreptul, ai o reducere doar pentru tine, valabilă la o comandă.",
                             'Vezi magazinul', $spreMagazin, true),
-                        'e2' => $email('Amintire: codul expiră mâine', 'Codul tău {{cod_reducere}} expiră mâine', 'Codul tău expiră mâine',
-                            "Salut, {{prenume}}!\n\nÎți amintim că reducerea ta de {{cod_reducere_valoare}} e valabilă doar până pe {{cod_reducere_expira}}. Scrie codul în coș, la „Cod de reducere”.",
-                            'Folosește codul', $spreMagazin, true),
+                        'e2' => $amintire,
                     ],
                     'pasi' => [
                         ['cheie' => 'p1', 'tip' => 'cod_reducere', 'setari' => ['tip' => 'percent', 'valoare' => 10, 'zile' => 14, 'prefix' => 'BUNVENIT']],

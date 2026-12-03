@@ -586,6 +586,15 @@ return [
             . ' \\+ `\\$\\{esc\\(b\\.label \\?\\? \'Buton\'\\)\\}` \\+ `|` \\+ `` \\+ `\\$\\{esc\\(b\\.label \\?\\? \'Buton\'\\)\\}` \\+ `) ?$',
             'motiv' => 'celulele din șabloanele JavaScript ale pânzei: cardurile blocului „Articole blog” (ca ArticoleEmail::html) și butonul în tabel pentru Outlook'],
     ],
+    // Blocul „Countdown” al builderului (3 dec 2026; docs/PLUGINURI.md, „Newsletter”): butonul din paletă (grupul Conținut, nu în
+    // emailurile comenzilor) și câmpul datei din panoul lui (scriptul paginii). Pagina trimite aceleași cereri; ce pune blocul
+    // verifică test-newsletter.php (N, G22) și test-automatizari.php.
+    'newsletter-countdown' => [
+        'countdown-paleta' => ['ce' => 'adaugat', 'cale' => '^/admin/emails/builder', 'rol' => ['adm', 'emailuri'],
+            'rand' => '^data (data\\-block\\-type \\= numaratoare|data\\-cauta \\= countdown numaratoare inversa timp ramas oferta cronometru ceas'
+            . '|data\\-k \\= sfarsit) ?$',
+            'motiv' => 'blocul „Countdown” din paletă (căutarea lui) și câmpul „Se încheie pe” din panoul blocului'],
+    ],
     // Pagina „Pluginuri” (30 nov 2026; docs/PLUGINURI.md, „Pagina Pluginuri”): un link nou în bara de jos a meniului, deasupra lui
     // „Vezi site-ul”, doar pentru administratorul general (pe celelalte roluri nu apare). Pagina însăși e nouă (nu există la
     // etichetă, deci nu e în contract): o parcurge plimbarea cu tastatura, iar ce trimite verifică tools/dev/test-pluginuri-pagina.php.

@@ -5027,6 +5027,12 @@ final class SiteController
         echo 'Dezabonat';
     }
 
+    /** GET /newsletter/numaratoare/{parametri}.{semnatura}.gif: imaginea blocului „Countdown” (de obicei o ia public/index.php). */
+    public function newsletterNumaratoare(array $params): void
+    {
+        \App\Support\NumaratoareEmail::raspunde((string) ($params['imagine'] ?? ''), strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'HEAD');
+    }
+
     public function newsletterTrackOpen(array $params): void
     {
         $campaignId  = (int) ($params['campaignId'] ?? 0);

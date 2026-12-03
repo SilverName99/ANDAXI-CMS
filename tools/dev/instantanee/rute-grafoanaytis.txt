@@ -2,7 +2,7 @@
 # Pe site: catalog, cereri_oferta
 # MEREU = adresă mereu deschisă; CONTROLLER = ajunge la controller; 403 = „Modulul nu este inclus în abonament”; 404 = pagina 404
 
-RUTE (420)
+RUTE (421)
 GET  / -> CONTROLLER [nucleu]
 GET  /_andaxi/export/{token} -> CONTROLLER [nucleu]
 GET  /_andaxi/ping -> CONTROLLER [nucleu]
@@ -178,6 +178,7 @@ GET  /login -> 404 [conturi_clienti]
 GET  /magazin -> CONTROLLER [catalog]
 GET  /marca/{slug} -> CONTROLLER [catalog]
 GET  /newsletter/confirmare/{token} -> 404 [newsletter]
+GET  /newsletter/numaratoare/{imagine} -> 404 [newsletter]
 GET  /newsletter/track/click/{campaignId}/{subscriberId}/{token} -> MEREU [newsletter]
 GET  /newsletter/track/open/{campaignId}/{subscriberId}/{token} -> MEREU [newsletter]
 GET  /newsletter/unsubscribe/{token} -> MEREU [newsletter]

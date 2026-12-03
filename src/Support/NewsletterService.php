@@ -20,6 +20,13 @@ final class NewsletterService
      */
     private const SEMN_PRODUSE_ABONAT = 'nl-produse-abonat:';
 
+    /**
+     * Locul unui bloc „Countdown” care numără până la expirarea codului unic al abonatului (modul `cod`, doar în emailurile
+     * automatizărilor): ca la produse, semnul cu blocul, înlocuit la trimitere de numaratoareAbonat() cu imaginea semnată pentru
+     * sfârșitul acelui abonat.
+     */
+    private const SEMN_NUMARATOARE_COD = 'nl-numaratoare-cod:';
+
     /** Randarea de acum lasă semnul de mai sus în locul blocurilor „pe abonat” (doar trimiterea campaniei și testul ei). */
     private static bool $cuSemnePeAbonat = false;
 
@@ -1062,10 +1069,11 @@ final class NewsletterService
             $parsedBlocks = json_decode($blocksJsonRaw, true);
             if (is_array($parsedBlocks) && count($parsedBlocks) > 0) {
                 // Blocurile „Produse” alese pe abonat primesc, în test, recomandările adresei de test.
-                $campaign['html_content'] = self::produseAbonat(
+                // Un „Countdown” până la codul unic n-are cod într-o campanie: nu apare (numaratoareAbonat cu null).
+                $campaign['html_content'] = self::numaratoareAbonat(self::produseAbonat(
                     self::renderHtmlFromBlocks($parsedBlocks, (string) ($campaign['subject'] ?? ''), true, true),
                     $to
-                );
+                ), null);
             }
         }
 
@@ -1271,7 +1279,7 @@ final class NewsletterService
                     $unsubscribeUrl = self::unsubscribeUrlForSubscriber($recipient);
                     $baseUrl = self::appBaseUrl();
                     $emailHtml = self::withNewsletterFooter(
-                        self::produseAbonat((string) ($campaign['html_content'] ?? '<p>Newsletter</p>'), $email),
+                        self::numaratoareAbonat(self::produseAbonat((string) ($campaign['html_content'] ?? '<p>Newsletter</p>'), $email), null),
                         $unsubscribeUrl
                     );
                     if ($baseUrl !== '') {
@@ -2007,6 +2015,62 @@ final class NewsletterService
             },
             $html
         );
+    }
+
+    /**
+     * Înlocuiește semnele blocurilor „Countdown” până la expirarea codului (SEMN_NUMARATOARE_COD) cu numărătoarea până la
+     * `$sfarsit` („Y-m-d H:i:s”, ora României: `cod_reducere.expira` al rulării). Fără sfârșit (niciun cod în rulare, o campanie)
+     * blocul nu apare deloc. Fără semne, HTML-ul rămâne exact cum e.
+     */
+    public static function numaratoareAbonat(string $html, ?string $sfarsit): string
+    {
+        if (!str_contains($html, '<!--' . self::SEMN_NUMARATOARE_COD)) {
+            return $html;
+        }
+        $moment = $sfarsit !== null ? NumaratoareEmail::sfarsit($sfarsit, date_default_timezone_get()) : null;
+        return (string) preg_replace_callback(
+            '/<!--' . preg_quote(self::SEMN_NUMARATOARE_COD, '/') . '([A-Za-z0-9_-]+)-->/',
+            static function (array $m) use ($moment): string {
+                $json = self::base64UrlDecode($m[1]);
+                $bloc = is_string($json) ? json_decode($json, true) : null;
+                return is_array($bloc) && $moment !== null ? self::randeazaNumaratoare($bloc, $moment) : '';
+            },
+            $html
+        );
+    }
+
+    /**
+     * Blocul „Countdown” (NumaratoareEmail): textul de deasupra și imaginea semnată (lățimea și înălțimea în etichetă, pentru
+     * Outlook; pe telefon se strânge cu max-width), opțional într-un link (care trece prin urmărirea clicurilor ca orice link).
+     */
+    private static function randeazaNumaratoare(array $block, int $sfarsit): string
+    {
+        $pl = max(0, (int) ($block['padding_left'] ?? 0));
+        $pr = max(0, (int) ($block['padding_right'] ?? 0));
+        $hPad = $pl || $pr ? 'padding-left:' . $pl . 'px;padding-right:' . $pr . 'px;' : '';
+        $vPad = 'padding-top:' . max(0, (int) ($block['padding_top'] ?? 0)) . 'px;padding-bottom:' . max(0, (int) ($block['padding_bottom'] ?? 0)) . 'px;';
+        $fontStack = self::fontStack((string) ($block['font_family'] ?? ''));
+        $latime = NumaratoareEmail::MARIMI[(string) ($block['marime'] ?? 'mare')] ?? 600;
+        $inaltime = NumaratoareEmail::inaltime($latime);
+        $text = trim((string) ($block['content'] ?? ''));
+        $img = '<img src="' . self::esc(NumaratoareEmail::url($block, $sfarsit)) . '" width="' . $latime . '" height="' . $inaltime . '" alt="'
+            . self::esc('Timp rămas până pe ' . NumaratoareEmail::textSfarsit($sfarsit)) . '" style="display:inline-block;width:' . $latime
+            . 'px;max-width:100%;height:auto;border:0;outline:none;text-decoration:none;vertical-align:top;">';
+        $link = self::normalizeLinkUrl((string) ($block['link_url'] ?? ''));
+        if ($link !== '') {
+            $img = '<a href="' . self::esc($link) . '" target="_blank" style="display:inline-block;max-width:100%;text-decoration:none;border:none;">' . $img . '</a>';
+        }
+        return '<div style="' . self::fundal($block) . $hPad . $vPad . ($fontStack !== '' ? 'font-family:' . $fontStack . ';' : '')
+            . 'text-align:' . self::esc(self::aliniere((string) ($block['align'] ?? 'center'))) . ';">'
+            . ($text !== '' ? '<div style="color:' . self::esc(self::culoareSigura((string) ($block['text_color'] ?? ''), '#1f2937'))
+                . ';font-size:16px;line-height:1.5;font-weight:600;margin-bottom:12px;">' . self::allowRichTags(self::newlineToBr(self::esc($text))) . '</div>' : '')
+            . $img . '</div>';
+    }
+
+    /** Sfârșitul de exemplu al unei numărători până la expirarea codului, unde nu e un abonat (builderul, previzualizările). */
+    private static function sfarsitExempluCod(): int
+    {
+        return (new \DateTimeImmutable('today 23:59:59', new \DateTimeZone('Europe/Bucharest')))->modify('+14 days')->getTimestamp();
     }
 
     public static function injectTrackingPixel(string $html, int $campaignId, int $subscriberId, string $baseUrl): string
@@ -2810,6 +2874,18 @@ final class NewsletterService
                 . ($nota !== '' ? '<div style="color:' . $culoareText . ';font-size:13px;line-height:1.5;margin-top:10px;">' . self::esc($nota) . '</div>' : '')
                 . '</div>';
         }
+        if ($type === 'numaratoare') {
+            // „Countdown” (3 dec 2026): până la o dată sau, într-o automatizare, până expiră codul unic al fiecărui abonat (la
+            // trimitere semnul, înlocuit de numaratoareAbonat; în builder și în previzualizări un cod de exemplu, peste 14 zile).
+            if (($block['mod'] ?? 'data') === 'cod') {
+                if (self::$cuSemnePeAbonat) {
+                    return '<!--' . self::SEMN_NUMARATOARE_COD . self::base64UrlEncode((string) json_encode($block, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) . '-->';
+                }
+                return self::randeazaNumaratoare($block, self::sfarsitExempluCod());
+            }
+            $sfarsit = NumaratoareEmail::sfarsit((string) ($block['sfarsit'] ?? ''));
+            return $sfarsit !== null ? self::randeazaNumaratoare($block, $sfarsit) : '';
+        }
         if ($type === 'products') {
             if (self::$cuSemnePeAbonat && ProduseEmail::ePeAbonat($block)) {
                 return '<!--' . self::SEMN_PRODUSE_ABONAT . self::base64UrlEncode((string) json_encode($block, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) . '-->';
@@ -3177,6 +3253,26 @@ final class NewsletterService
             $row['border_color'] = (string) ($block['border_color'] ?? '#2d7d5f');
             $row['code_background'] = (string) ($block['code_background'] ?? '#f0fdf4');
             $row['code_color'] = (string) ($block['code_color'] ?? '#14532d');
+            return $row;
+        }
+        if ($type === 'numaratoare') {
+            // „Countdown” (3 dec 2026; NumaratoareEmail): până la o dată (ora României, ca în câmpul builderului) sau, în emailurile
+            // automatizărilor, până expiră codul unic al abonatului (`cod`). Etichetele și textul de după sfârșit se desenează în
+            // imagine, cu literele fontului ei (NumaratoareEmail::setari).
+            $row['mod'] = ($block['mod'] ?? '') === 'cod' ? 'cod' : 'data';
+            $sfarsit = trim((string) ($block['sfarsit'] ?? ''));
+            $row['sfarsit'] = preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/', $sfarsit) === 1 && NumaratoareEmail::sfarsit($sfarsit) !== null ? $sfarsit : '';
+            $row['content'] = mb_substr((string) ($block['content'] ?? ''), 0, 300);
+            $row['text_final'] = mb_substr(trim((string) ($block['text_final'] ?? '')), 0, 40);
+            foreach (['eticheta_zile' => 'zile', 'eticheta_ore' => 'ore', 'eticheta_min' => 'min', 'eticheta_sec' => 'sec'] as $cheie => $implicit) {
+                $row[$cheie] = mb_substr(trim((string) ($block[$cheie] ?? $implicit)), 0, 12);
+            }
+            $row['marime'] = array_key_exists((string) ($block['marime'] ?? ''), NumaratoareEmail::MARIMI) ? (string) $block['marime'] : 'mare';
+            $row['align'] = self::aliniere((string) ($block['align'] ?? 'center'));
+            $row['box_color'] = (string) ($block['box_color'] ?? '#1f2937');
+            $row['digit_color'] = (string) ($block['digit_color'] ?? '#ffffff');
+            $row['label_color'] = (string) ($block['label_color'] ?? '#4b5563');
+            $row['link_url'] = mb_substr(trim((string) ($block['link_url'] ?? '')), 0, 500);
             return $row;
         }
         if ($type === 'products') {

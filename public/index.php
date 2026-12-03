@@ -131,6 +131,11 @@ $cacheSettings = Settings::all($cacheDb);
 if (\App\Support\Statistici::intercepteaza($cacheDb, $cacheSettings)) {
     return;
 }
+// Pluginul newsletter: imaginea blocului „Countdown” din emailuri (GET /newsletter/numaratoare/…, App\Support\NumaratoareEmail),
+// tot înaintea sesiunii: fără cookie, fără fișier de sesiune; o adresă nesemnată dă 404. Cu pluginul oprit nu face nimic.
+if (\App\Support\NumaratoareEmail::intercepteaza()) {
+    return;
+}
 if (!$faraSesiune) {
     \App\Support\SesiuneLaNevoie::decide($cacheSettings);
 }

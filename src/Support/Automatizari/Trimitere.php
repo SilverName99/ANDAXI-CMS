@@ -99,6 +99,10 @@ final class Trimitere
             ? NewsletterService::renderHtmlFromBlocks($blocuri, $subiect, true, true)
             : (string) ($email['html_content'] ?? '');
         $html = NewsletterService::produseAbonat($html, (string) $abonat['email']);
+        // „Countdown” până expiră codul unic (3 dec 2026): sfârșitul acestui abonat, din codul rulării (testul: codul de exemplu);
+        // fără cod în rulare, blocul nu apare.
+        $codRulare = is_array($context['cod_reducere'] ?? null) ? $context['cod_reducere'] : [];
+        $html = NewsletterService::numaratoareAbonat($html, isset($codRulare['expira']) ? (string) $codRulare['expira'] : null);
         $valori = self::valoriCoduri($context, (string) $abonat['email'], $setari);
         $html = self::faraCoduriRamase(self::inlocuiesteCodurile($html, $valori, true));
         $subiect = self::faraCoduriRamase(self::inlocuiesteCodurile($subiect, $valori, false));

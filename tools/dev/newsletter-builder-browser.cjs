@@ -5,7 +5,7 @@
 // B / I / U / link / culoare) cu textul curățat, încărcarea pozelor prin tragere și lipire, Anulează / Refă, salvarea automată,
 // tastatura, 1366 px; „Alege un șablon” (G14–G19: galeria cu miniaturi, grupurile Toate / Magazin / Blog / Simple, previzualizarea,
 // întrebarea, Anulează, exact blocurile șabloanelor, 390 px); mișcarea pe pânză (G20, cu și fără „mișcare redusă”); pozele de exemplu
-// și blocul „Articole blog” (G21, 30 nov 2026). Variabile: CMS_DEV_URL, CMS_DEV_ADMIN_EMAIL, CMS_DEV_PAROLA, CMS_DEV_CAPTURI (dosarul capturilor,
+// și blocul „Articole blog” (G21, 30 nov 2026); blocul „Countdown” (G22, 3 dec 2026). Variabile: CMS_DEV_URL, CMS_DEV_ADMIN_EMAIL, CMS_DEV_PAROLA, CMS_DEV_CAPTURI (dosarul capturilor,
 // opțional). Scrie pe stdout un JSON cu rezultatele.
 'use strict';
 
@@ -755,6 +755,40 @@ const indexTip = async (pagina, tip, ultimul) => {
       && JSON.stringify(titluriPanza) === JSON.stringify(titluriDin(emailArticole.html)) && primulSlug !== ''
       && titluriPanza2.length === 3 && titluriPanza2[0] === titluriPanza[1] && JSON.stringify(titluriPanza2) === JSON.stringify(titluriDin(emailArticole2.html)),
       JSON.stringify({ titluriPanza, email: titluriDin(emailArticole.html), titluriPanza2, email2: titluriDin(emailArticole2.html) }));
+
+    // G22 (3 dec 2026): blocul „Countdown” din paletă: pe pânză cele patru căsuțe, panoul cu data (fără modul codului într-un
+    // newsletter), mărimea; în emailul randat de server imaginea semnată, care vine de la site ca GIF.
+    await pagina.evaluate(() => window.ebApplyStarter('blank'));
+    await pagina.click('#eb-canvas > [data-block-index="0"]', { position: { x: 6, y: 6 } });
+    await pagina.click('.eb-block-btn[data-block-type="numaratoare"]');
+    await pagina.waitForTimeout(150);
+    const idxN = await indexTip(pagina, 'numaratoare');
+    const panzaN = await pagina.$eval('#eb-canvas [data-block-index="' + idxN + '"]', (el) => ({ text: el.innerText.replace(/\s+/g, ' '),
+      latime: Math.round((el.querySelector('.eb-numaratoare') || el).getBoundingClientRect().width) }));
+    const panouN = await pagina.evaluate(() => ({ data: !!document.querySelector('#eb-props-body input[type=datetime-local][data-k="sfarsit"]'),
+      mod: !!document.querySelector('#eb-props-body [data-seg="mod"]'), text: document.getElementById('eb-props-body').innerText }));
+    if (capturi) await pagina.screenshot({ path: path.join(capturi, 'countdown-builder.png') }).catch(() => {});
+    await pagina.click('#eb-tab-aspect');
+    await pagina.click('#eb-props-body [data-seg="marime"][data-val="mic"]');
+    await pagina.waitForTimeout(100);
+    const latimeMicN = await pagina.$eval('#eb-canvas [data-block-index="' + idxN + '"] .eb-numaratoare', (el) => Math.round(el.getBoundingClientRect().width)).catch(() => 0);
+    const emailN = await pagina.evaluate((b) => fetch('/admin/emails/builder/preview', { method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+      body: 'blocks_json=' + encodeURIComponent(JSON.stringify(b)) + '&subject=x' }).then((r) => r.json()), await blocuri(pagina));
+    const srcN = ((/<img src="([^"]+\/newsletter\/numaratoare\/[^"]+\.gif)" width="360"/.exec(emailN.html || '') || [])[1] || '').replace(/&amp;/g, '&');
+    const imgN = srcN ? await pagina.evaluate((u) => fetch(u).then(async (r) => ({ cod: r.status, tip: r.headers.get('content-type'),
+      octeti: (await r.arrayBuffer()).byteLength })), srcN) : null;
+    nota('G22 blocul „Countdown” din paletă: pe pânză cele patru căsuțe cu etichetele (600 px; „Mică” 360 px), panoul cu data și ora (fără modul '
+      + 'codului unic într-un newsletter) și nota despre Outlook; în emailul randat de server imaginea semnată de 360 px, pe care site-ul o dă ca GIF',
+      idxN >= 0 && /ZILE/i.test(panzaN.text) && /SEC/i.test(panzaN.text) && panzaN.latime === 600 && latimeMicN === 360 && panouN.data && !panouN.mod
+      && panouN.text.includes('Outlook') && srcN !== '' && imgN && imgN.cod === 200 && imgN.tip === 'image/gif' && imgN.octeti > 1000,
+      JSON.stringify({ idxN, panzaN, latimeMicN, panouN: { data: panouN.data, mod: panouN.mod }, srcN: srcN.slice(0, 80), imgN }));
+    if (capturi) {
+      await clic(pagina, 'desktop');
+      await pagina.waitForTimeout(600);
+      await pagina.screenshot({ path: path.join(capturi, 'countdown-email-desktop.png') }).catch(() => {});
+      await clic(pagina, 'edit');
+    }
 
     nota('nicio eroare JavaScript în pagina adminului', erori.length === 0, erori.join(' | '));
   } catch (e) {

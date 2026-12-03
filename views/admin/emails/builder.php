@@ -25,6 +25,9 @@ $bAdminRecip    = (string) ($builder['admin_recipients'] ?? '');
 $bTokens        = $builder['available_tokens'] ?? [];
 // Blocul „Cod unic”: doar în emailul unei automatizări care poate avea pasul „Cod unic de reducere” (codurile ei au {{cod_reducere}}).
 $bCodUnic       = $bType === 'automatizare' && in_array('{{cod_reducere}}', (array) $bTokens, true);
+// Blocul „Countdown” (3 dec 2026): în newslettere, șabloanele lor și emailurile automatizărilor (nu în emailurile comenzilor);
+// modul „până expiră codul unic” doar unde e și blocul „Cod unic”.
+$bNumaratoare    = $bType !== 'ecommerce';
 $bBlocksJson     = json_encode($bBlocks, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '[]';
 $bShowStarter    = empty($bBlocks);
 $bNewsletterLists = $builder['newsletter_lists'] ?? [];
@@ -76,6 +79,7 @@ $ebIcon = static function (string $cheie): string {
         'columns_2_7030' => '<rect x="3" y="5" width="12" height="14" rx="2"></rect><rect x="17" y="5" width="4" height="14" rx="2"></rect>',
         'columns_2_3070' => '<rect x="3" y="5" width="4" height="14" rx="2"></rect><rect x="9" y="5" width="12" height="14" rx="2"></rect>',
         'social' => '<circle cx="6" cy="12" r="2.5"></circle><circle cx="18" cy="6" r="2.5"></circle><circle cx="18" cy="18" r="2.5"></circle><path d="M8.3 10.8l7.4-3.6"></path><path d="M8.3 13.2l7.4 3.6"></path>',
+        'numaratoare' => '<circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2.5 2.5"></path><path d="M10 2.5h4"></path><path d="M12 2.5V5"></path>',
         'articole' => '<rect x="3" y="4" width="18" height="16" rx="3"></rect><rect x="6" y="7.5" width="5" height="4" rx="1"></rect><path d="M13.5 8h4.5"></path><path d="M13.5 11h3"></path><path d="M6 15h12"></path><path d="M6 17.5h8"></path>',
     ][$cheie] ?? '<rect x="4" y="4" width="16" height="16" rx="3"></rect>';
     return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . $desen . '</svg>';
@@ -97,6 +101,7 @@ $ebGrupuri = [
         ['button', 'Buton', 'link apasa'],
         ['video', 'Video', 'tiktok youtube vimeo'],
         ['quote', 'Citat', 'parere client'],
+        ...($bNumaratoare ? [['numaratoare', 'Countdown', 'numaratoare inversa timp ramas oferta cronometru ceas']] : []),
         ...($bCuBlog ? [['articole', 'Articole blog', 'blog postari ultimele automat']] : []),
     ]],
     ['cheie' => 'asezare', 'titlu' => 'Așezare', 'blocuri' => [
@@ -790,6 +795,8 @@ $ebDate = [
         'text' => '{{cod_reducere_valoare}} reducere la prima ta comandă',
         'nota' => 'Valabil până pe {{cod_reducere_expira}}',
     ] : null,
+    // Blocul „Countdown”: modul „până expiră codul unic” doar în emailurile automatizărilor cu cod (ca „Cod unic”).
+    'numaratoareCod' => $bNumaratoare && $bCuMagazin && $bCodUnic,
     // Blocul „Articole blog”: cele mai noi articole publicate (pânza alege din ele ca serverul la trimitere) și categoriile.
     'cuBlog' => $bCuBlog,
     'articole' => $bCuBlog ? ($builder['articole_blog'] ?? []) : [],

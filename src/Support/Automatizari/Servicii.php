@@ -458,7 +458,8 @@ final class Servicii
     public static function exemple(): array
     {
         return ['prenume' => 'Ana', 'nume' => 'Popescu', 'numar_comanda' => '100001', 'total_comanda' => 149.9,
-            'cod_reducere' => ['cod' => 'EXEMPLU10', 'valoare_text' => '10%', 'expira_text' => date('d.m.Y', time() + 14 * 86400)],
+            'cod_reducere' => ['cod' => 'EXEMPLU10', 'valoare_text' => '10%', 'expira_text' => date('d.m.Y', time() + 14 * 86400),
+                'expira' => date('Y-m-d 23:59:59', time() + 14 * 86400)],
             'cod_membru' => 'M-0042', 'categoria' => 'Membru titular', 'data_expirarii' => date('d.m.Y', time() + 14 * 86400), 'zile_ramase' => '14',
             'link_cotizatie' => AppUrl::absolut('/contul-meu?section=activare'), 'suma_donatiei' => '50,00 lei',
             'destinatia' => 'Unde e nevoie mai mult', 'link_doneaza' => AppUrl::absolut('/'),

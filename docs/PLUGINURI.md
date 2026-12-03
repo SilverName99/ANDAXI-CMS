@@ -1476,7 +1476,7 @@ licență de dezvoltare; „toate” îl are. **Are nevoie de**: magazin. Fără
   - **Așezarea.** Bara de sus: ← Înapoi, numele, starea (Ciornă…), starea salvării, Anulează / Refă, Editez / Desktop / Mobil,
     Salvează, Continuă la destinatari (pașii newsletterului rămân sub ea). Stânga, paleta de 260 px cu căutare și trei grupuri:
     Magazin (Logo, Meniu, Produse — cu catalogul pe site —, Cod reducere — cu magazinul), Conținut (Titlu, Text, Imagine, Buton,
-    Video, Citat, Articole blog — cu blogul pe site, nu în emailurile comenzilor —), Așezare (2 coloane, 3 coloane, Separator,
+    Video, Citat, Countdown — nu în emailurile comenzilor —, Articole blog — cu blogul pe site, nu în emailurile comenzilor —), Așezare (2 coloane, 3 coloane, Separator,
     Spațiu) și „Mai mult” (coloanele 60/40, 40/60, 70/30, 30/70, Social media).
     Un bloc se adaugă cu clic (după blocul ales; într-o coloană, dacă e ales un bloc din ea) sau trăgându-l în email ori într-o
     coloană. Mijloc: subiectul și emailul de 680 px (lățimea emailului pe calculator), desenat cu același HTML ca
@@ -1496,6 +1496,41 @@ licență de dezvoltare; „toate” îl are. **Are nevoie de**: magazin. Fără
     pagină) și o altă poză, opțional. **Meniu** — categoriile catalogului cu adresele lor (`/categorie/<slug>`), alese din listă,
     reordonate, redenumite, sau linkuri scrise de mână; fundalul și culoarea textului. **Cod reducere** — codul (cupoanele active ale
     magazinului, fără cele unice, sugerate), textul de deasupra și de dedesubt, culorile.
+  - **Countdown** (3 dec 2026, cerut de proprietar; tipul `numaratoare`, `App\Support\NumaratoareEmail`, `FontLinii`, `GifAnimat`):
+    o numărătoare inversă zile : ore : minute : secunde, ca **GIF animat făcut de site când se deschide emailul**, ca la magazinele
+    mari. În newslettere, șabloanele lor și emailurile automatizărilor (nu în emailurile comenzilor). Setările: până la **o dată și o
+    oră** (câmpul datetime-local, ora României: `sfarsit` = „2026-12-24T23:59”) sau, doar în emailul unei automatizări de marketing cu
+    magazinul (unde e și „Cod unic”, `numaratoareCod`), până **expiră codul unic al fiecărui abonat** (`mod` = `cod`, mai jos); textul
+    de deasupra (opțional, HTML, ca la „Cod reducere”), textul de după sfârșit (de exemplu „Oferta s-a încheiat”, desenat în imagine),
+    etichetele (zile / ore / min / sec, desenate cu litere mari; doar literele fontului: A–Z, ă â î ș ț, cifrele și semnele obișnuite),
+    mărimea (Mică 360 px, Medie 480, Mare 600; înălțimea 118 px la 600), alinierea, culorile (fundalul, căsuțele, cifrele, etichetele și
+    textul de la final, textul de deasupra) și un link opțional (toată imaginea e un `<a>`, deci trece prin urmărirea clicurilor ca orice
+    link). Pe pânză blocul e desenat cu HTML (aceeași așezare, timpul de acum, în ora României); Desktop / Mobil arată imaginea adevărată.
+    În email: `<img>` cu lățimea și înălțimea în etichetă (Outlook) și `max-width:100%` (telefon), textul alternativ „Timp rămas până pe
+    24.12.2026, ora 23:59”. **Imaginea**: `GET /newsletter/numaratoare/{parametri}.{semnatura}.gif` — `parametri` = base64url al
+    setărilor imaginii (sfârșitul ca timestamp, lățimea, cele patru culori, etichetele, textul de la final; nicio dată personală),
+    `semnatura` = `NewsletterService::semneaza('numaratoare|' . parametri)` (cheia secretă a newsletterului): o semnătură greșită, alți
+    parametri sau o formă greșită dau 404, deci nimeni nu poate cere site-ului altă imagine. Răspunsul îl dă `public/index.php` înaintea
+    sesiunii (ca `POST /api/statistici`: fără cookie, fără fișier de sesiune), cât pluginul `newsletter` e pe site (oprit: 404); ruta
+    există și în router, pentru `verifica-rute`. `Content-Type: image/gif`, `Cache-Control: no-store, no-cache, must-revalidate,
+    max-age=0`. **Cadrele**: 60, câte o secundă, de la secunda cererii (sau până la 00:00:00:00, unde se oprește); GIF-ul se joacă o
+    singură dată și rămâne pe ultimul cadru (fără extensia NETSCAPE2.0 de repetare: o repetare ar întoarce timpul cu un minut);
+    după sfârșit un singur cadru cu 00 și textul de după sfârșit în locul etichetelor. Outlook pe Windows arată doar primul cadru
+    (timpul de la deschidere, fără să se miște): nota din panou o spune. Zilele peste 99 au trei cifre mai mici (cel mult 999).
+    **Desenul**: doar GD, fără FreeType și fără fișier de font: cifrele și literele sunt trasee ale fontului nostru (`FontLinii`, linii
+    groase cu capete rotunde), desenate de 4 ori mai mari și micșorate (margini netede), cu o paletă fixă de 64 de culori (cele patru
+    culori și treptele dintre ele); primul cadru e imaginea întreagă, următoarele doar cifrele căsuțelor care s-au schimbat (de obicei
+    secundele), puse peste. GD scrie un singur cadru, deci `GifAnimat` (scris aici, după specificația GIF89a) ia din `imagegif()` fiecărui
+    cadru tabelul culorilor și datele LZW și le pune cap la cap: antetul, tabelul global, extensia de control a fiecărui cadru (1 s,
+    „nu șterge”), descriptorul cu poziția bucății. Un GIF de 600 px: ~43 KB, 30–70 ms; după sfârșit ~5 KB. **Cache**:
+    `storage/cache/numaratoare/<sha1(parametri)>-<secunda>.gif` (după sfârșit `-gata`), scris atomic; fișierele mai vechi de 5 minute
+    se șterg (cel mult o dată pe minut). **Modul „până expiră codul”**: la trimitere (`renderHtmlFromBlocks` cu semnele pe abonat)
+    blocul devine un semn (comentariu HTML, ca la produsele „Recomandate”), iar `NewsletterService::numaratoareAbonat($html, $sfarsit)`
+    îl înlocuiește cu imaginea semnată pentru sfârșitul acelui abonat: `Trimitere::compune` dă `cod_reducere.expira` al rulării (ora
+    aplicației), deci semnătura acoperă sfârșitul fiecăruia. Fără cod în rulare (niciun pas „Cod unic de reducere” înainte) blocul nu
+    apare; într-o campanie (fără coduri) la fel. Testul unui pas și previzualizările folosesc codul de exemplu (`Servicii::exemple`,
+    peste 14 zile), builderul și emailul salvat un sfârșit de exemplu peste 14 zile. Testele: `test-newsletter.php` (N, G22) și
+    `test-automatizari.php` (sfârșitul fiecărui abonat într-un email trimis, paleta).
   - **Produse** (`App\Support\ProduseEmail`, folosibil și de automatizări): „Aleg eu” (căutare după nume sau cod, cel mult 12
     produse, reordonate; la trimitere se iau numele, poza și prețul de atunci, un produs oprit sau șters nu mai apare) sau
     „Automat”, ales la trimitere: cele mai vândute în ultimele N zile (fără comenzile anulate, eșuate, rambursate, returnate,
@@ -1646,7 +1681,8 @@ poarta `tools/dev/test-automatizari.php` (G-automatizari, și în testul de fum)
   (prima comandă finalizată → 3 zile → cod unic de reducere și mulțumire), **Recâștigă clienții inactivi** (90 de zile fără comandă →
   cod → email → 7 zile → dacă a apăsat un link, eticheta „Reactivat”, altfel o ultimă amintire), cu pluginul `cupoane`
   **Cod de bun venit cu amintire** (din 3 dec 2026: abonat nou, doar adresele abonate prima dată → cod unic de 10%, valabil 14 zile
-  → emailul cu codul → 13 zile → „A folosit codul de reducere”? Nu: amintirea „Codul tău expiră mâine”), iar cu pluginul `membri` și
+  → emailul cu codul → 13 zile → „A folosit codul de reducere”? Nu: amintirea „Codul tău expiră mâine”, cu un „Countdown” până
+  expiră codul), iar cu pluginul `membri` și
 **Bun venit membru** (prima cotizație plătită → o zi → bun venit cu codul de membru) și **Reamintire cotizație** (cu 14 zile
 înainte de expirare → amintire → 7 zile → încă una; iese dacă plătește), iar cu pluginul `donatii` **Mulțumire donație** (prima
 donație → 2 zile → un mulțumesc, pe lângă chitanță) și **Plata donației a eșuat** (o lună neîncasată → o zi → linkul de plată cu
@@ -1818,7 +1854,10 @@ plugin e oprit e „Nu”, iar fluxul cu ea nu pornește), **Trimite email**
   cărui cod e mereu `{{cod_reducere}}` (`NewsletterService::normalizeBlock` îl rescrie la salvare), fără câmpul codului: panoul
   spune că fiecare abonat primește codul lui de la pasul „Cod unic de reducere”. Pornește cu „{{cod_reducere_valoare}} reducere la
   prima ta comandă” deasupra și „Valabil până pe {{cod_reducere_expira}}” dedesubt (textele vin din pagină, `codUnic`, doar unde
-  blocul e în paletă). Aspectul e al blocului „Cod reducere”. Blocul „Produse” „Recomandate” se alege pentru
+  blocul e în paletă). Aspectul e al blocului „Cod reducere”. **Blocul „Countdown”** (din 3 dec 2026; mai sus, „Newsletter”) are,
+  tot doar acolo, modul „Expirarea codului unic”: fiecare abonat vede timpul rămas până expiră codul lui (`cod_reducere.expira` al
+  rulării, pus în imaginea semnată la trimitere); fără cod în rulare blocul nu apare. Șablonul „Cod de bun venit cu amintire” îl are
+  în amintire. Blocul „Produse” „Recomandate” se alege pentru
   fiecare abonat (ca la campanii).
 - **Cine intră și cine primește** (fix pe declanșator, scris în catalog: `public`):
   - **marketing** (toți declanșatorii newsletterului, ai magazinului, „Cont nou creat”, „Donator inactiv” și „Fără logare”): doar **abonații activi** ai

@@ -20,7 +20,8 @@ declare(strict_types=1);
  *    comandă finalizată (POST /admin/orders/{id}/status; doar prima comandă), coș abandonat (cronul; regula fără emailuri duble
  *    față de emailul clasic), client inactiv (fereastra de 30 de zile, o dată pe oră), cont nou (POST /register), etichetă primită.
  * C. Pașii: așteaptă (cu ceasul mutat; intervalul orar), dacă / altfel (fiecare condiție, deschiderea și clicul prin
- *    pixelul și linkul adevărate; „A folosit codul de reducere” și fluxul cod → email → 13 zile → amintire, 3 dec 2026), trimite email (codurile, subsolul de dezabonare semnat, List-Unsubscribe, urmărirea; fără
+ *    pixelul și linkul adevărate; „A folosit codul de reducere” și fluxul cod → email → 13 zile → amintire, 3 dec 2026;
+ *    „Countdown” până expiră codul fiecărui abonat), trimite email (codurile, subsolul de dezabonare semnat, List-Unsubscribe, urmărirea; fără
  *    urmărire pentru cine a refuzat-o), cod de reducere (cupon unic, idempotent), etichete, liste, anunță-mă.
  * D. O singură dată pe subiect, reintrarea (eveniment nou da, același eveniment nu), abonații dezabonați / respinși / pe
  *    lista „nu trimite” săriți la fiecare email, neabonații care nu intră deloc.
@@ -944,6 +945,12 @@ $pasiAmintire = [
 $aAmintire = $automatizare('eticheta_primita', ['eticheta_id' => $etichetaCod], $pasiAmintire,
     ['e1' => ['Codul tău {{cod_reducere}}', 'Reducere {{cod_reducere_valoare}}'], 'e2' => ['Amintire: {{cod_reducere}} expiră mâine', 'Până pe {{cod_reducere_expira}}']],
     false, 'Amintirea codului');
+// Emailul cu codul are și un „Countdown” până expiră codul (3 dec 2026): în fiecare email, sfârșitul codului acelui abonat.
+$emailCodE1 = (int) (Flux::pasi($db, $aAmintire)['p2']['setari']['email_id'] ?? 0);
+$blocuriCodE1 = json_decode($unu('SELECT blocks_json FROM automatizari_emailuri WHERE id = :id', ['id' => $emailCodE1]), true);
+$blocuriCodE1[] = ['type' => 'numaratoare', 'mod' => 'cod', 'content' => 'Codul tău expiră în:'];
+$db->prepare('UPDATE automatizari_emailuri SET blocks_json = :b WHERE id = :id')
+    ->execute(['b' => json_encode(NewsletterService::normalizeBlocks($blocuriCodE1), JSON_UNESCAPED_UNICODE), 'id' => $emailCodE1]);
 $idFoloseste = $abonat('foloseste.codul@exemplu.ro', 'active', [], 0, 'Ioana Exemplu');
 $idUita = $abonat('uita.codul@exemplu.ro', 'active', [], 0, 'Mihai Exemplu');
 NewsletterEtichete::adauga($db, $idFoloseste, $etichetaCod, Ceas::sql());
@@ -957,6 +964,31 @@ $verifica('fluxul codului cu amintire: doi abonați, două coduri și două emai
     && array_unique(array_column($rulari($aAmintire), 'pas_curent')) === ['p3'], count($primele) . ' ' . json_encode(array_column($rulari($aAmintire), 'pas_curent')));
 $codUita = (string) (Rulari::citeste($db, (int) $unu("SELECT id FROM automatizari_rulari WHERE automatizare_id = :a AND email = 'uita.codul@exemplu.ro'",
     ['a' => $aAmintire]))['context']['cod_reducere']['cod'] ?? '');
+$sfarsitDinEmail = static function (string $eml): ?int {
+    $text = quoted_printable_decode($eml);
+    return preg_match('#/newsletter/numaratoare/([A-Za-z0-9_-]+)\.[A-Za-z0-9_-]{43}\.gif#', $text, $m) === 1
+        ? (\App\Support\NumaratoareEmail::decodeaza($m[1])['sfarsit'] ?? null) : null;
+};
+$sfarsituriCod = [];
+foreach ($primele as $eml) {
+    $cine = str_contains($eml, 'foloseste.codul@exemplu.ro') ? $codFoloseste : $codUita;
+    $sfarsituriCod[] = [$sfarsitDinEmail($eml), strtotime($unu('SELECT ends_at FROM coupons WHERE code = :c', ['c' => $cine]))];
+}
+$verifica('„Countdown” până expiră codul, în emailul trimis: imaginea semnată numără până la expirarea codului fiecărui abonat (ends_at al cuponului)',
+    count($sfarsituriCod) === 2 && array_filter($sfarsituriCod, static fn (array $p): bool => $p[0] === null || $p[0] !== $p[1]) === [],
+    json_encode($sfarsituriCod));
+// Și direct, cu două coduri care expiră în zile diferite: fiecare email are sfârșitul lui; testul (exemplele) are un cod peste 14 zile.
+$emailCod = ['blocks_json' => json_encode([['type' => 'numaratoare', 'mod' => 'cod']]), 'subiect' => 'x'];
+$compusA = \App\Support\Automatizari\Trimitere::compune($emailCod, ['id' => 0, 'email' => 'a@exemplu.ro'],
+    ['cod_reducere' => ['cod' => 'A-1', 'expira' => '2027-01-10 23:59:59']], $setari, true, 'abonat_confirmat');
+$compusB = \App\Support\Automatizari\Trimitere::compune($emailCod, ['id' => 0, 'email' => 'b@exemplu.ro'],
+    ['cod_reducere' => ['cod' => 'B-2', 'expira' => '2027-02-01 23:59:59']], $setari, true, 'abonat_confirmat');
+$compusFara = \App\Support\Automatizari\Trimitere::compune($emailCod, ['id' => 0, 'email' => 'c@exemplu.ro'], [], $setari, true, 'abonat_confirmat');
+$compusTest = \App\Support\Automatizari\Trimitere::compune($emailCod, ['id' => 0, 'email' => 'd@exemplu.ro'],
+    \App\Support\Automatizari\Servicii::exemple(), $setari, true, 'abonat_confirmat');
+$verifica('„Countdown” până expiră codul: sfârșitul fiecărui abonat (10 ian, 1 feb), fără cod în rulare nimic, la test codul de exemplu (peste 14 zile)',
+    $sfarsitDinEmail($compusA['html']) === strtotime('2027-01-10 23:59:59') && $sfarsitDinEmail($compusB['html']) === strtotime('2027-02-01 23:59:59')
+    && !str_contains($compusFara['html'], 'numaratoare') && abs((int) $sfarsitDinEmail($compusTest['html']) - strtotime(date('Y-m-d 23:59:59', time() + 14 * 86400))) <= 1);
 $db->prepare('UPDATE coupons SET used_at = :u WHERE code = :c')->execute(['u' => '2026-12-15 12:00:00', 'c' => $codFoloseste]);
 Ceas::fixeaza('2026-12-25 11:00:30');
 $amintiri = $emailuriNoi(static function () use ($tura): void {
@@ -1227,6 +1259,9 @@ $verifica('șablonul „Cod de bun venit cu amintire”: în listă, cu pașii c
     && ($pasiCodAmintire['p4']['setari']['conditie'] ?? '') === 'a_folosit_codul' && ($pasiCodAmintire['p4']['nu'] ?? '') === 'p5'
     && array_key_exists('da', $pasiCodAmintire['p4'] ?? []) && $pasiCodAmintire['p4']['da'] === null && (int) ($pasiCodAmintire['p3']['setari']['cat'] ?? 0) === 13
     && Flux::problemePornire($db, Flux::citeste($db, $idCodAmintire), $pasiCodAmintire) === [], json_encode($pasiCodAmintire, JSON_UNESCAPED_UNICODE));
+$blocuriAmintire = (string) $unu('SELECT blocks_json FROM automatizari_emailuri WHERE id = :id', ['id' => (int) ($pasiCodAmintire['p5']['setari']['email_id'] ?? 0)]);
+$verifica('șablonul „Cod de bun venit cu amintire”: amintirea are un „Countdown” până expiră codul abonatului',
+    str_contains($blocuriAmintire, '"type":"numaratoare"') && str_contains($blocuriAmintire, '"mod":"cod"'), mb_substr($blocuriAmintire, 0, 300));
 $editor = $cerere('GET', '/admin/automatizari/' . $idNou, $jarAdmin);
 $verifica('editorul: condiția „A folosit codul de reducere” în date, marcată doar pentru marketing',
     str_contains($editor['corp'], '"a_folosit_codul":"A folosit codul de reducere"') && str_contains($editor['corp'], '"conditii_marketing":["a_folosit_codul"]'));
@@ -1300,6 +1335,8 @@ $verifica('builderul (varianta C) deschide emailul automatizării: „Email auto
     && str_contains($builder['corp'], '{{cod_reducere}}') && !str_contains($builder['corp'], 'Template activ'), (string) $builder['cod']);
 $verifica('builderul unui email de automatizare de marketing: blocul „Cod unic” în paletă, cu textele lui implicite',
     str_contains($builder['corp'], 'data-block-type="coupon_unic"') && str_contains($builder['corp'], '"codUnic":{"cod":"{{cod_reducere}}"'));
+$verifica('builderul unui email de automatizare de marketing: „Countdown” în paletă, cu modul „până expiră codul unic”',
+    str_contains($builder['corp'], 'data-block-type="numaratoare"') && str_contains($builder['corp'], '"numaratoareCod":true'));
 $blocuri = [['type' => 'header', 'content' => 'Titlu nou din builder'], ['type' => 'text', 'content' => 'Salut, {{prenume}}!']];
 $r = $cerere('POST', '/admin/emails/builder', $jarAdmin, ['builder_type' => 'automatizare', 'builder_id' => (string) $emailNou, 'builder_name' => 'Email din builder',
     'builder_subject' => 'Subiect din builder', 'builder_blocks_json' => json_encode($blocuri)]);

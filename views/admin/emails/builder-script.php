@@ -36,6 +36,7 @@ const BLOCK_TYPES = {
   coupon:         {label:'Cod reducere'},
   coupon_unic:    {label:'Cod unic'},
   articole:       {label:'Articole blog'},
+  numaratoare:    {label:'Countdown'},
   header:         {label:'Titlu'},
   text:           {label:'Text'},
   image:          {label:'Imagine'},
@@ -74,6 +75,13 @@ function categoriiImplicite() {
   return cat.length ? cat : [{label:'Magazin', url:'/magazin', category_id:0}, {label:'Oferte', url:'/', category_id:0}];
 }
 
+/** Data de peste `zile` zile, la 23:59, în forma câmpului datetime-local („2026-12-10T23:59”). */
+function dataPeste(zile) {
+  const d = new Date(Date.now() + zile * 86400000);
+  const z = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}T23:59`;
+}
+
 function blockDefault(type) {
   const d = {
     logo:      {type:'logo', image_url:'', width:180, align:'center', link_url:'/', background:'#ffffff', text_color:C.principala, font_size:26, padding_top:20, padding_bottom:16},
@@ -89,6 +97,12 @@ function blockDefault(type) {
     coupon_unic: {type:'coupon', unic:1, code:COD_UNIC, content:(D.codUnic && D.codUnic.text) || '', note:(D.codUnic && D.codUnic.nota) || '',
                 align:'center', background:'#ffffff', text_color:C.text, font_size:24, border_color:C.principala, code_background:C.fundal_deschis,
                 code_color:C.inchisa, padding_top:18, padding_bottom:18},
+    // Numărătoarea inversă (NumaratoareEmail: un GIF făcut de site la deschiderea emailului). Într-o automatizare cu cod unic
+    // pornește cu expirarea codului fiecărui abonat; altfel cu o dată peste 7 zile, la 23:59.
+    numaratoare: {type:'numaratoare', mod: D.numaratoareCod ? 'cod' : 'data', sfarsit: dataPeste(7), content:'Oferta se încheie în:',
+                text_final:'Oferta s-a încheiat', eticheta_zile:'zile', eticheta_ore:'ore', eticheta_min:'min', eticheta_sec:'sec',
+                marime:'mare', align:'center', background:'#ffffff', box_color:C.inchisa, digit_color:'#ffffff', label_color:C.text,
+                text_color:C.inchisa, link_url:'', padding_top:20, padding_bottom:20, padding_left:16, padding_right:16},
     // Ultimele articole ale blogului, alese la trimitere (ArticoleEmail); doar cu pluginul blog.
     articole:  {type:'articole', numar:3, categorie_id:0, pe_rand:3, arata_imagine:1, arata_rezumat:1, arata_data:0, title:'Din blog',
                 title_color:C.inchisa, background:C.fundal_deschis, card_background:'#ffffff', text_color:C.inchisa, excerpt_color:C.text,
@@ -601,6 +615,7 @@ function blockHtml(b, cale, inColoana, latime) {
     }
     case 'products': return produseHtml(b);
     case 'articole': return articoleHtml(b);
+    case 'numaratoare': return numaratoareHtml(b, s);
     case 'spacer':
       return `<div style="height:${Math.max(4, num(b.height,24))}px;${s.hPad}${fundal(b)}${s.bgImg}"></div>`;
     default:
@@ -694,6 +709,56 @@ function articoleBloc(b) {
   const sursa = cat ? ((D.articolePeCategorie || {})['c' + cat] || []) : (D.articole || []);
   return sursa.filter(a => !fara.has(a.slug)).slice(0, numar);
 }
+/**
+ * „Countdown” pe pânză: aceeași așezare ca imaginea din email (NumaratoareEmail: patru căsuțe, „:” între ele, etichetele cu
+ * litere mari dedesubt), desenată aici cu HTML, cu timpul rămas acum. În email e un GIF care numără.
+ */
+const NUMARATOARE_LATIMI = {mic:360, mediu:480, mare:600};
+/** „2026-12-24T23:59” ca oră a României (ca serverul), oricare ar fi fusul calculatorului: momentul, în milisecunde. */
+function oraRomaniei(text) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(String(text || ''));
+  if (!m) return NaN;
+  const utc = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
+  try {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {timeZone:'Europe/Bucharest', hourCycle:'h23', year:'numeric', month:'2-digit',
+      day:'2-digit', hour:'2-digit', minute:'2-digit'}).formatToParts(new Date(utc)).map(x => [x.type, x.value]));
+    const local = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
+    return utc - (local - utc);
+  } catch (e) {
+    return new Date(text).getTime();
+  }
+}
+function numaratoareHtml(b, s) {
+  const lat = NUMARATOARE_LATIMI[b.marime] || 600, k = lat / 600;
+  let sfarsit;
+  if (b.mod === 'cod') {
+    const d = new Date(Date.now() + 14 * 86400000); d.setHours(23, 59, 59, 0); sfarsit = d.getTime();
+  } else {
+    sfarsit = oraRomaniei(b.sfarsit);
+  }
+  if (!Number.isFinite(sfarsit)) return `<div class="eb-bloc-gol">Countdown: alege în dreapta data și ora la care se încheie</div>`;
+  const r = Math.max(0, Math.floor((sfarsit - Date.now()) / 1000));
+  const gata = r === 0;
+  const val = [Math.min(999, Math.floor(r / 86400)), Math.floor(r % 86400 / 3600), Math.floor(r % 3600 / 60), r % 60];
+  const et = [b.eticheta_zile || 'zile', b.eticheta_ore || 'ore', b.eticheta_min || 'min', b.eticheta_sec || 'sec'];
+  const cutie = esc(hex(b.box_color, '#1f2937')), cifre = esc(hex(b.digit_color, '#ffffff')), etc = esc(hex(b.label_color, '#4b5563'));
+  const px = v => (v * k).toFixed(1) + 'px';
+  const casute = val.map((n, i) => {
+    const text = String(n).padStart(2, '0');
+    const casuta = `<div style="display:inline-block;vertical-align:top;width:${px(120)};height:${px(82)};border-radius:${px(12)};background:${cutie};color:${cifre};font:500 ${px(text.length > 2 ? 36 : 50)} 'Trebuchet MS',Arial,sans-serif;line-height:${px(82)};text-align:center;letter-spacing:.02em;">${text}</div>`;
+    const doua = i < 3 ? `<div style="display:inline-block;vertical-align:top;width:${px(40)};height:${px(82)};color:${cutie};font:700 ${px(34)} Arial,sans-serif;line-height:${px(78)};text-align:center;">:</div>` : '';
+    return casuta + doua;
+  }).join('');
+  const etichete = gata && String(b.text_final||'').trim()
+    ? `<div style="font:700 ${px(15)} 'Trebuchet MS',Arial,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:${etc};text-align:center;padding-top:${px(12)};">${esc(String(b.text_final).trim())}</div>`
+    : `<div style="white-space:nowrap;padding-top:${px(13)};">${et.map((t, i) => `<div style="display:inline-block;width:${px(120)};margin-right:${px(i < 3 ? 40 : 0)};font:700 ${px(12)} 'Trebuchet MS',Arial,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:${etc};text-align:center;">${esc(t)}</div>`).join('')}</div>`;
+  const text = String(b.content||'').trim();
+  return `<div style="${fundal(b)}${s.bgImg}${s.hPad}${s.vPad}${s.font}text-align:${esc(aliniere(b.align))};">`
+    + (text ? `<div style="color:${esc(hex(b.text_color,'#1f2937'))};font-size:16px;line-height:1.5;font-weight:600;margin-bottom:12px;">${bogat(text)}</div>` : '')
+    + `<div class="eb-numaratoare" style="display:inline-block;width:${lat}px;max-width:100%;height:${px(118)};white-space:nowrap;overflow:hidden;text-align:left;" title="${attr('În email: o imagine care numără (GIF)')}">${casute}${etichete}</div>`
+    + `</div>`;
+}
+
 function articoleHtml(b) {
   const lista = articoleBloc(b);
   if (!lista.length) return `<div class="eb-bloc-gol">${(D.articole || []).length ? 'Niciun articol publicat în categoria aleasă (în email blocul nu apare până nu sunt).' : 'Blogul nu are încă articole publicate (în email blocul nu apare până nu sunt).'}</div>`;
@@ -1330,6 +1395,29 @@ function campuri(b) {
       asp.push(grupCamp('Culoarea textului', culori('text_color', b.text_color, '#1f2937')));
       asp.push(grupCamp('Aliniere', alinieri('align', b.align || 'center')));
       break;
+    case 'numaratoare': {
+      if (D.numaratoareCod) {
+        cont.push(grupCamp('Numără până la', segment('mod', b.mod === 'cod' ? 'cod' : 'data', [['data','O dată aleasă'],['cod','Expirarea codului unic']])));
+      }
+      if (b.mod === 'cod' && D.numaratoareCod) {
+        cont.push(`<div class="eb-info-mic">Fiecare abonat vede timpul rămas până expiră <b>codul lui</b>, făcut de pasul <b>„Cod unic de reducere”</b> din automatizare (pune pasul înaintea acestui email). Fără cod, blocul nu apare. Pe pânză și la test: un cod de exemplu, peste 14 zile.</div>`);
+      } else {
+        cont.push(camp('Se încheie pe (ora României)', `<input type="datetime-local" data-k="sfarsit" value="${attr(b.sfarsit||'')}" step="60">`, 'Data și ora la care ajunge la 00:00:00:00.'));
+      }
+      cont.push(camp('Text deasupra (opțional)', `<textarea data-k="content" rows="2">${esc(b.content||'')}</textarea>`));
+      cont.push(camp('Textul de după sfârșit', intrare('text_final', b.text_final, 'ex. Oferta s-a încheiat'), 'Apare în imagine, sub căsuțele cu 00, după ce timpul s-a terminat. Gol = doar 00:00:00:00.'));
+      cont.push(grupCamp('Etichetele', `<div class="eb-grila2">${[['eticheta_zile','zile'],['eticheta_ore','ore'],['eticheta_min','min'],['eticheta_sec','sec']].map(([k, ph]) => `<input type="text" data-k="${k}" value="${attr(b[k]??'')}" placeholder="${ph}" maxlength="12" aria-label="Eticheta: ${ph}">`).join('')}</div>`, 'În imagine se scriu cu litere mari; doar litere (și ă, â, î, ș, ț), cifre și semnele obișnuite.'));
+      cont.push(camp('Link când se apasă (opțional)', intrare('link_url', b.link_url, 'https://… sau /pagina'), 'Toată imaginea devine link (clicurile se numără ca la orice link).'));
+      cont.push(`<div class="eb-info-mic">În email e o imagine (GIF) făcută de site în clipa în care se deschide emailul: numără un minut, apoi rămâne pe loc (la redeschidere arată din nou timpul de atunci). <b>Outlook pe calculator</b> (Windows) arată doar prima imagine: timpul rămas la deschidere, fără să se miște.</div>`);
+      asp.push(grupCamp('Mărime', segment('marime', b.marime || 'mare', [['mic','Mică (360 px)'],['mediu','Medie (480 px)'],['mare','Mare (600 px)']])));
+      asp.push(grupCamp('Aliniere', alinieri('align', b.align || 'center')));
+      asp.push(grupCamp('Fundal', culori('background', b.background, '#ffffff')));
+      asp.push(grupCamp('Căsuțele', culori('box_color', b.box_color, '#1f2937')));
+      asp.push(grupCamp('Cifrele', culori('digit_color', b.digit_color, '#ffffff')));
+      asp.push(grupCamp('Etichetele și textul de după sfârșit', culori('label_color', b.label_color, '#4b5563')));
+      asp.push(grupCamp('Textul de deasupra', culori('text_color', b.text_color, '#1f2937')));
+      break;
+    }
     case 'video':
       cont.push(camp('Link video', `<div class="eb-rand">${intrare('video_url', b.video_url, 'https://www.tiktok.com/@cont/video/...')}<button type="button" class="eb-mic" onclick="ebVideoLookup()" aria-label="Ia titlul și coperta de la TikTok / YouTube / Vimeo">⤓</button></div>`));
       cont.push(`<small class="eb-nota" id="eb-video-status">TikTok, YouTube, Vimeo sau un fișier .mp4. Apasă ⤓ ca să aduc singur coperta și titlul.</small>`);
