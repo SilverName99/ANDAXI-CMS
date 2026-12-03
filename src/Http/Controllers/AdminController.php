@@ -14741,7 +14741,8 @@ final class AdminController
     /**
      * GET /admin/emails/builder/produse (JSON): produsele pentru blocul „Produse” al builderului. `q` = căutarea din „Aleg eu”;
      * `ids` = produsele alese (cu datele de acum); altfel produsele unui bloc „Automat” (`mod=auto`, `sursa`, `zile`,
-     * `categorie_id`, `numar`), cum s-ar alege acum (la „recomandate”, fără abonat: cele mai vândute). App\Support\ProduseEmail.
+     * `categorie_id`, `numar`), cum s-ar alege acum (la „recomandate”, fără abonat: cele mai vândute; la „ultima_comanda”, exemplul:
+     * produsele celei mai noi comenzi a magazinului). App\Support\ProduseEmail.
      */
     public function emailsBuilderProduse(): void
     {

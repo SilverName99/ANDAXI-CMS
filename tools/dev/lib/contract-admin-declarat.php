@@ -499,7 +499,7 @@ return [
             . 'ck\\-type \\= products|data\\-cat\\-noua \\=|data\\-cauta \\= 2 coloane sectiune 50|data\\-cauta \\= 3 coloane sectiune 33|data\\-cauta \\= buton link apasa|data'
             . '\\-cauta \\= citat parere client|data\\-cauta \\= cod reducere cupon voucher discount|data\\-cauta \\= coloane 30 \\/ 70 sectiune|data\\-cauta \\= coloane 40 \\'
             . '/ 60 sectiune|data\\-cauta \\= coloane 60 \\/ 40 sectiune|data\\-cauta \\= coloane 70 \\/ 30 sectiune|data\\-cauta \\= imagine poza foto banner|data\\-cauta \\='
-            . ' logo sigla antet|data\\-cauta \\= meniu categorii linkuri navigare|data\\-cauta \\= produse produs recomandate vandute noi reduse|data\\-cauta \\= separato'
+            . ' logo sigla antet|data\\-cauta \\= meniu categorii linkuri navigare|data\\-cauta \\= produse produs recomandate vandute noi reduse ultima comanda client|data\\-cauta \\= separato'
             . 'r linie|data\\-cauta \\= social media facebook instagram retele|data\\-cauta \\= spațiu gol distanta|data\\-cauta \\= text paragraf scris|data\\-cauta \\= ti'
             . 'tlu header antet titlul|data\\-cauta \\= video tiktok youtube vimeo|data\\-cauta\\-produs \\=|data\\-cmd \\= bold|data\\-cmd \\= italic|data\\-cmd \\= link|data\\'
             . '-cmd \\= removeFormat|data\\-cmd \\= underline|data\\-col\\-adauga \\= \\$\\{ci\\}|data\\-col\\-i \\= \\$\\{cale\\}|data\\-col\\-tip \\= \\$\\{ci\\}|data\\-culoare \\= \\$\\{c'
@@ -594,6 +594,14 @@ return [
             'rand' => '^data (data\\-block\\-type \\= numaratoare|data\\-cauta \\= countdown numaratoare inversa timp ramas oferta cronometru ceas'
             . '|data\\-k \\= sfarsit) ?$',
             'motiv' => 'blocul „Countdown” din paletă (căutarea lui) și câmpul „Se încheie pe” din panoul blocului'],
+    ],
+    // Blocul „Produse” cu „Produsele din ultima comandă” (3 dec 2026; docs/PLUGINURI.md, „Newsletter”): câmpul „Dacă nu are
+    // comenzi” din panoul blocului (scriptul paginii); căutarea din paletă are și „ultima comanda client” (în builder-c, mai sus).
+    // Pagina trimite aceleași cereri; ce pune blocul verifică test-newsletter.php (H6c–H6g, G23) și test-automatizari.php.
+    'newsletter-ultima-comanda' => [
+        'ultima-comanda-panou' => ['ce' => 'adaugat', 'cale' => '^/admin/emails/builder', 'rol' => ['adm', 'emailuri'],
+            'rand' => '^data data\\-k \\= fara_comanda ?$',
+            'motiv' => 'câmpul „Dacă nu are comenzi” (ascunde blocul / cele mai vândute) al sursei „Produsele din ultima comandă”'],
     ],
     // Pagina „Pluginuri” (30 nov 2026; docs/PLUGINURI.md, „Pagina Pluginuri”): un link nou în bara de jos a meniului, deasupra lui
     // „Vezi site-ul”, doar pentru administratorul general (pe celelalte roluri nu apare). Pagina însăși e nouă (nu există la

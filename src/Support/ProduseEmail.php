@@ -24,16 +24,27 @@ use Throwable;
  *      `reduse`       cu un preț redus acum (prețul redus sau o perioadă de reducere în curs), cea mai mare reducere întâi;
  *      `recomandate`  pentru fiecare abonat: din categoriile ultimei lui comenzi (după adresa de email), fără ce a cumpărat
  *                     atunci; fără comenzi (sau fără adresă, de exemplu în previzualizare), cele mai vândute.
+ *      `ultima_comanda` (3 dec 2026) pentru fiecare abonat: produsele din ultima lui comandă, în ordinea din comandă, fără
+ *                     dubluri și fără liniile cadou. Comanda: cea care a pornit rularea automatizării (`comanda_id`,
+ *                     declanșatorii „Comandă plasată” / „Comandă finalizată”), altfel cea mai nouă comandă cu adresa lui de
+ *                     facturare (`billing_email`, ca la „recomandate” și la condițiile automatizărilor), fără cele șterse și
+ *                     fără AcasaAdmin::FARA_VANZARE. Fără comandă (sau fără niciun produs rămas din ea): după `fara_comanda`,
+ *                     blocul nu apare (`ascunde`, implicit) sau are cele mai vândute în 90 de zile (`vandute`). Fără adresă
+ *                     (builderul, previzualizările) și la un email de test fără comenzi: un exemplu, produsele celei mai noi
+ *                     comenzi a magazinului care mai are produse (altfel cele mai vândute).
  *    La „auto” intră doar produsele active, cu poză (o poză SVG nu se vede în Gmail), care nu sunt ascunse din catalog.
  *
  * Prețurile apar doar cu pluginul magazin pe site (ca la șabloanele magazinului, NewsletterSabloane).
  */
 final class ProduseEmail
 {
-    public const SURSE = ['vandute', 'noi', 'categorie', 'reduse', 'recomandate'];
+    public const SURSE = ['vandute', 'noi', 'categorie', 'reduse', 'recomandate', 'ultima_comanda'];
 
-    /** Comenzile care nu se numără la vânzări (și nici la „ultima comandă”). */
-    private const STARI_FARA_VANZARE = ['cancelled', 'failed', 'refunded', 'returned', 'pending_payment'];
+    /** Sursele alese pentru fiecare abonat (la trimitere, semnul din NewsletterService::produseAbonat). */
+    public const SURSE_PE_ABONAT = ['recomandate', 'ultima_comanda'];
+
+    /** Ce primește la „ultima_comanda” cine n-are nicio comandă: nimic (blocul nu apare) sau cele mai vândute. */
+    public const FARA_COMANDA = ['ascunde', 'vandute'];
 
     /** @var array<string, list<array<string, mixed>>> cele mai vândute, pe zile și număr (o trimitere le citește o dată) */
     private static array $vandute = [];
@@ -48,7 +59,7 @@ final class ProduseEmail
      * Setările blocului, curățate (aceleași reguli la salvare și la trimitere).
      *
      * @param array<string, mixed> $bloc
-     * @return array{mod: string, sursa: string, zile: int, categorie_id: int, numar: int, pe_rand: int, ids: list<int>}
+     * @return array{mod: string, sursa: string, zile: int, categorie_id: int, numar: int, pe_rand: int, fara_comanda: string, ids: list<int>}
      */
     public static function setari(array $bloc): array
     {
@@ -68,25 +79,27 @@ final class ProduseEmail
             'categorie_id' => max(0, (int) ($bloc['categorie_id'] ?? 0)),
             'numar' => max(1, min(12, (int) ($bloc['numar'] ?? 3))),
             'pe_rand' => in_array((int) ($bloc['pe_rand'] ?? 3), [1, 2, 3], true) ? (int) ($bloc['pe_rand'] ?? 3) : 3,
+            'fara_comanda' => in_array((string) ($bloc['fara_comanda'] ?? ''), self::FARA_COMANDA, true) ? (string) $bloc['fara_comanda'] : 'ascunde',
             'ids' => array_slice($ids, 0, 12),
         ];
     }
 
-    /** Blocul se alege pentru fiecare abonat (recomandările după ultima comandă)? */
+    /** Blocul se alege pentru fiecare abonat (recomandările sau produsele ultimei lui comenzi)? */
     public static function ePeAbonat(array $bloc): bool
     {
         $s = self::setari($bloc);
-        return $s['mod'] === 'auto' && $s['sursa'] === 'recomandate';
+        return $s['mod'] === 'auto' && in_array($s['sursa'], self::SURSE_PE_ABONAT, true);
     }
 
     /**
      * Produsele blocului, gata de desenat: [{id, name, url, image_url, price, old_price}] (`old_price` null fără reducere).
-     * `$email` = adresa abonatului, doar pentru „recomandate”.
+     * `$email` = adresa abonatului, doar pentru sursele pe abonat; `$comandaId` = comanda rulării unei automatizări (doar
+     * „ultima_comanda”); `$test` = un email de test: o adresă fără comenzi primește exemplul, nu un bloc gol.
      *
      * @param array<string, mixed> $bloc
      * @return list<array{id: int, name: string, url: string, image_url: string, price: float, old_price: ?float}>
      */
-    public static function rezolva(?PDO $db, array $bloc, ?string $email = null): array
+    public static function rezolva(?PDO $db, array $bloc, ?string $email = null, ?int $comandaId = null, bool $test = false): array
     {
         $s = self::setari($bloc);
         if ($s['mod'] === 'manual') {
@@ -110,6 +123,7 @@ final class ProduseEmail
                 'categorie' => self::dinCategorie($db, $s['categorie_id'], $s['numar']),
                 'reduse' => self::reduse($db, $s['numar']),
                 'recomandate' => self::recomandate($db, (string) $email, $s['numar']),
+                'ultima_comanda' => self::ultimaComanda($db, $s, $email, (int) $comandaId, $test),
                 default => self::vandute($db, $s['zile'], $s['numar']),
             };
         } catch (Throwable) {
@@ -179,10 +193,15 @@ final class ProduseEmail
      * îngust fără media query (coloane „spongioase”: inline-block cu lățime maximă, ca secțiunile builderului), cu tabel pentru
      * Outlook. Fiecare card: poza (link spre produs), numele, prețul (cu cel vechi tăiat), butonul. Fără produse: ''.
      *
+     * `$latime` = lățimea (px) în care stă blocul: de la 600 în sus emailul întreg (așezarea de mai sus, neschimbată); mai
+     * puțin, o coloană a unei secțiuni (din 3 dec 2026): acolo cardurile stau câte unul pe rând, cât coloana (cel mult 320 px),
+     * și câte cel mult două doar de la 400 px (coloana de 70%); două carduri într-o coloană de 50% (~280 px) ar avea poze de
+     * ~100 px și butonul mai lat decât cardul. Lățimea pozei e scrisă și în etichetă, pentru Outlook.
+     *
      * @param array<string, mixed> $bloc
      * @param list<array<string, mixed>> $produse
      */
-    public static function html(array $bloc, array $produse, string $bazaUrl = ''): string
+    public static function html(array $bloc, array $produse, string $bazaUrl = '', int $latime = 600): string
     {
         if ($produse === []) {
             return '';
@@ -195,6 +214,11 @@ final class ProduseEmail
         };
         $perRand = $s['pe_rand'];
         $latimeMax = $perRand === 1 ? 320 : (int) floor(600 / $perRand);
+        if ($latime < 600) {
+            $latime = max(120, $latime - max(0, (int) ($bloc['padding_left'] ?? 0)) - max(0, (int) ($bloc['padding_right'] ?? 0)));
+            $perRand = $latime >= 400 ? min($perRand, 2) : 1;
+            $latimeMax = $perRand === 1 ? min(320, $latime) : (int) floor($latime / $perRand);
+        }
         $fundalCard = $culoare($bloc['card_background'] ?? '', '#ffffff');
         $culoareText = $culoare($bloc['text_color'] ?? '', '#1f2937');
         $culoarePret = $culoare($bloc['price_color'] ?? '', '#1f2937');
@@ -360,6 +384,79 @@ final class ProduseEmail
         return array_slice($rezultat, 0, $cate);
     }
 
+    /**
+     * „Produsele din ultima comandă”: comanda dată (a rulării), altfel cea mai nouă a adresei; fără adresă validă, exemplul.
+     *
+     * @param array{numar: int, fara_comanda: string} $s
+     * @return list<array<string, mixed>>
+     */
+    private static function ultimaComanda(PDO $db, array $s, ?string $email, int $comandaId, bool $test): array
+    {
+        $email = strtolower(trim((string) $email));
+        $exemplu = $comandaId <= 0 && ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL));
+        $rezultat = [];
+        if ($comandaId > 0) {
+            $rezultat = self::dinComanda($db, $comandaId, $s['numar']);
+        } elseif (!$exemplu) {
+            $comanda = $db->prepare('SELECT o.id FROM orders o WHERE LOWER(TRIM(o.billing_email)) = :email AND ' . self::conditieComanda('o')
+                . ' ORDER BY o.created_at DESC, o.id DESC LIMIT 1');
+            $comanda->execute(['email' => $email]);
+            $idComanda = (int) ($comanda->fetchColumn() ?: 0);
+            $rezultat = $idComanda > 0 ? self::dinComanda($db, $idComanda, $s['numar']) : [];
+        }
+        if ($rezultat !== []) {
+            return $rezultat;
+        }
+        if ($exemplu || $test) {
+            // Exemplul (builderul, previzualizările, testul unei adrese fără comenzi): cea mai nouă comandă a magazinului care
+            // mai are produse de arătat; fără ea, cele mai vândute.
+            $comenzi = $db->query('SELECT o.id FROM orders o WHERE ' . self::conditieComanda('o') . ' ORDER BY o.created_at DESC, o.id DESC LIMIT 20')
+                ->fetchAll(PDO::FETCH_COLUMN) ?: [];
+            foreach ($comenzi as $id) {
+                $rezultat = self::dinComanda($db, (int) $id, $s['numar']);
+                if ($rezultat !== []) {
+                    return $rezultat;
+                }
+            }
+            return self::vandute($db, 90, $s['numar']);
+        }
+        return $s['fara_comanda'] === 'vandute' ? self::vandute($db, 90, $s['numar']) : [];
+    }
+
+    /**
+     * Produsele unei comenzi, în ordinea liniilor, o singură dată fiecare, fără liniile cadou; doar cele care se pot arăta
+     * acum (active, cu poză, neascunse din catalog), cel mult `$cate`.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function dinComanda(PDO $db, int $comandaId, int $cate): array
+    {
+        $stmt = $db->prepare('SELECT oi.product_id FROM order_items oi WHERE oi.order_id = :id AND oi.product_id IS NOT NULL'
+            . CadouriCheckout::faraLiniiCadou($db) . ' ORDER BY oi.id');
+        $stmt->execute(['id' => $comandaId]);
+        $ids = array_values(array_unique(array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN) ?: [])));
+        if ($ids === []) {
+            return [];
+        }
+        $semne = [];
+        $param = [];
+        foreach (array_slice($ids, 0, 100) as $k => $id) {
+            $semne[] = ':id' . $k;
+            $param['id' . $k] = $id;
+        }
+        $dupaId = [];
+        foreach (self::produse($db, self::conditieAuto() . ' AND p.id IN (' . implode(',', $semne) . ')', $param, 'p.id', count($semne), true) as $p) {
+            $dupaId[$p['id']] = $p;
+        }
+        $rezultat = [];
+        foreach ($ids as $id) {
+            if (isset($dupaId[$id])) {
+                $rezultat[] = $dupaId[$id];
+            }
+        }
+        return array_slice($rezultat, 0, $cate);
+    }
+
     // ── Citirea ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
     /**
@@ -402,9 +499,10 @@ final class ProduseEmail
         return 'p.deleted_at IS NULL AND p.is_active = 1 AND COALESCE(p.hidden_in_catalog, 0) = 0';
     }
 
+    /** Comenzile care se numără la vânzări și la „ultima comandă”: neșterse, fără cele anulate, eșuate, rambursate, returnate, neplătite. */
     private static function conditieComanda(string $alias): string
     {
-        return $alias . '.deleted_at IS NULL AND ' . $alias . '.status NOT IN ("' . implode('", "', self::STARI_FARA_VANZARE) . '")';
+        return $alias . '.deleted_at IS NULL AND ' . $alias . '.status NOT IN ("' . implode('", "', AcasaAdmin::FARA_VANZARE) . '")';
     }
 
     /**

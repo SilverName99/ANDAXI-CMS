@@ -14,9 +14,10 @@ final class NewsletterService
     private const UNSUBSCRIBE_FOOTER_END = '<!-- newsletter-unsubscribe-footer:end -->';
 
     /**
-     * Locul unui bloc „Produse” ales pentru fiecare abonat (recomandările după ultima comandă): la trimitere, emailul se
-     * randează o dată, cu acest semn, iar produseAbonat() îl înlocuiește pentru fiecare destinatar. Semnul e un comentariu
-     * HTML cu setările blocului (base64url din JSON); nu ajunge niciodată într-un email trimis.
+     * Locul unui bloc „Produse” ales pentru fiecare abonat („Recomandate”, „Produsele din ultima comandă”): la trimitere, emailul
+     * se randează o dată, cu acest semn, iar produseAbonat() îl înlocuiește pentru fiecare destinatar. Semnul e un comentariu
+     * HTML cu setările blocului (base64url din JSON; într-o coloană și `_latime`, lățimea coloanei); nu ajunge niciodată într-un
+     * email trimis.
      */
     private const SEMN_PRODUSE_ABONAT = 'nl-produse-abonat:';
 
@@ -1068,11 +1069,14 @@ final class NewsletterService
         if ($blocksJsonRaw !== '' && $blocksJsonRaw !== '[]') {
             $parsedBlocks = json_decode($blocksJsonRaw, true);
             if (is_array($parsedBlocks) && count($parsedBlocks) > 0) {
-                // Blocurile „Produse” alese pe abonat primesc, în test, recomandările adresei de test.
+                // Blocurile „Produse” alese pe abonat primesc, în test, produsele adresei de test (o adresă fără comenzi, la
+                // „Produsele din ultima comandă”, exemplul: cea mai nouă comandă a magazinului).
                 // Un „Countdown” până la codul unic n-are cod într-o campanie: nu apare (numaratoareAbonat cu null).
                 $campaign['html_content'] = self::numaratoareAbonat(self::produseAbonat(
                     self::renderHtmlFromBlocks($parsedBlocks, (string) ($campaign['subject'] ?? ''), true, true),
-                    $to
+                    $to,
+                    null,
+                    true
                 ), null);
             }
         }
@@ -1989,9 +1993,12 @@ final class NewsletterService
 
     /**
      * Înlocuiește semnele blocurilor „Produse” alese pe abonat (SEMN_PRODUSE_ABONAT) cu produsele lui: recomandările după
-     * ultima comandă a adresei `$email` (fără comenzi, cele mai vândute). Fără semne, HTML-ul rămâne exact cum e.
+     * ultima comandă a adresei `$email` (fără comenzi, cele mai vândute) sau produsele ultimei lui comenzi (`$comandaId` = comanda
+     * care a pornit rularea unei automatizări, altfel cea mai nouă a adresei; fără comandă blocul nu apare sau are cele mai
+     * vândute, după blocul lui). `$test`: un email de test, unde o adresă fără comenzi primește exemplul. Un bloc dintr-o coloană
+     * se desenează cât coloana (`_latime` din semn). Fără semne, HTML-ul rămâne exact cum e.
      */
-    public static function produseAbonat(string $html, string $email): string
+    public static function produseAbonat(string $html, string $email, ?int $comandaId = null, bool $test = false): string
     {
         if (!str_contains($html, '<!--' . self::SEMN_PRODUSE_ABONAT)) {
             return $html;
@@ -2005,13 +2012,19 @@ final class NewsletterService
         }
         return (string) preg_replace_callback(
             '/<!--' . preg_quote(self::SEMN_PRODUSE_ABONAT, '/') . '([A-Za-z0-9_-]+)-->/',
-            static function (array $m) use ($db, $email): string {
+            static function (array $m) use ($db, $email, $comandaId, $test): string {
                 $json = self::base64UrlDecode($m[1]);
                 $bloc = is_string($json) ? json_decode($json, true) : null;
                 if (!is_array($bloc)) {
                     return '';
                 }
-                return self::randeazaProduse($bloc, ProduseEmail::rezolva($db instanceof PDO ? $db : null, $bloc, $email));
+                $cadruInainte = self::$latimeCadru;
+                self::$latimeCadru = max(120, min(680, (int) ($bloc['_latime'] ?? 680)));
+                try {
+                    return self::randeazaProduse($bloc, ProduseEmail::rezolva($db instanceof PDO ? $db : null, $bloc, $email, $comandaId, $test));
+                } finally {
+                    self::$latimeCadru = $cadruInainte;
+                }
             },
             $html
         );
@@ -2888,7 +2901,9 @@ final class NewsletterService
         }
         if ($type === 'products') {
             if (self::$cuSemnePeAbonat && ProduseEmail::ePeAbonat($block)) {
-                return '<!--' . self::SEMN_PRODUSE_ABONAT . self::base64UrlEncode((string) json_encode($block, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) . '-->';
+                // Într-o coloană (din 3 dec 2026) semnul ține și lățimea ei: produseAbonat desenează cardurile cât coloana.
+                $semn = self::$latimeCadru < 600 ? $block + ['_latime' => self::$latimeCadru] : $block;
+                return '<!--' . self::SEMN_PRODUSE_ABONAT . self::base64UrlEncode((string) json_encode($semn, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) . '-->';
             }
             $db = null;
             try {
@@ -2973,14 +2988,14 @@ final class NewsletterService
     }
 
     /**
-     * Blocul „Produse” cu produsele lui: fundalul, marginile, titlul (opțional) și cardurile (ProduseEmail::html). Fără
-     * produse, nimic (blocul nu lasă un loc gol în email).
+     * Blocul „Produse” cu produsele lui: fundalul, marginile, titlul (opțional) și cardurile (ProduseEmail::html, cât cadrul de
+     * acum: emailul sau coloana în care stă). Fără produse, nimic (blocul nu lasă un loc gol în email).
      *
      * @param list<array<string, mixed>> $produse
      */
     private static function randeazaProduse(array $block, array $produse): string
     {
-        $carduri = ProduseEmail::html($block, $produse, self::appBaseUrl());
+        $carduri = ProduseEmail::html($block, $produse, self::appBaseUrl(), self::$latimeCadru);
         if ($carduri === '') {
             return '';
         }
@@ -3293,7 +3308,7 @@ final class NewsletterService
             }
             $row += [
                 'mod' => $s['mod'], 'sursa' => $s['sursa'], 'zile' => $s['zile'], 'categorie_id' => $s['categorie_id'],
-                'numar' => $s['numar'], 'pe_rand' => $s['pe_rand'], 'produse' => array_slice($copie, 0, 12),
+                'numar' => $s['numar'], 'pe_rand' => $s['pe_rand'], 'fara_comanda' => $s['fara_comanda'], 'produse' => array_slice($copie, 0, 12),
                 'title' => mb_substr((string) ($block['title'] ?? ''), 0, 190),
                 'title_color' => (string) ($block['title_color'] ?? '#1f2937'),
                 'card_background' => (string) ($block['card_background'] ?? '#ffffff'),

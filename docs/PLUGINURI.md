@@ -1541,7 +1541,26 @@ licență de dezvoltare; „toate” îl are. **Are nevoie de**: magazin. Fără
     „spongioase” cu tabel pentru Outlook); prețul doar cu magazinul pe site. „Recomandate” se aleg pentru fiecare destinatar:
     `sendCampaignNow` randează emailul o dată cu un semn (comentariu HTML) în locul blocului, iar `NewsletterService::produseAbonat`
     îl înlocuiește pentru fiecare abonat (testul primește recomandările adresei de test; previzualizarea, „Vezi” din Emailuri trimise
-    și emailul salvat, cele mai vândute). Celelalte „Automat” se aleg o dată la fiecare lot al trimiterii. Ruta builderului:
+    și emailul salvat, cele mai vândute). Celelalte „Automat” se aleg o dată la fiecare lot al trimiterii.
+    **„Produsele din ultima comandă”** (din 3 dec 2026, cerut de proprietar), tot pe abonat, cu același semn: produsele celei mai
+    noi comenzi a destinatarului, după adresa de facturare (`billing_email`, fără majuscule și spații; ca „Recomandate” și condițiile
+    automatizărilor), fără comenzile șterse și fără `AcasaAdmin::FARA_VANZARE` (anulate, eșuate, rambursate, returnate, neplătite).
+    Într-un email de automatizare a cărui rulare are o comandă (`comanda_id`: „Comandă plasată”, „Comandă finalizată”),
+    `Trimitere::compune` dă comanda rulării, deci se arată produsele ei, nu ale unei comenzi mai noi. Produsele: în ordinea liniilor,
+    o dată fiecare, fără liniile cadou, doar cele care se mai pot arăta (active, cu poză, neascunse din catalog), cel mult „Câte
+    produse”, cu cardurile obișnuite (poza, numele, prețul de acum, butonul spre pagina produsului; nimic din comandă în linkuri).
+    Cine n-are nicio comandă (sau ale cărui produse nu mai există): după câmpul „Dacă nu are comenzi” (`fara_comanda`), blocul nu
+    apare deloc (`ascunde`, implicit; nici titlul) sau are cele mai vândute din 90 de zile (`vandute`). Fără adresă (pânza
+    builderului, previzualizarea, „Vezi”, emailul salvat) și la un email de test (campania sau pasul unei automatizări) a cărui
+    adresă n-are comenzi: exemplul, produsele celei mai noi comenzi a magazinului care mai are produse (altfel cele mai vândute);
+    pe pânză blocul are nota „Pentru fiecare client: produsele din ultima lui comandă” (doar acolo, nu în email).
+    **Într-o coloană** (din 3 dec 2026): „Produse” se poate pune și într-o secțiune cu 2 sau 3 coloane (tras din paletă, cu clic
+    cu un bloc din coloană ales, sau din „+ Adaugă” al secțiunii; doar cu catalogul pe site). Acolo cardurile stau câte unul pe
+    rând, cât coloana (cel mult 320 px; într-o coloană de 50%, cardul de 280 px și poza de 244), și câte cel mult două doar de la
+    400 px (coloana de 70%): două carduri de ~140 px ar avea poze mici și butonul mai lat decât cardul. Lățimea pozei e scrisă și
+    în etichetă (Outlook), celula Outlook a cardului e toată coloana. Pe telefon coloanele trec una sub alta, cardurile rămân cât
+    coloana. Un bloc pe abonat dintr-o coloană își ține lățimea coloanei în semn (`_latime`), deci `produseAbonat` îl desenează la
+    fel. Din coloană blocul pornește cu 2 produse, câte unul pe rând, fără titlu. Ruta builderului:
     `GET /admin/emails/builder/produse` (căutarea, cele alese, alegerea automată de acum; a newsletterului și a magazinului).
   - **Subsolul automat** (`NewsletterService::withNewsletterFooter`, aceleași semne și același link de dezabonare semnat): denumirea
     firmei, sediul, nr. Reg. Com., CUI-ul, „Primești acest email pentru că adresa ta e abonată la newsletterul <magazin> (<site>).”,
@@ -1857,8 +1876,9 @@ plugin e oprit e „Nu”, iar fluxul cu ea nu pornește), **Trimite email**
   blocul e în paletă). Aspectul e al blocului „Cod reducere”. **Blocul „Countdown”** (din 3 dec 2026; mai sus, „Newsletter”) are,
   tot doar acolo, modul „Expirarea codului unic”: fiecare abonat vede timpul rămas până expiră codul lui (`cod_reducere.expira` al
   rulării, pus în imaginea semnată la trimitere); fără cod în rulare blocul nu apare. Șablonul „Cod de bun venit cu amintire” îl are
-  în amintire. Blocul „Produse” „Recomandate” se alege pentru
-  fiecare abonat (ca la campanii).
+  în amintire. Blocurile „Produse” „Recomandate” și „Produsele din ultima comandă” se aleg pentru
+  fiecare abonat (ca la campanii); „Produsele din ultima comandă” arată, la declanșatorii comenzilor, comanda care a pornit
+  rularea (`comanda_id`), altfel cea mai nouă comandă a adresei; fără comandă blocul nu apare (sau, ales, cele mai vândute).
 - **Cine intră și cine primește** (fix pe declanșator, scris în catalog: `public`):
   - **marketing** (toți declanșatorii newsletterului, ai magazinului, „Cont nou creat”, „Donator inactiv” și „Fără logare”): doar **abonații activi** ai
     newsletterului (status `active`, nu pe lista „nu trimite”); o adresă care nu e abonată nu intră deloc (nici la comenzi, coșuri

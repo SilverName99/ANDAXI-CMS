@@ -86,19 +86,21 @@ final class Trimitere
     }
 
     /**
-     * HTML-ul emailului pentru un abonat: blocurile randate ca la trimiterea unei campanii (produsele „recomandate” alese
-     * pentru adresa lui), codurile, subsolul cu linkul lui de dezabonare.
+     * HTML-ul emailului pentru un abonat: blocurile randate ca la trimiterea unei campanii (produsele „recomandate” și cele „din
+     * ultima comandă” alese pentru adresa lui), codurile, subsolul cu linkul lui de dezabonare. `$comandaId` = comanda rulării
+     * (declanșatorii comenzilor): blocul „Produsele din ultima comandă” arată produsele ei, nu ale celei mai noi comenzi a adresei.
      *
      * @return array{subiect: string, html: string, dezabonare: string}
      */
-    public static function compune(array $email, array $abonat, array $context, array $setari, bool $test = false, ?string $declansator = null): array
+    public static function compune(array $email, array $abonat, array $context, array $setari, bool $test = false, ?string $declansator = null,
+        int $comandaId = 0): array
     {
         $blocuri = json_decode((string) ($email['blocks_json'] ?? ''), true);
         $subiect = (string) ($email['subiect'] ?? '');
         $html = is_array($blocuri) && $blocuri !== []
             ? NewsletterService::renderHtmlFromBlocks($blocuri, $subiect, true, true)
             : (string) ($email['html_content'] ?? '');
-        $html = NewsletterService::produseAbonat($html, (string) $abonat['email']);
+        $html = NewsletterService::produseAbonat($html, (string) $abonat['email'], $comandaId > 0 ? $comandaId : null, $test);
         // „Countdown” până expiră codul unic (3 dec 2026): sfârșitul acestui abonat, din codul rulării (testul: codul de exemplu);
         // fără cod în rulare, blocul nu apare.
         $codRulare = is_array($context['cod_reducere'] ?? null) ? $context['cod_reducere'] : [];
@@ -161,7 +163,7 @@ final class Trimitere
             throw new RuntimeException('Adresa site-ului (APP_URL) lipsește, deci linkul de dezabonare n-ar funcționa.');
         }
         if ($declansator !== null && Catalog::eServiciu($declansator)) {
-            $compus = self::compune($email, $abonat, (array) $rulare['context'], $setari, false, $declansator);
+            $compus = self::compune($email, $abonat, (array) $rulare['context'], $setari, false, $declansator, (int) ($rulare['comanda_id'] ?? 0));
             $html = !empty($abonat['urmarit']) ? self::cuUrmarire($compus['html'], $trimitereId) : $compus['html'];
             OrderMailer::sendCustom((string) $abonat['email'], $compus['subiect'], $html, $setari, $db, [
                 'email_type' => self::TIP_ISTORIC_SERVICIU,
@@ -172,7 +174,7 @@ final class Trimitere
             ]);
             return;
         }
-        $compus = self::compune($email, $abonat, (array) $rulare['context'], $setari);
+        $compus = self::compune($email, $abonat, (array) $rulare['context'], $setari, false, null, (int) ($rulare['comanda_id'] ?? 0));
         $html = !empty($abonat['fara_urmarire']) ? $compus['html'] : self::cuUrmarire($compus['html'], $trimitereId);
         OrderMailer::sendCustom($abonat['email'], $compus['subiect'], $html, $setari, $db, [
             'email_type' => self::TIP_ISTORIC,

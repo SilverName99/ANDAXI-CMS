@@ -66,8 +66,11 @@ const colWidths = type => {
   return [50,50];
 };
 const eColoane = t => String(t||'').startsWith('columns_');
-// Ce se poate pune într-o coloană (restul nu are sens la o treime de email: meniul, produsele, logo-ul, alte coloane).
-const IN_COLOANA = ['header','text','image','button','divider','spacer','quote','coupon','coupon_unic','video'];
+// Ce se poate pune într-o coloană (restul nu are sens la o treime de email: meniul, logo-ul, alte coloane). Produsele (din 3 dec
+// 2026) stau acolo câte unul pe rând, cât coloana (ProduseEmail::html cu lățimea coloanei).
+const IN_COLOANA = ['header','text','image','button','divider','spacer','quote','coupon','coupon_unic','video','products'];
+/** Ce se poate adăuga într-o coloană pe acest email: „Cod unic” doar cu codul automatizării, „Produse” doar cu catalogul. */
+const inColoanaAici = () => IN_COLOANA.filter(x => (x !== 'coupon_unic' || !!D.codUnic) && (x !== 'products' || !!D.cuCatalog));
 const SCRIS_PE_PANZA = ['header','text','quote'];
 
 function categoriiImplicite() {
@@ -145,6 +148,8 @@ function subBlockDefault(type) {
   const d = blockDefault(type);
   if ('background' in d) { d.background = ''; }
   if (d.type === 'header') { d.text_color = '#1f2937'; d.font_size = 24; d.font_size_mobile = 20; }
+  // Produsele într-o coloană stau câte unul pe rând (ProduseEmail::html): două, nu trei unul sub altul.
+  if (d.type === 'products') { d.numar = 2; d.pe_rand = 1; d.title = ''; }
   ['padding_top','padding_bottom','padding_left','padding_right'].forEach(k => { if (k in d) d[k] = 0; });
   return d;
 }
@@ -613,7 +618,7 @@ function blockHtml(b, cale, inColoana, latime) {
         + (nota ? `<div style="color:${ct};font-size:13px;line-height:1.5;margin-top:10px;">${esc(nota)}</div>` : '')
         + `</div>`;
     }
-    case 'products': return produseHtml(b);
+    case 'products': return produseHtml(b, latime);
     case 'articole': return articoleHtml(b);
     case 'numaratoare': return numaratoareHtml(b, s);
     case 'spacer':
@@ -662,13 +667,22 @@ function produseBloc(b) {
   return produseCache[k];
 }
 function pozaBuna(u) { u = String(u||'').trim(); return u !== '' && !/\.svgz?(\?|$)/i.test(u); }
-function produseHtml(b) {
+/**
+ * Cardurile produselor, ca ProduseEmail::html. `latime` = lățimea cadrului: emailul (680) sau o coloană (sub 600: câte unul pe
+ * rând, cât coloana; două doar de la 400 px).
+ */
+function produseHtml(b, latime) {
   const lista = produseBloc(b);
   if (lista === null) return `<div class="eb-bloc-gol">Se aleg produsele…</div>`;
   if (!lista.length) return `<div class="eb-bloc-gol">${(b.mod||'manual') === 'auto' ? 'Nu găsesc acum produse pentru alegerea automată (în email blocul nu apare până nu sunt).' : 'Produse: caută și alege produsele în dreapta'}</div>`;
   const s = stilCadru(b);
-  const pe = [1,2,3].includes(num(b.pe_rand,3)) ? num(b.pe_rand,3) : 3;
-  const maxW = pe === 1 ? 320 : Math.floor(600 / pe);
+  let pe = [1,2,3].includes(num(b.pe_rand,3)) ? num(b.pe_rand,3) : 3;
+  let maxW = pe === 1 ? 320 : Math.floor(600 / pe);
+  if ((latime || 680) < 600) {
+    const lat = Math.max(120, latime - s.pl - s.pr);
+    pe = lat >= 400 ? Math.min(pe, 2) : 1;
+    maxW = pe === 1 ? Math.min(320, lat) : Math.floor(lat / pe);
+  }
   const card = hex(b.card_background,'#ffffff'), ct = hex(b.text_color,'#1f2937'), cp = hex(b.price_color,'#1f2937');
   const cb = hex(b.button_color,'#2d7d5f'), cbt = hex(b.button_text_color,'#ffffff');
   // Eticheta implicită a butonului (ProduseEmail::html) vine de la server, doar cu catalogul pe site.
@@ -685,8 +699,12 @@ function produseHtml(b) {
     return `<div class="nl-prod" style="display:inline-block;vertical-align:top;width:100%;max-width:${maxW}px;font-size:14px;text-align:center;"><div style="padding:8px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:separate;background:${card};border-radius:8px;"><tr><td style="padding:10px;text-align:center;font-family:Arial,Helvetica,sans-serif;">${h}</td></tr></table></div></div>`;
   }).join('');
   const titlu = String(b.title||'').trim();
+  // „Produsele din ultima comandă”: pe pânză produsele unei comenzi de exemplu, cu o notă sub titlu (doar pe pânză: nu e în
+  // email, unde fiecare client le vede pe ale lui).
+  const ultima = (b.mod||'manual') === 'auto' && b.sursa === 'ultima_comanda';
   return `<div style="${fundal(b)}${s.hPad}${s.vPad}text-align:center;">`
     + (titlu ? `<div style="${s.font}font-size:18px;font-weight:700;line-height:1.3;color:${esc(hex(b.title_color,'#1f2937'))};padding:4px 12px 6px;">${esc(titlu)}</div>` : '')
+    + (ultima ? `<div class="eb-pe-client"><span>Pentru fiecare client: produsele din ultima lui comandă</span></div>` : '')
     + `<div style="font-size:0;text-align:center;">${celule}</div></div>`;
 }
 
@@ -1327,8 +1345,11 @@ function campuri(b) {
       const auto = (b.mod || 'manual') === 'auto';
       cont.push(grupCamp('Ce produse', segment('mod', auto ? 'auto' : 'manual', [['manual','Aleg eu'],['auto','Automat']])));
       if (auto) {
-        cont.push(camp('Care produse', `<select data-k="sursa">${[['vandute','Cele mai vândute'],['noi','Produse noi'],['categorie','Din categoria…'],['reduse','Reduse acum'],['recomandate','Recomandate fiecărui abonat']].map(([v,l]) => `<option value="${v}" ${(b.sursa||'vandute')===v?'selected':''}>${l}</option>`).join('')}</select>`,
-          ({vandute:'Cele mai vândute din ultimele zile alese, la trimitere.', noi:'Cele mai noi produse active, la trimitere.', categorie:'Cele mai vândute din categorie, la trimitere.', reduse:'Produsele cu preț redus acum, cea mai mare reducere întâi.', recomandate:'Pentru fiecare abonat, din categoriile ultimei lui comenzi (fără ce a cumpărat). Cine n-a comandat primește cele mai vândute.'})[b.sursa||'vandute']));
+        cont.push(camp('Care produse', `<select data-k="sursa">${[['vandute','Cele mai vândute'],['noi','Produse noi'],['categorie','Din categoria…'],['reduse','Reduse acum'],['recomandate','Recomandate fiecărui abonat'],['ultima_comanda','Produsele din ultima comandă']].map(([v,l]) => `<option value="${v}" ${(b.sursa||'vandute')===v?'selected':''}>${l}</option>`).join('')}</select>`,
+          ({vandute:'Cele mai vândute din ultimele zile alese, la trimitere.', noi:'Cele mai noi produse active, la trimitere.', categorie:'Cele mai vândute din categorie, la trimitere.', reduse:'Produsele cu preț redus acum, cea mai mare reducere întâi.', recomandate:'Pentru fiecare abonat, din categoriile ultimei lui comenzi (fără ce a cumpărat). Cine n-a comandat primește cele mai vândute.',
+            ultima_comanda:'Pentru fiecare client, produsele din ultima lui comandă (după adresa de email; într-o automatizare pornită de o comandă, produsele acelei comenzi). Doar cele care se mai vând. Aici vezi o comandă de exemplu.'})[b.sursa||'vandute']));
+        if (b.sursa === 'ultima_comanda') cont.push(camp('Dacă nu are comenzi', `<select data-k="fara_comanda">${[['ascunde','Ascunde blocul'],['vandute','Arată cele mai vândute']].map(([v,l]) => `<option value="${v}" ${(b.fara_comanda||'ascunde')===v?'selected':''}>${l}</option>`).join('')}</select>`,
+          (b.fara_comanda||'ascunde') === 'vandute' ? 'Cine n-a comandat (sau ale cărui produse nu se mai vând) primește cele mai vândute din ultimele 90 de zile.' : 'Cine n-a comandat (sau ale cărui produse nu se mai vând) primește emailul fără acest bloc.'));
         if ((b.sursa||'vandute') === 'vandute') cont.push(camp('Din ultimele (zile)', numar('zile', b.zile || 30, 1, 365)));
         if (b.sursa === 'categorie') cont.push(camp('Categoria', `<select data-k="categorie_id"><option value="0">Alege categoria</option>${(D.categorii||[]).map(c => `<option value="${c.id}" ${num(b.categorie_id,0)===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select>`));
         cont.push(camp('Câte produse', numar('numar', b.numar || 3, 1, 12)));
@@ -1345,7 +1366,10 @@ function campuri(b) {
         cont.push(camp('Caută un produs', `<input type="search" data-cauta-produs placeholder="numele sau codul produsului" autocomplete="off">`, 'Cel mult 12 produse. La trimitere se iau numele, poza și prețul de atunci.'));
         cont.push(`<div class="eb-lista" data-rezultate-produse aria-live="polite"></div>`);
       }
-      cont.push(grupCamp('Câte pe rând', segment('pe_rand', num(b.pe_rand,3), [[1,'1'],[2,'2'],[3,'3']]), 'Pe telefon trec unul sub altul.'));
+      // Într-o coloană cardurile stau câte unul pe rând (două doar în coloana de 70%): ProduseEmail::html.
+      const latCol = sel && sel.ci !== undefined && blocks[sel.i] ? Math.round(600 * colWidths(blocks[sel.i].type)[sel.ci] / 100) - 20 : 0;
+      cont.push(grupCamp('Câte pe rând', segment('pe_rand', num(b.pe_rand,3), [[1,'1'],[2,'2'],[3,'3']]),
+        latCol ? (latCol >= 400 ? 'Într-o coloană: cel mult două pe rând.' : 'Într-o coloană: câte unul pe rând, cât coloana.') : 'Pe telefon trec unul sub altul.'));
       cont.push(camp('Titlu deasupra (opțional)', intrare('title', b.title, 'ex. Recomandate pentru tine')));
       asp.push(camp('Textul butonului', intrare('button_label', b.button_label, D.etichetaButonProdus || '')));
       asp.push(bifa('show_price', num(b.show_price,1) === 1, 'Arată prețul'));
@@ -1487,7 +1511,7 @@ function campuri(b) {
         colWidths(t).forEach((w, ci) => {
           const lista = cols[ci] || [];
           cont.push(grupCamp(`Coloana ${ci+1} (${w}%)`, `<div class="eb-lista">${lista.map((sb, cbi) => `<div class="eb-lista-rand"><span class="eb-lista-text">${esc(etichetaBloc(sb))}</span><button type="button" class="eb-mic" data-alege-sub="${ci}.${cbi}">Schimbă</button></div>`).join('') || '<span class="eb-nota">Goală: trage aici un bloc din stânga.</span>'}</div>
-            <div class="eb-rand"><select data-col-tip="${ci}" aria-label="Blocul de adăugat în coloana ${ci+1}">${IN_COLOANA.filter(x => x !== 'coupon_unic' || !!D.codUnic).map(x => `<option value="${x}">${esc(eticheta(x))}</option>`).join('')}</select><button type="button" class="eb-buton-lat" data-col-adauga="${ci}">+ Adaugă</button></div>`));
+            <div class="eb-rand"><select data-col-tip="${ci}" aria-label="Blocul de adăugat în coloana ${ci+1}">${inColoanaAici().map(x => `<option value="${x}">${esc(eticheta(x))}</option>`).join('')}</select><button type="button" class="eb-buton-lat" data-col-adauga="${ci}">+ Adaugă</button></div>`));
         });
         asp.push(grupCamp('Fundalul secțiunii', culori('background', b.background, '#ffffff')));
         asp.push(imagineFundal(b));

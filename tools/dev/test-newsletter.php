@@ -28,7 +28,9 @@ declare(strict_types=1);
  * H. Builderul „C – clasic, curățat” (26 nov 2026), pe server: emailurile făcute cu builderul de dinainte (fiecare tip vechi de bloc,
  *    campaniile și șabloanele demo) ies octet cu octet ca la codul a4e8547 (NewsletterService de atunci, din git, sub alt nume), în
  *    afara subsolului; subsolul cu datele firmei, linkul de dezabonare și politica de confidențialitate; blocurile noi (logo, meniu,
- *    cod, produse); produsele „Automat” față de interogări scrise separat; recomandările pe abonat la o trimitere adevărată; curățarea
+ *    cod, produse); produsele „Automat” față de interogări scrise separat; recomandările pe abonat la o trimitere adevărată; „Produsele
+ *    din ultima comandă” (H7a–H7c, 3 dec 2026: fiecare abonat, fără comenzi, exemplul, o trimitere cu blocul într-o coloană) și
+ *    produsele într-o coloană (lățimile pentru Outlook); curățarea
  *    textului; ruta produselor; încărcarea pozelor din builder (CSRF, doar poze); paleta; Setări site → Datele firmei.
  * S. Șabloanele refăcute (30 nov 2026): fiecare șablon din „Alege un șablon” (ale magazinului, ale blogului, cele simple) se
  *    randează fără erori (în proces și prin ruta previzualizării), cu subsolul de dezabonare o singură dată, fără scripturi, cu
@@ -46,7 +48,8 @@ declare(strict_types=1);
  *    ca emailul randat; scrisul pe pânză (bara de text, lipirea) și codul din panou care nu rulează; pozele trase și lipite; Anulează /
  *    Refă; tastatura; salvarea automată; 1366 px; „Alege un șablon” (G14–G19): miniaturile adevărate, tastatura, previzualizarea Desktop /
  *    Mobil, întrebarea peste un email cu conținut, Anulează, aceleași blocuri ca înainte, 390 px; mișcarea pe pânză (G20: aceeași ordine a
- *    blocurilor cu mișcarea pornită și cu „mișcare redusă”). Fără Chromium: --fara-browser.
+ *    blocurilor cu mișcarea pornită și cu „mișcare redusă”); „Produse” într-o secțiune cu 2 coloane, cu „Produsele din ultima comandă” (G23).
+ *    Fără Chromium: --fara-browser.
  *
  * Toată baza (fiecare tabel) e pusă la loc la final, verificat cu CHECKSUM TABLE; la fel licența „toate”, sesiunile și emailurile
  * capturate. Raportul: $CMS_DEV_DIR/test-newsletter-raport.txt; cod de ieșire 0 doar dacă totul a trecut. Date inventate.
@@ -892,6 +895,139 @@ $verifica('H7 trimiterea: nlrec1 primește recomandările lui, nlrec2 cele mai v
     && count(array_filter(array_keys($corpuri), static fn (string $a): bool => str_starts_with($antetDezabonare[$a], $baza . '/newsletter/unsubscribe/')
         && str_contains($corpuri[$a], 'href="' . htmlspecialchars($antetDezabonare[$a], ENT_QUOTES) . '" style="display:inline-block;padding:8px 14px;'))) === 2,
     json_encode([$rH, array_map(static fn (string $c): int => strlen($c), $corpuri)]));
+// „Produsele din ultima comandă” (3 dec 2026): fiecare abonat vede produsele celei mai noi comenzi a lui (după adresa de
+// facturare), fără cele anulate și fără o comandă mai veche; fără comenzi, blocul lipsește (sau, ales, cele mai vândute).
+$arataComanda = static function (int $idComanda) use ($db, $cuPoza): array {
+    $vazute = [];
+    foreach ($db->query('SELECT oi.product_id FROM order_items oi INNER JOIN products p ON p.id = oi.product_id WHERE oi.order_id = ' . $idComanda
+        . ' AND oi.cadou_id IS NULL AND p.deleted_at IS NULL AND p.is_active = 1 AND COALESCE(p.hidden_in_catalog, 0) = 0 AND ' . $cuPoza
+        . ' ORDER BY oi.id')->fetchAll(PDO::FETCH_COLUMN) as $idProdus) {
+        $vazute[(int) $idProdus] = true;
+    }
+    return array_keys($vazute);
+};
+$comenziUc = array_map('intval', $db->query("SELECT o.id FROM orders o WHERE o.deleted_at IS NULL AND o.status = 'completed' AND o.id <> $comandaRec
+    AND NOT EXISTS (SELECT 1 FROM order_items x WHERE x.order_id = o.id AND x.cadou_id IS NOT NULL) ORDER BY o.id")->fetchAll(PDO::FETCH_COLUMN));
+$ucA = $ucB = $ucVeche = $ucAnulata = 0;
+foreach ($comenziUc as $idC) {
+    $p = $arataComanda($idC);
+    if (count($p) < 2) {
+        continue;
+    }
+    if ($ucA === 0) {
+        $ucA = $idC;
+    } elseif ($ucB === 0 && array_intersect($p, $arataComanda($ucA)) === []) {
+        $ucB = $idC;
+    } elseif ($ucB > 0 && $ucVeche === 0 && array_intersect($p, $arataComanda($ucA)) === []) {
+        $ucVeche = $idC;
+    } elseif ($ucVeche > 0 && $ucAnulata === 0 && array_intersect($p, $arataComanda($ucA)) === []) {
+        $ucAnulata = $idC;
+        break;
+    }
+}
+// nluc1: comanda A (azi), una mai veche și una anulată mai nouă (amândouă cu alte produse); A are și un produs de două ori și unul
+// oprit (nu apar). nluc2: comanda B. nluc3: nicio comandă. Comenzile se pun la loc după H7c (vânzările din H9 rămân aceleași).
+$comenziInainteUc = $db->query("SELECT id, billing_email, status, created_at FROM orders WHERE id IN ($ucA, $ucB, $ucVeche, $ucAnulata)")->fetchAll(PDO::FETCH_ASSOC);
+$liniiInainteUc = (int) $unu('SELECT COALESCE(MAX(id), 0) FROM order_items');
+$db->exec("UPDATE orders SET billing_email = 'NLuc1@exemplu.ro ', created_at = NOW() - INTERVAL 1 HOUR WHERE id = $ucA");
+$db->exec("UPDATE orders SET billing_email = 'nluc1@exemplu.ro', created_at = NOW() - INTERVAL 40 DAY WHERE id = $ucVeche");
+$db->exec("UPDATE orders SET billing_email = 'nluc1@exemplu.ro', status = 'cancelled', created_at = NOW() WHERE id = $ucAnulata");
+$db->exec("UPDATE orders SET billing_email = 'nluc2@exemplu.ro', created_at = NOW() - INTERVAL 2 HOUR WHERE id = $ucB");
+$produseA = $arataComanda($ucA);
+$produseB = $arataComanda($ucB);
+$oprit = (int) $unu('SELECT id FROM products WHERE is_active = 0 OR deleted_at IS NOT NULL ORDER BY id LIMIT 1');
+$db->exec("INSERT INTO order_items (order_id, product_id, product_name, quantity, unit_price, line_total)
+    SELECT $ucA, product_id, product_name, 1, unit_price, unit_price FROM order_items WHERE order_id = $ucA ORDER BY id LIMIT 1");
+if ($oprit > 0) {
+    $db->exec("INSERT INTO order_items (order_id, product_id, product_name, quantity, unit_price, line_total) VALUES ($ucA, $oprit, 'Oprit', 1, 10, 10)");
+}
+$blocUc = ['type' => 'products', 'mod' => 'auto', 'sursa' => 'ultima_comanda', 'numar' => 6, 'pe_rand' => 3, 'title' => 'Din comanda ta'];
+$uc1 = $ids(\App\Support\ProduseEmail::rezolva($db, $blocUc, 'nluc1@exemplu.ro'));
+$uc2 = $ids(\App\Support\ProduseEmail::rezolva($db, $blocUc, 'nluc2@exemplu.ro'));
+$uc3 = $ids(\App\Support\ProduseEmail::rezolva($db, $blocUc, 'nluc3@exemplu.ro'));
+$uc3v = $ids(\App\Support\ProduseEmail::rezolva($db, ['fara_comanda' => 'vandute', 'numar' => 2] + $blocUc, 'nluc3@exemplu.ro'));
+$uc1Doi = $ids(\App\Support\ProduseEmail::rezolva($db, ['numar' => 1] + $blocUc, 'nluc1@exemplu.ro'));
+$ucDinComanda = $ids(\App\Support\ProduseEmail::rezolva($db, $blocUc, 'nluc1@exemplu.ro', $ucB));
+// Exemplul (fără adresă: builderul, previzualizarea; testul unei adrese fără comenzi): cea mai nouă comandă a magazinului cu produse.
+$exempluAsteptat = [];
+foreach ($db->query("SELECT o.id FROM orders o WHERE o.deleted_at IS NULL AND o.status NOT IN ($stariFara) ORDER BY o.created_at DESC, o.id DESC LIMIT 20")
+    ->fetchAll(PDO::FETCH_COLUMN) as $idC) {
+    if (($exempluAsteptat = array_slice($arataComanda((int) $idC), 0, 6)) !== []) {
+        break;
+    }
+}
+$ucExemplu = $ids(\App\Support\ProduseEmail::rezolva($db, $blocUc, null));
+$ucTest = $ids(\App\Support\ProduseEmail::rezolva($db, $blocUc, 'nluc3@exemplu.ro', null, true));
+$normUc = $ns::normalizeBlocks([$blocUc + ['fara_comanda' => 'vandute'], $blocUc + ['fara_comanda' => 'altceva'],
+    ['type' => 'columns_2', 'columns' => [[['type' => 'text', 'content' => 'Stânga']], [$blocUc + ['fara_comanda' => 'vandute']]]]]);
+$verifica('H7a „Produsele din ultima comandă”: sursa și „Dacă nu are comenzi” rămân la salvare (și într-o coloană; o valoare străină devine '
+    . '„ascunde”); produsele celei mai noi comenzi a adresei (fără majuscule și spații), în ordinea din comandă, o singură dată, fără produsul oprit, '
+    . 'nu ale celei mai vechi sau ale celei anulate; „Câte produse” le taie; comanda dată (a automatizării) are întâietate; fără comenzi nimic sau, '
+    . 'ales, cele mai vândute; fără adresă și la testul unei adrese fără comenzi, exemplul (cea mai nouă comandă a magazinului)',
+    $ucA > 0 && $ucB > 0 && $ucVeche > 0 && $ucAnulata > 0 && $produseA !== [] && $uc1 === $produseA && $uc2 === $produseB && $uc3 === []
+    && $uc3v === $vandute90 && $uc1Doi === [$produseA[0]] && $ucDinComanda === $produseB && $exempluAsteptat !== [] && $ucExemplu === $exempluAsteptat
+    && $ucTest === $exempluAsteptat && !in_array($oprit, $uc1, true)
+    && ($normUc[0]['sursa'] ?? '') === 'ultima_comanda' && ($normUc[0]['fara_comanda'] ?? '') === 'vandute' && ($normUc[1]['fara_comanda'] ?? '') === 'ascunde'
+    && ($normUc[2]['columns'][1][0]['type'] ?? '') === 'products' && ($normUc[2]['columns'][1][0]['sursa'] ?? '') === 'ultima_comanda'
+    && ($normUc[2]['columns'][1][0]['fara_comanda'] ?? '') === 'vandute',
+    json_encode([$ucA, $ucB, $ucVeche, $ucAnulata, $uc1, $produseA, $uc2, $produseB, $uc3, $uc3v, $vandute90, $uc1Doi, $ucDinComanda, $ucExemplu, $exempluAsteptat, $ucTest]));
+// Produsele într-o coloană: câte unul pe rând, cât coloana (50%: 280 px, poza de 244), două doar de la 400 px (70%: poza de 164); lățimea
+// pozei și în etichetă (Outlook), celula Outlook pe toată coloana; în emailul întreg, ca înainte.
+$manualCol = ['type' => 'products', 'mod' => 'manual', 'pe_rand' => 3, 'produse' => array_map(static fn (int $id): array => ['id' => $id], array_slice($noiAsteptat, 0, 3))];
+$latimiPoze = static function (string $html): array {
+    preg_match_all('/<img src="[^"]+" alt="[^"]*" width="(\d+)" style="display:block;width:100%;max-width:(\d+)px;/', $html, $m, PREG_SET_ORDER);
+    return array_map(static fn (array $x): string => $x[1] . '/' . $x[2], $m);
+};
+$col50 = $ns::renderHtmlFromBlocks([['type' => 'columns_2', 'columns' => [[['type' => 'text', 'content' => 'Text']], [$manualCol]]]], 'x', false);
+$col70 = $ns::renderHtmlFromBlocks([['type' => 'columns_2_7030', 'columns' => [[$manualCol], [['type' => 'text', 'content' => 'Text']]]]], 'x', false);
+$col33 = $ns::renderHtmlFromBlocks([['type' => 'columns_3', 'columns' => [[$manualCol], [], []]]], 'x', false);
+$intreg = $ns::renderHtmlFromBlocks([$manualCol], 'x', false);
+$verifica('H7b produsele într-o coloană: câte unul pe rând, cât coloana (50%: cardul de 280 px, poza de 244 px și în etichetă; 33%: 142 px), două '
+    . 'pe rând doar în coloana de 70% (poza de 164 px, celula Outlook de 50%); în emailul întreg 3 pe rând, ca înainte',
+    $latimiPoze($col50) === ['244/244', '244/244', '244/244'] && str_contains($col50, 'class="nl-prod" style="display:inline-block;vertical-align:top;width:100%;max-width:280px;')
+    && substr_count($col50, '<!--[if mso]><td width="100%" valign="top"><![endif]--><div class="nl-prod"') === 3
+    && $latimiPoze($col70) === ['164/164', '164/164', '164/164'] && substr_count($col70, '<!--[if mso]><td width="50%" valign="top"><![endif]--><div class="nl-prod"') === 3
+    && $latimiPoze($col33) === ['142/142', '142/142', '142/142'] && $latimiPoze($intreg) === ['164/164', '164/164', '164/164']
+    && substr_count($intreg, '<!--[if mso]><td width="33%" valign="top"><![endif]--><div class="nl-prod"') === 3,
+    json_encode([$latimiPoze($col50), $latimiPoze($col70), $latimiPoze($col33), $latimiPoze($intreg)]));
+// Trimiterea adevărată, cu blocul într-o coloană: semnul (cu lățimea coloanei) e găsit și înlocuit pentru fiecare destinatar.
+$db->exec("INSERT INTO newsletter_lists (name, description, is_default) VALUES ('Lista ultimei comenzi', 'test', 0)");
+$listaUc = (int) $db->lastInsertId();
+foreach (['nluc1@exemplu.ro', 'nluc2@exemplu.ro', 'nluc3@exemplu.ro'] as $adresaUc) {
+    $db->prepare('INSERT INTO newsletter_subscribers (email, name, status) VALUES (?, ?, \'active\')')->execute([$adresaUc, 'Uc']);
+    $db->prepare('INSERT INTO newsletter_list_subscribers (list_id, subscriber_id) VALUES (?, ?)')->execute([$listaUc, (int) $db->lastInsertId()]);
+}
+$blocUcCol = ['numar' => 3, 'title' => 'Comanda ta'] + $blocUc;
+$db->prepare('INSERT INTO newsletter_campaigns (name, template_type, subscriber_list_id, subject, html_content, blocks_json, status)
+    VALUES (\'Test: ultima comandă\', \'newsletter\', ?, \'Ultima comandă\', \'\', ?, \'draft\')')
+    ->execute([$listaUc, json_encode([['type' => 'text', 'content' => 'Salut'],
+        ['type' => 'columns_2', 'columns' => [[['type' => 'text', 'content' => 'Mulțumim!']], [$blocUcCol]]]])]);
+$cUc = (int) $db->lastInsertId();
+$mailInainteUc = glob($dosarMail . '/*.eml') ?: [];
+$rUc = $ns::sendCampaignNow($db, $cUc, $setari, 100, null, 'admin');
+$corpuriUc = [];
+foreach ($mailuriNoi($mailInainteUc) as $eml) {
+    if (preg_match('/^To:.*?(nluc[123]@exemplu\.ro)/mi', $eml, $m) === 1) {
+        $corpuriUc[$m[1]] = $corpMail($eml);
+    }
+}
+$areToate = static fn (string $corp, array $lista): bool => $lista !== [] && array_filter($lista, static fn (int $id): bool => !str_contains($corp, $nume($id))) === [];
+$verifica('H7c trimiterea, cu blocul într-o coloană: nluc1 primește produsele comenzii lui (nu și pe ale lui nluc2), nluc2 pe ale lui, nluc3 '
+    . 'emailul fără bloc (nici titlul); cardurile cât coloana (poza de 244 px); niciun semn rămas; linkurile spre produs, fără nimic din comandă',
+    ($rUc['sent'] ?? 0) === 3 && count($corpuriUc) === 3 && $areToate($corpuriUc['nluc1@exemplu.ro'] ?? '', array_slice($produseA, 0, 3))
+    && !str_contains($corpuriUc['nluc1@exemplu.ro'] ?? '', $nume($produseB[0])) && $areToate($corpuriUc['nluc2@exemplu.ro'] ?? '', array_slice($produseB, 0, 3))
+    && !str_contains($corpuriUc['nluc2@exemplu.ro'] ?? '', $nume($produseA[0])) && str_contains($corpuriUc['nluc1@exemplu.ro'] ?? '', 'Comanda ta')
+    && !str_contains($corpuriUc['nluc3@exemplu.ro'] ?? 'Comanda ta', 'Comanda ta') && str_contains($corpuriUc['nluc3@exemplu.ro'] ?? '', 'Mulțumim!')
+    && !str_contains(implode('', $corpuriUc), 'nl-produse-abonat') && in_array('244/244', $latimiPoze($corpuriUc['nluc1@exemplu.ro'] ?? ''), true)
+    && ($hrefUc = preg_match_all('/href="([^"]+)"/', $corpuriUc['nluc1@exemplu.ro'] ?? '', $mh) ? $mh[1] : []) !== []
+    && count(array_filter($hrefUc, static fn (string $u): bool => str_contains(rawurldecode(html_entity_decode($u)), '/produs/'))) >= 2
+    && !preg_match('/order|comand/i', rawurldecode(html_entity_decode(implode(' ', $hrefUc)))),
+    json_encode([$rUc, array_map('strlen', $corpuriUc)]));
+$db->exec('DELETE FROM order_items WHERE id > ' . $liniiInainteUc);
+$comandaLaLoc = $db->prepare('UPDATE orders SET billing_email = :e, status = :s, created_at = :c WHERE id = :id');
+foreach ($comenziInainteUc as $r) {
+    $comandaLaLoc->execute(['e' => $r['billing_email'], 's' => $r['status'], 'c' => $r['created_at'], 'id' => $r['id']]);
+}
 // Textul scris pe pânză se curăță la randare, ca înainte: doar etichetele editorului; linkurile doar spre adrese sigure.
 $rau = "a <b onmouseover=\"alert(1)\">x</b> <img src=x onerror=alert(2)> <script>alert(3)</script> <a href=\"javascript:alert(4)\">j</a> "
     . "<a href=\" JavaScript:alert(5)\">k</a> <span style=\"color:red;background:url(x)\">s</span> <span style=\"color:#ff0000\">roșu</span> "

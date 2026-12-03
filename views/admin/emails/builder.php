@@ -89,7 +89,7 @@ $ebGrupuri = [
     ['cheie' => 'magazin', 'titlu' => 'Magazin', 'blocuri' => array_values(array_filter([
         ['logo', 'Logo', 'sigla antet'],
         ['menu', 'Meniu', 'categorii linkuri navigare'],
-        $bCuCatalog ? ['products', 'Produse', 'produs recomandate vandute noi reduse'] : null,
+        $bCuCatalog ? ['products', 'Produse', 'produs recomandate vandute noi reduse ultima comanda client'] : null,
         $bCuMagazin ? ['coupon', 'Cod reducere', 'cupon voucher discount'] : null,
         // Codul unic făcut de automatizare pentru fiecare abonat (pasul „Cod unic de reducere”), doar în emailurile ei.
         $bCuMagazin && $bCodUnic ? ['coupon_unic', 'Cod unic', 'cupon voucher discount reducere abonat automatizare'] : null,
@@ -192,6 +192,10 @@ $ebMaiMult = [
 .eb-bloc:focus-visible{outline:2px solid var(--eb-albastru);outline-offset:-2px;}
 .eb-exemplu{position:absolute;left:10px;bottom:10px;z-index:4;max-width:calc(100% - 20px);background:rgba(17,24,39,.82);color:#fff;font:600 12px/1.4 var(--ax-font,system-ui,sans-serif);padding:5px 10px;border-radius:999px;pointer-events:none;letter-spacing:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .eb-sub .eb-exemplu{left:6px;bottom:6px;font-size:10.5px;padding:3px 8px;}
+/* Blocul „Produse” cu „Produsele din ultima comandă”: pe pânză o comandă de exemplu, cu nota asta sub titlu (doar pe pânză). */
+.eb-pe-client{padding:0 8px 6px;text-align:center;line-height:1.3;}
+.eb-pe-client span{display:inline-block;max-width:100%;background:#eef2ff;color:#3730a3;border:1px dashed #a5b4fc;font:600 12px/1.35 var(--ax-font,system-ui,sans-serif);padding:3px 10px;border-radius:999px;letter-spacing:0;}
+.eb-sub .eb-pe-client span{font-size:11px;padding:2px 8px;}
 .eb-bloc-gol{padding:22px 16px;text-align:center;color:#6b7280;font-size:13px;font-family:inherit;background:repeating-linear-gradient(45deg,#fafafa,#fafafa 8px,#f3f4f6 8px,#f3f4f6 16px);}
 .eb-eticheta{position:absolute;top:0;left:0;z-index:5;background:var(--eb-albastru);color:var(--ax-accent-text,#fff);font:600 11px/1.4 var(--ax-font,system-ui,sans-serif);padding:3px 8px;border-radius:0 0 6px 0;pointer-events:none;letter-spacing:0;}
 .eb-sub > .eb-eticheta{border-radius:0 0 6px 0;font-size:10.5px;padding:2px 6px;}

@@ -21,7 +21,7 @@ declare(strict_types=1);
  *    față de emailul clasic), client inactiv (fereastra de 30 de zile, o dată pe oră), cont nou (POST /register), etichetă primită.
  * C. Pașii: așteaptă (cu ceasul mutat; intervalul orar), dacă / altfel (fiecare condiție, deschiderea și clicul prin
  *    pixelul și linkul adevărate; „A folosit codul de reducere” și fluxul cod → email → 13 zile → amintire, 3 dec 2026;
- *    „Countdown” până expiră codul fiecărui abonat), trimite email (codurile, subsolul de dezabonare semnat, List-Unsubscribe, urmărirea; fără
+ *    „Countdown” până expiră codul fiecărui abonat; „Produsele din ultima comandă” = produsele comenzii rulării), trimite email (codurile, subsolul de dezabonare semnat, List-Unsubscribe, urmărirea; fără
  *    urmărire pentru cine a refuzat-o), cod de reducere (cupon unic, idempotent), etichete, liste, anunță-mă.
  * D. O singură dată pe subiect, reintrarea (eveniment nou da, același eveniment nu), abonații dezabonați / respinși / pe
  *    lista „nu trimite” săriți la fiecare email, neabonații care nu intră deloc.
@@ -591,6 +591,47 @@ $verifica('comandă plasată, anulată în timpul unei așteptări: iese („com
     && $unu('SELECT motiv_iesire FROM automatizari_rulari WHERE comanda_id = :c AND automatizare_id = :a', ['c' => $cTarziu, 'a' => $aPlasataAsteapta]) === 'comanda_anulata'
     && $trimise($aPlasataAsteapta) === 0, $pasInainte . ' ' . json_encode($rulari($aPlasataAsteapta)));
 Flux::schimbaStarea($db, $aPlasataAsteapta, 'oprita');
+// Blocul „Produsele din ultima comandă” (3 dec 2026) într-un email pornit de o comandă: produsele ACELEI comenzi, nu ale celei mai
+// noi comenzi a adresei (o comandă plasată după, fără flux); într-o coloană, cardurile cât coloana.
+Flux::schimbaStarea($db, $aPlasataCat, 'oprita');
+Flux::schimbaStarea($db, $aPlasataProdus, 'oprita');
+$cuPozaUc = $db->query("SELECT id, name FROM products WHERE deleted_at IS NULL AND is_active = 1 AND COALESCE(hidden_in_catalog, 0) = 0
+    AND image_url IS NOT NULL AND image_url <> '' AND image_url NOT LIKE '%.svg' ORDER BY id LIMIT 3")->fetchAll(PDO::FETCH_KEY_PAIR);
+[$ucP1, $ucP2, $ucP3] = array_map('intval', array_keys($cuPozaUc));
+$aUltima = $automatizare('comanda_plasata', [], [['cheie' => 'p1', 'tip' => 'email', 'setari' => ['email' => 'e1']]],
+    ['e1' => ['Ce ai comandat', 'Mulțumim!']], false, 'Ultima comandă');
+$emailUltima = (int) (Flux::pasi($db, $aUltima)['p1']['setari']['email_id'] ?? 0);
+$blocuriUltima = json_decode($unu('SELECT blocks_json FROM automatizari_emailuri WHERE id = :id', ['id' => $emailUltima]), true);
+$blocuriUltima[] = ['type' => 'columns_2', 'columns' => [[['type' => 'text', 'content' => 'Din comanda ta:']],
+    [['type' => 'products', 'mod' => 'auto', 'sursa' => 'ultima_comanda', 'numar' => 3, 'pe_rand' => 3, 'title' => 'Comanda ta']]]];
+$db->prepare('UPDATE automatizari_emailuri SET blocks_json = :b WHERE id = :id')
+    ->execute(['b' => json_encode(NewsletterService::normalizeBlocks($blocuriUltima), JSON_UNESCAPED_UNICODE), 'id' => $emailUltima]);
+$abonat('ultima.comanda@exemplu.ro');
+$cUltima = $comanda('ultima.comanda@exemplu.ro', 'pending', 60.0, [$ucP1, $ucP2, $ucP1]);
+Hooks::ruleaza('comanda.plasata', $db, $cUltima);
+$comanda('ultima.comanda@exemplu.ro', 'pending', 30.0, [$ucP3], date('Y-m-d H:i:s', time() + 3600));
+$emailuriUltima = $emailuriNoi(static function () use ($tura): void {
+    $tura();
+});
+$corpUltima = implode('', array_filter($emailuriUltima, static fn (string $e): bool => str_contains($e, 'Ce ai comandat')));
+$numeUc = static fn (int $id): string => htmlspecialchars((string) $cuPozaUc[$id], ENT_QUOTES);
+$verifica('„Produsele din ultima comandă” într-un email pornit de o comandă: produsele comenzii rulării (o dată fiecare), nu ale comenzii mai noi '
+    . 'a adresei; în coloană, cardurile cât ea (poza de 244 px); fără semne rămase',
+    $trimise($aUltima) === 1 && $corpUltima !== '' && substr_count($corpUltima, '>' . $numeUc($ucP1) . '</div>') === 1
+    && str_contains($corpUltima, '>' . $numeUc($ucP2) . '</div>') && !str_contains($corpUltima, '>' . $numeUc($ucP3) . '</div>')
+    && str_contains($corpUltima, 'width="244"') && !str_contains($corpUltima, 'nl-produse-abonat'),
+    json_encode([$trimise($aUltima), $cuPozaUc, strlen($corpUltima)], JSON_UNESCAPED_UNICODE));
+// Fără comanda rulării (același email compus pentru adresa ei): cea mai nouă comandă a adresei; o adresă fără comenzi: fără bloc.
+$emailUc = ['blocks_json' => json_encode([['type' => 'products', 'mod' => 'auto', 'sursa' => 'ultima_comanda', 'numar' => 3, 'title' => 'Comanda ta']]), 'subiect' => 'x'];
+$faraRulare = \App\Support\Automatizari\Trimitere::compune($emailUc, ['id' => 0, 'email' => 'ultima.comanda@exemplu.ro'], [], $setari, false, 'abonat_confirmat');
+$cuRulare = \App\Support\Automatizari\Trimitere::compune($emailUc, ['id' => 0, 'email' => 'ultima.comanda@exemplu.ro'], [], $setari, false, 'abonat_confirmat', $cUltima);
+$faraComenzi = \App\Support\Automatizari\Trimitere::compune($emailUc, ['id' => 0, 'email' => 'nicio.comanda@exemplu.ro'], [], $setari, false, 'abonat_confirmat');
+$verifica('„Produsele din ultima comandă” fără comanda rulării: cea mai nouă comandă a adresei; cu ea, comanda rulării; fără comenzi blocul lipsește',
+    str_contains($faraRulare['html'], '>' . $numeUc($ucP3) . '</div>') && !str_contains($faraRulare['html'], '>' . $numeUc($ucP1) . '</div>')
+    && str_contains($cuRulare['html'], '>' . $numeUc($ucP1) . '</div>') && !str_contains($cuRulare['html'], '>' . $numeUc($ucP3) . '</div>')
+    && !str_contains($faraComenzi['html'], 'Comanda ta') && !str_contains($faraComenzi['html'], 'nl-produse-abonat'));
+Flux::schimbaStarea($db, $aUltima, 'oprita');
+Flux::schimbaStarea($db, $aPlasataProdus, 'activa');
 Flux::schimbaStarea($db, $aPlasataCat, 'activa');
 
 // B3. Comandă finalizată, din Admin → Comenzi (POST /admin/orders/{id}/status), doar prima comandă.

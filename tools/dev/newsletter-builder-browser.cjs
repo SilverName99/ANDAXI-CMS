@@ -5,7 +5,8 @@
 // B / I / U / link / culoare) cu textul curățat, încărcarea pozelor prin tragere și lipire, Anulează / Refă, salvarea automată,
 // tastatura, 1366 px; „Alege un șablon” (G14–G19: galeria cu miniaturi, grupurile Toate / Magazin / Blog / Simple, previzualizarea,
 // întrebarea, Anulează, exact blocurile șabloanelor, 390 px); mișcarea pe pânză (G20, cu și fără „mișcare redusă”); pozele de exemplu
-// și blocul „Articole blog” (G21, 30 nov 2026); blocul „Countdown” (G22, 3 dec 2026). Variabile: CMS_DEV_URL, CMS_DEV_ADMIN_EMAIL, CMS_DEV_PAROLA, CMS_DEV_CAPTURI (dosarul capturilor,
+// și blocul „Articole blog” (G21, 30 nov 2026); blocul „Countdown” (G22, 3 dec 2026); „Produse” în coloane, cu „Produsele din ultima
+// comandă” (G23, 3 dec 2026). Variabile: CMS_DEV_URL, CMS_DEV_ADMIN_EMAIL, CMS_DEV_PAROLA, CMS_DEV_CAPTURI (dosarul capturilor,
 // opțional). Scrie pe stdout un JSON cu rezultatele.
 'use strict';
 
@@ -789,6 +790,68 @@ const indexTip = async (pagina, tip, ultimul) => {
       await pagina.screenshot({ path: path.join(capturi, 'countdown-email-desktop.png') }).catch(() => {});
       await clic(pagina, 'edit');
     }
+
+    // G23 (3 dec 2026): blocul „Produse” într-o secțiune cu 2 coloane: tras din paletă în coloana din stânga și pus din „+ Adaugă” al
+    // secțiunii în cea din dreapta; acolo „Produsele din ultima comandă” (eticheta „Pentru fiecare client…” pe pânză, „Dacă nu are
+    // comenzi”); pe pânză și în emailul randat de server câte un card pe rând, cât coloana (poza de 244 px, scrisă și în etichetă).
+    await pagina.evaluate(() => window.ebApplyStarter('blank'));
+    await pagina.click('#eb-canvas > [data-block-index="0"]', { position: { x: 6, y: 6 } });
+    await pagina.click('.eb-block-btn[data-block-type="header"]');
+    await pagina.waitForTimeout(150);
+    await pagina.locator('.eb-block-btn[data-block-type="columns_2"]').dragTo(pagina.locator('#eb-canvas'), { targetPosition: { x: 300, y: 5 } });
+    await pagina.waitForTimeout(200);
+    const iColP = await indexTip(pagina, 'columns_2');
+    await pagina.locator('.eb-block-btn[data-block-type="products"]').dragTo(pagina.locator('#eb-canvas [data-block-index="' + iColP + '"] .eb-col-cell[data-col-ci="0"]'));
+    await pagina.waitForTimeout(300);
+    const dupaTragereP = (await blocuri(pagina))[iColP];
+    await pagina.fill('#eb-props-body input[data-k="title"]', 'Cele mai vândute');
+    await pagina.click('#eb-props-titlu [data-inapoi-sectiune]');
+    await pagina.waitForTimeout(150);
+    const optiuniCol = await pagina.$$eval('#eb-props-body select[data-col-tip="1"] option', (o) => o.map((x) => x.value));
+    await pagina.selectOption('#eb-props-body select[data-col-tip="1"]', 'products');
+    await pagina.click('#eb-props-body [data-col-adauga="1"]');
+    await pagina.waitForTimeout(200);
+    await pagina.selectOption('#eb-props-body select[data-k="sursa"]', 'ultima_comanda');
+    await pagina.waitForTimeout(200);
+    await pagina.fill('#eb-props-body input[data-k="title"]', 'Din ultima ta comandă');
+    const panouP = await pagina.evaluate(() => ({ fara: Array.from(document.querySelectorAll('#eb-props-body select[data-k="fara_comanda"] option')).map((o) => o.value),
+      text: document.getElementById('eb-props-body').innerText }));
+    await pagina.waitForFunction((i) => document.querySelectorAll('#eb-canvas [data-block-index="' + i + '"] .eb-col-cell .nl-prod').length >= 2, iColP, { timeout: 8000 }).catch(() => {});
+    await pagina.waitForTimeout(200);
+    const panzaP = await pagina.evaluate((i) => {
+      const sectiune = document.querySelector('#eb-canvas [data-block-index="' + i + '"]');
+      return [0, 1].map((ci) => {
+        const cell = sectiune.querySelector('.eb-col-cell[data-col-ci="' + ci + '"]');
+        const carduri = Array.from(cell.querySelectorAll('.nl-prod')).map((c) => c.getBoundingClientRect());
+        return { celula: Math.round(cell.getBoundingClientRect().width), n: carduri.length, latimi: carduri.map((r) => Math.round(r.width)),
+          stanga: [...new Set(carduri.map((r) => Math.round(r.left)))].length, eticheta: cell.querySelector('.eb-pe-client') ? cell.querySelector('.eb-pe-client').textContent : '',
+          poze: Array.from(cell.querySelectorAll('.nl-prod img')).map((im) => im.getAttribute('width')) };
+      });
+    }, iColP);
+    const blocP = (await blocuri(pagina))[iColP];
+    if (capturi) {
+      await pagina.$eval('#eb-canvas [data-block-index="' + iColP + '"]', (el) => el.scrollIntoView({ block: 'start' })).catch(() => {});
+      await pagina.waitForTimeout(150);
+      await pagina.screenshot({ path: path.join(capturi, 'produse-coloane-builder.png') }).catch(() => {});
+    }
+    const sD = await clic(pagina, 'desktop');
+    const pozeEmail = sD ? [...sD.html.matchAll(/<div class="nl-col-div"[\s\S]*?(?=<div class="nl-col-div"|<\/body>)/g)]
+      .map((m) => [...m[0].matchAll(/<img src="[^"]+" alt="[^"]*" width="(\d+)"/g)].map((x) => x[1])) : [];
+    if (capturi) await pagina.screenshot({ path: path.join(capturi, 'produse-coloane-email-680.png') }).catch(() => {});
+    const sM = await clic(pagina, 'mobile');
+    if (capturi) await pagina.screenshot({ path: path.join(capturi, 'produse-coloane-email-375.png') }).catch(() => {});
+    await clic(pagina, 'edit');
+    nota('G23 „Produse” într-o secțiune cu 2 coloane: tras din paletă în coloana din stânga și pus din „+ Adaugă” în cea din dreapta (2 produse, '
+      + 'câte unul pe rând); în dreapta „Produsele din ultima comandă”, cu nota „Pentru fiecare client…” pe pânză și „Dacă nu are comenzi” '
+      + '(ascunde / cele mai vândute); pe pânză și în emailul de 680 px cardurile cât coloana (poza de 244 px, și în etichetă); emailul și pe 375 px',
+      dupaTragereP && dupaTragereP.columns[0][0] && dupaTragereP.columns[0][0].type === 'products' && optiuniCol.includes('products')
+      && blocP.columns[1][0] && blocP.columns[1][0].type === 'products' && blocP.columns[1][0].sursa === 'ultima_comanda'
+      && JSON.stringify(panouP.fara) === '["ascunde","vandute"]' && panouP.text.includes('Dacă nu are comenzi')
+      && panzaP.every((c) => c.n === 2 && c.stanga === 1 && c.latimi.every((w) => w >= 260 && w <= c.celula) && c.poze.every((w) => w === '244'))
+      && panzaP[0].eticheta === '' && panzaP[1].eticheta === 'Pentru fiecare client: produsele din ultima lui comandă'
+      && sD && sD.text.includes('Din ultima ta comandă') && !sD.text.includes('Pentru fiecare client') && pozeEmail.length === 2
+      && pozeEmail.every((p) => p.length === 2 && p.every((w) => w === '244')) && sM && sM.latime === 375 && sM.text.includes('Din ultima ta comandă'),
+      JSON.stringify({ iColP, dupaTragereP: dupaTragereP && dupaTragereP.columns, optiuniCol, panouP: panouP.fara, panzaP, pozeEmail, sD: !!sD, sM: sM && sM.latime }));
 
     nota('nicio eroare JavaScript în pagina adminului', erori.length === 0, erori.join(' | '));
   } catch (e) {
