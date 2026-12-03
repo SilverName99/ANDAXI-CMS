@@ -1226,6 +1226,18 @@ dispar, iar linkurile spre el se scot din pagini.
   `ReviewGuard::ZILE_GRATIE_FARA_MOMENT` (7) zile după migrarea `recenzii/0030` (paginile din cache
   n-au câmpul), apoi e spam („formular fără momentul deschiderii”). „Aprobă” scoate recenzia din spam;
   „Golește spamul” șterge doar spamul neaprobat.
+- **Recenziile la pachete** (cerute de proprietar pe 3 decembrie 2026, pentru Biovitality; `App\Support\RecenziiPachete`): bifa
+  „Recenziile se pot da și la pachete” stă în Produse → „Pachete produse” (pluginul `pachete_produse`, mai jos; pluginul
+  recenziilor n-are o pagină de setări), setarea `recenzii_la_pachete` (implicit și lipsă = `1`, ca până acum). Debifată, un pachet
+  (un produs cu conținut) n-are recenzii în public: nu apare în `{{product_review_form}}`, o recenzie trimisă pentru el (pe
+  `/produs/{slug}/review` sau `/review-form/submit`) e refuzată cu un mesaj (302, nimic salvat), pagina lui n-are secțiunea, tab-urile
+  „Recenzii” și „Lasă o recenzie”, stelele și nici `aggregateRating`/`review` în datele structurate (codurile
+  `{{product_reviews_*}}` și `{{product_review_form}}` ies goale), iar cardurile lui n-au stele (catalogul și categoriile, toate
+  designurile, `{{products_by_template:…}}`, produsele similare și `{{product_bundles_section}}`, manechinul); API-urile
+  catalogului (`/api/shop/catalog`, `/api/products/best-sellers`) nu mai au `reviews_count`/`reviews_average` pentru el, iar
+  ordinea după recenzii nu-i mai numără recenziile. Recenziile lui rămân în bază și în Produse → Recenzii (cu nota „Pachet: nu se
+  vede pe site”); bifată la loc, se văd din nou. Pachetele se citesc o dată pe cerere, doar cu bifa scoasă; bifată (sau fără
+  `pachete_produse`), paginile sunt octet cu octet cele de dinainte (testul compară setarea lipsă cu `1` și cu bifa pusă la loc).
 - **Are nevoie de**: catalog.
 - **Se oprește**: recenziile existente se văd, cele noi nu se mai primesc.
 - **Oprit**: nimic despre recenzii pe site sau în admin: nici codurile și tab-ul
@@ -2518,6 +2530,11 @@ vinde pachete).
   are pachete (pagina coșului o pune înaintea listei, coșul flotant o cere din răspunsul lui, `pachete_css`); `bundle_hints` apare
   în liniile sumarului și ale coșului flotant doar unde sunt propuneri. Cu niciun pachet pe site (azi pe orice site în afară de
   Biovitality), paginile, coșul și răspunsurile lui sunt octet cu octet cele de dinainte (G-cmp).
+- **Recenziile la pachete** (3 dec 2026; `App\Support\RecenziiPachete`, la „Recenzii produse” mai sus): în lista pachetelor,
+  secțiunea „Recenzii la pachete” cu bifa „Recenziile se pot da și la pachete” (bifată implicit), cu câte recenzii aprobate au acum
+  pachetele; `POST /admin/products/pachete/recenzii` (jetonul formularului, un rând `pachete_recenzii_salvat` în Jurnal activitate,
+  cache-ul paginilor golit). Fără pluginul `recenzii` pe site, în locul bifei o notă, iar salvarea e refuzată. Fără acest plugin
+  bifa nu contează: pachetele sunt produse obișnuite, cu recenziile lor.
 - **Paginile cu pachete** (`/pachete` la Biovitality): pagini din Conținut → Pagini cu `{{products_by_template:…}}` (al catalogului,
   WP-19), în cardurile catalogului.
 - **„Stoc din produsele componente”** (bifa din editorul pachetului, oprită implicit; `products.bundle_stock_from_components`,
@@ -2543,7 +2560,7 @@ vinde pachete).
   schimbare 404, sloturile și codurile șablonului ies goale, nicio secțiune „Ce conține pachetul”, bifa stocului ignorată; produsele-pachet rămân produse obișnuite (se vând, cu prețul lor), conținutul lor rămâne în
   bază, neatins la salvarea produsului.
 - **Dovada**: `tools/dev/test-pachete-admin.php` (adminul, pagina „Ce conține pachetul”, `{{product_bundles_section}}`, stocul din
-  produsele componente cu ERP-ul simulat, comanda și payload-ul ERP, pluginul oprit; baza pusă la loc); `tools/dev/test-calcule-bv.php` (în G-calc) față de codul Biovitality la `d95598e`, pe o bază făcută ca a lui, cu
+  produsele componente cu ERP-ul simulat, comanda și payload-ul ERP, recenziile la pachete, pluginul oprit; baza pusă la loc); `tools/dev/test-calcule-bv.php` (în G-calc) față de codul Biovitality la `d95598e`, pe o bază făcută ca a lui, cu
   pachete inventate: calculele coșurilor cu pachete (și pachetele propuse pe linii), pagina pachetului, cardurile, caseta din coș,
   coșul flotant și „Schimbă în pachet”, și în Chromium; pe copia de verificare, `compara-calcule.php --profil=biovitality`.
 

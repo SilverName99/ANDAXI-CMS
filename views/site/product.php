@@ -32,6 +32,10 @@ $galleryUrls = array_map(static fn ($url): string => \App\Support\PozeOptimizate
 $arePreturi = \App\Support\Plugins::vizibil('magazin');
 $poateCumpara = \App\Support\Plugins::permiteInceput('magazin');
 $areRecenzii = \App\Support\Plugins::vizibil('recenzii');
+// Un pachet fără recenzii în public (bifa „Recenziile se pot da și la pachete” scoasă, App\Support\RecenziiPachete): fără
+// secțiunea recenziilor; cardurile similare își au fiecare regula lor (`fara_recenzii`, scris în script doar atunci).
+$recenziiProdus = $areRecenzii && empty($reviews['ascunse']);
+$recenziiFaraPachete = $areRecenzii && \App\Support\RecenziiPachete::oricare();
 // Bulina de reducere, la fel ca pe cardul din listă (procent sau lei; portul 1ca7148). Doar cu prețuri și cu
 // setarea produs_bulina_reducere (implicit oprită: un site care n-o avea rămâne cum era, scriptul ei lipsește din pagină;
 // site-ul care o avea o primește prin înghețare).
@@ -334,7 +338,7 @@ if ($insignaLaTitlu) {
                 <?php endif; ?>
             </div>
         <?php endif; ?>
-<?php if ($areRecenzii): ?>
+<?php if ($recenziiProdus): ?>
         <section id="product-reviews" class="product-reviews" style="margin-top:18px;">
             <div class="product-reviews-head">
                 <div class="product-reviews-head__inline">
@@ -1040,7 +1044,9 @@ if ($insignaLaTitlu) {
 <?php endif; ?>
                         + '<p class="similar-product-card__desc">' + description + '</p>'
                         + '<h4 class="similar-product-card__name"><a href="' + url + '">' + name + '</a></h4>'
-<?php if ($areRecenzii): ?>
+<?php if ($recenziiFaraPachete): ?>
+                        + (item.fara_recenzii ? '' : '<div class="similar-product-card__rating"><span class="similar-product-card__stars" aria-label="Rating ' + reviewsAverage.toFixed(1) + ' din 5">' + starsHtml + '</span><span class="similar-product-card__reviews">(' + reviewsCount + ')</span></div>')
+<?php elseif ($areRecenzii): ?>
                         + '<div class="similar-product-card__rating"><span class="similar-product-card__stars" aria-label="Rating ' + reviewsAverage.toFixed(1) + ' din 5">' + starsHtml + '</span><span class="similar-product-card__reviews">(' + reviewsCount + ')</span></div>'
 <?php endif; ?>
                         + '<div class="similar-product-card__bottom">'

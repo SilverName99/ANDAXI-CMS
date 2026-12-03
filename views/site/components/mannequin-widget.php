@@ -272,10 +272,17 @@ $json = (string) json_encode(
                     <div>
                         <h4>${p.name || 'Produs'}</h4>
                         <p class="mannequin-widget__desc">${p.short_description || ''}</p>
+<?php /* Pachetele fără recenzii în public (App\Support\RecenziiPachete): cardul lor fără stele. */ ?>
+<?php if (\App\Support\RecenziiPachete::oricare()): ?>
+                        ${p.fara_recenzii ? '' : `
+<?php endif; ?>
                         <div class="mannequin-widget__rating">
                             <span class="mannequin-widget__stars">${renderStars(p.reviews_average)}</span>
                             <span class="mannequin-widget__reviews">(${Number(p.reviews_count || 0)})</span>
                         </div>
+<?php if (\App\Support\RecenziiPachete::oricare()): ?>
+                        `}
+<?php endif; ?>
                         <div class="mannequin-widget__price">
                             ${(Number(p.regular_price || 0) > Number(p.price || 0))
                                 ? `<span class="mannequin-widget__price-old">${toCurrency(p.regular_price)}</span>`

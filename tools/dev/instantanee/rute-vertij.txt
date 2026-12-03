@@ -2,7 +2,7 @@
 # Pe site: plata_stripe, conturi_clienti, blog, newsletter, donatii, membri
 # MEREU = adresă mereu deschisă; CONTROLLER = ajunge la controller; 403 = „Modulul nu este inclus în abonament”; 404 = pagina 404
 
-RUTE (421)
+RUTE (422)
 GET  / -> CONTROLLER [nucleu]
 GET  /_andaxi/export/{token} -> CONTROLLER [nucleu]
 GET  /_andaxi/ping -> CONTROLLER [nucleu]
@@ -310,6 +310,7 @@ POST /admin/products -> 403 [catalog]
 POST /admin/products/cutii-promo -> 403 [catalog]
 POST /admin/products/fields -> 403 [catalog]
 POST /admin/products/image-upload -> 403 [catalog]
+POST /admin/products/pachete/recenzii -> 403 [pachete_produse]
 POST /admin/products/reviews -> 403 [recenzii]
 POST /admin/products/reviews/import -> 403 [recenzii]
 POST /admin/products/sertar-oferte -> 403 [sertar_oferte]

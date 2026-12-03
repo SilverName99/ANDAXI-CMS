@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Support\AdminActivityLog;
 use App\Support\AdminCsrf;
 use App\Support\ErpStock;
 use App\Support\Flash;
 use App\Support\PacheteProduse;
 use App\Support\Plugins;
 use App\Support\ProductCategories;
+use App\Support\RecenziiPachete;
+use App\Support\ResponseCache;
 use App\Support\Settings;
 use App\Support\View;
 use PDO;
@@ -26,6 +29,10 @@ use Throwable;
  * pleacă ascunse, cu valoarea din bază, ca salvarea să nu le golească; cele pe care AdminController le scrie doar când sunt în
  * formular (EAN, poziția în liste, transportul gratuit, avertismentul) lipsesc, deci rămân neatinse. `pachet_editor=1` întoarce
  * omul aici după salvare (AdminController::adresaDupaProdus).
+ *
+ * Tot aici (3 dec 2026), bifa „Recenziile se pot da și la pachete” (App\Support\RecenziiPachete, setarea `recenzii_la_pachete`):
+ * `POST /admin/products/pachete/recenzii`, cu jetonul formularului, un rând în Jurnal activitate (`pachete_recenzii_salvat`) și
+ * cache-ul paginilor golit (cardurile din cache au stelele).
  */
 final class PacheteProduseAdminController
 {
@@ -55,7 +62,63 @@ final class PacheteProduseAdminController
             'total' => count($toate),
             'cautare' => $cautare,
             'areErp' => Plugins::vizibil('erp'),
+            'recenzii' => [
+                'are_sens' => Plugins::vizibil('recenzii'),
+                'permise' => RecenziiPachete::permise($db instanceof PDO ? Settings::all($db) : []),
+                'aprobate' => $db instanceof PDO ? self::recenziiAprobate($db, array_column($toate, 'id')) : 0,
+            ],
         ], 'admin/layout');
+    }
+
+    /**
+     * `POST /admin/products/pachete/recenzii`: bifa „Recenziile se pot da și la pachete” (bifată = ca până acum). Doar cu pluginul
+     * recenzii pe site (altfel bifa n-are ce face și formularul nu se arată).
+     */
+    public function salveazaRecenzii(): void
+    {
+        if (!$this->guard()) {
+            return;
+        }
+        $db = $this->db();
+        if (!AdminCsrf::valid()) {
+            Flash::set('error', 'Sesiunea formularului a expirat. Reîncarcă pagina și încearcă din nou.');
+            header('Location: /admin/products/pachete');
+            return;
+        }
+        if (!$db instanceof PDO) {
+            Flash::set('error', 'Conexiunea la baza de date nu este disponibilă.');
+            header('Location: /admin/products/pachete');
+            return;
+        }
+        if (!Plugins::vizibil('recenzii')) {
+            Flash::set('error', 'Recenziile nu sunt pe site (pluginul Recenzii produse), deci bifa nu are efect.');
+            header('Location: /admin/products/pachete');
+            return;
+        }
+        $permise = isset($_POST[RecenziiPachete::CHEIE]);
+        Settings::save($db, [RecenziiPachete::CHEIE => $permise ? '1' : '0']);
+        RecenziiPachete::uita();
+        ResponseCache::purgePageCache();
+        AdminActivityLog::log($db, 'pachete_recenzii_salvat', ['permise' => $permise ? 1 : 0]);
+        Flash::set('success', $permise ? 'Recenziile se pot da și la pachete.' : 'Pachetele nu mai au recenzii pe site.');
+        header('Location: /admin/products/pachete#pachete-recenzii');
+    }
+
+    /** Câte recenzii aprobate au pachetele (pentru nota de lângă bifă). @param list<int> $ids */
+    private static function recenziiAprobate(PDO $db, array $ids): int
+    {
+        $ids = array_values(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0));
+        if ($ids === []) {
+            return 0;
+        }
+        try {
+            $stmt = $db->prepare('SELECT COUNT(*) FROM product_reviews WHERE is_approved = 1 AND product_id IN ('
+                . implode(',', array_fill(0, count($ids), '?')) . ')');
+            $stmt->execute($ids);
+            return (int) $stmt->fetchColumn();
+        } catch (Throwable) {
+            return 0;
+        }
     }
 
     /** `GET /admin/products/pachete/nou`: editorul unui pachet nou, cu șablonul ales automat. */

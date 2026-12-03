@@ -1232,6 +1232,12 @@ final class SiteController
             );
             return;
         }
+        // Bifa „Recenziile se pot da și la pachete” scoasă (App\Support\RecenziiPachete): la un pachet nu se primesc recenzii.
+        if (\App\Support\RecenziiPachete::ascuns((int) ($product['id'] ?? 0), $db)) {
+            Flash::set('error', 'La pachete nu se pot lăsa recenzii.');
+            header('Location: /produs/' . rawurlencode((string) $product['slug']));
+            return;
+        }
 
         $customer = CustomerAuth::user($db);
         $defaultName = is_array($customer)
@@ -1342,6 +1348,12 @@ final class SiteController
         $product = $stmt->fetch() ?: null;
         if (!is_array($product)) {
             Flash::set('error', 'Produsul selectat nu a fost găsit.');
+            header('Location: ' . $redirectTo);
+            return;
+        }
+        // Un pachet, cu bifa „Recenziile se pot da și la pachete” scoasă: nu e în listă, deci nici aici.
+        if (\App\Support\RecenziiPachete::ascuns($productId, $db)) {
+            Flash::set('error', 'La pachete nu se pot lăsa recenzii. Alege un produs din listă.');
             header('Location: ' . $redirectTo);
             return;
         }
@@ -3018,7 +3030,9 @@ final class SiteController
      */
     private static function faraPreturiFaraMagazin(array $produs): array
     {
-        if (!\App\Support\Plugins::vizibil('recenzii')) {
+        if (!\App\Support\Plugins::vizibil('recenzii')
+            || \App\Support\RecenziiPachete::ascuns((int) ($produs['id'] ?? 0))) {
+            // Și un pachet fără recenzii în public (bifa „Recenziile se pot da și la pachete” scoasă).
             unset($produs['reviews_count'], $produs['reviews_average']);
         }
         if (\App\Support\Plugins::vizibil('magazin')) {
@@ -7126,13 +7140,15 @@ HTML;
         }
 
         $products = [];
+        // Fără pachete, cu bifa „Recenziile se pot da și la pachete” scoasă (altfel lista e cea de dinainte).
+        $faraRecenzii = \App\Support\RecenziiPachete::ascunse($db);
         foreach ($rows as $row) {
             if (!is_array($row)) {
                 continue;
             }
             $id = (int) ($row['id'] ?? 0);
             $name = trim((string) ($row['name'] ?? ''));
-            if ($id <= 0 || $name === '') {
+            if ($id <= 0 || $name === '' || isset($faraRecenzii[$id])) {
                 continue;
             }
             $products[] = [
@@ -8573,12 +8589,15 @@ CSS;
         }
 
         $map = [];
+        // Pachetele fără recenzii în public (bifa „Recenziile se pot da și la pachete” scoasă) n-au nici numărul, nici media:
+        // nici pe card, nici în ordinea după recenzii.
+        $faraRecenzii = \App\Support\RecenziiPachete::ascunse($db);
         foreach ($rows as $row) {
             if (!is_array($row)) {
                 continue;
             }
             $productId = (int) ($row['product_id'] ?? 0);
-            if ($productId <= 0) {
+            if ($productId <= 0 || isset($faraRecenzii[$productId])) {
                 continue;
             }
             $map[$productId] = [
@@ -13108,7 +13127,8 @@ CSS;
             $reviewsCount,
             $reviewsAverageLabel,
             $reviewsStarsHtml,
-            $similarProducts
+            $similarProducts,
+            !empty($productReviews['ascunse'])
         );
         $similarProductsSectionHtml = $this->buildSimilarProductsSectionHtml($similarProducts, $settings);
         $productPrice = (float) ($product['price'] ?? 0);
@@ -13259,6 +13279,13 @@ CSS;
                 ? \App\Support\CereriOferta::butonHtml($settings, (string) ($product['slug'] ?? ''), (string) ($product['name'] ?? ''), $mainImage)
                 : '',
         ];
+        // Un pachet fără recenzii în public (bifa „Recenziile se pot da și la pachete” scoasă): codurile recenziilor ies goale.
+        if (!empty($productReviews['ascunse'])) {
+            foreach (['product_reviews_count', 'product_reviews_average', 'product_reviews_average_raw', 'product_reviews_stars',
+                'product_reviews_list', 'product_review_form', 'product_reviews_section', 'product_reviews', 'product_reviews_block'] as $cheieRecenzii) {
+                $map[$cheieRecenzii] = '';
+            }
+        }
         // Catalog fără magazin (de prezentare): produsele n-au preț.
         if (!\App\Support\Plugins::vizibil('magazin')) {
             foreach (['product_price', 'product_price_label', 'product_price_display', 'product_sale_price', 'product_regular_price',
@@ -13695,6 +13722,21 @@ CSS;
                 'items' => [],
             ];
         }
+        // Un pachet, cu bifa „Recenziile se pot da și la pachete” scoasă: ca fără plugin (nici recenzii, nici formular, nici
+        // date structurate), plus `ascunse`, ca șablonul să nu arate nici tab-urile, nici numărul și media.
+        if (\App\Support\RecenziiPachete::ascuns((int) ($product['id'] ?? 0), $db)) {
+            return [
+                'count' => 0,
+                'average' => 0.0,
+                'average_label' => '0.0',
+                'stars_html' => '',
+                'list_html' => '',
+                'form_html' => '',
+                'section_html' => '',
+                'items' => [],
+                'ascunse' => true,
+            ];
+        }
         $reviews = $this->incarcaRecenziileProdusului($db, $product);
         if (!\App\Support\Plugins::permiteInceput('recenzii')) {
             $reviews['form_html'] = '';
@@ -13874,7 +13916,8 @@ CSS;
         int $reviewsCount,
         string $reviewsAverageLabel,
         string $reviewsStarsHtml,
-        array $similarProducts = []
+        array $similarProducts = [],
+        bool $faraRecenzii = false
     ): string
     {
         $tabs = [];
@@ -13924,9 +13967,9 @@ CSS;
             . (int) $reviewsCount
             . ' review-uri';
         // Taburile de recenzii sunt ale pluginului „Recenzii produse”; „Lasă o
-        // recenzie” doar cât pluginul e pornit.
-        $cuRecenzii = \App\Support\Plugins::vizibil('recenzii');
-        $cuRecenzieNoua = \App\Support\Plugins::permiteInceput('recenzii');
+        // recenzie” doar cât pluginul e pornit. Niciunul la un pachet fără recenzii în public (RecenziiPachete).
+        $cuRecenzii = \App\Support\Plugins::vizibil('recenzii') && !$faraRecenzii;
+        $cuRecenzieNoua = \App\Support\Plugins::permiteInceput('recenzii') && !$faraRecenzii;
         if ($cuRecenzii) {
             $tabs[] = [
                 'id' => 'reviews',
@@ -14404,6 +14447,9 @@ CSS;
         }
         if (!\App\Support\Plugins::vizibil('recenzii')) {
             $item = array_merge($item, ['reviews_count' => 0, 'reviews_average' => 0.0]);
+        } elseif (\App\Support\RecenziiPachete::ascuns((int) ($item['id'] ?? 0))) {
+            // Un pachet fără recenzii în public: cardul fără stele (și în JavaScript, după `fara_recenzii`).
+            $item = array_merge($item, ['reviews_count' => 0, 'reviews_average' => 0.0, 'fara_recenzii' => 1]);
         }
         return $item;
     }
@@ -15046,6 +15092,10 @@ CSS;
                 'out_of_stock' => $isOutOfStock ? 1 : 0,
                 'cart_add_url' => '/cos/adauga/' . $productId,
             ];
+            // Un pachet fără recenzii în public (RecenziiPachete): fără stele pe cardul manechinului.
+            if (\App\Support\RecenziiPachete::ascuns($productId, $db)) {
+                $map[$productId] = array_merge($map[$productId], ['reviews_count' => 0, 'reviews_average' => 0, 'fara_recenzii' => 1]);
+            }
         }
         return $map;
     }

@@ -25,9 +25,16 @@ declare(strict_types=1);
  *    nu ajunge; pagina produsului (plafonul), „Adaugă în coș”, plafonul din coș, „Schimbă în pachet”, verificarea de la plasare;
  *    comanda fixează conținutul pe linie, iar payload-ul ERP are linia pachetului (`faraMiscareStoc`) și produsele lui sub ea
  *    (SKU-ul, cantitatea totală, prețul 0, `parinteLinie`); bifa oprită: stocul și payload-ul de dinainte.
- * E. Pluginul oprit (`toate pachete_produse=oprit`): fără intrare în meniu, 403 pe paginile lui, pachetul înapoi în lista Produse
- *    (cu editorul lui de produs), `/admin/products/{id}/edit` spre listă, nicio secțiune pe site, codurile goale, bifa ignorată.
- * F. Curățenia: toată baza pusă la loc (CHECKSUM TABLE), licența „toate”, cache-ul paginilor și al stocului ERP, sesiunile.
+ * E. Recenziile la pachete (bifa „Recenziile se pot da și la pachete”, App\Support\RecenziiPachete): implicit și bifată (1), paginile
+ *    octet cu octet ca setarea lipsă; debifată (jetonul, Jurnal activitate): pachetele lipsesc din {{product_review_form}}, recenzia
+ *    trimisă pentru un pachet refuzată (302, nimic salvat), a unui produs primită; pagina pachetului (implicit și cu șablon) fără
+ *    recenzii, tab-uri, coduri și aggregateRating; cardurile pachetelor fără stele (magazinul, categoria, products_by_template,
+ *    produsele similare, API-ul), ale produselor neschimbate; nota din Recenzii; bifată la loc = paginile de la început; fără
+ *    pluginul recenzii doar o notă.
+ * F. Pluginul oprit (`toate pachete_produse=oprit`): fără intrare în meniu, 403 pe paginile lui, pachetul înapoi în lista Produse
+ *    (cu editorul lui de produs), `/admin/products/{id}/edit` spre listă, nicio secțiune pe site, codurile goale, bifa ignorată;
+ *    bifa recenziilor debifată nu mai contează (recenziile, stelele și formularul pachetului ca la orice produs).
+ * G. Curățenia: toată baza pusă la loc (CHECKSUM TABLE), licența „toate”, cache-ul paginilor și al stocului ERP, sesiunile.
  *
  * Raportul: $CMS_DEV_DIR/test-pachete-admin-raport.txt; cod de ieșire 0 doar dacă totul a trecut. Toate datele sunt inventate.
  */
@@ -686,15 +693,222 @@ $db->prepare('UPDATE products SET bundle_stock_from_components = 0 WHERE id = :i
 PacheteProduse::uita();
 $verifica('bifa oprită din nou: pachetul fără plafon, ca orice produs', $stocPagina($pagina('pachet-test-de-seara')) === 'fără plafon');
 
-// ── E. Pluginul oprit ──────────────────────────────────────────────────────────────────────────────────────────────────
+// ── E. Recenziile la pachete ───────────────────────────────────────────────────────────────────────────────────────────
 $scrie('');
-$scrie('== E. Pluginul oprit: totul ca înainte');
+$scrie('== E. Recenziile la pachete: bifa „Recenziile se pot da și la pachete”');
+// Datele: un pachet nou (cu produsele A și B), în categoria lui C, cu două recenzii aprobate și una în așteptare; C (produs obișnuit)
+// cu o recenzie aprobată; un șablon cu tab-urile și codurile recenziilor, pe pachet și pe C; o pagină cu {{products_by_template:…}}
+// și {{product_review_form}}.
+$db->prepare("INSERT INTO product_templates (name, slug, html_content, css_content, js_content, is_active) VALUES (:n, :s, :h, '', '', 1)")
+    ->execute(['n' => 'Recenzii pachete test', 's' => 'sablon-recenzii-pachete-test', 'h' => '<h1>{{product_name}}</h1><p id="test-coduri-recenzii">'
+        . '{{product_reviews_count}}|{{product_reviews_average}}|{{product_reviews_stars}}</p>{{product_tabs_section}}']);
+$idSablonRecenzii = (int) $db->lastInsertId();
+$coloane = array_values(array_diff($db->query('SHOW COLUMNS FROM products')->fetchAll(PDO::FETCH_COLUMN),
+    ['id', 'name', 'slug', 'sku', 'bundle_items_json', 'product_template_id', 'created_at', 'updated_at']));
+$listaColoane = implode(', ', array_map(static fn (string $c): string => '`' . $c . '`', $coloane));
+$db->prepare("INSERT INTO products (name, slug, sku, bundle_items_json, product_template_id, $listaColoane)
+    SELECT 'Pachet recenzii test', 'pachet-recenzii-test', 'TPCH-RECENZII', :b, NULL, $listaColoane FROM products WHERE id = :c")
+    ->execute(['b' => json_encode([['id' => $pA, 'qty' => '1', 'desc' => ''], ['id' => $pB, 'qty' => '1', 'desc' => '']]), 'c' => $pC]);
+$idPachetRec = (int) $db->lastInsertId();
+$db->prepare("INSERT INTO products (name, slug, sku, bundle_items_json, product_template_id, $listaColoane)
+    SELECT 'Pachet recenzii sablon test', 'pachet-recenzii-sablon-test', 'TPCH-RECENZII-2', :b, :t, $listaColoane FROM products WHERE id = :c")
+    ->execute(['b' => json_encode([['id' => $pC, 'qty' => '1', 'desc' => '']]), 't' => $idSablonRecenzii, 'c' => $pC]);
+$idPachetSablon = (int) $db->lastInsertId();
+$db->prepare('UPDATE products SET product_template_id = :t WHERE id = :id')->execute(['t' => $idSablonRecenzii, 'id' => $pC]);
+$recenzie = $db->prepare("INSERT INTO product_reviews (product_id, user_name, user_email, rating, review_text, is_approved, source)
+    VALUES (:p, :n, :e, :r, :t, :a, 'product_page')");
+foreach ([[$idPachetRec, 'Ana Test', 5, 'Pachetul de test e foarte bun.', 1], [$idPachetRec, 'Ion Test', 4, 'Pachet bun, recomand.', 1],
+    [$idPachetRec, 'Dan Test', 3, 'Recenzie în așteptare.', 0], [$idPachetSablon, 'Eva Test', 5, 'Pachetul cu șablon e bun.', 1],
+    [$pC, 'Maria Test', 4, 'Produsul C de test e bun.', 1]] as [$p, $n, $r, $t, $a]) {
+    $recenzie->execute(['p' => $p, 'n' => $n, 'e' => 'test@exemplu.ro', 'r' => $r, 't' => $t, 'a' => $a]);
+}
+$db->prepare("INSERT INTO pages (title, slug, html_content, css_content, js_content, is_published) VALUES ('Recenzii pachete test',
+    'recenzii-pachete-test', '<h1>Test</h1>{{products_by_template:sablon-recenzii-pachete-test}}{{product_review_form}}', '', '', 1)")->execute();
+$db->prepare("DELETE FROM settings WHERE `key` = 'recenzii_la_pachete'")->execute();
+PacheteProduse::uita();
+$slugC = $slugDe($pC);
+// Recenziile aprobate ale lui C (cele demo și a testului): numărul și media, ca pe pagină.
+$aprobateC = (int) $unu('SELECT COUNT(*) FROM product_reviews WHERE product_id = :p AND is_approved = 1', ['p' => $pC]);
+$medieC = number_format((float) $unu('SELECT AVG(rating) FROM product_reviews WHERE product_id = :p AND is_approved = 1', ['p' => $pC]), 1, '.', '');
+$categorieC = (string) $unu('SELECT COALESCE(c.name, p.category) FROM products p LEFT JOIN product_categories c ON c.id = p.category_id WHERE p.id = :id',
+    ['id' => $pC]);
+$urlCategorie = parse_url(\App\Support\LinkuriCategorii::url($db, $categorieC), PHP_URL_PATH) ?: '/magazin';
+$adrese = ['/produs/pachet-recenzii-test', '/produs/pachet-recenzii-sablon-test', '/produs/' . $slugC, '/produs/' . $slugDe($pA), '/magazin',
+    $urlCategorie, '/recenzii-pachete-test', '/api/shop/catalog'];
+$citeste = static function (string $cale) use ($cerere): string {
+    ResponseCache::purgePageCache();
+    return (string) preg_replace('/(name="review_opened_at" value=")[^"]*/', '$1X', $cerere('GET', $cale)['corp']);
+};
+$toate = static function () use ($adrese, $citeste): array {
+    $pagini = [];
+    foreach ($adrese as $cale) {
+        $pagini[$cale] = $citeste($cale);
+    }
+    return $pagini;
+};
+/** Cardul catalogului (product-card.php) al produsului cu slug-ul dat, din pagină. */
+$card = static function (string $html, string $slug): string {
+    return preg_match('#<article class="bv-popular-card(?:(?!</article>).)*?href="/produs/' . preg_quote(rawurlencode($slug), '#')
+        . '"(?:(?!</article>).)*</article>#s', $html, $m) === 1 ? $m[0] : '';
+};
+$cuStele = static fn (string $card): bool => str_contains($card, 'bv-popular-card__rating');
+$optiune = static fn (string $html, int $id): bool => str_contains($html, '<option value="' . $id . '"');
+$recenziiApi = static function (string $json, int $id): ?array {
+    foreach ((array) (json_decode($json, true)['items'] ?? []) as $p) {
+        if ((int) ($p['id'] ?? 0) === $id) {
+            return array_intersect_key($p, ['reviews_count' => 1, 'reviews_average' => 1]);
+        }
+    }
+    return null;
+};
+
+// Implicit (setarea lipsă): ca până acum.
+$implicit = $toate();
+$listaAdmin = $cerere('GET', '/admin/products/pachete', $jarAdmin)['corp'];
+$verifica('adminul: „Recenzii la pachete” în Produse → Pachete produse, bifa „Recenziile se pot da și la pachete” bifată (implicit), 3 aprobate',
+    str_contains($listaAdmin, 'id="pachete-recenzii"') && str_contains($listaAdmin, 'action="/admin/products/pachete/recenzii"')
+    && str_contains($listaAdmin, 'name="recenzii_la_pachete" value="1" checked') && str_contains($listaAdmin, 'Recenziile se pot da și la pachete')
+    && str_contains($listaAdmin, '(acum 3 aprobate)'));
+$verifica('implicit: pachetul în formularul de recenzii, pagina lui cu recenziile, stelele și aggregateRating, cardul cu stele',
+    $optiune($implicit['/recenzii-pachete-test'], $idPachetRec) && str_contains($implicit['/produs/pachet-recenzii-test'], 'id="product-reviews"')
+    && str_contains($implicit['/produs/pachet-recenzii-test'], 'Pachetul de test e foarte bun.') && str_contains($implicit['/produs/pachet-recenzii-test'], '"aggregateRating"')
+    && str_contains($implicit['/produs/pachet-recenzii-sablon-test'], '<p id="test-coduri-recenzii">1|5.0|<span class="product-reviews-stars"')
+    && str_contains($implicit['/produs/pachet-recenzii-sablon-test'], 'data-tab="reviews"')
+    && $cuStele($card($implicit['/magazin'], 'pachet-recenzii-test')) && $cuStele($card($implicit[$urlCategorie], 'pachet-recenzii-test'))
+    && $cuStele($card($implicit['/recenzii-pachete-test'], 'pachet-recenzii-sablon-test'))
+    && $recenziiApi($implicit['/api/shop/catalog'], $idPachetRec) === ['reviews_count' => 2, 'reviews_average' => 4.5]);
+
+// Salvată bifată (valoarea '1'): exact paginile setării lipsă.
+$campuriRecenzii = $formular($listaAdmin, 'pachete-recenzii-form');
+$r = $cerere('POST', '/admin/products/pachete/recenzii', $jarAdmin, $cuSchimbari($campuriRecenzii, []));
+$verifica('„Salvează” cu bifa pusă: setarea 1, înapoi în listă, mesajul', $r['cod'] === 302 && str_starts_with($r['location'], '/admin/products/pachete')
+    && $unu("SELECT `value` FROM settings WHERE `key` = 'recenzii_la_pachete'") === '1'
+    && $flash($cerere('GET', '/admin/products/pachete', $jarAdmin)['corp']) === 'Recenziile se pot da și la pachete.', $r['cod'] . ' ' . $r['location']);
+$cuUnu = $toate();
+$diferite = array_keys(array_filter($adrese, static fn (string $cale): bool => $cuUnu[$cale] !== $implicit[$cale]));
+$verifica('bifa salvată (1) = setarea lipsă: aceleași pagini, octet cu octet (pachetele, C, A, magazinul, categoria, products_by_template, formularul, API-ul)',
+    $diferite === [], implode(', ', array_map(static fn (int $i): string => $adrese[$i], $diferite)));
+
+// Debifată.
+$jurnalInainte = (int) $unu("SELECT COUNT(*) FROM admin_activity_log WHERE action = 'pachete_recenzii_salvat'");
+$r = $cerere('POST', '/admin/products/pachete/recenzii', $jarAdmin, $cuSchimbari($campuriRecenzii, ['recenzii_la_pachete' => null]));
+$listaAdmin = $cerere('GET', '/admin/products/pachete', $jarAdmin)['corp'];
+$verifica('debifată și salvată: setarea 0, un rând în Jurnal activitate, mesajul, bifa debifată în pagină', $r['cod'] === 302
+    && $unu("SELECT `value` FROM settings WHERE `key` = 'recenzii_la_pachete'") === '0'
+    && (int) $unu("SELECT COUNT(*) FROM admin_activity_log WHERE action = 'pachete_recenzii_salvat'") === $jurnalInainte + 1
+    && $flash($listaAdmin) === 'Pachetele nu mai au recenzii pe site.' && str_contains($listaAdmin, 'name="recenzii_la_pachete" value="1" style'),
+    $flash($listaAdmin));
+$r = $cerere('POST', '/admin/products/pachete/recenzii', $jarAdmin, ['recenzii_la_pachete' => '1']);
+$verifica('fără jetonul formularului: refuzat, setarea neschimbată', $unu("SELECT `value` FROM settings WHERE `key` = 'recenzii_la_pachete'") === '0'
+    && str_contains($flash($cerere('GET', '/admin/products/pachete', $jarAdmin)['corp']), 'Sesiunea formularului a expirat'));
+$oprit = $toate();
+$verifica('formularul de recenzii ({{product_review_form}}) fără pachete (nici cele demo), cu produsele obișnuite',
+    !$optiune($oprit['/recenzii-pachete-test'], $idPachetRec) && !$optiune($oprit['/recenzii-pachete-test'], $idPachetSablon)
+    && !$optiune($citeste('/recenzii-pachete-test?review_product_id=' . $idPachetRec), $idPachetRec)
+    && $optiune($oprit['/recenzii-pachete-test'], $pC) && $optiune($oprit['/recenzii-pachete-test'], $pA));
+$recenziiInainte = (int) $unu('SELECT COUNT(*) FROM product_reviews');
+$r1 = $cerere('POST', '/produs/pachet-recenzii-test/review', $jarClient, ['review_name' => 'Client Test', 'review_rating' => '5',
+    'review_text' => 'O recenzie pentru pachet.']);
+$mesaj1 = $citeste('/produs/pachet-recenzii-test');
+$r2 = $cerere('POST', '/review-form/submit', $jarClient, ['redirect_to' => '/recenzii-pachete-test', 'product_id' => (string) $idPachetRec,
+    'review_name' => 'Client Test', 'review_rating' => '5', 'review_text' => 'O recenzie pentru pachet.']);
+$mesaj2 = $cerere('GET', '/recenzii-pachete-test', $jarClient)['corp'];
+$verifica('o recenzie trimisă pentru un pachet (pagina lui și formularul): refuzată cu mesaj (302, nu 500), nimic salvat',
+    $r1['cod'] === 302 && $r2['cod'] === 302 && (int) $unu('SELECT COUNT(*) FROM product_reviews') === $recenziiInainte
+    && str_contains($cerere('GET', '/produs/pachet-recenzii-test', $jarClient)['corp'] . $mesaj2, 'La pachete nu se pot lăsa recenzii'),
+    $r1['cod'] . ' ' . $r2['cod']);
+$recenziiC = (int) $unu('SELECT COUNT(*) FROM product_reviews WHERE product_id = :p', ['p' => $pC]);
+$r3 = $cerere('POST', '/review-form/submit', $jarClient, ['redirect_to' => '/recenzii-pachete-test', 'product_id' => (string) $pC,
+    'review_name' => 'Client Test', 'review_rating' => '5', 'review_text' => 'O recenzie pentru produsul C.']);
+$verifica('o recenzie pentru un produs obișnuit se primește ca până acum', $r3['cod'] === 302
+    && (int) $unu('SELECT COUNT(*) FROM product_reviews WHERE product_id = :p', ['p' => $pC]) === $recenziiC + 1);
+$paginaPachet = $oprit['/produs/pachet-recenzii-test'];
+$verifica('pagina pachetului (aspectul implicit): fără secțiunea recenziilor, fără formular, fără aggregateRating/review în datele structurate',
+    !str_contains($paginaPachet, 'id="product-reviews"') && !str_contains($paginaPachet, 'Pachetul de test e foarte bun.')
+    && !str_contains($paginaPachet, 'product-review-form') && !str_contains($paginaPachet, '"aggregateRating"')
+    && !str_contains($paginaPachet, '"review"') && str_contains($paginaPachet, '"@type":"Product"'));
+$paginaSablon = $oprit['/produs/pachet-recenzii-sablon-test'];
+$verifica('pagina pachetului cu șablon: codurile recenziilor goale, fără tab-urile „Recenzii” și „Lasă o recenzie”',
+    str_contains($paginaSablon, '<p id="test-coduri-recenzii">||</p>') && !str_contains($paginaSablon, 'data-tab="reviews"')
+    && !str_contains($paginaSablon, 'data-tab="write-review"') && !str_contains($paginaSablon, 'Pachetul cu șablon e bun.')
+    && !str_contains($paginaSablon, '"aggregateRating"'));
+$verifica('produsul obișnuit C (același șablon): recenziile, tab-urile, codurile și aggregateRating ca până acum',
+    str_contains($oprit['/produs/' . $slugC], 'data-tab="reviews"') && str_contains($oprit['/produs/' . $slugC], 'Produsul C de test e bun.')
+    && str_contains($oprit['/produs/' . $slugC], '<p id="test-coduri-recenzii">' . $aprobateC . '|' . $medieC . '|') && str_contains($oprit['/produs/' . $slugC], '"aggregateRating"'));
+$verifica('cardurile pachetelor fără stele (magazinul, categoria, products_by_template; și pachetele demo), ale produselor cu stele',
+    $card($oprit['/magazin'], 'pachet-recenzii-test') !== '' && !$cuStele($card($oprit['/magazin'], 'pachet-recenzii-test'))
+    && !$cuStele($card($oprit[$urlCategorie], 'pachet-recenzii-test')) && $card($oprit['/recenzii-pachete-test'], 'pachet-recenzii-sablon-test') !== ''
+    && !$cuStele($card($oprit['/recenzii-pachete-test'], 'pachet-recenzii-sablon-test'))
+    && $cuStele($card($oprit['/magazin'], $slugC)) && $cuStele($card($oprit[$urlCategorie], $slugC)) && $cuStele($card($oprit['/recenzii-pachete-test'], $slugC)));
+// Toate cardurile din magazin: fără stele doar pachetele (și cele demo), celelalte exact ca înainte.
+$steleCarduri = static function (string $html): array {
+    preg_match_all('#<article class="bv-popular-card(?:(?!</article>).)*?bv-popular-card__name"><a href="/produs/([^"]+)"(?:(?!</article>).)*</article>#s', $html, $m, PREG_SET_ORDER);
+    $harta = [];
+    foreach ($m as $c) {
+        $harta[rawurldecode($c[1])] = str_contains($c[0], 'bv-popular-card__rating');
+    }
+    return $harta;
+};
+$slugPachete = array_map($slugDe, array_keys(PacheteProduse::idPachete($db)));
+$asteptat = $steleCarduri($implicit['/magazin']);
+foreach ($slugPachete as $slugPachet) {
+    if (isset($asteptat[$slugPachet])) {
+        $asteptat[$slugPachet] = false;
+    }
+}
+$verifica('magazinul: fără stele toate cardurile pachetelor (' . count($slugPachete) . ', și cele demo), restul cardurilor neschimbate',
+    count($slugPachete) >= 2 && $steleCarduri($oprit['/magazin']) === $asteptat && count(array_filter($asteptat)) > 5,
+    json_encode(array_diff_assoc($steleCarduri($oprit['/magazin']), $asteptat)));
+// Produsele similare de pe pagina unui pachet (aceeași categorie): celălalt pachet fără stele (datele și cardul din HTML), C cu ele.
+$similare = preg_match('#<script type="application/json" class="similar-products__data">(.*?)</script>#s', $paginaPachet, $m) === 1
+    ? array_column((array) json_decode(html_entity_decode($m[1]), true), null, 'id') : [];
+$verifica('produsele similare: pachetul fără stele (`fara_recenzii`, 0 recenzii, cardul din HTML fără stele), C cu recenzia lui',
+    ($similare[$idPachetSablon]['fara_recenzii'] ?? null) === 1 && ($similare[$idPachetSablon]['reviews_count'] ?? null) === 0
+    && !isset($similare[$pC]['fara_recenzii']) && ($similare[$pC]['reviews_count'] ?? null) === $aprobateC
+    && str_contains($paginaPachet, "+ (item.fara_recenzii ? '' : '<div class=\"similar-product-card__rating\">")
+    && (preg_match('#<article class="similar-product-card">(?:(?!</article>).)*?href="/produs/pachet-recenzii-sablon-test"(?:(?!</article>).)*</article>#s',
+        $paginaPachet, $mc) !== 1 || !str_contains($mc[0], 'similar-product-card__rating')),
+    json_encode([$similare[$idPachetSablon] ?? null, $similare[$pC] ?? null], JSON_UNESCAPED_UNICODE));
+$verifica('API-ul catalogului: pachetul fără numărul și media recenziilor, produsul C cu ele',
+    $recenziiApi($oprit['/api/shop/catalog'], $idPachetRec) === [] && $recenziiApi($oprit['/api/shop/catalog'], $pC) !== []
+    && $recenziiApi($oprit['/api/shop/catalog'], $pC) !== null);
+$recenziiAdmin = $cerere('GET', '/admin/products/reviews?status=all&q=' . rawurlencode('Pachetul de test'), $jarAdmin)['corp'];
+$verifica('Produse → Recenzii: recenziile pachetului rămân, cu nota „Pachet: nu se vede pe site”', str_contains($recenziiAdmin, 'Pachetul de test e foarte bun.')
+    && str_contains($recenziiAdmin, 'data-recenzie-pachet-ascunsa'));
+
+// Bifată la loc: totul ca la început.
+$r = $cerere('POST', '/admin/products/pachete/recenzii', $jarAdmin, $cuSchimbari($formular($cerere('GET', '/admin/products/pachete', $jarAdmin)['corp'],
+    'pachete-recenzii-form'), ['recenzii_la_pachete' => '1']));
+$db->prepare('DELETE FROM product_reviews WHERE product_id = :p AND user_name = :n')->execute(['p' => $pC, 'n' => 'Client Test']);
+$laLoc = $toate();
+$diferite = array_keys(array_filter($adrese, static fn (string $cale): bool => $laLoc[$cale] !== $implicit[$cale]));
+$verifica('bifată la loc: recenziile pachetelor se văd din nou, paginile exact ca la început', $diferite === [],
+    implode(', ', array_map(static fn (int $i): string => $adrese[$i], $diferite)));
+
+// Fără pluginul recenzii: bifa n-are ce face (doar o notă), salvarea refuzată.
+$licenta('toate', 'recenzii=oprit');
+$listaAdmin = $cerere('GET', '/admin/products/pachete', $jarAdmin)['corp'];
+$r = $cerere('POST', '/admin/products/pachete/recenzii', $jarAdmin, $cuSchimbari($campuriRecenzii, ['recenzii_la_pachete' => null]));
+$verifica('pluginul recenzii oprit: în locul bifei o notă, salvarea refuzată (setarea rămâne 1)', str_contains($listaAdmin, 'data-pachete-recenzii-nota')
+    && !str_contains($listaAdmin, 'name="recenzii_la_pachete"') && $unu("SELECT `value` FROM settings WHERE `key` = 'recenzii_la_pachete'") === '1');
+$licenta('toate');
+$licentaSchimbata = false;
+$db->prepare("UPDATE settings SET `value` = '0' WHERE `key` = 'recenzii_la_pachete'")->execute();
+
+// ── F. Pluginul oprit ──────────────────────────────────────────────────────────────────────────────────────────────────
+$scrie('');
+$scrie('== F. Pluginul oprit: totul ca înainte');
 $db->prepare('UPDATE products SET bundle_stock_from_components = 1, product_template_id = NULL WHERE id = :id')->execute(['id' => $idPachet]);
 $db->prepare('UPDATE products SET product_template_id = :t WHERE id = :id')->execute(['t' => $idSablonProdus, 'id' => $pA]);
 $licenta('toate', 'pachete_produse=oprit');
 $acasa = $cerere('GET', '/admin', $jarAdmin)['corp'];
 $verifica('meniul fără „Pachete produse”; Acasă: toate produsele, fără „Pachete”', !str_contains($acasa, 'href="/admin/products/pachete"')
     && str_contains($acasa, '<span class="adm-mono">' . (int) $unu('SELECT COUNT(*) FROM products WHERE deleted_at IS NULL') . '</span> Produse'));
+$paginaRec = $citeste('/produs/pachet-recenzii-test');
+$verifica('bifa „Recenziile se pot da și la pachete” debifată, dar fără plugin: n-are efect (pagina cu recenziile și aggregateRating, '
+    . 'cardul cu stele, pachetul în formular)', $unu("SELECT `value` FROM settings WHERE `key` = 'recenzii_la_pachete'") === '0'
+    && str_contains($paginaRec, 'Pachetul de test e foarte bun.') && str_contains($paginaRec, '"aggregateRating"')
+    && $cuStele($card($citeste('/magazin'), 'pachet-recenzii-test')) && $optiune($citeste('/recenzii-pachete-test'), $idPachetRec));
 $verifica('paginile pachetelor: 403 („Modulul nu este inclus în abonament”)', $cerere('GET', '/admin/products/pachete', $jarAdmin)['cod'] === 403
     && $cerere('GET', '/admin/products/pachete/' . $idPachet, $jarAdmin)['cod'] === 403);
 $produseOprit = $cerere('GET', '/admin/products', $jarAdmin)['corp'];
@@ -712,9 +926,9 @@ $verifica('constructorul de șabloane nu mai oferă codul (rămâne doar în HTM
     . $idSablonProdus . '/builder', $jarAdmin)['corp'], '<code class="adm-coduri__sir">{{product_bundles_section}}</code>'));
 $licenta('toate');
 
-// ── F. Curățenia ───────────────────────────────────────────────────────────────────────────────────────────────────────
+// ── G. Curățenia ───────────────────────────────────────────────────────────────────────────────────────────────────────
 $scrie('');
-$scrie('== F. Curățenia');
+$scrie('== G. Curățenia');
 $puneLaLoc();
 $verifica('baza pusă la loc (CHECKSUM TABLE pe toate tabelele)', $sumeBaza() === $sumeInainte,
     implode(', ', array_keys(array_diff_assoc($sumeBaza(), $sumeInainte))));

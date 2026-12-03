@@ -431,6 +431,8 @@ return static function (Router $router): void {
     $router->get('/admin/products/pachete', [PacheteProduseAdminController::class, 'lista']);
     $router->get('/admin/products/pachete/nou', [PacheteProduseAdminController::class, 'nou']);
     $router->get('/admin/products/pachete/{id}', [PacheteProduseAdminController::class, 'editor']);
+    // Bifa „Recenziile se pot da și la pachete” (3 dec 2026; App\Support\RecenziiPachete), din lista pachetelor.
+    $router->post('/admin/products/pachete/recenzii', [PacheteProduseAdminController::class, 'salveazaRecenzii']);
     // Produse → „Cutii de promoție” (decembrie 2026, pluginul catalog; App\Support\DesignuriProduse): cutiile grilei magazinului
     // în designul „mixt” ({{shop_catalog|design=mixt}}).
     $router->get('/admin/products/cutii-promo', [CutiiPromoAdminController::class, 'pagina']);

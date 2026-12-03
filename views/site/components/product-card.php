@@ -68,7 +68,8 @@
             <p class="bv-popular-card__desc"><?= htmlspecialchars($desc !== '' ? $desc : $descriereImplicita, ENT_QUOTES) ?></p>
             <h3 class="bv-popular-card__name"><a href="/produs/<?= rawurlencode($slug) ?>"><?= htmlspecialchars($name, ENT_QUOTES) ?></a></h3>
 
-<?php if ($areRecenzii): ?>
+<?php /* Un pachet fără recenzii în public (bifa „Recenziile se pot da și la pachete” scoasă): fără stele. */ ?>
+<?php if ($areRecenzii && !\App\Support\RecenziiPachete::ascuns((int) ($product['id'] ?? 0))): ?>
             <div class="bv-popular-card__rating">
               <span class="bv-popular-card__stars" aria-label="Rating <?= number_format($reviewsAverage, 1) ?> din 5">
                 <?php for ($i = 1; $i <= 5; $i++): ?>

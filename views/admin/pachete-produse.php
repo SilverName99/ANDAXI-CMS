@@ -8,6 +8,7 @@
  * @var int $total
  * @var string $cautare
  * @var bool $areErp
+ * @var array{are_sens: bool, permise: bool, aprobate: int} $recenzii bifa „Recenziile se pot da și la pachete” (RecenziiPachete)
  */
 $pachete = is_array($pachete ?? null) ? $pachete : [];
 $total = (int) ($total ?? count($pachete));
@@ -90,3 +91,20 @@ admin_componenta('tabel', [
         return (string) ob_get_clean();
     })(),
 ]);
+
+// Bifa „Recenziile se pot da și la pachete” (3 dec 2026; App\Support\RecenziiPachete): bifată = ca până acum. Fără pluginul
+// recenzii pe site, doar o notă (bifa n-ar avea ce face).
+$recenzii = is_array($recenzii ?? null) ? $recenzii : ['are_sens' => false, 'permise' => true, 'aprobate' => 0];
+ob_start();
+if (!empty($recenzii['are_sens'])): ?>
+<form method="post" action="/admin/products/pachete/recenzii" id="pachete-recenzii-form">
+    <?= \App\Support\AdminCsrf::camp() ?>
+    <label style="display:flex;gap:8px;align-items:flex-start;font-weight:500;"><input type="checkbox" name="<?= adm_e(\App\Support\RecenziiPachete::CHEIE) ?>" value="1"<?= !empty($recenzii['permise']) ? ' checked' : '' ?> style="margin-top:3px;">
+        <span>Recenziile se pot da și la pachete</span></label>
+    <p class="muted" style="margin:6px 0 0 26px;">Debifat: pachetele nu apar în formularul de recenzii, pagina lor n-are recenzii și stele, iar cardurile lor (magazin, categorii, liste) n-au stele. Recenziile date deja<?= (int) ($recenzii['aprobate'] ?? 0) > 0 ? ' (acum ' . (int) $recenzii['aprobate'] . ' aprobate)' : '' ?> rămân în Produse → Recenzii și se văd din nou dacă bifezi la loc.</p>
+    <div style="margin:12px 0 0;"><button class="btn" type="submit">Salvează</button></div>
+</form>
+<?php else: ?>
+<p class="muted" style="margin:0;" data-pachete-recenzii-nota>Recenziile nu sunt pe site (pluginul Recenzii produse), deci nici pachetele n-au recenzii.</p>
+<?php endif;
+admin_componenta('sectiune-formular', ['id' => 'pachete-recenzii', 'titlu' => 'Recenzii la pachete', 'continut' => (string) ob_get_clean()]);

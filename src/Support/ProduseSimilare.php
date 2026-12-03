@@ -206,7 +206,8 @@ final class ProduseSimilare
                 . self::e((string) $p['campanie_insigna']) . '</span>' : '')
             . '<p class="similar-product-card__desc">' . $descriere . '</p>'
             . '<h4 class="similar-product-card__name"><a href="' . $url . '">' . $nume . '</a></h4>'
-            . (Plugins::vizibil('recenzii') ? '<div class="similar-product-card__rating"><span class="similar-product-card__stars" aria-label="Rating ' . number_format($medie, 1, '.', '') . ' din 5">' . $steleHtml . '</span><span class="similar-product-card__reviews">(' . $recenzii . ')</span></div>' : '')
+            // Un pachet fără recenzii în public (RecenziiPachete; `fara_recenzii` pus de SiteController): fără stele.
+            . (Plugins::vizibil('recenzii') && empty($p['fara_recenzii']) && !RecenziiPachete::ascuns($idProdus) ? '<div class="similar-product-card__rating"><span class="similar-product-card__stars" aria-label="Rating ' . number_format($medie, 1, '.', '') . ' din 5">' . $steleHtml . '</span><span class="similar-product-card__reviews">(' . $recenzii . ')</span></div>' : '')
             . '<div class="similar-product-card__bottom">'
             . (Plugins::vizibil('magazin') ? '<p class="similar-product-card__price">' . $pret . ($pretVechi !== '' ? '<span class="similar-product-card__old">' . $pretVechi . '</span>' : '') . '</p>' : '')
             . (Plugins::permiteInceput('magazin') ? $actiune : '')
