@@ -1644,7 +1644,9 @@ poarta `tools/dev/test-automatizari.php` (G-automatizari, și în testul de fum)
   nouă” cu șabloanele: **Flux gol**, **Bun venit** (abonat confirmat → email → 3 zile → al doilea email), **Coș abandonat**
   (o oră → amintirea coșului → o zi → dacă n-a cumpărat, cod unic de reducere și al doilea email), **Mulțumire după prima comandă**
   (prima comandă finalizată → 3 zile → cod unic de reducere și mulțumire), **Recâștigă clienții inactivi** (90 de zile fără comandă →
-  cod → email → 7 zile → dacă a apăsat un link, eticheta „Reactivat”, altfel o ultimă amintire), iar cu pluginul `membri` și
+  cod → email → 7 zile → dacă a apăsat un link, eticheta „Reactivat”, altfel o ultimă amintire), cu pluginul `cupoane`
+  **Cod de bun venit cu amintire** (din 3 dec 2026: abonat nou, doar adresele abonate prima dată → cod unic de 10%, valabil 14 zile
+  → emailul cu codul → 13 zile → „A folosit codul de reducere”? Nu: amintirea „Codul tău expiră mâine”), iar cu pluginul `membri` și
 **Bun venit membru** (prima cotizație plătită → o zi → bun venit cu codul de membru) și **Reamintire cotizație** (cu 14 zile
 înainte de expirare → amintire → 7 zile → încă una; iese dacă plătește), iar cu pluginul `donatii` **Mulțumire donație** (prima
 donație → 2 zile → un mulțumesc, pe lângă chitanță) și **Plata donației a eșuat** (o lună neîncasată → o zi → linkul de plată cu
@@ -1765,7 +1767,8 @@ de intrare, de unde se cere un link nou → 5 zile → „Ultima amintire”; ie
 cotizația la zi** — ultima cerere aprobată și cotizația plătită până acum — și **categoria de membru este…** — fără nicio
 categorie aleasă fluxul nu pornește; cu `donatii`: **a donat…** — o donație plătită a aceleiași adrese, oricând sau în ultimele N
 zile, fără donația care a pornit fluxul și fără cele rambursate; cu `conturi_clienti`: **are cont pe site** — un cont cu aceeași
-adresă de email; o condiție al cărei plugin e oprit e „Nu”, iar fluxul cu ea nu pornește), **Trimite email**
+adresă de email; cu `cupoane`, doar în fluxurile de marketing: **a folosit codul de reducere** — mai jos; o condiție al cărei
+plugin e oprit e „Nu”, iar fluxul cu ea nu pornește), **Trimite email**
   (conținutul în builderul newsletterului, varianta C: `/admin/emails/builder?type=automatizare&id=<email>`, același builder,
   aceleași blocuri, „← Înapoi” la pasul din editor; în panou previzualizarea izolată și „Trimite un test”), **Anunță-mă pe email**
   (administratorul: destinatarii pasului sau adresa de contact a site-ului, cu adresa abonatului și numărul comenzii),
@@ -1775,6 +1778,20 @@ adresă de email; o condiție al cărei plugin e oprit e „Nu”, iar fluxul cu
   salvate și migrările au rămas; lângă titlul panoului, un „?” explică pasul, mai jos),
   **Adaugă etichetă** / **Scoate eticheta**, **Mută în listă** (din toate celelalte liste sau dintr-una anume; lista implicită
   rămâne) și **Adaugă în listă**. Nu există, voit: acțiune proprie, schimbarea rolului, schimbarea statusului comenzii.
+- **Condiția „A folosit codul de reducere”** (cheia `a_folosit_codul`, 3 dec 2026, cerută de proprietar): „Da” dacă codul unic
+  făcut pentru rulare de pasul „Cod unic de reducere” de mai sus (contextul rulării, `cod_reducere.cod`) a fost folosit la o
+  comandă: cuponul lui (`coupons`, `is_unique` = 1, lotul `automatizare-<id>`) are `used_at`, pus de checkout în tranzacția
+  comenzii (ca „Coduri folosite” din Statistici). Fără cod în rulare (niciun pas de cod înainte, cupoanele oprite) „Nu”. Folosirea
+  obișnuită: Cod unic (14 zile) → Trimite email → Așteaptă 13 zile → Dacă „A folosit codul de reducere” → Nu: o amintire că
+  expiră mâine (șablonul „Cod de bun venit cu amintire”). Ca pasul codului, se oferă doar cu pluginul `cupoane`
+  (`Catalog::CONDITII_PLUGINURI`) și doar în fluxurile de marketing (`Catalog::CONDITII_MARKETING`: editorul nu o arată când
+  declanșatorul e de serviciu; `Catalog::conditiiDisponibile($declansator)`). **Validarea** (`Flux::problemePornire`, ca o condiție
+  fără pluginul ei): fluxul **nu pornește** (și unul activ salvat așa se oprește singur, cu motivul pe pânză) dacă pe drumul de la
+  început până la condiție nu e niciun pas „Cod unic de reducere” (`Flux::tipuriInainte`; un pas de cod de pe ramura vecină nu
+  contează) — altfel condiția ar fi mereu „Nu” și amintirea ar pleca la toți — sau dacă fluxul e de serviciu. Editorul arată
+  același lucru dinainte, ca avertisment în panoul pasului „Dacă”, plus nota cu așteptarea. Testul: `tools/dev/test-automatizari.php`
+  (C4: nefolosit „Nu”, folosit „Da”, fără cod „Nu”, serviciu „Nu”, fluxul cu amintire pe doi abonați, validarea; G: șablonul și datele
+  editorului; H: avertismentul și lista condițiilor la un declanșator de serviciu).
 - **„?” la „Cod unic de reducere”** (2 dec 2026, cerut de proprietar): lângă titlul panoului pasului, butonul „?” al componentei
   de ajutor a adminului (`adm-ajutor__buton` / `adm-ajutor`, din `componente.js`: clicul sau atingerea, Enter și Spațiu îl deschid
   și îl închid, Esc îl închide; `aria-label`, `aria-expanded`, `aria-controls`). În plus, în editor, trecerea mouse-ului îl
@@ -1939,7 +1956,7 @@ adresă de email; o condiție al cărei plugin e oprit e „Nu”, iar fluxul cu
   celelalte ies la următorul pas cu `cont_sters`. Pe copia de verificare: doar structura (regulile Bioscem 27 și 29).
 - **Are nevoie de**: newsletter. Declanșatorii comenzilor, ai coșului și ai clienților inactivi cer și magazinul, „Cont nou”,
   „Adresă neconfirmată”, „Fără logare” și condiția „Are cont pe site” cer conturile de clienți, cei ai membrilor (și condițiile lor) cer `membri`, cei ai donațiilor (și „A donat…”) cer `donatii`, codul de
-  reducere cere cupoanele (fără ele nu se oferă,
+  reducere și condiția „A folosit codul de reducere” cer cupoanele (fără ele nu se oferă,
   iar un pas rămas e sărit).
 - **Se oprește**: nimeni nu mai intră (agățările și scanările cer „pornit”); fluxurile în curs se termină din cron; emailul
   clasic de coș abandonat ia din nou coșurile abonaților neluate. Adminul rămâne. La fel când se oprește pluginul sursă

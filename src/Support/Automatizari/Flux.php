@@ -278,9 +278,44 @@ final class Flux
                 if ($conditie === 'categorie_membru' && Catalog::iduri($s['categorii'] ?? []) === []) {
                     $probleme[] = 'Alege categoria în pasul „Dacă”.';
                 }
+                // „A folosit codul de reducere” (3 dec 2026): doar în fluxurile de marketing și doar după un pas „Cod unic de
+                // reducere” (pe drumul până la ea); altfel ar fi mereu „Nu” și ramura „Nu” (de obicei o amintire) ar pleca la toți.
+                if ($conditie === 'a_folosit_codul' && $serviciu) {
+                    $probleme[] = 'Un flux de serviciu nu poate folosi condiția „A folosit codul de reducere” (nu dă coduri de reducere).';
+                } elseif ($conditie === 'a_folosit_codul' && !in_array('cod_reducere', self::tipuriInainte($pasi, (string) $pas['cheie']), true)) {
+                    $probleme[] = 'Condiția „A folosit codul de reducere” are nevoie de un pas „Cod unic de reducere” înaintea ei.';
+                }
             }
         }
         return array_values(array_unique($probleme));
+    }
+
+    /**
+     * Tipurile pașilor de pe drumul de la începutul fluxului până la un pas (fără el). Fluxul e un arbore, deci drumul e unul
+     * singur; un pas la care nu se ajunge de la început nu are nimic înainte.
+     *
+     * @param array<string, array<string, mixed>> $pasi rândurile din self::pasi (după cheie)
+     * @return list<string>
+     */
+    public static function tipuriInainte(array $pasi, string $cheie): array
+    {
+        $vazute = [];
+        $cauta = static function (?string $curent, array $inainte) use (&$cauta, $pasi, $cheie, &$vazute): ?array {
+            while ($curent !== null && isset($pasi[$curent]) && !isset($vazute[$curent])) {
+                if ($curent === $cheie) {
+                    return $inainte;
+                }
+                $vazute[$curent] = true;
+                $pas = $pasi[$curent];
+                $inainte[] = (string) $pas['tip'];
+                if ($pas['tip'] === 'daca') {
+                    return $cauta($pas['da'] ?? null, $inainte) ?? $cauta($pas['nu'] ?? null, $inainte);
+                }
+                $curent = $pas['urmator'] ?? null;
+            }
+            return null;
+        };
+        return $cauta(self::primul($pasi), []) ?? [];
     }
 
     /** @return list<int> */

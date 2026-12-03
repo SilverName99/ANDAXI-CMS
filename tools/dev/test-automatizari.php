@@ -20,7 +20,7 @@ declare(strict_types=1);
  *    comandă finalizată (POST /admin/orders/{id}/status; doar prima comandă), coș abandonat (cronul; regula fără emailuri duble
  *    față de emailul clasic), client inactiv (fereastra de 30 de zile, o dată pe oră), cont nou (POST /register), etichetă primită.
  * C. Pașii: așteaptă (cu ceasul mutat; intervalul orar), dacă / altfel (fiecare condiție, deschiderea și clicul prin
- *    pixelul și linkul adevărate), trimite email (codurile, subsolul de dezabonare semnat, List-Unsubscribe, urmărirea; fără
+ *    pixelul și linkul adevărate; „A folosit codul de reducere” și fluxul cod → email → 13 zile → amintire, 3 dec 2026), trimite email (codurile, subsolul de dezabonare semnat, List-Unsubscribe, urmărirea; fără
  *    urmărire pentru cine a refuzat-o), cod de reducere (cupon unic, idempotent), etichete, liste, anunță-mă.
  * D. O singură dată pe subiect, reintrarea (eveniment nou da, același eveniment nu), abonații dezabonați / respinși / pe
  *    lista „nu trimite” săriți la fiecare email, neabonații care nu intră deloc.
@@ -915,6 +915,75 @@ $verifica('„Scoate eticheta”: eticheta pusă, apoi scoasă de flux', !Newsle
 Flux::schimbaStarea($db, $idScoate, 'oprita');
 Flux::schimbaStarea($db, $aEticheta, 'oprita');
 
+// C4. „A folosit codul de reducere” (3 dec 2026, cerut de proprietar): codul unic al rulării are `used_at` (pus de checkout).
+$rulareCod = Rulari::citeste($db, (int) $rulareDeschide['id']);
+$fluxCodA = Flux::citeste($db, $aFlux);
+$verifica('„A folosit codul”: codul rulării nefolosit → „Nu”', !Conditii::adevarata($db, $rulareCod, ['conditie' => 'a_folosit_codul'], $fluxCodA));
+$db->prepare('UPDATE coupons SET used_at = :u WHERE code = :c')->execute(['u' => '2026-12-11 18:00:00', 'c' => $codAna]);
+$verifica('„A folosit codul”: după folosire (used_at) → „Da”; fără cod în context, alt cod sau într-un flux de serviciu → „Nu”',
+    Conditii::adevarata($db, $rulareCod, ['conditie' => 'a_folosit_codul'], $fluxCodA)
+    && !Conditii::adevarata($db, ['context' => []] + $rulareCod, ['conditie' => 'a_folosit_codul'], $fluxCodA)
+    && !Conditii::adevarata($db, ['context' => ['cod_reducere' => ['cod' => 'NU-EXISTA-77']]] + $rulareCod, ['conditie' => 'a_folosit_codul'], $fluxCodA)
+    && !Conditii::adevarata($db, $rulareCod, ['conditie' => 'a_folosit_codul'], ['declansator' => 'cotizatie_platita'] + $fluxCodA));
+$db->prepare('UPDATE coupons SET used_at = NULL WHERE code = :c')->execute(['c' => $codAna]);
+$verifica('„A folosit codul”: oferită doar în fluxurile de marketing (cu pluginul cupoane), ca pasul codului',
+    (Catalog::conditiiDisponibile()['a_folosit_codul'] ?? '') === 'A folosit codul de reducere'
+    && isset(Catalog::conditiiDisponibile('abonat_confirmat')['a_folosit_codul']) && !isset(Catalog::conditiiDisponibile('cotizatie_platita')['a_folosit_codul'])
+    && Catalog::setariPas('daca', ['conditie' => 'a_folosit_codul', 'email_pas' => 'p1']) === ['conditie' => 'a_folosit_codul']);
+// Fluxul cerut de proprietar: Cod unic → Email → Așteaptă 13 zile → Dacă „A folosit codul” → Nu: amintirea. Doi abonați, unul
+// folosește codul între timp; doar celălalt primește amintirea.
+Ceas::fixeaza('2026-12-12 11:00:00');
+$etichetaCod = NewsletterEtichete::idDupaNume($db, 'Test cod folosit');
+$pasiAmintire = [
+    ['cheie' => 'p1', 'tip' => 'cod_reducere', 'setari' => ['tip' => 'percent', 'valoare' => 10, 'zile' => 14, 'prefix' => 'AMINT']],
+    ['cheie' => 'p2', 'tip' => 'email', 'setari' => ['email' => 'e1']],
+    ['cheie' => 'p3', 'tip' => 'asteapta', 'setari' => ['cat' => 13, 'unitate' => 'zile']],
+    ['cheie' => 'p4', 'tip' => 'daca', 'setari' => ['conditie' => 'a_folosit_codul'], 'da' => [],
+        'nu' => [['cheie' => 'p5', 'tip' => 'email', 'setari' => ['email' => 'e2']]]],
+];
+$aAmintire = $automatizare('eticheta_primita', ['eticheta_id' => $etichetaCod], $pasiAmintire,
+    ['e1' => ['Codul tău {{cod_reducere}}', 'Reducere {{cod_reducere_valoare}}'], 'e2' => ['Amintire: {{cod_reducere}} expiră mâine', 'Până pe {{cod_reducere_expira}}']],
+    false, 'Amintirea codului');
+$idFoloseste = $abonat('foloseste.codul@exemplu.ro', 'active', [], 0, 'Ioana Exemplu');
+$idUita = $abonat('uita.codul@exemplu.ro', 'active', [], 0, 'Mihai Exemplu');
+NewsletterEtichete::adauga($db, $idFoloseste, $etichetaCod, Ceas::sql());
+NewsletterEtichete::adauga($db, $idUita, $etichetaCod, Ceas::sql());
+$primele = $emailuriNoi(static function () use ($tura): void {
+    $tura();
+});
+$codFoloseste = (string) (Rulari::citeste($db, (int) $unu("SELECT id FROM automatizari_rulari WHERE automatizare_id = :a AND email = 'foloseste.codul@exemplu.ro'",
+    ['a' => $aAmintire]))['context']['cod_reducere']['cod'] ?? '');
+$verifica('fluxul codului cu amintire: doi abonați, două coduri și două emailuri, apoi așteaptă 13 zile', count($primele) === 2 && $codFoloseste !== ''
+    && array_unique(array_column($rulari($aAmintire), 'pas_curent')) === ['p3'], count($primele) . ' ' . json_encode(array_column($rulari($aAmintire), 'pas_curent')));
+$codUita = (string) (Rulari::citeste($db, (int) $unu("SELECT id FROM automatizari_rulari WHERE automatizare_id = :a AND email = 'uita.codul@exemplu.ro'",
+    ['a' => $aAmintire]))['context']['cod_reducere']['cod'] ?? '');
+$db->prepare('UPDATE coupons SET used_at = :u WHERE code = :c')->execute(['u' => '2026-12-15 12:00:00', 'c' => $codFoloseste]);
+Ceas::fixeaza('2026-12-25 11:00:30');
+$amintiri = $emailuriNoi(static function () use ($tura): void {
+    $tura();
+});
+$verifica('după 13 zile: doar cine nu a folosit codul primește amintirea (cu codul lui); cine l-a folosit iese pe „Da”', count($amintiri) === 1
+    && str_contains($amintiri[0], 'uita.codul@exemplu.ro') && !str_contains($amintiri[0], 'foloseste.codul@exemplu.ro')
+    && $codUita !== '' && str_contains($amintiri[0], $codUita) && $trimise($aAmintire) === 3 && Flux::numere($db, $aAmintire)['iesite'] === 2,
+    count($amintiri) . ' ' . json_encode(Flux::numere($db, $aAmintire)));
+Flux::schimbaStarea($db, $aAmintire, 'oprita');
+// Fără „Cod unic de reducere” înainte (ori doar pe altă ramură), sau într-un flux de serviciu: fluxul nu pornește.
+$faraCod = Flux::creeaza($db, 'Fără cod înainte', 'eticheta_primita', ['eticheta_id' => $etichetaCod], [
+    ['cheie' => 'p1', 'tip' => 'daca', 'setari' => ['conditie' => 'a_dat_clic'],
+        'da' => [['cheie' => 'p2', 'tip' => 'cod_reducere', 'setari' => ['tip' => 'percent', 'valoare' => 10]]],
+        'nu' => [['cheie' => 'p3', 'tip' => 'daca', 'setari' => ['conditie' => 'a_folosit_codul'], 'da' => [], 'nu' => []]]]]);
+$problemeFaraCod = Flux::problemePornire($db, Flux::citeste($db, $faraCod), Flux::pasi($db, $faraCod));
+$serviciuCod = Flux::creeaza($db, 'Serviciu cu condiția codului', 'cotizatie_platita', [], [
+    ['cheie' => 'p1', 'tip' => 'daca', 'setari' => ['conditie' => 'a_folosit_codul'], 'da' => [], 'nu' => []]]);
+$problemeServiciu = Flux::problemePornire($db, Flux::citeste($db, $serviciuCod), Flux::pasi($db, $serviciuCod));
+$verifica('„A folosit codul” fără pas de cod înainte (cel de pe ramura vecină nu contează) sau într-un flux de serviciu: fluxul nu pornește, cu motivul',
+    in_array('Condiția „A folosit codul de reducere” are nevoie de un pas „Cod unic de reducere” înaintea ei.', $problemeFaraCod, true)
+    && Flux::schimbaStarea($db, $faraCod, 'activa') !== [] && (string) Flux::citeste($db, $faraCod)['stare'] !== 'activa'
+    && in_array('Un flux de serviciu nu poate folosi condiția „A folosit codul de reducere” (nu dă coduri de reducere).', $problemeServiciu, true)
+    && Flux::problemePornire($db, Flux::citeste($db, $aAmintire), Flux::pasi($db, $aAmintire)) === [],
+    json_encode([$problemeFaraCod, $problemeServiciu], JSON_UNESCAPED_UNICODE));
+Ceas::fixeaza('2026-12-12 10:01:00');
+
 // ── D. O singură dată, reintrarea, dezabonații ─────────────────────────────────────────────────────────────────────
 $scrie('');
 $scrie('== D. O singură dată pe subiect, reintrarea, dezabonații');
@@ -1148,7 +1217,19 @@ foreach (['cos_abandonat', 'multumire', 'recastigare', 'gol'] as $sablon) {
 $idRecastig = (int) $unu("SELECT MAX(id) FROM automatizari WHERE sablon = 'recastigare'");
 $verifica('celelalte șabloane se fac și pot porni pe loc (recâștigarea are eticheta „Reactivat” făcută)', (int) $unu("SELECT COUNT(*) FROM automatizari WHERE sablon IN ('cos_abandonat', 'multumire', 'recastigare', 'gol')") === $nrSabloane + 4
     && Flux::problemePornire($db, Flux::citeste($db, $idRecastig), Flux::pasi($db, $idRecastig)) === [] && NewsletterEtichete::idDupaNume($db, 'Reactivat', false) > 0);
+// Șablonul „Cod de bun venit cu amintire” (3 dec 2026): cod unic → email → 13 zile → „A folosit codul de reducere”? Nu: amintirea.
+$cerere('POST', '/admin/automatizari/noua', $jarAdmin, ['_csrf' => $csrf, 'sablon' => 'cod_amintire']);
+$idCodAmintire = (int) $unu("SELECT MAX(id) FROM automatizari WHERE sablon = 'cod_amintire'");
+$pasiCodAmintire = $idCodAmintire > 0 ? Flux::pasi($db, $idCodAmintire) : [];
+$verifica('șablonul „Cod de bun venit cu amintire”: în listă, cu pașii cod → email → 13 zile → „A folosit codul” (Nu: amintirea), poate porni',
+    str_contains($lista['corp'], 'value="cod_amintire"') && $idCodAmintire > 0
+    && array_column($pasiCodAmintire, 'tip') === ['cod_reducere', 'email', 'asteapta', 'daca', 'email']
+    && ($pasiCodAmintire['p4']['setari']['conditie'] ?? '') === 'a_folosit_codul' && ($pasiCodAmintire['p4']['nu'] ?? '') === 'p5'
+    && array_key_exists('da', $pasiCodAmintire['p4'] ?? []) && $pasiCodAmintire['p4']['da'] === null && (int) ($pasiCodAmintire['p3']['setari']['cat'] ?? 0) === 13
+    && Flux::problemePornire($db, Flux::citeste($db, $idCodAmintire), $pasiCodAmintire) === [], json_encode($pasiCodAmintire, JSON_UNESCAPED_UNICODE));
 $editor = $cerere('GET', '/admin/automatizari/' . $idNou, $jarAdmin);
+$verifica('editorul: condiția „A folosit codul de reducere” în date, marcată doar pentru marketing',
+    str_contains($editor['corp'], '"a_folosit_codul":"A folosit codul de reducere"') && str_contains($editor['corp'], '"conditii_marketing":["a_folosit_codul"]'));
 $verifica('editorul: pânza, panoul, datele în JSON (fără </script> nescăpat), scriptul', $editor['cod'] === 200 && str_contains($editor['corp'], 'id="af-flux"')
     && str_contains($editor['corp'], 'id="af-date"') && str_contains($editor['corp'], 'automatizari-editor.js') && str_contains($editor['corp'], 'au intrat'),
     (string) $editor['cod']);
@@ -1468,10 +1549,14 @@ if (!$faraBrowser) {
     // Și una cu pasul „Cod unic de reducere” (numele și „?” de lângă titlul panoului).
     $idCodB = Flux::creeaza($db, 'Cod unic abonaților noi', 'abonat_confirmat', ['lista_id' => 0, 'doar_noi' => true],
         [['cheie' => 'p1', 'tip' => 'cod_reducere', 'setari' => ['tip' => 'percent', 'valoare' => 10, 'zile' => 14]],
-            ['cheie' => 'p2', 'tip' => 'asteapta', 'setari' => ['cat' => 1, 'unitate' => 'zile']]]);
+            ['cheie' => 'p2', 'tip' => 'asteapta', 'setari' => ['cat' => 1, 'unitate' => 'zile']],
+            ['cheie' => 'p3', 'tip' => 'daca', 'setari' => ['conditie' => 'a_folosit_codul'], 'da' => [], 'nu' => []]]);
+    // Și una cu „A folosit codul de reducere” fără pasul codului înainte (avertismentul; condiția ascunsă la serviciu).
+    $idFaraCodB = Flux::creeaza($db, 'Condiția codului fără cod', 'abonat_confirmat', ['lista_id' => 0],
+        [['cheie' => 'p1', 'tip' => 'daca', 'setari' => ['conditie' => 'a_folosit_codul'], 'da' => [], 'nu' => []]]);
     exec('node ' . escapeshellarg(__DIR__ . '/automatizari-browser.cjs') . ' ' . escapeshellarg($baza) . ' ' . escapeshellarg($parolaAdmin) . ' '
         . escapeshellarg((string) $idCopie) . ' ' . escapeshellarg($dosarDev . '/automatizari') . ' ' . escapeshellarg((string) $idMembriB) . ' '
-        . escapeshellarg((string) $idNoiB) . ' ' . escapeshellarg((string) $idCodB) . ' 2>&1', $iesireB, $codB);
+        . escapeshellarg((string) $idNoiB) . ' ' . escapeshellarg((string) $idCodB) . ' ' . escapeshellarg((string) $idFaraCodB) . ' 2>&1', $iesireB, $codB);
     $rezB = json_decode((string) end($iesireB), true);
     if (!is_array($rezB)) {
         $verifica('scriptul din browser a rulat', false, implode("\n", array_slice($iesireB, -15)));

@@ -127,19 +127,23 @@
     }
     return rez;
   }
-  /** Pașii „Trimite email” de deasupra unui pas (pe drumul până la el), pentru condițiile „A deschis / A apăsat”. */
-  function emailuriInainte(cheie) {
+  /**
+   * Pașii de un tip de deasupra unui pas (pe drumul până la el): „Trimite email” pentru condițiile „A deschis / A apăsat”,
+   * „Cod unic de reducere” pentru „A folosit codul de reducere”.
+   */
+  function pasiInainte(cheie, tip) {
     const drum = [];
     (function mergi(lista, acum) {
       for (const nod of lista) {
         if (nod.cheie === cheie) { drum.push(...acum); return true; }
-        acum = acum.concat(nod.tip === 'email' ? [nod] : []);
+        acum = acum.concat(nod.tip === tip ? [nod] : []);
         if (nod.tip === 'daca' && (mergi(nod.da || [], acum) || mergi(nod.nu || [], acum))) return true;
       }
       return false;
     })(S.pasi, []);
     return drum;
   }
+  const emailuriInainte = (cheie) => pasiInainte(cheie, 'email');
   function cheieNoua() {
     const folosite = new Set(toate().map((n) => n.cheie));
     let c;
@@ -706,7 +710,9 @@
         b.push(nota('Așteptarea începe când omul ajunge la pas. Cu intervalul orar, un email care ar pica noaptea pleacă dimineața.'));
         break;
       case 'daca': {
-        b.push(camp('Condiția', select(s.conditie, Object.entries(D.conditii), (v) => {
+        // „A folosit codul de reducere” doar în fluxurile de marketing (ca pasul codului); rămâne în listă dacă e deja aleasă.
+        const conditii = Object.entries(D.conditii).filter(([c]) => c === s.conditie || !eServiciu() || !(D.conditii_marketing || []).includes(c));
+        b.push(camp('Condiția', select(s.conditie, conditii, (v) => {
           nod.setari = { conditie: v }; if (v === 'a_cumparat') nod.setari.de_la_intrare = true;
           schimbat(); deseneaza(false); panou();
         })));
@@ -735,6 +741,13 @@
           b.push(nota('Nu se numără donația care a pornit fluxul și nici donațiile rambursate.'));
         } else if (s.conditie === 'are_cont') {
           b.push(nota('Caută un cont cu aceeași adresă de email.'));
+        } else if (s.conditie === 'a_folosit_codul') {
+          if (eServiciu()) {
+            b.push(caseta('Un flux de serviciu nu dă coduri de reducere: cu această condiție fluxul nu poate porni.', true));
+          } else if (!pasiInainte(nod.cheie, 'cod_reducere').length) {
+            b.push(caseta('Nu e niciun pas „Cod unic de reducere” deasupra acestui pas: fluxul nu poate porni așa. Pune pasul codului înainte (și emailul cu codul).', true));
+          }
+          b.push(nota('„Da” dacă omul a plasat o comandă cu codul primit mai sus, până acum. Pune o așteptare înainte: de exemplu, pentru un cod valabil 14 zile, așteaptă 13 zile și trimite pe ramura „Nu” o amintire că expiră mâine.'));
         }
         if ((s.conditie === 'a_deschis' || s.conditie === 'a_dat_clic') && eServiciu()) {
           b.push(nota('Pentru cine nu e abonat la newsletter (sau a refuzat urmărirea) nu știm dacă a deschis emailul: condiția e „Nu”.'));

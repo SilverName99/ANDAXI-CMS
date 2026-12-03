@@ -31,6 +31,10 @@ final class Sabloane
                 'declansator' => 'comanda_finalizata'],
             'recastigare' => ['titlu' => 'Recâștigă clienții inactivi', 'descriere' => '90 de zile fără comandă → cod unic de reducere; după 7 zile, dacă nu a apăsat, încă o amintire.',
                 'declansator' => 'client_inactiv'],
+            // Din 3 dec 2026 (cerut de proprietar): doar cu pluginul cupoane (`cupoane`), fiindcă fluxul e despre cod.
+            'cod_amintire' => ['titlu' => 'Cod de bun venit cu amintire',
+                'descriere' => 'Abonat nou → cod unic de reducere pe email; după 13 zile, dacă nu l-a folosit, amintirea că expiră mâine.',
+                'declansator' => 'abonat_confirmat', 'cupoane' => true],
             // Emailurile de serviciu (30 nov 2026): fiecare doar cu pluginul lui pe site.
             'bun_venit_membru' => ['titlu' => 'Bun venit membru', 'descriere' => 'Prima cotizație plătită → după o zi, un email de bun venit cu codul de membru.',
                 'declansator' => 'cotizatie_platita'],
@@ -44,7 +48,8 @@ final class Sabloane
                 'declansator' => 'adresa_neconfirmata'],
         ];
         $disponibile = Catalog::declansatoareDisponibile();
-        return array_filter($toate, static fn (array $s): bool => array_key_exists($s['declansator'], $disponibile));
+        return array_filter($toate, static fn (array $s): bool => array_key_exists($s['declansator'], $disponibile)
+            && (empty($s['cupoane']) || Plugins::vizibil('cupoane')));
     }
 
     private static function culoare(string $nume): string
@@ -205,6 +210,26 @@ final class Sabloane
                         ['cheie' => 'p2', 'tip' => 'asteapta', 'setari' => ['cat' => 1, 'unitate' => 'zile']],
                         ['cheie' => 'p3', 'tip' => 'daca', 'setari' => ['conditie' => 'a_cumparat', 'de_la_intrare' => true],
                             'da' => [], 'nu' => $pasiNu],
+                    ],
+                ];
+            case 'cod_amintire':
+                // Cod unic → emailul cu codul → 13 zile → „A folosit codul de reducere”? Nu: amintirea (codul e valabil 14 zile).
+                return [
+                    'nume' => 'Cod de bun venit cu amintire', 'declansator' => 'abonat_confirmat', 'setari' => ['lista_id' => 0, 'doar_noi' => true],
+                    'emailuri' => [
+                        'e1' => $email('Codul de bun venit', '{{cod_reducere_valoare}} reducere pentru tine, {{prenume}}', 'Bine ai venit!',
+                            "Salut, {{prenume}}!\n\nMulțumim că te-ai abonat la noutățile {{magazin}}. Ca să începi cu dreptul, ai o reducere doar pentru tine, valabilă la o comandă.",
+                            'Vezi magazinul', $spreMagazin, true),
+                        'e2' => $email('Amintire: codul expiră mâine', 'Codul tău {{cod_reducere}} expiră mâine', 'Codul tău expiră mâine',
+                            "Salut, {{prenume}}!\n\nÎți amintim că reducerea ta de {{cod_reducere_valoare}} e valabilă doar până pe {{cod_reducere_expira}}. Scrie codul în coș, la „Cod de reducere”.",
+                            'Folosește codul', $spreMagazin, true),
+                    ],
+                    'pasi' => [
+                        ['cheie' => 'p1', 'tip' => 'cod_reducere', 'setari' => ['tip' => 'percent', 'valoare' => 10, 'zile' => 14, 'prefix' => 'BUNVENIT']],
+                        ['cheie' => 'p2', 'tip' => 'email', 'setari' => ['email' => 'e1']],
+                        ['cheie' => 'p3', 'tip' => 'asteapta', 'setari' => ['cat' => 13, 'unitate' => 'zile', 'doar_ziua' => true, 'ora_de' => 9, 'ora_pana' => 20]],
+                        ['cheie' => 'p4', 'tip' => 'daca', 'setari' => ['conditie' => 'a_folosit_codul'],
+                            'da' => [], 'nu' => [['cheie' => 'p5', 'tip' => 'email', 'setari' => ['email' => 'e2']]]],
                     ],
                 ];
             case 'multumire':

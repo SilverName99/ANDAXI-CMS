@@ -107,11 +107,20 @@ final class Catalog
         'categorie_membru' => 'Categoria de membru este…',
         'a_donat' => 'A donat…',
         'are_cont' => 'Are cont pe site',
+        // Din 3 dec 2026 (cerut de proprietar): codul făcut mai sus în flux de pasul „Cod unic de reducere” a fost folosit la o comandă.
+        'a_folosit_codul' => 'A folosit codul de reducere',
     ];
 
     /** Condițiile care cer un plugin pe site: fără el nu se oferă, iar una rămasă într-un flux e „Nu” (și fluxul nu pornește). */
     public const CONDITII_PLUGINURI = ['membru_activ' => ['membri'], 'categorie_membru' => ['membri'], 'a_donat' => ['donatii'],
-        'are_cont' => ['conturi_clienti']];
+        'are_cont' => ['conturi_clienti'], 'a_folosit_codul' => ['cupoane']];
+
+    /**
+     * Condițiile doar pentru fluxurile de marketing: ca pasul „Cod unic de reducere” (pasiDisponibili), „A folosit codul de
+     * reducere” nu are sens într-un flux de serviciu (acolo nu se dau coduri). Editorul nu le oferă acolo, iar un flux de
+     * serviciu care o are tot nu pornește (Flux::problemePornire).
+     */
+    public const CONDITII_MARKETING = ['a_folosit_codul'];
 
 
     public const UNITATI = ['minute' => 60, 'ore' => 3600, 'zile' => 86400, 'saptamani' => 604800];
@@ -234,10 +243,15 @@ final class Catalog
         return $pasi;
     }
 
-    /** Condițiile care se pot alege acum (cele ale unui plugin doar cu pluginul pe site). @return array<string, string> */
-    public static function conditiiDisponibile(): array
+    /**
+     * Condițiile care se pot alege acum (cele ale unui plugin doar cu pluginul pe site; cu un declanșator de serviciu, fără cele
+     * de marketing). @return array<string, string>
+     */
+    public static function conditiiDisponibile(?string $declansator = null): array
     {
-        return array_filter(self::CONDITII, static fn (string $cheie): bool => self::conditieDisponibila($cheie), ARRAY_FILTER_USE_KEY);
+        $serviciu = $declansator !== null && self::eServiciu($declansator);
+        return array_filter(self::CONDITII, static fn (string $cheie): bool => self::conditieDisponibila($cheie)
+            && !($serviciu && in_array($cheie, self::CONDITII_MARKETING, true)), ARRAY_FILTER_USE_KEY);
     }
 
     public static function conditieDisponibila(string $conditie): bool

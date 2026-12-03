@@ -1,6 +1,6 @@
 // Partea H a testului tools/dev/test-automatizari.php: editorul vizual al automatizărilor în Chromium (Playwright).
 //   node tools/dev/automatizari-browser.cjs <baza> <parola-admin> <id-automatizare> <dosar-capturi> [<id-ciorna-membri>]
-//     [<id-ciorna-abonati-noi>] [<id-ciorna-cod-unic>]
+//     [<id-ciorna-abonati-noi>] [<id-ciorna-cod-unic>] [<id-ciorna-fara-cod>]
 // Ultima linie de ieșire e un JSON {verificari: [[eticheta, ok, detalii], …]}.
 'use strict';
 const path = require('path');
@@ -13,7 +13,7 @@ try {
 }
 
 (async () => {
-  const [baza, parola, id, dosar, idMembri, idNoi, idCod] = process.argv.slice(2);
+  const [baza, parola, id, dosar, idMembri, idNoi, idCod, idFaraCod] = process.argv.slice(2);
   fs.mkdirSync(dosar, { recursive: true });
   const verificari = [];
   const verifica = (eticheta, ok, detalii = '') => verificari.push([eticheta, !!ok, String(detalii || '')]);
@@ -197,9 +197,43 @@ try {
       const altPas = !(await buton.isVisible()) && !(await ajutor.isVisible()) && (await buton.getAttribute('aria-expanded')) === 'false';
       await pc.locator('.af-card[data-cheie="p1"]').click();
       verifica('la alt pas „?” și explicația dispar; înapoi la cod, „?” e închis', altPas && (await buton.isVisible()) && (await inchis()));
+      // „A folosit codul de reducere” (3 dec 2026) după pasul codului: cardul, nota, fără avertisment.
+      await pc.locator('.af-card[data-cheie="p3"]').click();
+      const titluDaca = await pc.locator('.af-card[data-cheie="p3"] .af-titlu').textContent();
+      const corpDaca = await pc.locator('#af-panou-corp').innerText();
+      verifica('„Dacă: A folosit codul de reducere?” după „Cod unic de reducere”: nota cu așteptarea, fără avertisment',
+        titluDaca === 'A folosit codul de reducere?' && corpDaca.includes('a plasat o comandă cu codul primit mai sus')
+        && (await pc.locator('#af-panou-corp .af-caseta--atentie').count()) === 0, titluDaca + ' / ' + corpDaca);
       verifica('„Cod unic de reducere”: nicio eroare JavaScript', eroriC.length === 0, eroriC.join(' | '));
       pc.on('dialog', (d) => d.accept());
       await ctxC.close();
+    }
+
+    // „A folosit codul de reducere” fără pasul codului înainte: avertismentul; cu un declanșator de serviciu nu se mai oferă.
+    if (idFaraCod) {
+      const ctxF = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const pf = await logare(ctxF);
+      const eroriF = [];
+      pf.on('pageerror', (e) => eroriF.push(String(e)));
+      pf.on('console', (m) => { if (m.type() === 'error') eroriF.push(m.text()); });
+      await pf.goto(baza + '/admin/automatizari/' + idFaraCod);
+      await pf.waitForSelector('.af-card[data-cheie="p1"]');
+      await pf.locator('.af-card[data-cheie="p1"]').click();
+      const avertisment = await pf.locator('#af-panou-corp .af-caseta--atentie').allInnerTexts();
+      const optiuniMarketing = await pf.locator('#af-panou-corp select').first().locator('option').evaluateAll((o) => o.map((x) => x.value));
+      verifica('„A folosit codul” fără „Cod unic de reducere” deasupra: avertismentul că fluxul nu poate porni; condiția e în listă (marketing)',
+        avertisment.some((t) => t.includes('Nu e niciun pas „Cod unic de reducere” deasupra')) && optiuniMarketing.includes('a_folosit_codul'),
+        JSON.stringify([avertisment, optiuniMarketing]));
+      await pf.locator('#af-panou-corp select').first().selectOption('a_deschis');
+      await pf.locator('.af-card[data-cheie="__decl"]').click();
+      await pf.locator('#af-panou-corp select').first().selectOption('cotizatie_platita');
+      await pf.locator('.af-card[data-cheie="p1"]').click();
+      const optiuniServiciu = await pf.locator('#af-panou-corp select').first().locator('option').evaluateAll((o) => o.map((x) => x.value));
+      verifica('cu un declanșator de serviciu („Cotizație plătită”) condiția „A folosit codul de reducere” nu se mai oferă',
+        !optiuniServiciu.includes('a_folosit_codul') && optiuniServiciu.includes('a_deschis'), JSON.stringify(optiuniServiciu));
+      verifica('„A folosit codul”: nicio eroare JavaScript', eroriF.length === 0, eroriF.join(' | '));
+      pf.on('dialog', (d) => d.accept());
+      await ctxF.close();
     }
 
     // Mișcarea redusă: nicio animație la adăugare.

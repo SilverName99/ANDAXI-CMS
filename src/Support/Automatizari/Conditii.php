@@ -61,6 +61,17 @@ final class Conditii
                 $stmt = $db->prepare('SELECT 1 FROM users WHERE email = :e LIMIT 1');
                 $stmt->execute(['e' => trim((string) ($rulare['email'] ?? ''))]);
                 return (bool) $stmt->fetchColumn();
+            case 'a_folosit_codul':
+                // Codul unic al rulării (pasul „Cod unic de reducere” de mai sus, Motor → context `cod_reducere`) are `used_at`:
+                // checkout-ul îl pune în tranzacția comenzii (SiteController::checkoutSubmit). Fără cod (niciun pas de cod înainte,
+                // pluginul cupoane oprit) sau într-un flux de serviciu (acolo nu se dau coduri): „Nu”.
+                $cod = is_array($rulare['context']['cod_reducere'] ?? null) ? trim((string) ($rulare['context']['cod_reducere']['cod'] ?? '')) : '';
+                if ($cod === '' || $serviciu) {
+                    return false;
+                }
+                $stmt = $db->prepare('SELECT 1 FROM coupons WHERE code = :c AND is_unique = 1 AND used_at IS NOT NULL LIMIT 1');
+                $stmt->execute(['c' => $cod]);
+                return (bool) $stmt->fetchColumn();
             case 'a_donat':
                 // O donație plătită a aceleiași adrese, alta decât cea care a pornit fluxul (o donație rambursată nu se numără).
                 $sql = "SELECT 1 FROM donations WHERE LOWER(donor_email) = :e AND status = 'paid' AND id <> :d";

@@ -225,6 +225,8 @@ final class AutomatizariController
             'pasi_tipuri' => array_map(static fn (array $p): array => ['eticheta' => $p['eticheta'], 'grup' => $p['grup']], Catalog::pasiDisponibili()),
             'grupuri' => Catalog::GRUPURI,
             'conditii' => Catalog::conditiiDisponibile(),
+            // Condițiile doar pentru marketing („A folosit codul de reducere”): editorul nu le oferă când declanșatorul e de serviciu.
+            'conditii_marketing' => Catalog::CONDITII_MARKETING,
             'coduri' => Catalog::CODURI_EMAIL,
             'coduri_flux' => Catalog::coduriPentru((string) $automatizare['declansator']),
             'categorii_membri' => $categoriiMembri,
