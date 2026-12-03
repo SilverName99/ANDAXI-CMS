@@ -1640,7 +1640,7 @@ poarta `tools/dev/test-automatizari.php` (G-automatizari, și în testul de fum)
 
 - **Conține**: Marketing → **Automatizări newsletter** (`/admin/automatizari`): lista fluxurilor cu comutatorul pornit / oprit,
   numărătorile (**Intrate** = câți au intrat, **În procesare** = câți sunt acum pe drum, de exemplu într-o așteptare, **Ieșite**
-  = câți au terminat sau au ieșit) și emailurile lor (trimise, deschise, clicuri), Editează / Duplică / Șterge, și „Automatizare
+  = câți au terminat sau au ieșit) și emailurile lor (trimise, deschise, clicuri), Editează / Statistici / Duplică / Șterge, și „Automatizare
   nouă” cu șabloanele: **Flux gol**, **Bun venit** (abonat confirmat → email → 3 zile → al doilea email), **Coș abandonat**
   (o oră → amintirea coșului → o zi → dacă n-a cumpărat, cod unic de reducere și al doilea email), **Mulțumire după prima comandă**
   (prima comandă finalizată → 3 zile → cod unic de reducere și mulțumire), **Recâștigă clienții inactivi** (90 de zile fără comandă →
@@ -1653,8 +1653,28 @@ de intrare, de unde se cere un link nou → 5 zile → „Ultima amintire”; ie
   se schimbă, apoi se pornește. Administratorul general și „Administrator email-uri” (ca la newslettere); ceilalți nu. Pasul
   „Cod unic de reducere” face cupoane adevărate, deci îl adaugă sau îi schimbă setările doar cine are acces la Cupoane (administratorul
   general): „Administrator email-uri” îl vede, îl poate muta sau șterge, dar o salvare cu un cod nou sau schimbat e refuzată (403).
+- **Statistici** (`GET /admin/automatizari/{id}/statistici`, `AutomatizariController::statistici`, `App\Support\Automatizari\Statistici`,
+  `views/admin/automatizari/statistici.php`; cerută de proprietar pe 3 dec 2026: „cine a deschis și alte chestii”): butonul
+  „Statistici” de pe fiecare rând al listei și din bara de sus a editorului. Pagina, doar citire, pentru o singură automatizare:
+  antetul (numele, starea, declanșatorul cu setările lui, ← Automatizări, Editează); cardurile **Intrate**, **În procesare**,
+  **Ieșite** (aceleași definiții ca lista: în procesare = rulările `activa` / `in_lucru`), **Emailuri trimise** (trimiterile `sent`
+  ale pașilor „Trimite email”; anunțurile către administrator nu; sub cifră, eșuatele = `failed`), **Deschise** și **Clicuri**
+  (unice: o dată pe email trimis, cu procentul din trimise) și, dacă fluxul are (sau a avut) un pas „Cod unic de reducere”,
+  **Coduri generate** (cupoanele lotului `automatizare-<id>`) și **Coduri folosite** (cele cu `coupons.used_at`, pus în tranzacția
+  comenzii care a folosit codul; Cupoane → Coduri unice, „Folosite”); tabelul **Emailurile fluxului** (fiecare pas „Trimite email”,
+  în ordinea fluxului, plus pașii șterși care au trimis ceva: numele, subiectul, trimise, eșuate, deschise și clicuri cu procentul);
+  tabelul **Oamenii din flux**, câte un rând pe rulare, cei mai noi primii, 50 pe pagină: adresa, „Intrat la”, starea (**În procesare**
+  cu pasul de acum în cuvintele editorului, de exemplu „Așteaptă 2 zile”; **Terminat** cu data; **Ieșit** cu motivul pe românește și
+  data), câte emailuri a primit, **Deschis** și **Clic** (da cu prima oră, nu, „—” fără niciun email, „nu se știe” la cine a refuzat
+  urmărirea sau a primit un email de serviciu fără să fie abonat) și codul de reducere din rulare (folosit cu data / nefolosit /
+  expirat / șters din Cupoane). Tab-urile cu numere (`?filtru=` toti, deschis, nedeschis, clic, in_procesare, iesiti) și căutarea
+  după adresă (`?q=`, „%” și „_” ca litere) stau în adresă; sub tabel, nota că „deschis” nu se poate ști pentru toată lumea (refuzul
+  urmăririi, Apple Mail), deci cifrele sunt un minim. Aceeași gardă și aceleași roluri ca lista (administratorul general și
+  „Administrator email-uri”); o automatizare necunoscută dă 404. Citirile: rulările paginii după `automatizare_id` (cu
+  `EXISTS` pe trimiterile rulării, prin cheia unică rulare + pas, pentru deschis / clic), apoi trimiterile, abonații fără urmărire și
+  cupoanele doar pentru cele 50 de rulări ale paginii; fără tabele noi.
 - **Editorul** (`/admin/automatizari/{id}`): bara de sus (← Automatizări, numele, starea Activă / Oprită / Ciornă, „au intrat / în
-  curs / au terminat”, Oprește / Pornește, Salvează și Ctrl+S); pânza cu puncte: cardul „Pornește când”, apoi pașii unul sub
+  curs / au terminat”, Statistici, Oprește / Pornește, Salvează și Ctrl+S); pânza cu puncte: cardul „Pornește când”, apoi pașii unul sub
   altul, cu „+” între ei (fereastra pașilor pe grupuri — Timp și condiții, Mesaje, Abonat — cu căutare fără diacritice, Esc
   închide); „Dacă / altfel” are ramurile **Da** și **Nu** alături (o ramură goală = „Gata, iese din automatizare”; fluxul continuă
   doar pe ramuri, nu se mai unesc); panoul din dreapta are setările pasului ales, numărătorile lui și ↑ Mută sus / ↓ Mută jos /

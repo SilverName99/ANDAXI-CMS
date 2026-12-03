@@ -2,7 +2,7 @@
 /**
  * Marketing → Automatizări newsletter (pluginul automatizari; App\Http\Controllers\AutomatizariController::lista): fluxurile
  * site-ului, cu comutatorul pornit / oprit, numărătorile (Intrate / În procesare / Ieșite) și emailurile lor (trimise,
- * deschise, clicuri), acțiunile (Editează, Duplică, Șterge) și șabloanele pentru o automatizare nouă.
+ * deschise, clicuri), acțiunile (Editează, Statistici, Duplică, Șterge) și șabloanele pentru o automatizare nouă.
  *
  * @var bool $disponibil
  * @var list<array<string, mixed>> $automatizari
@@ -18,26 +18,7 @@ use App\Support\Automatizari\Flux;
 $automatizari = is_array($automatizari ?? null) ? $automatizari : [];
 $campCsrf = '<input type="hidden" name="_csrf" value="' . adm_e($csrf) . '">';
 $procent = static fn (int $parte, int $tot): string => $tot > 0 ? (string) round($parte * 100 / $tot) . '%' : '—';
-// „N zile” / „N de zile”: „de” după 20 (și după 100, 120…), ca în română.
-$zile = static fn (int $n): string => $n . ($n >= 20 && ($n % 100 === 0 || $n % 100 >= 20) ? ' de zile' : ($n === 1 ? ' zi' : ' zile'));
-$descriereDeclansator = static function (array $a) use ($zile): string {
-    $s = (array) ($a['setari'] ?? []);
-    $text = Catalog::DECLANSATOARE[(string) $a['declansator']]['eticheta'] ?? (string) $a['declansator'];
-    return match ((string) $a['declansator']) {
-        'cos_abandonat' => $text . ', după ' . (int) ($s['dupa'] ?? 60) . (($s['unitate'] ?? 'minute') === 'ore' ? ' h' : ' min'),
-        'client_inactiv' => 'Client fără comandă de ' . (int) ($s['zile'] ?? 90) . ' de zile',
-        'abonat_confirmat' => $text . (!empty($s['doar_noi']) ? ' (doar abonați noi)' : ''),
-        'comanda_finalizata' => $text . (!empty($s['doar_prima']) ? ' (doar prima comandă)' : ''),
-        'cotizatie_expira' => 'Cotizația expiră în ' . $zile((int) ($s['zile'] ?? 14)),
-        'cotizatie_expirata' => 'Cotizația a expirat de ' . $zile((int) ($s['zile'] ?? 3)),
-        'cotizatie_platita' => $text . (!empty($s['doar_prima']) ? ' (doar prima cotizație)' : ''),
-        'donatie_noua' => $text . (!empty($s['doar_prima']) ? ' (doar prima donație)' : ''),
-        'donator_inactiv' => 'Donator fără donație de ' . $zile((int) ($s['zile'] ?? 365)),
-        'adresa_neconfirmata' => 'Adresă neconfirmată după ' . $zile((int) ($s['zile'] ?? 2)),
-        'fara_logare' => 'Fără logare de ' . $zile((int) ($s['zile'] ?? 90)),
-        default => $text,
-    };
-};
+$descriereDeclansator = static fn (array $a): string => Catalog::descriereDeclansator((string) $a['declansator'], (array) ($a['setari'] ?? []));
 ?>
 <style>
 .aut-lista{display:flex;flex-direction:column;gap:12px;}
@@ -130,6 +111,8 @@ admin_componenta('antet-pagina', [
         </div>
         <div class="aut-actiuni">
             <a class="btn" href="/admin/automatizari/<?= $id ?>">Editează</a>
+            <a class="btn btn-secondary" href="/admin/automatizari/<?= $id ?>/statistici"
+                aria-label="<?= adm_e('Statistici: ' . (string) $a['nume']) ?>">Statistici</a>
             <form method="post" action="/admin/automatizari/<?= $id ?>/duplica"><?= $campCsrf ?><button type="submit" class="btn btn-secondary">Duplică</button></form>
             <form method="post" action="/admin/automatizari/<?= $id ?>/sterge"
                 onsubmit="return confirm('Ștergi automatizarea „<?= adm_e(addslashes((string) $a['nume'])) ?>”? Cine e acum în flux iese, iar numărătorile și emailurile ei se pierd. Codurile de reducere deja trimise rămân valabile.');">

@@ -439,6 +439,8 @@ return static function (Router $router): void {
     $router->post('/admin/automatizari/noua', [AutomatizariController::class, 'noua']);
     $router->get('/admin/automatizari/{id}', [AutomatizariController::class, 'editor']);
     $router->get('/admin/automatizari/{id}/previzualizare', [AutomatizariController::class, 'previzualizare']);
+    // Statisticile unei automatizări (3 dec 2026): cifrele, emailurile pe pași, cine a intrat, a deschis, a dat clic (doar citiri).
+    $router->get('/admin/automatizari/{id}/statistici', [AutomatizariController::class, 'statistici']);
     $router->post('/admin/automatizari/{id}/salveaza', [AutomatizariController::class, 'salveaza']);
     $router->post('/admin/automatizari/{id}/stare', [AutomatizariController::class, 'stare']);
     $router->post('/admin/automatizari/{id}/duplica', [AutomatizariController::class, 'duplica']);

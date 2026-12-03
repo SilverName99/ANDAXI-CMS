@@ -172,6 +172,31 @@ final class Catalog
         return $disponibile;
     }
 
+    /**
+     * Declanșatorul cu setările lui, pe scurt (lista automatizărilor și pagina „Statistici”): „Coș abandonat, după 60 min”,
+     * „Client fără comandă de 90 de zile”, „Abonat nou (confirmat) (doar abonați noi)”.
+     */
+    public static function descriereDeclansator(string $declansator, array $s): string
+    {
+        // „N zile” / „N de zile”: „de” după 20 (și după 100, 120…), ca în română.
+        $zile = static fn (int $n): string => $n . ($n >= 20 && ($n % 100 === 0 || $n % 100 >= 20) ? ' de zile' : ($n === 1 ? ' zi' : ' zile'));
+        $text = self::DECLANSATOARE[$declansator]['eticheta'] ?? $declansator;
+        return match ($declansator) {
+            'cos_abandonat' => $text . ', după ' . (int) ($s['dupa'] ?? 60) . (($s['unitate'] ?? 'minute') === 'ore' ? ' h' : ' min'),
+            'client_inactiv' => 'Client fără comandă de ' . (int) ($s['zile'] ?? 90) . ' de zile',
+            'abonat_confirmat' => $text . (!empty($s['doar_noi']) ? ' (doar abonați noi)' : ''),
+            'comanda_finalizata' => $text . (!empty($s['doar_prima']) ? ' (doar prima comandă)' : ''),
+            'cotizatie_expira' => 'Cotizația expiră în ' . $zile((int) ($s['zile'] ?? 14)),
+            'cotizatie_expirata' => 'Cotizația a expirat de ' . $zile((int) ($s['zile'] ?? 3)),
+            'cotizatie_platita' => $text . (!empty($s['doar_prima']) ? ' (doar prima cotizație)' : ''),
+            'donatie_noua' => $text . (!empty($s['doar_prima']) ? ' (doar prima donație)' : ''),
+            'donator_inactiv' => 'Donator fără donație de ' . $zile((int) ($s['zile'] ?? 365)),
+            'adresa_neconfirmata' => 'Adresă neconfirmată după ' . $zile((int) ($s['zile'] ?? 2)),
+            'fara_logare' => 'Fără logare de ' . $zile((int) ($s['zile'] ?? 90)),
+            default => $text,
+        };
+    }
+
     /** Un flux de serviciu (trimis tuturor celor în cauză, și celor neabonați)? Altfel, de marketing (doar abonații activi). */
     public static function eServiciu(string $declansator): bool
     {

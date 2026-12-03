@@ -30,6 +30,8 @@ declare(strict_types=1);
  *    emailurile trimise merg; emailul clasic de coș abandonat ca înainte.
  * G. Adminul prin HTTP: lista, șabloanele, editorul, salvarea (CSRF, arbore greșit), pornirea, copia, ștergerea, emailul nou,
  *    testul, eticheta, previzualizarea izolată, builderul (type=automatizare), rolurile, scăparea textelor.
+ * G3. „Statistici” (3 dec 2026): butonul din listă și din editor, cifrele unui flux cu rulări și trimiteri scrise direct, emailurile
+ *    pe pași, oamenii (stare, pas, motiv, deschis, clic, codul folosit), filtrele, căutarea, paginarea, 404, rolurile, scăparea.
  * H. În Chromium (tools/dev/automatizari-browser.cjs): editorul (adăugarea unui pas din „+”, panoul, salvarea), lista; fără
  *    erori JS; mișcarea redusă.
  * I. Curățenia: toată baza pusă la loc (CHECKSUM TABLE), licența „toate”, jurnalul PHP fără avertismente noi.
@@ -1294,6 +1296,161 @@ $verifica('„Administrator magazin”: trimis la pagina lui, salvarea JSON refu
     && $rmJson['cod'] === 403, $rm['cod'] . ' ' . $rm['location'] . ' ' . $rmJson['cod']);
 $verifica('nelogat: lista trimite la login, salvarea JSON dă 401', $cerere('GET', '/admin/automatizari')['location'] === '/admin/login'
     && $cerere('POST', '/admin/automatizari/' . $idNou . '/salveaza', null, ['flux' => '{}'])['cod'] === 401);
+
+// ── G3. Statisticile unei automatizări (3 dec 2026): GET /admin/automatizari/{id}/statistici ────────────────────────────
+$scrie('');
+$scrie('== G3. Statisticile unei automatizări');
+// Un flux oprit (nimic nu se mișcă în testele de după), cu rulări și trimiteri scrise direct: cinci oameni inventați.
+$aStat = $automatizare('abonat_confirmat', ['lista_id' => 0], [
+    ['cheie' => 's1', 'tip' => 'cod_reducere', 'setari' => ['tip' => 'percent', 'valoare' => 10, 'zile' => 14, 'prefix' => 'STAT']],
+    ['cheie' => 's2', 'tip' => 'email', 'setari' => ['email' => 'e1']],
+    ['cheie' => 's3', 'tip' => 'asteapta', 'setari' => ['cat' => 2, 'unitate' => 'zile']],
+    ['cheie' => 's4', 'tip' => 'email', 'setari' => ['email' => 'e2']],
+], ['e1' => ['Bun venit statistici', 'Salut, {{prenume}}!'], 'e2' => ['A doua amintire', 'Încă un email.']], false, 'Statistici <de> test & „probă”');
+Flux::schimbaStarea($db, $aStat, 'oprita');
+$pasiStat = Flux::pasi($db, $aStat);
+$e1 = (int) $pasiStat['s2']['setari']['email_id'];
+$e2 = (int) $pasiStat['s4']['setari']['email_id'];
+$abonatFaraUrm = $abonat('elena.stat@exemplu.ro', 'active', [], 1, 'Elena Exemplu');
+$rulareStat = static function (string $email, string $stare, ?string $pas, string $intrata, ?string $motiv = null, ?int $abonatId = null, bool $cuCod = false)
+    use ($db, $aStat): int {
+    $db->prepare('INSERT INTO automatizari_rulari (automatizare_id, cheie_unica, email, abonat_id, context_json, stare, pas_curent, urmatoarea_la,
+            motiv_iesire, intrata_la, terminata_la) VALUES (:a, :c, :e, :ab, :ctx, :s, :p, :u, :m, :i, :t)')
+        ->execute(['a' => $aStat, 'c' => hash('sha256', 'stat|' . $email), 'e' => $email, 'ab' => $abonatId, 'ctx' => '{}', 's' => $stare, 'p' => $pas,
+            'u' => '2030-01-01 00:00:00', 'm' => $motiv, 'i' => $intrata, 't' => in_array($stare, ['terminata', 'iesita'], true) ? $intrata : null]);
+    $rid = (int) $db->lastInsertId();
+    if ($cuCod) {
+        $cod = CoduriReducere::genereaza($db, (array) Flux::citeste($db, $aStat), ['id' => $rid], 's1', ['tip' => 'percent', 'valoare' => 10, 'zile' => 14, 'prefix' => 'STAT']);
+        Rulari::salveazaContext($db, $rid, ['cod_reducere' => $cod]);
+    }
+    return $rid;
+};
+$trimitereStat = static function (int $rid, string $pas, int $emailId, string $stare, ?string $deschis = null, ?string $clic = null, ?int $abonatId = null)
+    use ($db, $aStat): void {
+    $db->prepare('INSERT INTO automatizari_trimiteri (rulare_id, automatizare_id, pas_cheie, email_id, abonat_id, stare, incercari, trimis_la, deschis_la,
+            deschideri, clic_la, clicuri, created_at) VALUES (:r, :a, :p, :e, :ab, :s, 1, :t, :d, :nd, :c, :nc, :cr)')
+        ->execute(['r' => $rid, 'a' => $aStat, 'p' => $pas, 'e' => $emailId, 'ab' => $abonatId, 's' => $stare, 't' => '2026-12-01 10:00:00', 'd' => $deschis,
+            'nd' => $deschis !== null ? 2 : 0, 'c' => $clic, 'nc' => $clic !== null ? 1 : 0, 'cr' => '2026-12-01 10:00:00']);
+};
+$rAna = $rulareStat('ana.stat@exemplu.ro', 'activa', 's3', '2026-12-01 09:00:00', null, null, true);
+$trimitereStat($rAna, 's2', $e1, 'sent', '2026-12-01 11:15:00', '2026-12-01 11:20:00');
+$rBogdan = $rulareStat('bogdan.stat@exemplu.ro', 'terminata', null, '2026-12-01 09:10:00', 'terminat', null, true);
+$trimitereStat($rBogdan, 's2', $e1, 'sent');
+$trimitereStat($rBogdan, 's4', $e2, 'sent', '2026-12-03 08:05:00');
+$rCristi = $rulareStat('cristi.stat@exemplu.ro', 'iesita', 's4', '2026-12-01 09:20:00', 'neabonat');
+$trimitereStat($rCristi, 's2', $e1, 'sent');
+$trimitereStat($rCristi, 's4', $e2, 'failed');
+$rDan = $rulareStat('dan&<i>stat</i>@exemplu.ro', 'activa', 's3', '2026-12-01 09:30:00');
+$trimitereStat($rDan, 's2', $e1, 'sent');
+$rElena = $rulareStat('elena.stat@exemplu.ro', 'in_lucru', 's3', '2026-12-01 09:40:00', null, $abonatFaraUrm);
+$trimitereStat($rElena, 's2', $e1, 'sent', null, null, $abonatFaraUrm);
+$codAna = (string) (json_decode($unu('SELECT context_json FROM automatizari_rulari WHERE id = :id', ['id' => $rAna]), true)['cod_reducere']['cod'] ?? '');
+$codBogdan = (string) (json_decode($unu('SELECT context_json FROM automatizari_rulari WHERE id = :id', ['id' => $rBogdan]), true)['cod_reducere']['cod'] ?? '');
+// Codul Anei a fost folosit la o comandă (ca la plasare: SiteController::checkoutSubmit pune used_at).
+$db->prepare('UPDATE coupons SET used_at = :u WHERE code = :c')->execute(['u' => '2026-12-02 18:30:00', 'c' => $codAna]);
+// Rândurile unui tabel din pagină (text simplu, fără etichete, spațiile strânse).
+$randuriTabel = static function (string $html, string $idTabel): array {
+    if (preg_match('~<table[^>]*id="' . preg_quote($idTabel, '~') . '".*?<tbody>(.*?)</tbody>~s', $html, $m) !== 1) {
+        return [];
+    }
+    preg_match_all('~<tr\b[^>]*>(.*?)</tr>~s', $m[1], $randuri);
+    return array_map(static fn (string $r): string => trim((string) preg_replace('/\s+/u', ' ',
+        html_entity_decode(strip_tags((string) preg_replace('~<(span|/t[dh])\b~', ' <$1', $r)), ENT_QUOTES | ENT_HTML5, 'UTF-8'))), $randuri[1]);
+};
+$valoareCard = static fn (string $html, string $idCard): string => preg_match('~id="' . preg_quote($idCard, '~')
+    . '">\s*<span class="adm-card__titlu">[^<]*</span>\s*<span class="adm-card__valoare">([^<]*)</span>(?:\s*<span class="adm-card__detaliu">([^<]*)</span>)?~', $html, $m) === 1
+    ? trim($m[1] . ' | ' . ($m[2] ?? '')) : '';
+$cuEmail = static fn (array $randuri, string $email): string => (string) (array_values(array_filter($randuri, static fn (string $r): bool => str_contains($r, $email)))[0] ?? '');
+
+$lista = $cerere('GET', '/admin/automatizari', $jarAdmin);
+$verifica('lista: butonul „Statistici” pe fiecare rând (lângă Editează), spre pagina automatizării', $lista['cod'] === 200
+    && preg_match('~<a class="btn" href="/admin/automatizari/' . $aStat . '">Editează</a>\s*<a class="btn btn-secondary" href="/admin/automatizari/' . $aStat
+        . '/statistici"\s+aria-label="Statistici: Statistici &lt;de&gt; test &amp; „probă”">Statistici</a>~u', $lista['corp']) === 1
+    && preg_match_all('~href="/admin/automatizari/\d+/statistici"~', $lista['corp']) === (int) $unu('SELECT COUNT(*) FROM automatizari'), (string) $lista['cod']);
+$verifica('editorul: „Statistici” în bara de sus', str_contains($cerere('GET', '/admin/automatizari/' . $aStat, $jarAdmin)['corp'],
+    'id="af-statistici" href="/admin/automatizari/' . $aStat . '/statistici">Statistici</a>'));
+$st = $cerere('GET', '/admin/automatizari/' . $aStat . '/statistici', $jarAdmin);
+$verifica('pagina: 200 pentru administrator, antetul (numele scăpat, Oprită, declanșatorul, ← Automatizări, Editează)', $st['cod'] === 200
+    && str_contains($st['corp'], 'Statistici &lt;de&gt; test &amp; „probă”') && !str_contains($st['corp'], 'Statistici <de> test')
+    && str_contains($st['corp'], '<span class="adm-stare adm-stare--oprit">Oprită</span>') && str_contains($st['corp'], 'Pornește când: <strong>Abonat nou (confirmat)</strong>')
+    && str_contains($st['corp'], 'href="/admin/automatizari">← Automatizări</a>') && str_contains($st['corp'], 'href="/admin/automatizari/' . $aStat . '">Editează</a>'),
+    (string) $st['cod']);
+$carduri = [];
+foreach (['intrate', 'in-procesare', 'iesite', 'trimise', 'deschise', 'clicuri', 'coduri', 'coduri-folosite'] as $c) {
+    $carduri[$c] = $valoareCard($st['corp'], 'aut-stat-' . $c);
+}
+$verifica('cifrele: 5 intrate, 3 în procesare, 2 ieșite, 6 emailuri trimise (1 eșuat), 2 deschise (33%), 1 clic (17%), 2 coduri generate, 1 folosit (50%)',
+    $carduri === ['intrate' => '5 |', 'in-procesare' => '3 |', 'iesite' => '2 |', 'trimise' => '6 | eșuate: 1', 'deschise' => '2 | 33% din trimise',
+        'clicuri' => '1 | 17% din trimise', 'coduri' => '2 |', 'coduri-folosite' => '1 | 50% din generate, la o comandă plasată'], json_encode($carduri, JSON_UNESCAPED_UNICODE));
+$pePas = $randuriTabel($st['corp'], 'aut-stat-emailuri');
+$verifica('emailurile pe pași, în ordinea fluxului: trimise, eșuate, deschise și clicuri (cu procentele)', $pePas === [
+    'Bun venit statistici Subiect: Bun venit statistici 5 0 1 20% 1 20%',
+    'A doua amintire Subiect: A doua amintire 1 1 1 100% 0 0%'], json_encode($pePas, JSON_UNESCAPED_UNICODE));
+$oameni = $randuriTabel($st['corp'], 'aut-stat-oameni');
+$verifica('oamenii: câte un rând pe rulare, cei mai noi primii', count($oameni) === 5 && str_contains($oameni[0], 'elena.stat@exemplu.ro')
+    && str_contains($oameni[4], 'ana.stat@exemplu.ro'), json_encode($oameni, JSON_UNESCAPED_UNICODE));
+$verifica('rândul Anei: în procesare la „Așteaptă 2 zile”, 1 email, deschis și clic cu ora, codul folosit',
+    str_contains($cuEmail($oameni, 'ana.stat'), 'În procesare la pasul: Așteaptă 2 zile 1 da 01.12.2026 11:15 da 01.12.2026 11:20 ' . $codAna . ' folosit 02.12.2026 18:30'),
+    $cuEmail($oameni, 'ana.stat'));
+$verifica('rândul lui Bogdan: terminat, 2 emailuri, deschis (al doilea), fără clic, codul nefolosit',
+    str_contains($cuEmail($oameni, 'bogdan.stat'), 'Terminat 01.12.2026 09:10 2 da 03.12.2026 08:05 nu ' . $codBogdan . ' nefolosit'), $cuEmail($oameni, 'bogdan.stat'));
+$verifica('rândul lui Cristi: ieșit, cu motivul pe românește; fără cod', str_contains($cuEmail($oameni, 'cristi.stat'),
+    'Ieșit nu mai e abonat (dezabonat, respins sau șters), 01.12.2026 09:20 1 nu nu —'), $cuEmail($oameni, 'cristi.stat'));
+$verifica('rândul Elenei (a refuzat urmărirea): „nu se știe” în loc de „nu”', str_contains($cuEmail($oameni, 'elena.stat'), '1 nu se știe nu se știe'),
+    $cuEmail($oameni, 'elena.stat'));
+$verifica('adresa cu caractere speciale apare scăpată (fără <i> în pagină)', str_contains($st['corp'], 'dan&amp;&lt;i&gt;stat&lt;/i&gt;<wbr>@exemplu.ro')
+    && !str_contains($st['corp'], '<i>stat</i>'));
+$verifica('nota de sub tabel: „deschis” nu se poate ști pentru toată lumea (refuzul urmăririi, Apple Mail), cifrele sunt un minim',
+    (bool) preg_match('~id="aut-stat-nota-deschis">„Deschis” nu se poate ști pentru toată lumea:.*refuzat urmărirea.*minim.*Apple Mail~su', $st['corp']));
+$verifica('tab-urile filtrelor, cu numerele: Toți 5, Au deschis 2, N-au deschis 3, Au dat clic 1, În procesare 3, Ieșiți 2',
+    (bool) preg_match('~Toți</span>\s*<span class="adm-numar">5</span>.*Au deschis</span>\s*<span class="adm-numar">2</span>.*N-au deschis</span>\s*<span class="adm-numar">3</span>'
+        . '.*Au dat clic</span>\s*<span class="adm-numar">1</span>.*În procesare</span>\s*<span class="adm-numar">3</span>.*Ieșiți</span>\s*<span class="adm-numar">2</span>~su', $st['corp']));
+$filtrat = static function (string $parametri) use ($cerere, $jarAdmin, $aStat, $randuriTabel): array {
+    $r = $cerere('GET', '/admin/automatizari/' . $aStat . '/statistici?' . $parametri, $jarAdmin);
+    return $r['cod'] === 200 ? array_map(static fn (string $rand): string => (string) strtok($rand, ' '), $randuriTabel($r['corp'], 'aut-stat-oameni')) : ['cod ' . $r['cod']];
+};
+$fDeschis = $filtrat('filtru=deschis');
+$fNedeschis = $filtrat('filtru=nedeschis');
+$fClic = $filtrat('filtru=clic');
+$fProcesare = $filtrat('filtru=in_procesare');
+$fIesiti = $filtrat('filtru=iesiti');
+$verifica('filtrele: deschis (Bogdan, Ana), nedeschis (Elena, Dan, Cristi), clic (Ana), în procesare, ieșiți',
+    $fDeschis === ['bogdan.stat@exemplu.ro', 'ana.stat@exemplu.ro'] && $fNedeschis === ['elena.stat@exemplu.ro', 'dan&<i>stat</i>@exemplu.ro', 'cristi.stat@exemplu.ro']
+    && $fClic === ['ana.stat@exemplu.ro'] && $fProcesare === ['elena.stat@exemplu.ro', 'dan&<i>stat</i>@exemplu.ro', 'ana.stat@exemplu.ro']
+    && $fIesiti === ['cristi.stat@exemplu.ro', 'bogdan.stat@exemplu.ro'], json_encode([$fDeschis, $fNedeschis, $fClic, $fProcesare, $fIesiti], JSON_UNESCAPED_UNICODE));
+$fCautare = $filtrat('q=bogdan');
+$fCautareDeschis = $filtrat('q=STAT%40exemplu&filtru=nedeschis');
+$fProcent = $filtrat('q=%25');
+$fNecunoscut = $filtrat('filtru=altceva&pagina=abc');
+$verifica('căutarea după adresă (q), cu filtrul păstrat; „%” e o literă, nu un șablon; un filtru necunoscut = toți',
+    $fCautare === ['bogdan.stat@exemplu.ro'] && $fCautareDeschis === ['elena.stat@exemplu.ro', 'cristi.stat@exemplu.ro'] && $fProcent === []
+    && count($fNecunoscut) === 5, json_encode([$fCautare, $fCautareDeschis, $fProcent, $fNecunoscut], JSON_UNESCAPED_UNICODE));
+// 50 pe pagină: încă 50 de rulări terminate (mai noi), deci a doua pagină are cele cinci de mai sus.
+for ($i = 1; $i <= 50; $i++) {
+    $rulareStat('pagina' . $i . '.stat@exemplu.ro', 'terminata', null, '2026-12-02 10:00:00', 'terminat');
+}
+$p1 = $cerere('GET', '/admin/automatizari/' . $aStat . '/statistici', $jarAdmin);
+$p2 = $filtrat('pagina=2');
+$verifica('paginarea: 50 pe pagină, „Pagina 1 din 2 (55 oameni)”, „Înainte →”; pagina 2 are cele 5 mai vechi', count($randuriTabel($p1['corp'], 'aut-stat-oameni')) === 50
+    && str_contains($p1['corp'], 'Pagina 1 din 2 (55 oameni)') && str_contains($p1['corp'], 'href="/admin/automatizari/' . $aStat . '/statistici?pagina=2">Înainte →</a>')
+    && count($p2) === 5 && $p2[4] === 'ana.stat@exemplu.ro', json_encode($p2, JSON_UNESCAPED_UNICODE));
+$verifica('o automatizare necunoscută: 404 (și un id care nu e număr)', $cerere('GET', '/admin/automatizari/999999/statistici', $jarAdmin)['cod'] === 404
+    && $cerere('GET', '/admin/automatizari/abc/statistici', $jarAdmin)['cod'] === 404);
+$verifica('o automatizare fără nimeni: cifrele 0, stările goale, fără carduri de coduri', (static function () use ($cerere, $jarAdmin, $idCopie, $valoareCard): bool {
+    $r = $cerere('GET', '/admin/automatizari/' . $idCopie . '/statistici', $jarAdmin);
+    return $r['cod'] === 200 && $valoareCard($r['corp'], 'aut-stat-intrate') === '0 |' && $valoareCard($r['corp'], 'aut-stat-deschise') === '0 |'
+        && str_contains($r['corp'], 'Nimeni n-a intrat încă în această automatizare.') && !str_contains($r['corp'], 'id="aut-stat-coduri"');
+})());
+$rEm = $cerere('GET', '/admin/automatizari/' . $aStat . '/statistici', $jarEmailuri);
+$rMag = $cerere('GET', '/admin/automatizari/' . $aStat . '/statistici', $jarMagazin);
+$verifica('rolurile: „Administrator email-uri” vede pagina; „Administrator magazin” e trimis la pagina lui; nelogat → login', $rEm['cod'] === 200
+    && str_contains($rEm['corp'], 'id="aut-stat-oameni"') && $rMag['cod'] === 302 && !str_contains($rMag['location'], '/admin/automatizari')
+    && $cerere('GET', '/admin/automatizari/' . $aStat . '/statistici')['location'] === '/admin/login', $rEm['cod'] . ' ' . $rMag['cod'] . ' ' . $rMag['location']);
+// Fluxul de statistici pleacă (cu cupoanele și abonatul lui), ca testele de după să nu-l vadă.
+Flux::sterge($db, $aStat);
+$db->prepare('DELETE FROM coupons WHERE import_batch = :l')->execute(['l' => 'automatizare-' . $aStat]);
+$db->prepare('DELETE FROM newsletter_list_subscribers WHERE subscriber_id = :s')->execute(['s' => $abonatFaraUrm]);
+$db->prepare('DELETE FROM newsletter_subscribers WHERE id = :s')->execute(['s' => $abonatFaraUrm]);
 
 // ── A2–K. Emailurile de serviciu: membri, donații, conturi (tools/dev/lib/test-automatizari-servicii.php) ─────────────
 require __DIR__ . '/lib/test-automatizari-servicii.php';

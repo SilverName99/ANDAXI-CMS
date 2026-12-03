@@ -1,7 +1,8 @@
 <?php
 /**
  * Editorul vizual al unei automatizări (pluginul automatizari; macheta „Automatizări – editorul de flux”, aprobată):
- * bara de sus (← Automatizări, numele, starea, numărătorile „au intrat / în curs / au terminat”, Oprește / Pornește, Salvează),
+ * bara de sus (← Automatizări, numele, starea, numărătorile „au intrat / în curs / au terminat”, Statistici, Oprește / Pornește,
+ * Salvează),
  * pânza cu punctele (declanșatorul, apoi pașii unul sub altul, „+” între ei cu fereastra pașilor pe grupuri și căutare,
  * „Dacă / altfel” cu ramurile Da / Nu alături) și panoul din dreapta cu setările pasului ales. Scriptul:
  * public/assets/js/admin/automatizari-editor.js (datele vin în JSON-ul de mai jos; nimic din ele nu ajunge în HTML nescăpat).
@@ -36,6 +37,7 @@ $stareEticheta = \App\Support\Automatizari\Flux::STARI[(string) $date['stare']] 
 .af-salvare[data-stare="eroare"]{color:#b91c1c;}
 .af-btn{height:44px;padding:0 16px;border:1px solid #d1d5db;background:#fff;border-radius:10px;font:inherit;font-size:14px;cursor:pointer;color:#1f2937;}
 .af-btn:hover{background:#f9fafb;}
+.af-btn--link{display:inline-flex;align-items:center;text-decoration:none;white-space:nowrap;box-sizing:border-box;color:#1f2937;}
 .af-btn--principal{border:none;background:var(--af-albastru);color:#fff;font-weight:600;padding:0 18px;}
 .af-btn--principal:hover{background:#1e40af;}
 .af-btn--contur{border-color:var(--af-albastru);color:var(--af-albastru);font-weight:600;}
@@ -145,6 +147,7 @@ $stareEticheta = \App\Support\Automatizari\Flux::STARI[(string) $date['stare']] 
       <span><strong id="af-nr-curs"><?= (int) $date['numere']['in_procesare'] ?></strong>în curs</span>
       <span><strong id="af-nr-iesite"><?= (int) $date['numere']['iesite'] ?></strong>au terminat</span>
     </div>
+    <a class="af-btn af-btn--link" id="af-statistici" href="/admin/automatizari/<?= (int) $date['id'] ?>/statistici">Statistici</a>
     <button type="button" class="af-btn" id="af-porneste"><?= (string) $date['stare'] === 'activa' ? 'Oprește' : 'Pornește' ?></button>
     <button type="button" class="af-btn af-btn--principal" id="af-salveaza">Salvează</button>
   </div>

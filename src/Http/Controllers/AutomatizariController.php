@@ -11,6 +11,7 @@ use App\Support\Automatizari\Declansatoare;
 use App\Support\Automatizari\Flux;
 use App\Support\Automatizari\Sabloane;
 use App\Support\Automatizari\Servicii;
+use App\Support\Automatizari\Statistici;
 use App\Support\Automatizari\Trimitere;
 use App\Support\Flash;
 use App\Support\NewsletterEtichete;
@@ -24,7 +25,8 @@ use Throwable;
 
 /**
  * Pluginul `automatizari` (docs/PLUGINURI.md, „Automatizări newsletter”): Marketing → Automatizări newsletter în admin (lista,
- * șabloanele, editorul vizual al fluxului, pornirea și oprirea, copia, ștergerea, emailul de test al unui pas) și adresele
+ * șabloanele, editorul vizual al fluxului, statisticile unei automatizări, pornirea și oprirea, copia, ștergerea, emailul de
+ * test al unui pas) și adresele
  * mereu deschise ale emailurilor trimise (pixelul de deschidere și linkurile de clic, semnate).
  *
  * Toate acțiunile de scriere sunt POST cu jetonul formularului (AdminCsrf: câmpul `_csrf` sau antetul `X-CSRF-Token`), după
@@ -112,6 +114,46 @@ final class AutomatizariController
         View::render('admin/automatizari/editor', [
             'title' => 'Automatizare — ' . (string) $automatizare['nume'],
             'date' => $this->dateEditor($db, $automatizare, $pasi, $setari),
+        ], 'admin/layout');
+    }
+
+    // ── Statisticile unei automatizări (doar citiri) ─────────────────────────────────────────────────────────────────────
+
+    /**
+     * GET /admin/automatizari/{id}/statistici: cifrele fluxului, emailurile pe pași și oamenii (cine a intrat, unde e, ce a
+     * primit, dacă a deschis, dacă a dat clic, codul de reducere), cu filtrele `?filtru=` și `?q=` și 50 pe pagină
+     * (App\Support\Automatizari\Statistici). Aceeași gardă ca lista; o automatizare necunoscută dă 404.
+     *
+     * @param array<string, string> $params
+     */
+    public function statistici(array $params): void
+    {
+        if (!$this->guard()) {
+            return;
+        }
+        $db = $this->db();
+        $id = $this->idDin($params);
+        $automatizare = $db instanceof PDO && $id > 0 && Flux::disponibil($db) ? Flux::citeste($db, $id) : null;
+        if ($automatizare === null) {
+            http_response_code(404);
+            View::render('admin/automatizari/statistici', ['title' => 'Automatizarea nu există', 'automatizare' => null], 'admin/layout');
+            return;
+        }
+        $filtru = is_string($_GET['filtru'] ?? null) && array_key_exists($_GET['filtru'], Statistici::FILTRE) ? (string) $_GET['filtru'] : 'toti';
+        $q = is_string($_GET['q'] ?? null) ? mb_substr(trim($_GET['q']), 0, 190) : '';
+        $pagina = is_string($_GET['pagina'] ?? null) && ctype_digit($_GET['pagina']) ? (int) $_GET['pagina'] : 1;
+        $pasi = Flux::pasi($db, $id);
+        $emailuri = Flux::emailuri($db, $id);
+        View::render('admin/automatizari/statistici', [
+            'title' => 'Statistici — ' . (string) $automatizare['nume'],
+            'automatizare' => $automatizare,
+            'nrPasi' => count($pasi),
+            'rezumat' => Statistici::rezumat($db, $id, $pasi),
+            'pePasi' => Statistici::pePasi($db, $id, $pasi, $emailuri),
+            'numereFiltre' => Statistici::numereFiltre($db, $id, $q),
+            'oameni' => Statistici::oameni($db, $automatizare, $pasi, $emailuri, $filtru, $q, $pagina),
+            'filtru' => $filtru,
+            'q' => $q,
         ], 'admin/layout');
     }
 
