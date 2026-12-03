@@ -560,6 +560,8 @@ final class AutomatizariController
             'back_url' => '/admin/automatizari/' . (int) $email['automatizare_id'] . ($pas !== '' ? '?pas=' . rawurlencode($pas) : ''),
             'available_tokens' => Catalog::coduriPentru((string) ($automatizare['declansator'] ?? '')),
             'automatizare_nume' => (string) ($automatizare['nume'] ?? ''),
+            // Declanșatorul fluxului: blocul „Produse” oferă „Produsele din coș” doar la „Coș abandonat” (3 dec 2026).
+            'declansator' => (string) ($automatizare['declansator'] ?? ''),
         ];
     }
 

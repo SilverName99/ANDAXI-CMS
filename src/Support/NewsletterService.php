@@ -14,10 +14,10 @@ final class NewsletterService
     private const UNSUBSCRIBE_FOOTER_END = '<!-- newsletter-unsubscribe-footer:end -->';
 
     /**
-     * Locul unui bloc „Produse” ales pentru fiecare abonat („Recomandate”, „Produsele din ultima comandă”): la trimitere, emailul
-     * se randează o dată, cu acest semn, iar produseAbonat() îl înlocuiește pentru fiecare destinatar. Semnul e un comentariu
-     * HTML cu setările blocului (base64url din JSON; într-o coloană și `_latime`, lățimea coloanei); nu ajunge niciodată într-un
-     * email trimis.
+     * Locul unui bloc „Produse” ales pentru fiecare abonat („Recomandate”, „Produsele din ultima comandă”, „Produsele din
+     * coș”): la trimitere, emailul se randează o dată, cu acest semn, iar produseAbonat() îl înlocuiește pentru fiecare
+     * destinatar. Semnul e un comentariu HTML cu setările blocului (base64url din JSON; într-o coloană și `_latime`, lățimea
+     * coloanei); nu ajunge niciodată într-un email trimis.
      */
     private const SEMN_PRODUSE_ABONAT = 'nl-produse-abonat:';
 
@@ -1995,10 +1995,11 @@ final class NewsletterService
      * Înlocuiește semnele blocurilor „Produse” alese pe abonat (SEMN_PRODUSE_ABONAT) cu produsele lui: recomandările după
      * ultima comandă a adresei `$email` (fără comenzi, cele mai vândute) sau produsele ultimei lui comenzi (`$comandaId` = comanda
      * care a pornit rularea unei automatizări, altfel cea mai nouă a adresei; fără comandă blocul nu apare sau are cele mai
-     * vândute, după blocul lui). `$test`: un email de test, unde o adresă fără comenzi primește exemplul. Un bloc dintr-o coloană
-     * se desenează cât coloana (`_latime` din semn). Fără semne, HTML-ul rămâne exact cum e.
+     * vândute, după blocul lui) sau produsele coșului abandonat (`$cosId` = coșul rulării „Coș abandonat”; fără el, la fel:
+     * nimic sau cele mai vândute). `$test`: un email de test, unde o adresă fără comenzi (sau fără coș) primește exemplul. Un
+     * bloc dintr-o coloană se desenează cât coloana (`_latime` din semn). Fără semne, HTML-ul rămâne exact cum e.
      */
-    public static function produseAbonat(string $html, string $email, ?int $comandaId = null, bool $test = false): string
+    public static function produseAbonat(string $html, string $email, ?int $comandaId = null, bool $test = false, int $cosId = 0): string
     {
         if (!str_contains($html, '<!--' . self::SEMN_PRODUSE_ABONAT)) {
             return $html;
@@ -2012,7 +2013,7 @@ final class NewsletterService
         }
         return (string) preg_replace_callback(
             '/<!--' . preg_quote(self::SEMN_PRODUSE_ABONAT, '/') . '([A-Za-z0-9_-]+)-->/',
-            static function (array $m) use ($db, $email, $comandaId, $test): string {
+            static function (array $m) use ($db, $email, $comandaId, $test, $cosId): string {
                 $json = self::base64UrlDecode($m[1]);
                 $bloc = is_string($json) ? json_decode($json, true) : null;
                 if (!is_array($bloc)) {
@@ -2021,7 +2022,7 @@ final class NewsletterService
                 $cadruInainte = self::$latimeCadru;
                 self::$latimeCadru = max(120, min(680, (int) ($bloc['_latime'] ?? 680)));
                 try {
-                    return self::randeazaProduse($bloc, ProduseEmail::rezolva($db instanceof PDO ? $db : null, $bloc, $email, $comandaId, $test));
+                    return self::randeazaProduse($bloc, ProduseEmail::rezolva($db instanceof PDO ? $db : null, $bloc, $email, $comandaId, $test, $cosId));
                 } finally {
                     self::$latimeCadru = $cadruInainte;
                 }

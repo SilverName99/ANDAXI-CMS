@@ -1566,6 +1566,22 @@ licență de dezvoltare; „toate” îl are. **Are nevoie de**: magazin. Fără
     builderului, previzualizarea, „Vezi”, emailul salvat) și la un email de test (campania sau pasul unei automatizări) a cărui
     adresă n-are comenzi: exemplul, produsele celei mai noi comenzi a magazinului care mai are produse (altfel cele mai vândute);
     pe pânză blocul are nota „Pentru fiecare client: produsele din ultima lui comandă” (doar acolo, nu în email).
+    **„Produsele din coș”** (`sursa` = `cos`, din 3 dec 2026, cerut de proprietar), tot pe abonat, cu același semn: doar în emailurile
+    automatizărilor „Coș abandonat” (mai jos, „Automatizări newsletter”). Builderul o oferă doar acolo (`declansator` din
+    `AutomatizariController::datePentruBuilder` → `produseCos` în datele paginii; în căutarea paletei și „cos abandonat”); într-o
+    campanie, un șablon sau alt flux nu apare în listă, iar un bloc salvat cu ea (de exemplu copiat) e la trimitere ca un coș gol
+    (pe pânză, o notă în locul exemplului). `Trimitere::compune` dă coșul rulării (`cos_id` din contextul ei =
+    `cart_abandonments.id`, pus de `Declansatoare::scaneazaCosuri`). Coșul nu ține id-urile produselor: `cart_snapshot` e textul
+    scris de `SiteController::cartHeartbeat` („<nume> x<cantitate> - <total> RON” pe rând, același text din care emailul clasic își
+    face lista), deci `ProduseEmail::liniiCos` îl citește ca `OrderMailer` și produsul se găsește după nume (exact, neșters; dintre
+    mai multe cu același nume, întâi cel care se poate arăta, apoi cel mai vechi); un produs redenumit după ce a fost pus în coș nu
+    se mai găsește. Un coș scris ca JSON cu `product_id` (datele demo) se citește după id. Produsele: în ordinea din coș, o dată
+    fiecare (cantitățile adunate; „× 2” sub nume de la 2 bucăți, pe pânză la fel), doar cele care se mai pot arăta, cel mult „Câte
+    produse”, cardurile obișnuite (prețul de acum; nimic din coș în linkuri). Variantele, mărimile și loturile BBD sunt ale
+    produsului de bază (linia coșului are numele lui); cadoul ales nu e o linie a coșului, deci nu apare. Coș gol (sau fără niciun
+    produs rămas), coș necunoscut, fără coș: același câmp, aici „Dacă coșul e gol” (`fara_comanda`: ascunde / cele mai vândute din
+    90 de zile). Pânza, previzualizarea și testul: exemplul, cel mai nou coș abandonat al magazinului care mai are produse (altfel
+    cele mai vândute), cu nota „Pentru fiecare client: produsele din coșul lui”; merge și într-o coloană, ca mai jos.
     **Într-o coloană** (din 3 dec 2026): „Produse” se poate pune și într-o secțiune cu 2 sau 3 coloane (tras din paletă, cu clic
     cu un bloc din coloană ales, sau din „+ Adaugă” al secțiunii; doar cu catalogul pe site). Acolo cardurile stau câte unul pe
     rând, cât coloana (cel mult 320 px; într-o coloană de 50%, cardul de 280 px și poza de 244), și câte cel mult două doar de la
@@ -1891,6 +1907,12 @@ plugin e oprit e „Nu”, iar fluxul cu ea nu pornește), **Trimite email**
   în amintire. Blocurile „Produse” „Recomandate” și „Produsele din ultima comandă” se aleg pentru
   fiecare abonat (ca la campanii); „Produsele din ultima comandă” arată, la declanșatorii comenzilor, comanda care a pornit
   rularea (`comanda_id`), altfel cea mai nouă comandă a adresei; fără comandă blocul nu apare (sau, ales, cele mai vândute).
+  **„Produsele din coș”** (din 3 dec 2026; mai sus, „Newsletter”) e doar în emailurile fluxurilor „Coș abandonat”: fiecare abonat
+  vede produsele coșului care a pornit rularea (`cos_id`), cu cantitatea; un coș rămas fără produse care se vând: fără bloc (sau,
+  ales în „Dacă coșul e gol”, cele mai vândute). **Fără link de refacere a coșului**: coșul stă în sesiunea browserului
+  (`$_SESSION['cart']`), iar `cart_abandonments` ține doar textul lui; emailul clasic trimite spre `/cos` (`cart_action_url`), care
+  arată coșul doar în același browser, cât sesiunea mai există. De aceea nu există un cod `{{link_cos}}`: un buton „Finalizează
+  comanda” spre `/cos` merge doar pentru cine deschide emailul în browserul în care a lăsat coșul.
 - **Cine intră și cine primește** (fix pe declanșator, scris în catalog: `public`):
   - **marketing** (toți declanșatorii newsletterului, ai magazinului, „Cont nou creat”, „Donator inactiv” și „Fără logare”): doar **abonații activi** ai
     newsletterului (status `active`, nu pe lista „nu trimite”); o adresă care nu e abonată nu intră deloc (nici la comenzi, coșuri

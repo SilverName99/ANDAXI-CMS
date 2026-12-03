@@ -18,7 +18,9 @@ declare(strict_types=1);
  *    liste și urmele unui abonat șters nu; bifa oprită face exact ce făcea fluxul înainte),
  *    comandă plasată (punctul comanda.plasata, cu filtrul pe categorie și pe produs, plata cu cardul așteptată, comanda anulată),
  *    comandă finalizată (POST /admin/orders/{id}/status; doar prima comandă), coș abandonat (cronul; regula fără emailuri duble
- *    față de emailul clasic), client inactiv (fereastra de 30 de zile, o dată pe oră), cont nou (POST /register), etichetă primită.
+ *    față de emailul clasic; „Produsele din coș”, 3 dec 2026: produsele coșului fiecărei rulări, fără cele oprite, în coloană, coșul
+ *    gol, sursa oferită doar la „Coș abandonat”), client inactiv (fereastra de 30 de zile, o dată pe oră), cont nou (POST /register),
+ *    etichetă primită.
  * C. Pașii: așteaptă (cu ceasul mutat; intervalul orar), dacă / altfel (fiecare condiție, deschiderea și clicul prin
  *    pixelul și linkul adevărate; „A folosit codul de reducere” și fluxul cod → email → 13 zile → amintire, 3 dec 2026;
  *    „Countdown” până expiră codul fiecărui abonat; „Produsele din ultima comandă” = produsele comenzii rulării), trimite email (codurile, subsolul de dezabonare semnat, List-Unsubscribe, urmărirea; fără
@@ -58,12 +60,15 @@ use App\Support\Automatizari\Declansatoare;
 use App\Support\Automatizari\Flux;
 use App\Support\Automatizari\Motor;
 use App\Support\Automatizari\Rulari;
+use App\Support\Automatizari\Servicii;
+use App\Support\Automatizari\Trimitere;
 use App\Support\BugetTrimitere;
 use App\Support\Database;
 use App\Support\EmailAutomation;
 use App\Support\Hooks;
 use App\Support\NewsletterEtichete;
 use App\Support\NewsletterService;
+use App\Support\ProduseEmail;
 use App\Support\Paths;
 use App\Support\Plugins;
 use App\Support\ResponseCache;
@@ -737,6 +742,105 @@ $verifica('coș abandonat „după 96 de ore”: coșul nevăzut de 97 de ore in
     array_column($rulari($aCosLung), 'email') === ['cos.lung@exemplu.ro'], json_encode(array_column($rulari($aCosLung), 'email')));
 Flux::schimbaStarea($db, $aCosLung, 'oprita');
 $verifica('automatizarea de coș oprită: emailul clasic își ia înapoi coșurile abonaților (cele nemarcate)', !Declansatoare::preiaCosurileAbonatilor($db));
+
+// B4b. „Produsele din coș” (3 dec 2026): blocul „Produse” cu sursa `cos` într-un email „Coș abandonat” arată produsele coșului
+// rulării (`cos_id` din context): fiecare abonat pe ale lui, în ordinea din coș, o dată fiecare, cu cantitatea; fără produsele
+// oprite; un coș fără produse rămase: fără bloc (sau, ales, cele mai vândute); și într-o coloană. Coșul unui vizitator e scris
+// prin site (POST /cos/adauga, POST /api/cart/heartbeat), deci cu textul adevărat al coșului.
+$cuPozaCos = $db->query("SELECT id, name FROM products WHERE deleted_at IS NULL AND is_active = 1 AND COALESCE(hidden_in_catalog, 0) = 0
+    AND image_url IS NOT NULL AND image_url <> '' AND image_url NOT LIKE '%.svg' ORDER BY id DESC LIMIT 4")->fetchAll(PDO::FETCH_KEY_PAIR);
+[$cosP1, $cosP2, $cosP3, $cosP4] = array_map('intval', array_keys($cuPozaCos));
+$numeCos = static fn (int $id): string => '>' . htmlspecialchars((string) $cuPozaCos[$id], ENT_QUOTES) . '</div>';
+$aCosProduse = $automatizare('cos_abandonat', ['dupa' => 30, 'unitate' => 'minute'], [['cheie' => 'p1', 'tip' => 'email', 'setari' => ['email' => 'e1']]],
+    ['e1' => ['Ai lăsat ceva în coș', 'Coșul tău te așteaptă.']], false, 'Coș cu produse');
+$emailCos = (int) (Flux::pasi($db, $aCosProduse)['p1']['setari']['email_id'] ?? 0);
+$blocuriCos = json_decode($unu('SELECT blocks_json FROM automatizari_emailuri WHERE id = :id', ['id' => $emailCos]), true);
+$blocuriCos[] = ['type' => 'products', 'mod' => 'auto', 'sursa' => 'cos', 'numar' => 3, 'pe_rand' => 3, 'title' => 'Din coșul tău'];
+$blocuriCos[] = ['type' => 'columns_2', 'columns' => [[['type' => 'text', 'content' => 'Te așteaptă:']],
+    [['type' => 'products', 'mod' => 'auto', 'sursa' => 'cos', 'numar' => 2, 'pe_rand' => 1, 'title' => '']]]];
+$db->prepare('UPDATE automatizari_emailuri SET blocks_json = :b WHERE id = :id')
+    ->execute(['b' => json_encode(NewsletterService::normalizeBlocks($blocuriCos), JSON_UNESCAPED_UNICODE), 'id' => $emailCos]);
+$jarCos = $dosarDev . '/test-automatizari-cos-' . getmypid() . '.txt';
+@unlink($jarCos);
+$adaugat = [$cerere('POST', '/cos/adauga/' . $cosP1, $jarCos, ['quantity' => '2'])['cod'], $cerere('POST', '/cos/adauga/' . $cosP2, $jarCos, ['quantity' => '1'])['cod'],
+    $cerere('POST', '/cos/adauga/' . $cosP3, $jarCos, ['quantity' => '1'])['cod']];
+$rBataie = $cerere('POST', '/api/cart/heartbeat', $jarCos, ['email' => 'cos.unu@exemplu.ro', 'customer_name' => 'Ana Exemplu']);
+$idCos1 = (int) $unu("SELECT id FROM cart_abandonments WHERE email = 'cos.unu@exemplu.ro' ORDER BY id DESC LIMIT 1");
+$verifica('coșul unui vizitator scris prin site (POST /cos/adauga, POST /api/cart/heartbeat): textul coșului, fără id-uri',
+    $adaugat === [302, 302, 302] && $idCos1 > 0 && ProduseEmail::liniiCos($unu('SELECT cart_snapshot FROM cart_abandonments WHERE id = :id', ['id' => $idCos1]))
+        === [['id' => 0, 'nume' => (string) $cuPozaCos[$cosP1], 'cantitate' => 2], ['id' => 0, 'nume' => (string) $cuPozaCos[$cosP2], 'cantitate' => 1],
+            ['id' => 0, 'nume' => (string) $cuPozaCos[$cosP3], 'cantitate' => 1]],
+    json_encode([$adaugat, $rBataie['cod'], $idCos1], JSON_UNESCAPED_UNICODE));
+$inainteCos = ['v' => Ceas::sql(Ceas::acum()->modify('-2 hours')), 'c' => Ceas::sql(Ceas::acum()->modify('-3 hours'))];
+$db->prepare('UPDATE cart_abandonments SET last_seen_at = :v, created_at = :c WHERE id = :id')->execute($inainteCos + ['id' => $idCos1]);
+// Al doilea coș: JSON-ul cu id-uri (ca datele demo); al treilea: doar un produs oprit până la trimitere.
+$db->prepare("INSERT INTO cart_abandonments (session_id, email, customer_name, cart_snapshot, last_seen_at, created_at)
+    VALUES ('sess-test-cos-doi', 'cos.doi@exemplu.ro', 'Dan Exemplu', :s, :v, :c)")->execute($inainteCos + ['s' => json_encode(['items' => [
+        ['product_id' => $cosP4, 'name' => 'Alt nume', 'quantity' => 1, 'price' => 10]], 'total' => 10])]);
+$idCos2 = (int) $db->lastInsertId();
+$db->prepare("INSERT INTO cart_abandonments (session_id, email, customer_name, cart_snapshot, last_seen_at, created_at)
+    VALUES ('sess-test-cos-gol', 'cos.gol@exemplu.ro', 'Gelu Exemplu', :s, :v, :c)")
+    ->execute($inainteCos + ['s' => $cuPozaCos[$cosP3] . " x1 - 10.00 RON\nUn produs care nu există x2 - 5.00 RON"]);
+$idCos3 = (int) $db->lastInsertId();
+foreach (['cos.unu@exemplu.ro', 'cos.doi@exemplu.ro', 'cos.gol@exemplu.ro'] as $adresaCos) {
+    $abonat($adresaCos);
+}
+$db->prepare('UPDATE products SET is_active = 0 WHERE id = :id')->execute(['id' => $cosP3]);
+$emailuriCos = $emailuriNoi(static function () use ($tura): void {
+    $tura();
+});
+$corpCos = static function (string $adresa) use ($emailuriCos): string {
+    return implode('', array_filter($emailuriCos, static fn (string $e): bool => str_contains($e, $adresa) && str_contains($e, 'Ai lăsat ceva în coș')));
+};
+[$corpUnu, $corpDoi, $corpGol] = [$corpCos('cos.unu@exemplu.ro'), $corpCos('cos.doi@exemplu.ro'), $corpCos('cos.gol@exemplu.ro')];
+$verifica('„Produsele din coș”: trei coșuri, trei emailuri, cu `cos_id` în contextul fiecărei rulări',
+    $trimise($aCosProduse) === 3 && array_map(static fn (array $r): int => (int) (json_decode((string) $r['context_json'], true)['cos_id'] ?? 0), $rulari($aCosProduse))
+        === [$idCos1, $idCos2, $idCos3], json_encode([$trimise($aCosProduse), array_column($rulari($aCosProduse), 'context_json')]));
+$verifica('„Produsele din coș”: primul abonat vede produsele coșului lui (în ordinea din coș, cu „× 2”), fără produsul oprit și fără ale altui coș;'
+    . ' în coloană cardurile cât ea (poza de 244 px)', $corpUnu !== '' && substr_count($corpUnu, $numeCos($cosP1)) === 2
+    && substr_count($corpUnu, $numeCos($cosP2)) === 2 && strpos($corpUnu, $numeCos($cosP1)) < strpos($corpUnu, $numeCos($cosP2))
+    && !str_contains($corpUnu, $numeCos($cosP3)) && !str_contains($corpUnu, $numeCos($cosP4)) && str_contains($corpUnu, '× 2')
+    && str_contains($corpUnu, 'Din coșul tău') && str_contains($corpUnu, 'width="244"') && !str_contains($corpUnu, 'nl-produse-abonat'),
+    json_encode([strlen($corpUnu), $cuPozaCos], JSON_UNESCAPED_UNICODE));
+$verifica('„Produsele din coș”: al doilea abonat (coșul scris ca JSON) vede doar produsul coșului lui, fără cantitate la o bucată',
+    $corpDoi !== '' && substr_count($corpDoi, $numeCos($cosP4)) === 2 && !str_contains($corpDoi, $numeCos($cosP1))
+    && !str_contains($corpDoi, $numeCos($cosP2)) && !str_contains($corpDoi, '× '));
+$verifica('„Produsele din coș”: coșul fără produse rămase (doar unul oprit și un nume necunoscut): emailul pleacă fără bloc (nici titlul)',
+    $corpGol !== '' && !str_contains($corpGol, 'Din coșul tău') && !str_contains($corpGol, 'class="nl-prod"') && str_contains($corpGol, 'Coșul tău te așteaptă'));
+// Același email compus direct: „Dacă coșul e gol” = cele mai vândute; fără coș (alt flux, o campanie) la fel ca un coș gol; testul
+// și previzualizarea (fără coș, fără adresă de client): exemplul.
+$emailCosVandute = ['blocks_json' => json_encode([['type' => 'products', 'mod' => 'auto', 'sursa' => 'cos', 'numar' => 3, 'fara_comanda' => 'vandute',
+    'title' => 'Din coșul tău']]), 'subiect' => 'x'];
+$emailCosAscunde = ['blocks_json' => json_encode([['type' => 'products', 'mod' => 'auto', 'sursa' => 'cos', 'numar' => 3, 'title' => 'Din coșul tău']]), 'subiect' => 'x'];
+$abonatCos = ['id' => 0, 'email' => 'cos.gol@exemplu.ro'];
+$golVandute = Trimitere::compune($emailCosVandute, $abonatCos, ['cos_id' => $idCos3], $setari, false, 'cos_abandonat');
+$necunoscut = Trimitere::compune($emailCosAscunde, $abonatCos, ['cos_id' => 999999999], $setari, false, 'cos_abandonat');
+$altFlux = Trimitere::compune($emailCosAscunde, ['id' => 0, 'email' => 'cos.unu@exemplu.ro'], [], $setari, false, 'abonat_confirmat');
+$campanie = NewsletterService::produseAbonat(NewsletterService::renderHtmlFromBlocks(json_decode($emailCosAscunde['blocks_json'], true), 'x', true, true),
+    'cos.unu@exemplu.ro');
+$testCos = Trimitere::compune($emailCosAscunde, ['id' => 0, 'email' => 'test.admin@exemplu.ro'], Servicii::exemple(), $setari, true, 'cos_abandonat');
+$verifica('„Dacă coșul e gol” = cele mai vândute: coșul fără produse rămase primește cardurile; un coș necunoscut, un alt flux și o campanie: fără bloc',
+    str_contains($golVandute['html'], 'class="nl-prod"') && !str_contains($golVandute['html'], $numeCos($cosP3))
+    && !str_contains($necunoscut['html'], 'Din coșul tău') && !str_contains($altFlux['html'], 'Din coșul tău')
+    && !str_contains($campanie, 'Din coșul tău') && !str_contains($campanie, 'nl-produse-abonat'));
+$exempluCos = ProduseEmail::rezolva($db, ['mod' => 'auto', 'sursa' => 'cos', 'numar' => 3]);
+$rutaCos = json_decode($cerere('GET', '/admin/emails/builder/produse?mod=auto&sursa=cos&numar=3', $jarAdmin)['corp'], true);
+$verifica('exemplul (pânza builderului, previzualizarea, testul): cel mai nou coș abandonat cu produse, cu cantitatea; ruta builderului îl dă la fel',
+    $exempluCos !== [] && str_contains($testCos['html'], 'Din coșul tău') && str_contains($testCos['html'], 'class="nl-prod"')
+    && array_column($rutaCos['items'] ?? [], 'id') === array_column($exempluCos, 'id')
+    && array_column($rutaCos['items'] ?? [], 'cantitate') === array_column($exempluCos, 'cantitate'),
+    json_encode([array_column($exempluCos, 'id'), array_column($rutaCos['items'] ?? [], 'id')]));
+$db->prepare('UPDATE products SET is_active = 1 WHERE id = :id')->execute(['id' => $cosP3]);
+// Sursa se oferă doar în builderul unui email „Coș abandonat” (nu în al altui flux, nu într-un șablon de newsletter).
+$builderCos = $cerere('GET', '/admin/emails/builder?type=automatizare&id=' . $emailCos, $jarAdmin)['corp'];
+$builderAltFlux = $cerere('GET', '/admin/emails/builder?type=automatizare&id=' . $emailUltima, $jarAdmin)['corp'];
+$builderSablon = $cerere('GET', '/admin/emails/builder?type=template', $jarAdmin)['corp'];
+$verifica('„Produsele din coș” se oferă doar în builderul unui email „Coș abandonat” (nu la „Comandă plasată”, nu într-un șablon de newsletter)',
+    str_contains($builderCos, '"produseCos":true') && str_contains($builderCos, 'ultima comanda client cos abandonat')
+    && str_contains($builderAltFlux, '"produseCos":false') && !str_contains($builderAltFlux, 'cos abandonat')
+    && str_contains($builderSablon, '"produseCos":false'), json_encode([strlen($builderCos), strlen($builderAltFlux), strlen($builderSablon)]));
+@unlink($jarCos);
+Flux::schimbaStarea($db, $aCosProduse, 'oprita');
 
 // B5. Client inactiv de X zile.
 $aInactiv = $automatizare('client_inactiv', ['zile' => 90], [['cheie' => 'p1', 'tip' => 'email', 'setari' => ['email' => 'e1']]], ['e1' => ['Ne e dor de tine', 'Text']]);

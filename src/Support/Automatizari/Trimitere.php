@@ -89,6 +89,7 @@ final class Trimitere
      * HTML-ul emailului pentru un abonat: blocurile randate ca la trimiterea unei campanii (produsele „recomandate” și cele „din
      * ultima comandă” alese pentru adresa lui), codurile, subsolul cu linkul lui de dezabonare. `$comandaId` = comanda rulării
      * (declanșatorii comenzilor): blocul „Produsele din ultima comandă” arată produsele ei, nu ale celei mai noi comenzi a adresei.
+     * Blocul „Produsele din coș” arată produsele coșului rulării (`cos_id` din context, pus de Declansatoare::scaneazaCosuri).
      *
      * @return array{subiect: string, html: string, dezabonare: string}
      */
@@ -100,7 +101,8 @@ final class Trimitere
         $html = is_array($blocuri) && $blocuri !== []
             ? NewsletterService::renderHtmlFromBlocks($blocuri, $subiect, true, true)
             : (string) ($email['html_content'] ?? '');
-        $html = NewsletterService::produseAbonat($html, (string) $abonat['email'], $comandaId > 0 ? $comandaId : null, $test);
+        $html = NewsletterService::produseAbonat($html, (string) $abonat['email'], $comandaId > 0 ? $comandaId : null, $test,
+            max(0, (int) ($context['cos_id'] ?? 0)));
         // „Countdown” până expiră codul unic (3 dec 2026): sfârșitul acestui abonat, din codul rulării (testul: codul de exemplu);
         // fără cod în rulare, blocul nu apare.
         $codRulare = is_array($context['cod_reducere'] ?? null) ? $context['cod_reducere'] : [];

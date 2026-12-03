@@ -811,6 +811,8 @@ const indexTip = async (pagina, tip, ultimul) => {
     await pagina.selectOption('#eb-props-body select[data-col-tip="1"]', 'products');
     await pagina.click('#eb-props-body [data-col-adauga="1"]');
     await pagina.waitForTimeout(200);
+    // „Produsele din coș” e doar în emailurile automatizărilor „Coș abandonat”: într-o campanie nu se oferă.
+    const surseP = await pagina.$$eval('#eb-props-body select[data-k="sursa"] option', (o) => o.map((x) => x.value));
     await pagina.selectOption('#eb-props-body select[data-k="sursa"]', 'ultima_comanda');
     await pagina.waitForTimeout(200);
     await pagina.fill('#eb-props-body input[data-k="title"]', 'Din ultima ta comandă');
@@ -843,15 +845,17 @@ const indexTip = async (pagina, tip, ultimul) => {
     await clic(pagina, 'edit');
     nota('G23 „Produse” într-o secțiune cu 2 coloane: tras din paletă în coloana din stânga și pus din „+ Adaugă” în cea din dreapta (2 produse, '
       + 'câte unul pe rând); în dreapta „Produsele din ultima comandă”, cu nota „Pentru fiecare client…” pe pânză și „Dacă nu are comenzi” '
-      + '(ascunde / cele mai vândute); pe pânză și în emailul de 680 px cardurile cât coloana (poza de 244 px, și în etichetă); emailul și pe 375 px',
+      + '(ascunde / cele mai vândute); pe pânză și în emailul de 680 px cardurile cât coloana (poza de 244 px, și în etichetă); emailul și pe 375 px; '
+      + 'fără „Produsele din coș” (doar la „Coș abandonat”)',
       dupaTragereP && dupaTragereP.columns[0][0] && dupaTragereP.columns[0][0].type === 'products' && optiuniCol.includes('products')
+      && surseP.includes('ultima_comanda') && !surseP.includes('cos')
       && blocP.columns[1][0] && blocP.columns[1][0].type === 'products' && blocP.columns[1][0].sursa === 'ultima_comanda'
       && JSON.stringify(panouP.fara) === '["ascunde","vandute"]' && panouP.text.includes('Dacă nu are comenzi')
       && panzaP.every((c) => c.n === 2 && c.stanga === 1 && c.latimi.every((w) => w >= 260 && w <= c.celula) && c.poze.every((w) => w === '244'))
       && panzaP[0].eticheta === '' && panzaP[1].eticheta === 'Pentru fiecare client: produsele din ultima lui comandă'
       && sD && sD.text.includes('Din ultima ta comandă') && !sD.text.includes('Pentru fiecare client') && pozeEmail.length === 2
       && pozeEmail.every((p) => p.length === 2 && p.every((w) => w === '244')) && sM && sM.latime === 375 && sM.text.includes('Din ultima ta comandă'),
-      JSON.stringify({ iColP, dupaTragereP: dupaTragereP && dupaTragereP.columns, optiuniCol, panouP: panouP.fara, panzaP, pozeEmail, sD: !!sD, sM: sM && sM.latime }));
+      JSON.stringify({ iColP, dupaTragereP: dupaTragereP && dupaTragereP.columns, optiuniCol, surseP, panouP: panouP.fara, panzaP, pozeEmail, sD: !!sD, sM: sM && sM.latime }));
 
     nota('nicio eroare JavaScript în pagina adminului', erori.length === 0, erori.join(' | '));
   } catch (e) {

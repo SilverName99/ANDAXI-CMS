@@ -672,6 +672,8 @@ function pozaBuna(u) { u = String(u||'').trim(); return u !== '' && !/\.svgz?(\?
  * rând, cât coloana; două doar de la 400 px).
  */
 function produseHtml(b, latime) {
+  // „Produsele din coș” în afara unui email „Coș abandonat” (un bloc salvat cu ea): la trimitere nu are coș, deci nu arată exemplul.
+  if ((b.mod||'manual') === 'auto' && b.sursa === 'cos' && !D.produseCos) return `<div class="eb-bloc-gol">„Produsele din coș” merge doar în emailul unei automatizări „Coș abandonat”: aici blocul nu apare${(b.fara_comanda||'ascunde') === 'vandute' ? ' (are cele mai vândute)' : ''}.</div>`;
   const lista = produseBloc(b);
   if (lista === null) return `<div class="eb-bloc-gol">Se aleg produsele…</div>`;
   if (!lista.length) return `<div class="eb-bloc-gol">${(b.mod||'manual') === 'auto' ? 'Nu găsesc acum produse pentru alegerea automată (în email blocul nu apare până nu sunt).' : 'Produse: caută și alege produsele în dreapta'}</div>`;
@@ -693,6 +695,8 @@ function produseHtml(b, latime) {
     let h = '';
     if (poza) h += `<a href="#" onclick="return false" style="text-decoration:none;border:none;"><img src="${attr(poza)}" alt="${attr(p.name)}" width="${maxW-36}" style="display:block;width:100%;max-width:${maxW-36}px;height:auto;border:0;margin:0 auto;border-radius:6px;"></a>`;
     h += `<div style="font-size:14px;font-weight:700;line-height:1.35;color:${ct};margin-top:${poza?8:0}px;">${esc(p.name)}</div>`;
+    // Cantitatea din coș (sursa „Produsele din coș”), de la 2 bucăți, ca ProduseEmail::html.
+    if (num(p.cantitate,0) > 1) h += `<div style="font-size:13px;line-height:1.35;color:#6b7280;margin-top:2px;">× ${num(p.cantitate,0)}</div>`;
     const pret = Number(p.price||0), vechi = p.old_price == null ? null : Number(p.old_price);
     if (cuPret && pret > 0) h += `<div style="font-size:14px;font-weight:700;color:${cp};margin-top:4px;">${vechi !== null && vechi > pret ? `<s style="color:#9ca3af;font-weight:400;">${esc(lei(vechi))}</s> ` : ''}${esc(lei(pret))}</div>`;
     if (cuButon && p.url) h += `<div style="margin-top:10px;"><a href="#" onclick="return false" style="display:inline-block;background:${cb};color:${cbt};padding:9px 16px;border-radius:6px;text-decoration:none;font-weight:700;font-size:13px;">${esc(et)}</a></div>`;
@@ -701,10 +705,11 @@ function produseHtml(b, latime) {
   const titlu = String(b.title||'').trim();
   // „Produsele din ultima comandă”: pe pânză produsele unei comenzi de exemplu, cu o notă sub titlu (doar pe pânză: nu e în
   // email, unde fiecare client le vede pe ale lui).
-  const ultima = (b.mod||'manual') === 'auto' && b.sursa === 'ultima_comanda';
+  // La fel „Produsele din coș”: pe pânză un coș abandonat de exemplu.
+  const nota = (b.mod||'manual') !== 'auto' ? '' : ({ultima_comanda:'Pentru fiecare client: produsele din ultima lui comandă', cos:'Pentru fiecare client: produsele din coșul lui'})[b.sursa] || '';
   return `<div style="${fundal(b)}${s.hPad}${s.vPad}text-align:center;">`
     + (titlu ? `<div style="${s.font}font-size:18px;font-weight:700;line-height:1.3;color:${esc(hex(b.title_color,'#1f2937'))};padding:4px 12px 6px;">${esc(titlu)}</div>` : '')
-    + (ultima ? `<div class="eb-pe-client"><span>Pentru fiecare client: produsele din ultima lui comandă</span></div>` : '')
+    + (nota ? `<div class="eb-pe-client"><span>${esc(nota)}</span></div>` : '')
     + `<div style="font-size:0;text-align:center;">${celule}</div></div>`;
 }
 
@@ -1345,11 +1350,20 @@ function campuri(b) {
       const auto = (b.mod || 'manual') === 'auto';
       cont.push(grupCamp('Ce produse', segment('mod', auto ? 'auto' : 'manual', [['manual','Aleg eu'],['auto','Automat']])));
       if (auto) {
-        cont.push(camp('Care produse', `<select data-k="sursa">${[['vandute','Cele mai vândute'],['noi','Produse noi'],['categorie','Din categoria…'],['reduse','Reduse acum'],['recomandate','Recomandate fiecărui abonat'],['ultima_comanda','Produsele din ultima comandă']].map(([v,l]) => `<option value="${v}" ${(b.sursa||'vandute')===v?'selected':''}>${l}</option>`).join('')}</select>`,
+        // „Produsele din coș” (3 dec 2026): doar în emailul unei automatizări „Coș abandonat” (D.produseCos). Un bloc salvat cu ea
+        // în alt email își vede sursa în listă, cu nota că aici nu apare (la trimitere: ca un coș gol).
+        const surse = [['vandute','Cele mai vândute'],['noi','Produse noi'],['categorie','Din categoria…'],['reduse','Reduse acum'],['recomandate','Recomandate fiecărui abonat'],['ultima_comanda','Produsele din ultima comandă']];
+        if (D.produseCos) surse.push(['cos','Produsele din coș']);
+        else if (b.sursa === 'cos') surse.push(['cos','Produsele din coș (doar la „Coș abandonat”)']);
+        const cos = b.sursa === 'cos';
+        cont.push(camp('Care produse', `<select data-k="sursa">${surse.map(([v,l]) => `<option value="${v}" ${(b.sursa||'vandute')===v?'selected':''}>${l}</option>`).join('')}</select>`,
           ({vandute:'Cele mai vândute din ultimele zile alese, la trimitere.', noi:'Cele mai noi produse active, la trimitere.', categorie:'Cele mai vândute din categorie, la trimitere.', reduse:'Produsele cu preț redus acum, cea mai mare reducere întâi.', recomandate:'Pentru fiecare abonat, din categoriile ultimei lui comenzi (fără ce a cumpărat). Cine n-a comandat primește cele mai vândute.',
-            ultima_comanda:'Pentru fiecare client, produsele din ultima lui comandă (după adresa de email; într-o automatizare pornită de o comandă, produsele acelei comenzi). Doar cele care se mai vând. Aici vezi o comandă de exemplu.'})[b.sursa||'vandute']));
-        if (b.sursa === 'ultima_comanda') cont.push(camp('Dacă nu are comenzi', `<select data-k="fara_comanda">${[['ascunde','Ascunde blocul'],['vandute','Arată cele mai vândute']].map(([v,l]) => `<option value="${v}" ${(b.fara_comanda||'ascunde')===v?'selected':''}>${l}</option>`).join('')}</select>`,
-          (b.fara_comanda||'ascunde') === 'vandute' ? 'Cine n-a comandat (sau ale cărui produse nu se mai vând) primește cele mai vândute din ultimele 90 de zile.' : 'Cine n-a comandat (sau ale cărui produse nu se mai vând) primește emailul fără acest bloc.'));
+            ultima_comanda:'Pentru fiecare client, produsele din ultima lui comandă (după adresa de email; într-o automatizare pornită de o comandă, produsele acelei comenzi). Doar cele care se mai vând. Aici vezi o comandă de exemplu.',
+            cos: D.produseCos ? 'Pentru fiecare client, produsele din coșul lui abandonat, cu cantitatea (de la 2 bucăți). Doar cele care se mai vând. Aici vezi un coș de exemplu.'
+              : 'Merge doar în emailurile unei automatizări „Coș abandonat”. Aici blocul nu are un coș: nu apare (sau are cele mai vândute). Alege altă sursă.'})[b.sursa||'vandute']));
+        if (b.sursa === 'ultima_comanda' || cos) cont.push(camp(cos ? 'Dacă coșul e gol' : 'Dacă nu are comenzi', `<select data-k="fara_comanda">${[['ascunde','Ascunde blocul'],['vandute','Arată cele mai vândute']].map(([v,l]) => `<option value="${v}" ${(b.fara_comanda||'ascunde')===v?'selected':''}>${l}</option>`).join('')}</select>`,
+          cos ? ((b.fara_comanda||'ascunde') === 'vandute' ? 'Dacă din coș nu mai rămâne niciun produs care se vinde, clientul primește cele mai vândute din ultimele 90 de zile.' : 'Dacă din coș nu mai rămâne niciun produs care se vinde, clientul primește emailul fără acest bloc.')
+          : (b.fara_comanda||'ascunde') === 'vandute' ? 'Cine n-a comandat (sau ale cărui produse nu se mai vând) primește cele mai vândute din ultimele 90 de zile.' : 'Cine n-a comandat (sau ale cărui produse nu se mai vând) primește emailul fără acest bloc.'));
         if ((b.sursa||'vandute') === 'vandute') cont.push(camp('Din ultimele (zile)', numar('zile', b.zile || 30, 1, 365)));
         if (b.sursa === 'categorie') cont.push(camp('Categoria', `<select data-k="categorie_id"><option value="0">Alege categoria</option>${(D.categorii||[]).map(c => `<option value="${c.id}" ${num(b.categorie_id,0)===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select>`));
         cont.push(camp('Câte produse', numar('numar', b.numar || 3, 1, 12)));

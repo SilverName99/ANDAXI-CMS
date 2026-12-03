@@ -32,18 +32,34 @@ use Throwable;
  *                     blocul nu apare (`ascunde`, implicit) sau are cele mai vândute în 90 de zile (`vandute`). Fără adresă
  *                     (builderul, previzualizările) și la un email de test fără comenzi: un exemplu, produsele celei mai noi
  *                     comenzi a magazinului care mai are produse (altfel cele mai vândute).
+ *      `cos`          (3 dec 2026) doar în emailurile automatizărilor „Coș abandonat”: produsele coșului care a pornit
+ *                     rularea (`cos_id` din contextul ei = `cart_abandonments.id`), în ordinea din coș, o dată fiecare, cu
+ *                     cantitatea din coș („× 2” sub nume). Coșul nu ține id-urile produselor, ci textul lui (`cart_snapshot`,
+ *                     scris de SiteController::cartHeartbeat, „<nume> x<cantitate> - <total> RON” pe rând; același text din
+ *                     care emailul clasic își face lista): produsul se găsește după nume (exact, neșters; dintre mai multe cu
+ *                     același nume, cel care se poate arăta, apoi cel mai vechi); un coș scris ca JSON cu `product_id` (datele
+ *                     demo, coșurile vechi) se citește după id. Cadourile nu sunt în coș (sunt în sesiune, nu în liniile lui).
+ *                     Fără coș (o campanie, alt flux) sau fără niciun produs rămas din el: după `fara_comanda`, ca mai sus.
+ *                     Fără adresă (builderul, previzualizările) și la un email de test: exemplul, cel mai nou coș abandonat al
+ *                     magazinului care mai are produse (altfel cele mai vândute).
  *    La „auto” intră doar produsele active, cu poză (o poză SVG nu se vede în Gmail), care nu sunt ascunse din catalog.
  *
  * Prețurile apar doar cu pluginul magazin pe site (ca la șabloanele magazinului, NewsletterSabloane).
  */
 final class ProduseEmail
 {
-    public const SURSE = ['vandute', 'noi', 'categorie', 'reduse', 'recomandate', 'ultima_comanda'];
+    public const SURSE = ['vandute', 'noi', 'categorie', 'reduse', 'recomandate', 'ultima_comanda', 'cos'];
 
     /** Sursele alese pentru fiecare abonat (la trimitere, semnul din NewsletterService::produseAbonat). */
-    public const SURSE_PE_ABONAT = ['recomandate', 'ultima_comanda'];
+    public const SURSE_PE_ABONAT = ['recomandate', 'ultima_comanda', 'cos'];
 
-    /** Ce primește la „ultima_comanda” cine n-are nicio comandă: nimic (blocul nu apare) sau cele mai vândute. */
+    /** Declanșatorul automatizărilor în ale căror emailuri builderul oferă sursa `cos` („Produsele din coș”). */
+    public const DECLANSATOR_COS = 'cos_abandonat';
+
+    /**
+     * Ce primește la „ultima_comanda” cine n-are nicio comandă (la `cos`, cine n-are coș sau produse rămase în el): nimic
+     * (blocul nu apare) sau cele mai vândute.
+     */
     public const FARA_COMANDA = ['ascunde', 'vandute'];
 
     /** @var array<string, list<array<string, mixed>>> cele mai vândute, pe zile și număr (o trimitere le citește o dată) */
@@ -92,14 +108,15 @@ final class ProduseEmail
     }
 
     /**
-     * Produsele blocului, gata de desenat: [{id, name, url, image_url, price, old_price}] (`old_price` null fără reducere).
-     * `$email` = adresa abonatului, doar pentru sursele pe abonat; `$comandaId` = comanda rulării unei automatizări (doar
-     * „ultima_comanda”); `$test` = un email de test: o adresă fără comenzi primește exemplul, nu un bloc gol.
+     * Produsele blocului, gata de desenat: [{id, name, url, image_url, price, old_price}] (`old_price` null fără reducere; la
+     * `cos` și `cantitate`). `$email` = adresa abonatului, doar pentru sursele pe abonat; `$comandaId` = comanda rulării unei
+     * automatizări (doar „ultima_comanda”); `$cosId` = coșul rulării unei automatizări „Coș abandonat” (doar `cos`); `$test` =
+     * un email de test: o adresă fără comenzi (sau fără coș) primește exemplul, nu un bloc gol.
      *
      * @param array<string, mixed> $bloc
      * @return list<array{id: int, name: string, url: string, image_url: string, price: float, old_price: ?float}>
      */
-    public static function rezolva(?PDO $db, array $bloc, ?string $email = null, ?int $comandaId = null, bool $test = false): array
+    public static function rezolva(?PDO $db, array $bloc, ?string $email = null, ?int $comandaId = null, bool $test = false, int $cosId = 0): array
     {
         $s = self::setari($bloc);
         if ($s['mod'] === 'manual') {
@@ -124,6 +141,7 @@ final class ProduseEmail
                 'reduse' => self::reduse($db, $s['numar']),
                 'recomandate' => self::recomandate($db, (string) $email, $s['numar']),
                 'ultima_comanda' => self::ultimaComanda($db, $s, $email, (int) $comandaId, $test),
+                'cos' => self::dinCosulRularii($db, $s, $email, $cosId, $test),
                 default => self::vandute($db, $s['zile'], $s['numar']),
             };
         } catch (Throwable) {
@@ -250,6 +268,10 @@ final class ProduseEmail
             }
             $interior .= '<div style="font-size:14px;font-weight:700;line-height:1.35;color:' . $culoareText . ';margin-top:' . ($poza !== '' ? 8 : 0) . 'px;">'
                 . $e($nume) . '</div>';
+            // Cantitatea din coș (sursa `cos`), doar de la 2 bucăți.
+            if ((int) ($p['cantitate'] ?? 0) > 1) {
+                $interior .= '<div style="font-size:13px;line-height:1.35;color:#6b7280;margin-top:2px;">× ' . (int) $p['cantitate'] . '</div>';
+            }
             $pret = (float) ($p['price'] ?? 0);
             $vechi = isset($p['old_price']) && $p['old_price'] !== null ? (float) $p['old_price'] : null;
             if ($cuPret && $pret > 0) {
@@ -434,7 +456,132 @@ final class ProduseEmail
         $stmt = $db->prepare('SELECT oi.product_id FROM order_items oi WHERE oi.order_id = :id AND oi.product_id IS NOT NULL'
             . CadouriCheckout::faraLiniiCadou($db) . ' ORDER BY oi.id');
         $stmt->execute(['id' => $comandaId]);
-        $ids = array_values(array_unique(array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN) ?: [])));
+        return self::dinIduri($db, array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN) ?: []), $cate);
+    }
+
+    /**
+     * „Produsele din coș”: coșul dat (al rulării „Coș abandonat”); fără el sau fără produse rămase, `fara_comanda`; fără adresă
+     * validă și la test, exemplul (cel mai nou coș abandonat care mai are produse, altfel cele mai vândute).
+     *
+     * @param array{numar: int, fara_comanda: string} $s
+     * @return list<array<string, mixed>>
+     */
+    private static function dinCosulRularii(PDO $db, array $s, ?string $email, int $cosId, bool $test): array
+    {
+        $email = strtolower(trim((string) $email));
+        $exemplu = $cosId <= 0 && ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL));
+        $rezultat = $cosId > 0 ? self::dinCos($db, $cosId, $s['numar']) : [];
+        if ($rezultat !== []) {
+            return $rezultat;
+        }
+        if ($exemplu || $test) {
+            $cosuri = $db->query("SELECT id FROM cart_abandonments WHERE cart_snapshot IS NOT NULL AND cart_snapshot <> ''"
+                . ' ORDER BY last_seen_at DESC, id DESC LIMIT 20')->fetchAll(PDO::FETCH_COLUMN) ?: [];
+            foreach ($cosuri as $id) {
+                $rezultat = self::dinCos($db, (int) $id, $s['numar']);
+                if ($rezultat !== []) {
+                    return $rezultat;
+                }
+            }
+            return self::vandute($db, 90, $s['numar']);
+        }
+        return $s['fara_comanda'] === 'vandute' ? self::vandute($db, 90, $s['numar']) : [];
+    }
+
+    /**
+     * Produsele unui coș abandonat (`cart_abandonments.id`), în ordinea din coș, o dată fiecare (cantitățile adunate în
+     * `cantitate`), doar cele care se pot arăta acum, cel mult `$cate`.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function dinCos(PDO $db, int $cosId, int $cate): array
+    {
+        $stmt = $db->prepare('SELECT cart_snapshot FROM cart_abandonments WHERE id = :id LIMIT 1');
+        $stmt->execute(['id' => $cosId]);
+        $linii = self::liniiCos((string) ($stmt->fetchColumn() ?: ''));
+        if ($linii === []) {
+            return [];
+        }
+        // Liniile scrise cu numele: id-ul produsului cu acel nume (neșters; întâi cel care se poate arăta, apoi cel mai vechi).
+        $nume = array_values(array_unique(array_filter(array_map(static fn (array $l): string => $l['id'] > 0 ? '' : $l['nume'], $linii))));
+        $dupaNume = [];
+        if ($nume !== []) {
+            $semne = [];
+            $param = [];
+            foreach (array_slice($nume, 0, 100) as $k => $n) {
+                $semne[] = ':n' . $k;
+                $param['n' . $k] = $n;
+            }
+            $cauta = $db->prepare('SELECT p.id, p.name FROM products p WHERE p.deleted_at IS NULL AND p.name IN (' . implode(',', $semne) . ')'
+                . ' ORDER BY (' . self::conditieAuto() . ') DESC, p.id ASC');
+            $cauta->execute($param);
+            foreach ($cauta->fetchAll(PDO::FETCH_ASSOC) ?: [] as $r) {
+                $dupaNume[mb_strtolower(trim((string) $r['name']))] ??= (int) $r['id'];
+            }
+        }
+        $cantitati = [];
+        foreach ($linii as $l) {
+            $id = $l['id'] > 0 ? $l['id'] : ($dupaNume[mb_strtolower($l['nume'])] ?? 0);
+            if ($id > 0) {
+                $cantitati[$id] = ($cantitati[$id] ?? 0) + $l['cantitate'];
+            }
+        }
+        return array_map(static fn (array $p): array => $p + ['cantitate' => $cantitati[$p['id']] ?? 1],
+            self::dinIduri($db, array_keys($cantitati), $cate));
+    }
+
+    /**
+     * Liniile textului unui coș abandonat (`cart_snapshot`): [{id, nume, cantitate}] în ordinea din coș. Textul scris de
+     * SiteController::cartHeartbeat („<nume> x<cantitate> - <total> RON” pe rând, citit ca în OrderMailer, fără id: `id` 0)
+     * sau JSON-ul `{"items": [{product_id, name, quantity}]}` (datele demo, coșurile vechi). Liniile cadou se sar.
+     *
+     * @return list<array{id: int, nume: string, cantitate: int}>
+     */
+    public static function liniiCos(string $text): array
+    {
+        $text = trim($text);
+        $linii = [];
+        $json = str_starts_with($text, '{') ? json_decode($text, true) : null;
+        if (is_array($json)) {
+            foreach (is_array($json['items'] ?? null) ? $json['items'] : [] as $r) {
+                if (!is_array($r) || !empty($r['cadou']) || !empty($r['gift']) || !empty($r['is_gift'])) {
+                    continue;
+                }
+                $id = max(0, (int) ($r['product_id'] ?? $r['id'] ?? 0));
+                $nume = trim((string) ($r['name'] ?? ''));
+                if ($id > 0 || $nume !== '') {
+                    $linii[] = ['id' => $id, 'nume' => $nume, 'cantitate' => max(1, (int) ($r['quantity'] ?? 1))];
+                }
+            }
+            return $linii;
+        }
+        foreach (preg_split('/\r\n|\r|\n/', $text) ?: [] as $rand) {
+            $rand = trim((string) $rand);
+            if ($rand === '') {
+                continue;
+            }
+            $cantitate = 1;
+            if (preg_match('/^(.*?)\s+x(\d+)\s*-\s*[0-9.,\s]+\s*(?:ron|lei)?$/iu', $rand, $m) === 1) {
+                $rand = trim($m[1]);
+                $cantitate = max(1, (int) $m[2]);
+            }
+            if ($rand !== '') {
+                $linii[] = ['id' => 0, 'nume' => mb_substr($rand, 0, 255), 'cantitate' => $cantitate];
+            }
+        }
+        return $linii;
+    }
+
+    /**
+     * Produsele cu id-urile date, în ordinea dată, o dată fiecare, doar cele care se pot arăta acum (active, cu poză,
+     * neascunse din catalog), cel mult `$cate`.
+     *
+     * @param list<int> $ids
+     * @return list<array<string, mixed>>
+     */
+    private static function dinIduri(PDO $db, array $ids, int $cate): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $v): bool => $v > 0)));
         if ($ids === []) {
             return [];
         }

@@ -48,7 +48,8 @@ declare(strict_types=1);
  *    ca emailul randat; scrisul pe pânză (bara de text, lipirea) și codul din panou care nu rulează; pozele trase și lipite; Anulează /
  *    Refă; tastatura; salvarea automată; 1366 px; „Alege un șablon” (G14–G19): miniaturile adevărate, tastatura, previzualizarea Desktop /
  *    Mobil, întrebarea peste un email cu conținut, Anulează, aceleași blocuri ca înainte, 390 px; mișcarea pe pânză (G20: aceeași ordine a
- *    blocurilor cu mișcarea pornită și cu „mișcare redusă”); „Produse” într-o secțiune cu 2 coloane, cu „Produsele din ultima comandă” (G23).
+ *    blocurilor cu mișcarea pornită și cu „mișcare redusă”); „Produse” într-o secțiune cu 2 coloane, cu „Produsele din ultima comandă”
+ *    (G23; fără „Produsele din coș”, care e doar la automatizările „Coș abandonat”: test-automatizari.php, B4b).
  *    Fără Chromium: --fara-browser.
  *
  * Toată baza (fiecare tabel) e pusă la loc la final, verificat cu CHECKSUM TABLE; la fel licența „toate”, sesiunile și emailurile
