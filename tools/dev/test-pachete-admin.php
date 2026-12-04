@@ -701,7 +701,11 @@ $scrie('== E. Recenziile la pachete: bifa „Recenziile se pot da și la pachete
 // și {{product_review_form}}.
 $db->prepare("INSERT INTO product_templates (name, slug, html_content, css_content, js_content, is_active) VALUES (:n, :s, :h, '', '', 1)")
     ->execute(['n' => 'Recenzii pachete test', 's' => 'sablon-recenzii-pachete-test', 'h' => '<h1>{{product_name}}</h1><p id="test-coduri-recenzii">'
-        . '{{product_reviews_count}}|{{product_reviews_average}}|{{product_reviews_stars}}</p>{{product_tabs_section}}']);
+        . '{{product_reviews_count}}|{{product_reviews_average}}|{{product_reviews_stars}}</p>'
+        // „Rândul recenziilor” cu text scris în jurul codurilor (ca pe Biovitality, 4 dec 2026: rămânea „( recenzii)”).
+        . '<div class="test-rand-recenzii"><span>{{product_reviews_stars}}</span> <span>({{product_reviews_count}} recenzii)</span></div>'
+        . '<p class="test-descriere">Descriere {{product_name}}, ({{product:reviews_count}} recenzii) și mult text ca să nu plece.</p>'
+        . '{{product_tabs_section}}']);
 $idSablonRecenzii = (int) $db->lastInsertId();
 $coloane = array_values(array_diff($db->query('SHOW COLUMNS FROM products')->fetchAll(PDO::FETCH_COLUMN),
     ['id', 'name', 'slug', 'sku', 'bundle_items_json', 'product_template_id', 'created_at', 'updated_at']));
@@ -774,6 +778,7 @@ $verifica('implicit: pachetul în formularul de recenzii, pagina lui cu recenzii
     && str_contains($implicit['/produs/pachet-recenzii-test'], 'Pachetul de test e foarte bun.') && str_contains($implicit['/produs/pachet-recenzii-test'], '"aggregateRating"')
     && str_contains($implicit['/produs/pachet-recenzii-sablon-test'], '<p id="test-coduri-recenzii">1|5.0|<span class="product-reviews-stars"')
     && str_contains($implicit['/produs/pachet-recenzii-sablon-test'], 'data-tab="reviews"')
+    && str_contains($implicit['/produs/pachet-recenzii-sablon-test'], '<span>(1 recenzii)</span></div>')
     && $cuStele($card($implicit['/magazin'], 'pachet-recenzii-test')) && $cuStele($card($implicit[$urlCategorie], 'pachet-recenzii-test'))
     && $cuStele($card($implicit['/recenzii-pachete-test'], 'pachet-recenzii-sablon-test'))
     && $recenziiApi($implicit['/api/shop/catalog'], $idPachetRec) === ['reviews_count' => 2, 'reviews_average' => 4.5]);
@@ -828,13 +833,17 @@ $verifica('pagina pachetului (aspectul implicit): fără secțiunea recenziilor,
     && !str_contains($paginaPachet, 'product-review-form') && !str_contains($paginaPachet, '"aggregateRating"')
     && !str_contains($paginaPachet, '"review"') && str_contains($paginaPachet, '"@type":"Product"'));
 $paginaSablon = $oprit['/produs/pachet-recenzii-sablon-test'];
-$verifica('pagina pachetului cu șablon: codurile recenziilor goale, fără tab-urile „Recenzii” și „Lasă o recenzie”',
-    str_contains($paginaSablon, '<p id="test-coduri-recenzii">||</p>') && !str_contains($paginaSablon, 'data-tab="reviews"')
+$verifica('pagina pachetului cu șablon: „rândurile recenziilor” plecate (și textul din jurul codurilor), paranteza din text plecată, '
+    . 'fără tab-urile „Recenzii” și „Lasă o recenzie”',
+    !str_contains($paginaSablon, 'test-coduri-recenzii') && !str_contains($paginaSablon, 'test-rand-recenzii')
+    && !str_contains($paginaSablon, 'recenzii)') && str_contains($paginaSablon, '<p class="test-descriere">Descriere Pachet recenzii sablon test, și mult text')
+    && !str_contains($paginaSablon, 'data-tab="reviews"')
     && !str_contains($paginaSablon, 'data-tab="write-review"') && !str_contains($paginaSablon, 'Pachetul cu șablon e bun.')
     && !str_contains($paginaSablon, '"aggregateRating"'));
 $verifica('produsul obișnuit C (același șablon): recenziile, tab-urile, codurile și aggregateRating ca până acum',
     str_contains($oprit['/produs/' . $slugC], 'data-tab="reviews"') && str_contains($oprit['/produs/' . $slugC], 'Produsul C de test e bun.')
-    && str_contains($oprit['/produs/' . $slugC], '<p id="test-coduri-recenzii">' . $aprobateC . '|' . $medieC . '|') && str_contains($oprit['/produs/' . $slugC], '"aggregateRating"'));
+    && str_contains($oprit['/produs/' . $slugC], '<p id="test-coduri-recenzii">' . $aprobateC . '|' . $medieC . '|') && str_contains($oprit['/produs/' . $slugC], '"aggregateRating"')
+    && str_contains($oprit['/produs/' . $slugC], '<div class="test-rand-recenzii"><span>') && str_contains($oprit['/produs/' . $slugC], '(' . $aprobateC . ' recenzii)'));
 $verifica('cardurile pachetelor fără stele (magazinul, categoria, products_by_template; și pachetele demo), ale produselor cu stele',
     $card($oprit['/magazin'], 'pachet-recenzii-test') !== '' && !$cuStele($card($oprit['/magazin'], 'pachet-recenzii-test'))
     && !$cuStele($card($oprit[$urlCategorie], 'pachet-recenzii-test')) && $card($oprit['/recenzii-pachete-test'], 'pachet-recenzii-sablon-test') !== ''

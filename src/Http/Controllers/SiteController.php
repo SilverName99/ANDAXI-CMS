@@ -13346,7 +13346,8 @@ CSS;
         \App\Support\PacheteProduse::sloturiPacheteProdus($pacheteProdus, \App\Support\PacheteProduse::sectiunePacheteProdus($pacheteProdus,
             (string) ($settings['catalog_descriere_implicita'] ?? '')), $map, $tokenuriBrute);
 
-        $html = $templateHtmlRaw;
+        // Un pachet fără recenzii în public: pleacă și „rândul recenziilor” din șablon, nu doar codurile (RecenziiPachete).
+        $html = !empty($productReviews['ascunse']) ? \App\Support\RecenziiPachete::scoateDinSablon($templateHtmlRaw) : $templateHtmlRaw;
         $css = (string) ($template['css_content'] ?? '');
         $js = (string) ($template['js_content'] ?? '');
         foreach ($map as $key => $value) {

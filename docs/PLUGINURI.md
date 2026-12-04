@@ -1232,7 +1232,10 @@ dispar, iar linkurile spre el se scot din pagini.
   (un produs cu conținut) n-are recenzii în public: nu apare în `{{product_review_form}}`, o recenzie trimisă pentru el (pe
   `/produs/{slug}/review` sau `/review-form/submit`) e refuzată cu un mesaj (302, nimic salvat), pagina lui n-are secțiunea, tab-urile
   „Recenzii” și „Lasă o recenzie”, stelele și nici `aggregateRating`/`review` în datele structurate (codurile
-  `{{product_reviews_*}}` și `{{product_review_form}}` ies goale), iar cardurile lui n-au stele (catalogul și categoriile, toate
+  `{{product_reviews_*}}` și `{{product_review_form}}` ies goale; din 4 dec 2026 pleacă și „rândul recenziilor” din șablonul
+  paginii, cu textul scris în jurul codurilor, ca să nu rămână „( recenzii)”: o paranteză cu codul în ea, apoi cel mai mare element
+  care cuprinde codul, până la 4 niveluri, cu cel mult 40 de caractere de text și fără alte coduri, poze, butoane, formulare sau
+  linkuri în afară de cele spre recenzii; `RecenziiPachete::scoateDinSablon`), iar cardurile lui n-au stele (catalogul și categoriile, toate
   designurile, `{{products_by_template:…}}`, produsele similare și `{{product_bundles_section}}`, manechinul); API-urile
   catalogului (`/api/shop/catalog`, `/api/products/best-sellers`) nu mai au `reviews_count`/`reviews_average` pentru el, iar
   ordinea după recenzii nu-i mai numără recenziile. Recenziile lui rămân în bază și în Produse → Recenzii (cu nota „Pachet: nu se
