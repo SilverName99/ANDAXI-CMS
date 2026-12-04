@@ -2493,6 +2493,7 @@ final class AdminController
 
         View::render('admin/blog-authors', [
             'title' => 'Autori blog',
+            'arataAutor' => \App\Support\BlogAutori::arata(Settings::all($db)),
             'authors' => is_array($authors) ? $authors : [],
             'selectedAuthorId' => $selectedAuthorId,
             'newRequested' => $newRequested,
@@ -2516,6 +2517,21 @@ final class AdminController
         $this->ensureOptionalSchema($db);
 
         $action = trim((string) ($_POST['action'] ?? 'save'));
+        if ($action === 'afisare') {
+            // Bifa „Arată autorul la articole” (App\Support\BlogAutori, 4 dec 2026): autorii rămân, doar nu se mai văd pe site.
+            if (!\App\Support\AdminCsrf::valid()) {
+                Flash::set('error', 'Sesiunea formularului a expirat. Reîncarcă pagina și încearcă din nou.');
+                header('Location: /admin/blog/authors');
+                return;
+            }
+            $arata = isset($_POST[\App\Support\BlogAutori::CHEIE]);
+            Settings::save($db, [\App\Support\BlogAutori::CHEIE => $arata ? '1' : '0']);
+            ResponseCache::purgePageCache();
+            \App\Support\AdminActivityLog::log($db, 'blog_autor_afisare_salvat', ['arata' => $arata ? 1 : 0]);
+            Flash::set('success', $arata ? 'Autorul se arată la articole.' : 'Autorul nu se mai arată la articole (autorii rămân salvați).');
+            header('Location: /admin/blog/authors#blog-autor-afisare');
+            return;
+        }
         if ($action === 'delete') {
             $id = (int) ($_POST['id'] ?? 0);
             if ($id > 0) {
@@ -23037,6 +23053,7 @@ HTML;
             'titluLista' => \App\Support\BlogAvansat::titluLista($setari),
             'descriere' => \App\Support\BlogAvansat::descriereLista($setari),
             'autorImplicit' => \App\Support\BlogAvansat::autorImplicit($setari),
+            'arataAutor' => \App\Support\BlogAutori::arata($setari),
         ]);
     }
 

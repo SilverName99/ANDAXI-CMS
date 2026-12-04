@@ -48,6 +48,12 @@ declare(strict_types=1);
  *    erori citit până la „-- Dump completed” sau până la coada gzip îl șterge și o spune în mesaj; un .sql fără rândul de
  *    final și o arhivă .gz tăiată rămân, cu motivul în mesaj.
  *
+ * J. Bifa „Arată autorul la articole” (Blog → Autori, 4 dec 2026; App\Support\BlogAutori): fără setare și cu „1” aceleași pagini
+ *    octet cu octet (lista, categoria, eticheta, căutarea, articolele, prima pagină și cea din cod, API-ul, sitemap-ul); salvarea din
+ *    admin (jetonul, jurnalul, cache-ul golit); debifată: niciun nume, poză, biografie sau link al autorului în aceste pagini,
+ *    șablonul cu caseta autorului curățat (și separatorul), tokenurile goale și în CSS și JS, JSON-LD cu autorul Organization,
+ *    API-ul cu câmpurile goale, sitemap-ul neschimbat; bifată la loc, paginile de dinainte; scoateDinSablon fără server.
+ *
  * Toată baza (fiecare tabel) e pusă la loc la final, verificat cu CHECKSUM TABLE; la fel licența „toate”, cache-ul
  * paginilor și sesiunile făcute aici. Serverul de dezvoltare se oprește la final dacă l-a pornit testul. Raportul:
  * $CMS_DEV_DIR/test-blog-avansat-raport.txt; cod de ieșire 0 doar dacă totul a trecut. Date inventate.
@@ -984,6 +990,160 @@ $r = $importBackup($numeDump);
 $verifica('o arhivă .gz tăiată (fără coada ei): fișierul rămâne și mesajul spune că nu s-a putut confirma capătul', is_file($dosarImport . '/' . $numeDump)
     && str_contains($r['pagina'], 'arhivă tăiată sau fără sfârșitul ei'), mb_substr(strip_tags($r['pagina']), 0, 400));
 @unlink($dosarImport . '/' . $numeDump);
+
+// =====================================================================
+// J. Bifa „Arată autorul la articole” (Blog → Autori, 4 dec 2026; App\Support\BlogAutori)
+// =====================================================================
+$scrie('');
+$scrie('== J. Bifa „Arată autorul la articole” (Blog → Autori)');
+$db->prepare('INSERT INTO blog_authors (name, slug, bio, avatar_url, is_active) VALUES (?, ?, ?, ?, 1)')->execute(['Autor Ascuns ' . $sufix,
+    'autor-ascuns-' . $sufix, 'Biografie demo ' . $sufix, '/assets/img/avatar-test-' . $sufix . '.png']);
+$idAutorJ = (int) $db->lastInsertId();
+$db->exec('UPDATE blog_posts SET author_id = ' . $idAutorJ . ' WHERE deleted_at IS NULL');
+// Un șablon cu tot ce poate avea un autor: caseta cu clasă (poză, nume, bio, link), rândul cu numele și separatorul, tokenurile
+// în atribute, în CSS și în JavaScript.
+$db->prepare('INSERT INTO blog_templates (name, slug, description, html_content, css_content, js_content, is_active) VALUES (?, ?, \'\', ?, ?, ?, 1)')
+    ->execute(['Șablon autor ' . $sufix, 'sablon-autor-' . $sufix,
+        "<article class=\"tpl\">\n    <h1>{{blog_title}}</h1>\n    <p class=\"meta\"><span>{{blog_author_name}}</span><span>•</span><span>{{blog_published_date}}</span></p>\n"
+        . "    <div class=\"tpl__author-box\"><img src=\"{{blog_author_avatar}}\" alt=\"{{blog_author_name}}\"><div><h4>{{blog_author_name}}</h4>"
+        . "<p>{{blog_author_bio}}</p></div><a href=\"{{blog_author_url}}\">Toate articolele</a></div>\n"
+        . "    <div class=\"tpl__body\" data-autor=\"{{blog_author_initials}}\">{{blog_content_html}}</div>\n"
+        . "    <p><a href=\"{{blog_author_url}}\">Mai multe de la {{blog_author_name}}</a></p>\n</article>",
+        '.tpl:before{content:"{{blog_author_name}}";}', 'window.autorTest = "{{blog_author_name}}";']);
+$sablonAutor = (int) $db->lastInsertId();
+$artAutor = $articol(['title' => 'Articol cu autor ' . $sufix, 'slug' => 'articol-cu-autor-' . $sufix, 'template_id' => $sablonAutor,
+    'published_at' => date('Y-m-d H:i:s', time() - 60)]);
+$db->exec('UPDATE blog_posts SET author_id = ' . $idAutorJ . ' WHERE id = ' . $artAutor);
+$idAcasa = (int) $unu("SELECT id FROM pages WHERE slug = '' AND is_published = 1 AND deleted_at IS NULL ORDER BY id DESC LIMIT 1");
+$caiJ = ['/blog', '/blog?page=2', '/blog/categorie/plante-test-' . $sufix, '/blog/eticheta/tei-test-' . $sufix, '/blog?q=somnului',
+    '/blog/sanatatea-somnului-test-' . $sufix, '/blog/articol-cu-autor-' . $sufix, '/', '/api/blog/posts', '/api/blog/posts/articol-cu-autor-' . $sufix,
+    '/sitemap.xml', '/sitemap-articole.xml'];
+// Paginile, cu prima pagină și în forma ei din cod (site/home, fără pagina „Acasă” publicată).
+$paginiJ = static function () use ($caiJ, $pagina, $db, $idAcasa): array {
+    ResponseCache::purgePageCache();
+    $rez = [];
+    foreach ($caiJ as $cale) {
+        $rez[$cale] = $pagina($cale);
+    }
+    if ($idAcasa > 0) {
+        $db->exec('UPDATE pages SET is_published = 0, updated_at = updated_at WHERE id = ' . $idAcasa);
+        ResponseCache::purgePageCache();
+        $rez['/ (din cod)'] = $pagina('/');
+        $db->exec('UPDATE pages SET is_published = 1, updated_at = updated_at WHERE id = ' . $idAcasa);
+        ResponseCache::purgePageCache();
+    }
+    return $rez;
+};
+$setare(\App\Support\BlogAutori::CHEIE, null);
+$faraSetare = $paginiJ();
+$setare(\App\Support\BlogAutori::CHEIE, '1');
+$cuUnu = $paginiJ();
+$diferenteJ = [];
+foreach ($faraSetare as $cale => $r) {
+    if ($r['cod'] !== $cuUnu[$cale]['cod'] || $r['corp'] !== $cuUnu[$cale]['corp']) {
+        $diferenteJ[] = $cale;
+    }
+}
+$numeJ = 'Autor Ascuns ' . $sufix;
+$verifica('J1 bifa lipsă și bifa „1”: aceleași pagini, octet cu octet (lista, paginarea, categoria, eticheta, căutarea, articolele, prima pagină în '
+    . 'ambele forme, API-ul, sitemap-ul)', $diferenteJ === [] && count($faraSetare) === count($caiJ) + ($idAcasa > 0 ? 1 : 0), implode(', ', $diferenteJ));
+$verifica('J2 cu bifa: autorul se vede (cardurile listei cu nume și poză, articolul, prima pagină, API-ul, JSON-LD Person)',
+    str_contains($cuUnu['/blog']['corp'], '<span>' . $numeJ . '</span>') && str_contains($cuUnu['/blog']['corp'], 'avatar-test-' . $sufix . '.png')
+    && str_contains($cuUnu['/blog/articol-cu-autor-' . $sufix]['corp'], '<h4>' . $numeJ . '</h4>')
+    && str_contains($cuUnu['/blog/sanatatea-somnului-test-' . $sufix]['corp'], '"author":{"@type":"Person","name":"' . $numeJ . '"}')
+    && str_contains($cuUnu['/']['corp'], '<span class="bs-post__tag">' . $numeJ . '</span>')
+    && (!isset($cuUnu['/ (din cod)']) || str_contains($cuUnu['/ (din cod)']['corp'], $numeJ))
+    && str_contains($cuUnu['/api/blog/posts']['corp'], $numeJ));
+// Bifa scoasă din admin: fără jeton refuzată, cu jeton salvată, cache-ul paginilor golit.
+$pagina('/blog');   // lista în cache, cu autorul
+$adminAutori = $cerere('GET', '/admin/blog/authors', $jarAdmin)['corp'];
+$jeton = preg_match('/name="_csrf" value="([0-9a-f]{64})"/', $adminAutori, $mJ) === 1 ? $mJ[1] : '';
+$verifica('J3 Blog → Autori: secțiunea „Afișare pe site” cu bifa „Arată autorul la articole”, bifată, și autorii în tabel',
+    str_contains($adminAutori, 'id="blog-autor-afisare"') && str_contains($adminAutori, 'Arată autorul la articole')
+    && preg_match('/<input type="checkbox" name="blog_arata_autor" value="1" checked/', $adminAutori) === 1 && str_contains($adminAutori, $numeJ)
+    && $jeton !== '');
+$farajeton = $cerere('POST', '/admin/blog/authors', $jarAdmin, ['action' => 'afisare']);
+$verifica('J4 salvarea fără jetonul formularului: refuzată, bifa neatinsă', $farajeton['cod'] === 302
+    && $unu('SELECT `value` FROM settings WHERE `key` = ?', [\App\Support\BlogAutori::CHEIE]) === '1');
+$salvare = $cerere('POST', '/admin/blog/authors', $jarAdmin, ['action' => 'afisare', '_csrf' => $jeton]);
+$verifica('J5 debifată și salvată: blog_arata_autor = 0, un rând în Jurnal activitate, înapoi la secțiune; autorul rămâne în bază',
+    $salvare['cod'] === 302 && str_ends_with((string) ($salvare['antete']['location'] ?? ''), '#blog-autor-afisare')
+    && $unu('SELECT `value` FROM settings WHERE `key` = ?', [\App\Support\BlogAutori::CHEIE]) === '0'
+    && $unu("SELECT COUNT(*) FROM admin_activity_log WHERE action = 'blog_autor_afisare_salvat'") >= '1'
+    && $unu('SELECT COUNT(*) FROM blog_posts WHERE author_id = ?', [$idAutorJ]) > '0', json_encode($salvare['antete']));
+$listaDupa = $pagina('/blog')['corp'];
+$verifica('J6 cache-ul paginilor golit la salvare: lista de imediat fără autor', !str_contains($listaDupa, $numeJ) && str_contains($listaDupa, 'blog-card'));
+$ascuns = $paginiJ();
+$coduriJ = array_map(static fn (array $r): int => $r['cod'], $ascuns);
+$verifica('J7 fără autor: toate paginile răspund ca înainte (200)', array_unique(array_values($coduriJ)) === [200], json_encode($coduriJ));
+$curat = [];
+foreach ($ascuns as $cale => $r) {
+    if (str_starts_with($cale, '/sitemap')) {
+        continue;
+    }
+    if (str_contains($r['corp'], $numeJ) || str_contains($r['corp'], 'avatar-test-' . $sufix) || str_contains($r['corp'], 'Biografie demo ' . $sufix)
+        || str_contains($r['corp'], 'autor-ascuns-' . $sufix)) {
+        $curat[] = $cale;
+    }
+}
+$verifica('J8 nicăieri numele, poza, biografia sau linkul autorului (lista, paginarea, categoria, eticheta, căutarea, articolele, prima pagină, API-ul)',
+    $curat === [], implode(', ', $curat));
+$lista = $ascuns['/blog']['corp'];
+$verifica('J9 lista: cardul principal și cardurile fără elementul autorului (blog-featured__author, blog-card__author), cu data și minutele',
+    !str_contains($lista, 'class="blog-featured__author"') && !str_contains($lista, 'class="blog-card__author"')
+    && str_contains($lista, 'class="blog-featured__meta-item"') && str_contains($lista, 'class="blog-card__meta-item"'));
+$artJ = $ascuns['/blog/articol-cu-autor-' . $sufix]['corp'];
+$verifica('J10 șablonul cu autor: caseta autorului (cu clasă) și linkul spre autor scoase, rândul cu data fără „•” rămas, tokenurile din '
+    . 'atribute, CSS și JavaScript goale', !str_contains($artJ, 'tpl__author-box') && !str_contains($artJ, 'Mai multe de la')
+    && str_contains($artJ, '<p class="meta"><span>') && !str_contains($artJ, '<span>•</span>') && str_contains($artJ, 'data-autor=""')
+    && str_contains($artJ, '.tpl:before{content:"";}') && str_contains($artJ, 'window.autorTest = "";') && !str_contains($artJ, '{{blog_author'),
+    preg_match('#<article class="tpl">.*?</article>#s', $artJ, $mA) === 1 ? $mA[0] : mb_substr($artJ, 0, 400));
+$artDef = $ascuns['/blog/sanatatea-somnului-test-' . $sufix]['corp'];
+$verifica('J11 șablonul implicit: fără numele autorului în rândul de sus (data fără „•” înainte); JSON-LD: autorul e firma (Organization)',
+    !str_contains($artDef, 'blog-article-default__author-name">') && str_contains($artDef, '.blog-article-default__meta-item:first-child::before{content:none;')
+    && preg_match('/"@type":"BlogPosting".*?"author":\{"@type":"Organization","name":"[^"]+"\}/', $artDef) === 1);
+$acasaJ = $ascuns['/']['corp'];
+$verifica('J12 prima pagină ({{latest_posts}}) și cea din cod (site/home): articolele fără eticheta autorului',
+    !str_contains($acasaJ, 'class="bs-post__tag"') && substr_count($acasaJ, 'class="bs-post__title"') >= 1
+    && (!isset($ascuns['/ (din cod)']) || (!str_contains($ascuns['/ (din cod)']['corp'], 'class="bs-post__tag"')
+        && str_contains($ascuns['/ (din cod)']['corp'], 'class="bs-post__title"'))),
+    json_encode([substr_count($acasaJ, 'class="bs-post__tag"'), isset($ascuns['/ (din cod)']) ? substr_count($ascuns['/ (din cod)']['corp'], 'class="bs-post__tag"') : null]));
+$apiJ = json_decode($ascuns['/api/blog/posts']['corp'], true);
+$apiArt = json_decode($ascuns['/api/blog/posts/articol-cu-autor-' . $sufix]['corp'], true);
+$goaleApi = is_array($apiJ) && ($apiJ['posts'] ?? []) !== [] && array_filter((array) $apiJ['posts'], static fn (array $p): bool
+    => ($p['author_name'] ?? '') !== '' || ($p['author_avatar_url'] ?? '') !== '') === [];
+$verifica('J13 API-ul: câmpurile autorului goale în listă și în articol (cheile rămân)', $goaleApi && is_array($apiArt)
+    && ($apiArt['post']['author_name'] ?? null) === '' && ($apiArt['post']['author_bio'] ?? null) === '' && ($apiArt['post']['author_slug'] ?? null) === '');
+$verifica('J14 sitemap-ul fără adrese de autor (nu există pagini de autor; /blog?autor= nu e o arhivă), același ca cu autorul',
+    !str_contains($ascuns['/sitemap.xml']['corp'] . $ascuns['/sitemap-articole.xml']['corp'], '?autor=')
+    && !str_contains($ascuns['/sitemap.xml']['corp'] . $ascuns['/sitemap-articole.xml']['corp'], 'autor-ascuns-')
+    && str_contains($ascuns['/sitemap-articole.xml']['corp'], '/blog/articol-cu-autor-' . $sufix)
+    && $ascuns['/sitemap.xml']['corp'] === $cuUnu['/sitemap.xml']['corp'] && $ascuns['/sitemap-articole.xml']['corp'] === $cuUnu['/sitemap-articole.xml']['corp']);
+// Previzualizarea din admin (același cod ca pe site) și lista de pe pagina „blog” din editorul de pagini.
+$verifica('J15 adminul: autorii se administrează la fel (Blog → Autori îi listează), bifa apare debifată',
+    str_contains($cerere('GET', '/admin/blog/authors', $jarAdmin)['corp'], $numeJ)
+    && preg_match('/<input type="checkbox" name="blog_arata_autor" value="1" style/', $cerere('GET', '/admin/blog/authors', $jarAdmin)['corp']) === 1);
+$jetonNou = preg_match('/name="_csrf" value="([0-9a-f]{64})"/', $cerere('GET', '/admin/blog/authors', $jarAdmin)['corp'], $mJ) === 1 ? $mJ[1] : '';
+$cerere('POST', '/admin/blog/authors', $jarAdmin, ['action' => 'afisare', '_csrf' => $jetonNou, 'blog_arata_autor' => '1']);
+$inapoi = $paginiJ();
+$diferenteInapoi = [];
+foreach ($cuUnu as $cale => $r) {
+    if ($r['corp'] !== $inapoi[$cale]['corp']) {
+        $diferenteInapoi[] = $cale;
+    }
+}
+$verifica('J16 bifată la loc din admin: paginile din nou octet cu octet cele cu autorul', $unu('SELECT `value` FROM settings WHERE `key` = ?',
+    [\App\Support\BlogAutori::CHEIE]) === '1' && $diferenteInapoi === [], implode(', ', $diferenteInapoi));
+// BlogAutori::scoateDinSablon, fără server.
+$sablonTest = "<div class=\"meta\">\n    <span class=\"post-autor\"><b>{{blog_author_name}}</b></span>\n    <span>{{blog_published_date}}</span>\n</div>"
+    . '<div class="author"><div><div>x</div></div></div><em>{{blog_author_initials}}</em> <span>·</span><i>{{blog_reading_label}}</i>'
+    . '<div class="authority">rămâne</div>';
+$verifica('J17 BlogAutori::scoateDinSablon: clasele cu „autor”/„author” (cu div-uri imbricate), elementul cu doar tokenul, separatorul lipit; '
+    . '„authority” rămâne; fără bifă (implicit) arata() = true',
+    \App\Support\BlogAutori::scoateDinSablon($sablonTest) === "<div class=\"meta\">\n    <span>{{blog_published_date}}</span>\n</div><i>{{blog_reading_label}}</i>"
+    . '<div class="authority">rămâne</div>'
+    && \App\Support\BlogAutori::arata([]) && \App\Support\BlogAutori::arata(['blog_arata_autor' => '1']) && !\App\Support\BlogAutori::arata(['blog_arata_autor' => '0']),
+    \App\Support\BlogAutori::scoateDinSablon($sablonTest));
 
 // =====================================================================
 // Final: totul la loc

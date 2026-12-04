@@ -1437,6 +1437,20 @@ licență de dezvoltare; „toate” îl are. **Are nevoie de**: magazin. Fără
   lățimea copertei și etichetele; lista din admin își schimbă paginile fără reîncărcare. Câmpurile
   noi se scriu într-o instrucțiune separată, care tace pe o bază fără migrarea `blog/0033` (postarea
   se salvează ca înainte). Editorul se reface în Faza D.
+- **Autorul ascuns** (cerut de proprietar pe 4 dec 2026, pentru Biovitality; `App\Support\BlogAutori`): bifa „Arată autorul la
+  articole” din **Blog → Autori**, secțiunea „Afișare pe site” (setarea `blog_arata_autor`; bifată sau lipsă = ca până acum, paginile
+  octet cu octet; salvarea cere jetonul formularului, scrie `blog_autor_afisare_salvat` în Jurnal activitate și golește cache-ul
+  paginilor). Debifată, autorii rămân în bază, la articole și în admin (se administrează ca înainte), dar pe site nu se mai vede niciun
+  autor: cardurile listei (`/blog`, categoriile, etichetele, căutarea, `{{blog_posts}}`, și previzualizarea lor din editorul de
+  pagini) fără numele și poza autorului; articolul — în șablonul implicit fără numele din rândul de sus (data nu mai are „•” în
+  față), în orice șablon elementele autorului scoase (cele cu o clasă `author`/`autor`, de exemplu `author-box`, cu tot ce au
+  înăuntru; un element care are doar un token al autorului; poza `{{blog_author_avatar}}`; un link spre `{{blog_author_url}}`;
+  separatorul lipit de ele, `<span>•</span>`), iar tokenurile `{{blog_author_name}}`, `_bio`, `_avatar`, `_url`, `_initials` rămase
+  (texte, atribute, CSS, JS) goale; articolele de pe prima pagină (`{{latest_posts}}` și pagina din cod) fără eticheta autorului;
+  `/api/blog/posts` și `/api/blog/posts/{slug}` cu câmpurile autorului goale (cheile rămân); datele structurate BlogPosting cu
+  autorul firma (`Organization`, numele magazinului; Google cere un autor). Nu există pagini de autor (linkul `{{blog_author_url}}`
+  ducea la `/blog?autor=…`, adică la lista întreagă), deci nu e nimic de dat 404 sau de scos din sitemap; nu există flux RSS; blocul
+  „Articole blog” din emailuri și articolele similare nu arătau autorul. Testul: `test-blog-avansat.php`, partea J.
 - **Are nevoie de**: nimic. **Se oprește**: ca pornit. **Oprit**: nimic din blog
   pe site, în pagini, în meniu sau în harta site-ului; titlul pus chiar înaintea
   codului (`<h2>Din blog</h2>`) pleacă odată cu el; rolul „Administrator Blog” nu

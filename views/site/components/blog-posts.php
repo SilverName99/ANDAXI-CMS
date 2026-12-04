@@ -20,6 +20,9 @@ $etichetaLista = trim((string) ($eticheta ?? ''));
 $titluLista = trim((string) ($titluLista ?? '')) ?: 'Blog & Resurse';
 $descriereLista = trim((string) ($descriere ?? ''));
 $autorImplicit = (string) ($autorImplicit ?? '');
+// Bifa „Arată autorul la articole” (Blog → Autori, App\Support\BlogAutori; 4 dec 2026): scoasă, cardurile n-au numele și poza
+// autorului. Condițiile stau la începutul rândului, ca lista cu autorul să rămână octet cu octet cea de dinainte.
+$arataAutor = !isset($arataAutor) || !empty($arataAutor);
 // WP-22 (B3, din Biovitality 263b520): căutarea și chips-urile categoriilor (doar cu blogul avansat), pagina unei
 // categorii sau etichete și rezultatele unei căutări. Fără blog avansat și fără filtru, lista e octet cu octet cea de
 // dinainte (de aceea condițiile de mai jos stau la începutul rândului: nu scriu spații în pagină).
@@ -183,10 +186,12 @@ $buildPost = static function (array $post, string $baseUrl) use ($autorImplicit)
                     <h3 class="blog-featured__title"><a href="<?= htmlspecialchars((string) $featured['url'], ENT_QUOTES) ?>"><?= $featured['title_html'] ?></a></h3>
                     <p class="blog-featured__excerpt"><?= $featured['excerpt_html'] ?></p>
                     <div class="blog-featured__meta">
+<?php if ($arataAutor): ?>
                         <span class="blog-featured__author">
                             <img class="blog-featured__author-avatar" src="<?= htmlspecialchars((string) $featured['author_avatar'], ENT_QUOTES) ?>" alt="<?= htmlspecialchars((string) $featured['author'], ENT_QUOTES) ?>"<?= \App\Support\PozeOptimizate::dimensiuni((string) $featured['author_avatar']) ?> loading="lazy" decoding="async" onerror="this.onerror=null;this.src='/assets/img/product-placeholder.svg';">
                             <span><?= htmlspecialchars((string) $featured['author'], ENT_QUOTES) ?></span>
                         </span>
+<?php endif; ?>
                         <?php if ((string) $featured['date'] !== ''): ?>
                             <span class="blog-featured__meta-item">
                                 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -220,10 +225,12 @@ $buildPost = static function (array $post, string $baseUrl) use ($autorImplicit)
                                 <h3 class="blog-card__title"><a href="<?= htmlspecialchars((string) $item['url'], ENT_QUOTES) ?>"><?= $item['title_html'] ?></a></h3>
                                 <p class="blog-card__excerpt"><?= $item['excerpt_html'] ?></p>
                                 <div class="blog-card__meta">
+<?php if ($arataAutor): ?>
                                     <span class="blog-card__author">
                                         <img class="blog-card__author-avatar" src="<?= htmlspecialchars((string) $item['author_avatar'], ENT_QUOTES) ?>" alt="<?= htmlspecialchars((string) $item['author'], ENT_QUOTES) ?>"<?= \App\Support\PozeOptimizate::dimensiuni((string) $item['author_avatar']) ?> loading="lazy" decoding="async" onerror="this.onerror=null;this.src='/assets/img/product-placeholder.svg';">
                                         <span><?= htmlspecialchars((string) $item['author'], ENT_QUOTES) ?></span>
                                     </span>
+<?php endif; ?>
                                     <?php if ((string) $item['date'] !== ''): ?>
                                         <span class="blog-card__meta-item">
                                             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">

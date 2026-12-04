@@ -869,6 +869,10 @@ final class SiteController
             return;
         }
         unset($post['requires_active_account']);
+        // Bifa „Arată autorul la articole” scoasă (BlogAutori): câmpurile autorului goale, ca pe pagina articolului.
+        if (!\App\Support\BlogAutori::arata($this->cachedSettings($db instanceof PDO ? $db : null))) {
+            $post = \App\Support\BlogAutori::golesteRand($post);
+        }
 
         $this->jsonResponse([
             'ok' => true,
@@ -962,7 +966,8 @@ final class SiteController
                 'titlu' => (string) ($post['title'] ?? ''),
                 'publicat' => (string) ($post['published_at'] ?? ''),
                 'modificat' => (string) ($post['updated_at'] ?? ''),
-                'autor' => (string) ($post['author_name'] ?? ''),
+                // Bifa „Arată autorul la articole” scoasă (BlogAutori): autorul e firma (Organization), nu persoana.
+                'autor' => \App\Support\BlogAutori::arata($settings) ? (string) ($post['author_name'] ?? '') : '',
                 'imagini' => $poza !== '' ? [$poza] : [],
                 'descriere' => $descriere,
                 'firma' => $firma,
@@ -6518,6 +6523,7 @@ final class SiteController
             'titluLista' => \App\Support\BlogAvansat::titluLista($settings),
             'descriere' => \App\Support\BlogAvansat::descriereLista($settings),
             'autorImplicit' => \App\Support\BlogAvansat::autorImplicit($settings),
+            'arataAutor' => \App\Support\BlogAutori::arata($settings),
             'categories' => $avansat ? $this->loadBlogCategoriesWithCounts($db) : [],
             'activeCategory' => $filtru['category'],
             'activeCategoryName' => $this->loadBlogTermName($db, 'blog_categories', $filtru['category']),
@@ -7717,6 +7723,9 @@ HTML;
                     unset($row['requires_active_account']);
                 }
                 unset($row);
+                // Bifa „Arată autorul la articole” scoasă (BlogAutori): fără numele și poza autorului (prima pagină,
+                // /api/blog/posts, cardurile listei).
+                $rows = \App\Support\BlogAutori::golesteLista($rows, \App\Support\BlogAutori::arata($this->cachedSettings($db)));
 
                 return $rows;
             } catch (Throwable) {
@@ -8064,6 +8073,15 @@ CSS;
         }
 
         $templateJs = (string) ($post['template_js_content'] ?? '');
+        // Bifa „Arată autorul la articole” scoasă (App\Support\BlogAutori, 4 dec 2026): elementele autorului pleacă din șablon,
+        // iar tokenurile lui rămase se golesc (mai jos). În șablonul implicit, primul element de după autor nu mai are „•”.
+        $arataAutor = \App\Support\BlogAutori::arata($settings);
+        if (!$arataAutor) {
+            $templateHtml = \App\Support\BlogAutori::scoateDinSablon($templateHtml);
+            if (str_contains($templateCss, '.blog-article-default__meta-bar .blog-article-default__meta-item::before')) {
+                $templateCss .= "\n.blog-article-default__meta-bar .blog-article-default__meta-item:first-child::before{content:none;margin:0;}";
+            }
+        }
         // Tokenurile noi (WP-22) se înlocuiesc întâi, în șablon, înainte să intre conținutul articolului: un text din
         // articol care arată ca un token nou rămâne cum e scris (ca înainte).
         $tokenuriNoi = [
@@ -8112,6 +8130,9 @@ CSS;
             '{{blog_video_url}}' => $videoUrl,
             '{{blog_video}}' => $videoEmbed,
         ];
+        if (!$arataAutor) {
+            $tokens = \App\Support\BlogAutori::tokenuriGoale() + $tokens;
+        }
 
         $renderHtml = $templateHtml;
         $renderCss = $templateCss;

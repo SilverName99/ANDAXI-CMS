@@ -634,4 +634,16 @@ return [
             'rand' => '^data data-token-(panel|tab) = (general|all|extra|reviews|icons)$',
             'motiv' => 'tab-urile listei de dinainte a șablonului de produs (Coduri generale, Toate, Câmpuri, Recenzii, Iconițe), acum grupuri cu căutare'],
     ],
+    // Bifa „Arată autorul la articole” (4 dec 2026; docs/PLUGINURI.md, „Blog”, App\Support\BlogAutori): secțiunea „Afișare pe site” din
+    // Blog → Autori, un formular nou spre aceeași adresă ca restul paginii (action=afisare, cu jetonul formularului).
+    'blog-autor-afisare' => [
+        'formular' => ['ce' => 'adaugat', 'rand' => '^form POST /admin/blog/authors$', 'cale' => '^/admin/blog/authors$',
+            'motiv' => 'formularul „Afișare pe site” (bifa „Arată autorul la articole”), lângă cele de salvare și ștergere a autorilor'],
+        'actiune' => ['ce' => 'adaugat', 'rand' => '^camp POST /admin/blog/authors input:hidden action = afisare$', 'cale' => '^/admin/blog/authors$',
+            'motiv' => 'acțiunea formularului (salvarea bifei, nu a unui autor)'],
+        'jeton' => ['ce' => 'adaugat', 'rand' => '^camp POST /admin/blog/authors input:hidden _csrf = <TOKEN>$', 'cale' => '^/admin/blog/authors$',
+            'motiv' => 'jetonul formularului (AdminCsrf), cerut la salvarea bifei'],
+        'bifa' => ['ce' => 'adaugat', 'rand' => '^camp POST /admin/blog/authors input:checkbox blog_arata_autor = 1$', 'cale' => '^/admin/blog/authors$',
+            'motiv' => 'bifa „Arată autorul la articole” (setarea blog_arata_autor; bifată = ca până acum)'],
+    ],
 ];
