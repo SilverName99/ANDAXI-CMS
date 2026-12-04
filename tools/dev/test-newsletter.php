@@ -51,6 +51,9 @@ declare(strict_types=1);
  *    blocurilor cu mișcarea pornită și cu „mișcare redusă”); „Produse” într-o secțiune cu 2 coloane, cu „Produsele din ultima comandă”
  *    (G23; fără „Produsele din coș”, care e doar la automatizările „Coș abandonat”: test-automatizari.php, B4b).
  *    Fără Chromium: --fara-browser.
+ * P. Popup-ul de abonare (public/assets/{css,js}/optin-popup.*) în Chromium (tools/dev/optin-popup-browser.cjs, 4 dec 2026), cu un
+ *    antet de test ca al Biovitality: după „Mă abonez” mesajul rămâne (tot deschis după 5 s), cu „Închide”; Esc, fundalul, „×”;
+ *    amânarea de 365 de zile; eroarea lasă formularul; înainte de abonare fundalul și Esc nu închid. Fără Chromium: --fara-browser.
  *
  * Toată baza (fiecare tabel) e pusă la loc la final, verificat cu CHECKSUM TABLE; la fel licența „toate”, sesiunile și emailurile
  * capturate. Raportul: $CMS_DEV_DIR/test-newsletter-raport.txt; cod de ieșire 0 doar dacă totul a trecut. Date inventate.
@@ -1486,6 +1489,50 @@ if (!$faraBrowser) {
         }
         $scrie('  INFO  capturile: ' . $dosarCapturi);
     }
+}
+
+// =====================================================================
+if (!$faraBrowser) {
+    $scrie('');
+    $scrie('== P. Popup-ul de abonare în Chromium: mesajul rămâne după „Mă abonez”, cu „Închide” (4 dec 2026)');
+    // Un antet ca al Biovitality (popup-ul e în antetul scris în admin; CSS-ul și JS-ul în public/assets), cu texte inventate.
+    $db->prepare('INSERT INTO newsletter_optin_forms (name, slug, list_id, fields_json, is_active) VALUES (?, ?, ?, ?, 1)')
+        ->execute(['Popup testului', 'popup-test-nl', $listaTest, json_encode([['type' => 'email', 'name' => 'email', 'required' => 1]])]);
+    $db->exec('DELETE FROM newsletter_cereri_confirmare');
+    $setare('welcome_popup_enabled', '0');   // popup-ul de bun venit al datelor demo ar acoperi formularul
+    $setare('design_header_html', '<link rel="stylesheet" href="/assets/css/optin-popup.css">'
+        . '<header style="padding:16px;border-bottom:1px solid #e5e7eb"><a href="/">Magazin Demo</a></header>'
+        . '<div class="bv-optin" id="bv-optin" hidden><div class="bv-optin__backdrop"></div>'
+        . '<div class="bv-optin__dialog" role="dialog" aria-modal="true" aria-labelledby="bv-optin-title">'
+        . '<button type="button" class="bv-optin__x" aria-label="Închide" data-bv-optin-close>&times;</button>'
+        . '<p class="bv-optin__kicker">NEWSLETTER</p><h2 class="bv-optin__title" id="bv-optin-title">Primește noutățile magazinului</h2>'
+        . '<p class="bv-optin__text">Oferte și articole noi, o dată pe săptămână.</p>'
+        . '<form class="bv-optin__form" id="bv-optin-form" method="post" action="/newsletter/optin/popup-test-nl">'
+        . '<label class="bv-optin__label" for="bv-optin-email">Adresa de email</label>'
+        . '<input class="bv-optin__input" id="bv-optin-email" type="email" name="email" required placeholder="nume@exemplu.ro">'
+        . '<button type="submit" class="bv-optin__submit">Mă abonez</button></form>'
+        . '<p class="bv-optin__msg" id="bv-optin-msg" hidden></p>'
+        . '<button type="button" class="bv-optin__later" data-bv-optin-close>Nu acum</button></div></div>'
+        . '<script src="/assets/js/optin-popup.js" defer></script>');
+    $dosarCapturiP = $dosarDev . '/optin-popup';
+    @mkdir($dosarCapturiP, 0775, true);
+    $env = ['CMS_DEV_URL=' . $baza, 'CMS_DEV_CAPTURI=' . $dosarCapturiP, 'CMS_DEV_COOKIE=' . \App\Support\CookieConsent::nume(),
+        'CMS_DEV_COOKIE_VAL=' . \App\Support\CookieConsent::valoare([]), 'NO_PROXY=*', 'no_proxy=*'];
+    $iesire = [];
+    exec('env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u all_proxy ' . implode(' ', array_map('escapeshellarg', $env))
+        . ' node ' . escapeshellarg(__DIR__ . '/optin-popup-browser.cjs') . ' 2>&1', $iesire, $codNode);
+    $rezultate = json_decode((string) end($iesire), true);
+    if (!is_array($rezultate) || $rezultate === []) {
+        $verifica('Chromium a rulat (popup-ul)', false, 'cod ' . $codNode . ': ' . implode("\n", array_slice($iesire, -15)));
+    } else {
+        foreach ($rezultate as $rezultat) {
+            $verifica((string) $rezultat['eticheta'], (bool) $rezultat['ok'], (string) $rezultat['detalii']);
+        }
+        $scrie('  INFO  capturile: ' . $dosarCapturiP);
+    }
+    $verifica('P11 abonările din popup: cereri de confirmare (dubla confirmare), niciun abonat activat direct',
+        (int) $unu("SELECT COUNT(*) FROM newsletter_cereri_confirmare") >= 1
+        && (int) $unu("SELECT COUNT(*) FROM newsletter_subscribers WHERE email LIKE 'popup-test%' AND status = 'active'") === 0);
 }
 
 // =====================================================================

@@ -1457,7 +1457,15 @@ licență de dezvoltare; „toate” îl are. **Are nevoie de**: magazin. Fără
   „Video / TikTok” (`84e29a9`: coperta cu buton, nu player; `POST /admin/emails/builder/video-lookup`
   ia titlul și coperta prin oEmbed de la TikTok, YouTube, Vimeo și păstrează coperta în
   `uploads/video-thumbs`; ruta e și a magazinului, ca preview-ul); popup-ul de abonare în
-  `public/assets/{css,js}/optin-popup.*` (`855dab2`, folosit de antetul Biovitality).
+  `public/assets/{css,js}/optin-popup.*` (`855dab2`, folosit de antetul Biovitality). Din 4 dec 2026, după „Mă abonez” reușit
+  popup-ul **nu se mai închide singur** (înainte: după 2,2 s, mesajul dublei confirmări nu apuca să fie citit): formularul și „Nu acum”
+  pleacă, mesajul serverului rămâne într-un chenar verde (`aria-live="polite"`, pus de script dacă antetul nu-l are), dedesubt apare
+  butonul „Închide” (făcut de script, `.bv-optin__done`), care primește focusul și e descris de mesaj. Se închide din „Închide”, „×”,
+  Esc sau clic pe fundal; orice închidere după abonare păstrează amânarea de 365 de zile (`bv_optin_pana_la`). Până la abonare, ca
+  înainte: doar „×” și „Nu acum” închid (o zi), fundalul doar clatină fereastra, Esc nu face nimic; o eroare lasă formularul, cu
+  mesajul roșu. `[hidden]` ascunde acum și formularul (`.bv-optin__form{display:block}` îl acoperea: formularul rămânea vizibil sub
+  mesaj). Celelalte formulare de abonare (Formulare opt-in → „Cod embed”, puse în pagini sau în subsol) trimit formularul normal și
+  arată mesajul ca flash pe pagina următoare, fără nicio ascundere automată. Testul: `test-newsletter.php`, partea P.
   Din Bioscem (WP-R din 30 oct, `e2e2d77` … `739f58c`): fiecare abonat primește o campanie o singură dată (lacăt pe campanie,
   adresa trecută „pending” înaintea trimiterii; o trimitere neconfirmată de serverul de email rămâne „unknown”, nu se reia), un
   mesaj respins se reîncearcă de cel mult 3 ori, după 5 respingeri la rând campania trece în „Oprit” (`last_error`) și așteaptă
