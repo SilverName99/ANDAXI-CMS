@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 return [
     'ord' => 89,
-    'amprenta' => '7752761c7a1c371c8fe52b388ff866b1253104a0f132c971c20577408097da73',
+    'amprenta' => '3c45de156f4dba5711e264d47e3f52978106381982e2f51abb1b7788868b4382',
     'migrari' => [
         'nucleu/0001_baza_nucleu',
         'catalog/0002_baza_catalog',
@@ -78,6 +78,7 @@ return [
         'nucleu/0070_capturat',
         'nucleu/0071_rapoarte_csp',
         'nucleu/0072_regiuni_capturate',
+        'newsletter/0077_mailpoet',
         'automatizari/0078_automatizari',
         'newsletter/0082_etichete_abonati',
         'nucleu/0083_limita_smtp',
