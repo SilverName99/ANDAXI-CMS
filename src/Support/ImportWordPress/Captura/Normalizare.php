@@ -67,12 +67,19 @@ final class Normalizare
      * `id-aleator-embed` — numărul aleator din valoarea ÎNTREAGĂ a unui `id` / `aria-controls` / `aria-describedby` /
      * `aria-labelledby` / `for` de forma `wp-embed-share-(tab|description)-(wordpress|html)-<pagină>-<aleator>` (cardul embed);
      * `ora-generarii` — data și ora din comentariul întreg „This sitemap was dynamically generated on <dată> at <oră> by All in One
-     * SEO v<versiune> - the original SEO plugin for WordPress.” al unui sitemap (XML, sau sitemap-ul RSS al AIOSEO, `/sitemap.rss`).
+     * SEO v<versiune> - the original SEO plugin for WordPress.” al unui sitemap (XML, sau sitemap-ul RSS al AIOSEO, `/sitemap.rss`);
+     * cu traducerea română a AIOSEO („dinamic generated on 5 decembrie, 2026 at 10:43 pm”) la fel (decembrie 2026);
+     * `id-aleator-wc` (decembrie 2026, comparația pe UA a unui site WooCommerce real) — sufixul `uniqid()` (13 cifre hexazecimale) din
+     * valoarea ÎNTREAGĂ `quantity_<sufix>` a unui `id` și a lui `for` (câmpul „Cantitate” al produsului, nou la fiecare cerere);
+     * `id-aleator-mailpoet` (la fel, formularul de administrare al MailPoet) — cele 5 caractere aleatoare din valoarea ÎNTREAGĂ
+     * `mailpoet_error_<aleator>` a unui `class` și `.mailpoet_error_<aleator>` a lui `data-parsley-errors-container`.
+     * Ca la `id-aleator-embed`, fiecare devine `{{ax:aleator:N}}` doar dacă fiecare trimitere are ținta ei cu același sufix (un `for` fără
+     * `id`-ul lui, un container fără clasa lui = legătură ruptă, deci diferență reală).
      */
-    public const FELURI_COMPARATIE = ['secret', 'entitati-text', 'id-aleator-embed', 'ora-generarii'];
+    public const FELURI_COMPARATIE = ['secret', 'entitati-text', 'id-aleator-embed', 'ora-generarii', 'id-aleator-wc', 'id-aleator-mailpoet'];
 
     /** `ora-generarii`: comentariul întreg al generatorului de sitemap (doar la comparație; data și ora devin `{{ax:data}}`). */
-    private const RE_ORA_GENERARII = '/(<!-- This sitemap was dynamically generated on )[A-Z][a-z]{2,8} \d{1,2}, \d{4} at \d{1,2}:\d{2}(?: [ap]m)?'
+    private const RE_ORA_GENERARII = '/(<!-- This sitemap was (?:dynamically|dinamic) generated on )(?:[A-Z][a-z]{2,8} \d{1,2}|\d{1,2} (?:ianuarie|februarie|martie|aprilie|mai|iunie|iulie|august|septembrie|octombrie|noiembrie|decembrie)), \d{4} at \d{1,2}:\d{2}(?: [ap]m)?'
         . '( by All in One SEO v[0-9][0-9.]{0,20} - the original SEO plugin for WordPress\. -->)/';
 
     /** `id-aleator-embed`: valoarea întreagă a unui ID al taburilor cardului embed (doar la comparație). */
@@ -80,6 +87,20 @@ final class Normalizare
 
     /** Atributele în care stă un ID al taburilor cardului embed. */
     private const ATRIBUTE_ID_EMBED = ['id', 'aria-controls', 'aria-describedby', 'aria-labelledby', 'for'];
+
+    /**
+     * Construcțiile cu un sufix aleator la fiecare cerere (doar la comparație), pe felul lor: atributele în care pot sta, cele care
+     * sunt ținte (celelalte trimit la o țintă) și expresia valorii ÎNTREGI (grupul 1 = partea fixă, restul = sufixul aleator).
+     * O trimitere se potrivește cu ținta ei prin valoarea fără punctul de selector din față.
+     *
+     * @var array<string, array{atribute: list<string>, tinte: list<string>, re: string}>
+     */
+    private const ID_ALEATOARE = [
+        'id-aleator-embed' => ['atribute' => self::ATRIBUTE_ID_EMBED, 'tinte' => ['id'], 're' => self::RE_ID_EMBED],
+        'id-aleator-wc' => ['atribute' => ['id', 'for'], 'tinte' => ['id'], 're' => '/^(quantity_)[0-9a-f]{13}$/D'],
+        'id-aleator-mailpoet' => ['atribute' => ['class', 'data-parsley-errors-container'], 'tinte' => ['class'],
+            're' => '/^(\.?mailpoet_error_)[0-9a-z]{5}$/D'],
+    ];
 
     /** Clasa elementului cu adresa de email obfuscată (`entitati-text`). */
     private const CLASA_OBFUSCARE = 'cmplz-obfuscate';
@@ -167,7 +188,7 @@ final class Normalizare
      * `{start, end, text, fel: list<string>, tip: atribut|text, token: int, atribut?: string}`. Fără `$comparatie` (documentul
      * servit, dialectul): doar FELURI (nonce-urile, clasele de sistem, adresele proprii), fără textul scripturilor (dialectul le
      * tratează el: aruncate, configurații în `ax-date`, date inerte). Cu `$comparatie` (comparația pe UA, între capturi, P1/P2):
-     * și textul scripturilor, plus `secret` și `id-aleator-embed`, fiecare doar pe construcția ei; adresele proprii doar în forma
+     * și textul scripturilor, plus `secret` și sufixele aleatoare din ID_ALEATOARE, fiecare doar pe construcția ei; adresele proprii doar în forma
      * canonică (schema și gazda din adresa site-ului), deci http/https și www/fără www nu mai sunt egale la comparație. `$sarite`:
      * intervale `[start, end)` pe care dialectul le scoate întregi (nimic de normalizat în ele). `$emailObfuscat`: regula
      * `entitati-text` (emailul obfuscat din `span.cmplz-obfuscate`), cu fanionul ei, separat de `$comparatie`.
@@ -188,10 +209,10 @@ final class Normalizare
             }
             return false;
         };
-        // `id-aleator-embed`: numărul aleator al ID-urilor cardului embed devine `{{ax:aleator:N}}` (N = ordinea primei apariții),
-        // doar dacă fiecare trimitere (aria-controls, aria-describedby, aria-labelledby, for) are un `id` cu aceeași valoare
-        // întreagă: altfel numărul rămâne cel capturat (o legătură ruptă e o diferență reală, deci NU la comparație).
-        $aleatoare = $comparatie ? self::aleatoareEmbed($html, $tokeni, $inSarit) : null;
+        // `id-aleator-embed`, `id-aleator-wc`, `id-aleator-mailpoet`: sufixul aleator devine `{{ax:aleator:N}}` (N = ordinea primei
+        // apariții), doar dacă fiecare trimitere (aria-controls, for, data-parsley-errors-container…) are ținta ei cu aceeași valoare
+        // întreagă: altfel sufixul rămâne cel capturat (o legătură ruptă e o diferență reală, deci NU la comparație).
+        $aleatoare = $comparatie ? self::aleatoare($html, $tokeni, $inSarit) : null;
         // `entitati-text`: zonele `span.cmplz-obfuscate` (de la tagul de deschidere până la închiderea lui), doar cu fanionul lui.
         $obfuscate = [];
         if ($emailObfuscat) {
@@ -259,15 +280,16 @@ final class Normalizare
     }
 
     /**
-     * Numerele aleatoare ale ID-urilor cardului embed dintr-un document, în ordinea primei apariții (`număr → N`), sau null
-     * dacă o trimitere (aria-controls, aria-describedby, aria-labelledby, for) nu are un `id` cu aceeași valoare întreagă.
+     * Sufixele aleatoare ale construcțiilor din ID_ALEATOARE dintr-un document, în ordinea primei apariții (`fel|sufix → N`, N comun
+     * tuturor felurilor). Un fel cu o trimitere fără ținta ei (aceeași valoare, fără punctul de selector) nu intră deloc: sufixele lui
+     * rămân cele capturate, deci diferă la comparație.
      *
      * @param list<Token> $tokeni
-     * @return array<string, int>|null
+     * @return array<string, int>
      */
-    private static function aleatoareEmbed(string $html, array $tokeni, callable $inSarit): ?array
+    private static function aleatoare(string $html, array $tokeni, callable $inSarit): array
     {
-        $iduri = [];
+        $tinte = [];
         $trimiteri = [];
         $ordine = [];
         foreach ($tokeni as $t) {
@@ -275,32 +297,40 @@ final class Normalizare
                 continue;
             }
             foreach ($t->atribute as $a) {
-                if ($a->duplicat || !$a->areValoare() || !in_array($a->nume, self::ATRIBUTE_ID_EMBED, true)) {
+                if ($a->duplicat || !$a->areValoare()) {
                     continue;
                 }
-                $v = $a->valoare($html);
-                if (preg_match(self::RE_ID_EMBED, $v, $m) !== 1) {
-                    continue;
-                }
-                $numar = substr($v, strlen($m[1]));
-                $ordine[$numar] ??= count($ordine) + 1;
-                if ($a->nume === 'id') {
-                    $iduri[$v] = true;
-                } else {
-                    $trimiteri[] = $v;
+                foreach (self::ID_ALEATOARE as $fel => $c) {
+                    if (!in_array($a->nume, $c['atribute'], true)) {
+                        continue;
+                    }
+                    $v = $a->valoare($html);
+                    if (preg_match($c['re'], $v, $m) !== 1) {
+                        continue;
+                    }
+                    $cheie = $fel . '|' . substr($v, strlen($m[1]));
+                    $ordine[$cheie] ??= count($ordine) + 1;
+                    if (in_array($a->nume, $c['tinte'], true)) {
+                        $tinte[$fel][ltrim($v, '.')] = true;
+                    } else {
+                        $trimiteri[$fel][] = ltrim($v, '.');
+                    }
                 }
             }
         }
-        foreach ($trimiteri as $v) {
-            if (!isset($iduri[$v])) {
-                return null;
+        $rupte = [];
+        foreach ($trimiteri as $fel => $valori) {
+            foreach ($valori as $v) {
+                if (!isset($tinte[$fel][$v])) {
+                    $rupte[$fel] = true;
+                }
             }
         }
-        return $ordine;
+        return array_filter($ordine, static fn (string $cheie): bool => !isset($rupte[explode('|', $cheie, 2)[0]]), ARRAY_FILTER_USE_KEY);
     }
 
     /**
-     * @param array<string, int>|null $aleatoare numerele aleatoare ale cardului embed (aleatoareEmbed), la comparație
+     * @param array<string, int>|null $aleatoare sufixele aleatoare ale construcțiilor din ID_ALEATOARE (aleatoare()), la comparație
      * @return list<array{start: int, end: int, text: string, fel: list<string>, tip: string, token: int, atribut: string}>
      */
     private function editariTag(string $html, Token $t, int $k, bool $comparatie, ?array $aleatoare = null): array
@@ -337,10 +367,15 @@ final class Normalizare
             if ($t->nume === 'body' && $a->nume === 'class') {
                 $nou = $this->faraClaseSistem($nou, $fel);
             }
-            if ($aleatoare !== null && in_array($a->nume, self::ATRIBUTE_ID_EMBED, true) && preg_match(self::RE_ID_EMBED, $nou, $m) === 1
-                && isset($aleatoare[$numar = substr($nou, strlen($m[1]))])) {
-                $nou = $m[1] . '{{ax:aleator:' . $aleatoare[$numar] . '}}';
-                $fel[] = 'id-aleator-embed';
+            if ($aleatoare !== null) {
+                foreach (self::ID_ALEATOARE as $felId => $c) {
+                    if (in_array($a->nume, $c['atribute'], true) && preg_match($c['re'], $nou, $m) === 1
+                        && isset($aleatoare[$cheie = $felId . '|' . substr($nou, strlen($m[1]))])) {
+                        $nou = $m[1] . '{{ax:aleator:' . $aleatoare[$cheie] . '}}';
+                        $fel[] = $felId;
+                        break;
+                    }
+                }
             }
             $nou = $this->nonceJson($nou, $fel);
             // Textul arătat omului (title, alt, aria-*, placeholder, valorile câmpurilor) rămâne cum e; adresele se fac relative

@@ -438,6 +438,22 @@ $verifica('id-aleator-embed: aria-controls și id-ul panoului cu valori diferite
     !$compara($embed('Pr0baS3cr1', '1111', 'wp-embed-share-input', '2222'), $embed('Pr0baS3cr1', '3333'))
     && !$compara($embed('Pr0baS3cr1', '1111', 'wp-embed-share-input', '2222'), $embed('Pr0baS3cr1', '5555', 'wp-embed-share-input', '6666'))
     && substr_count($n->document($embed('Pr0baS3cr1', '7')), '{{ax:aleator:1}}') === 4 && !str_contains($n->document($embed('Pr0baS3cr1', '7')), '{{ax:aleator:2}}'));
+// id-aleator-wc și id-aleator-mailpoet (decembrie 2026, pe captura reală a unui site WooCommerce cu MailPoet): sufixul aleator al
+// câmpului „Cantitate” (quantity_<uniqid>) și al containerelor de eroare ale formularului MailPoet, doar pe valoarea întreagă și
+// doar cu perechea întreagă (for → id, data-parsley-errors-container → class).
+$cant = static fn (string $a, string $b = ''): string => '<!doctype html><form><label class="screen-reader-text" for="quantity_' . $a . '">Cantitate</label>'
+    . '<input type="number" id="quantity_' . ($b !== '' ? $b : $a) . '" name="quantity" value="1"></form>';
+$mp = static fn (string $a, string $b = '', string $cls = 'mailpoet_error_'): string => '<!doctype html><form><input name="data[first_name]"'
+    . ' data-parsley-errors-container=".mailpoet_error_' . $a . '"><span class="' . $cls . ($b !== '' ? $b : $a) . '"></span></form>';
+$verifica('id-aleator-wc: quantity_<13 hex> în for și id, cu perechea întreagă, egal la comparație ({{ax:aleator:1}}); legătura ruptă, alt sufix, în text — diferit; T neatins',
+    $compara($cant('6b147e0c7a777'), $cant('6b147e3d912c1')) && !$compara($cant('6b147e0c7a777', '6b147e0c7a778'), $cant('6b147e3d912c1'))
+    && !$compara($cant('6b147e0c7a7'), $cant('6b147e3d912')) && !$compara('<p>quantity_6b147e0c7a777</p>', '<p>quantity_6b147e3d912c1</p>')
+    && substr_count($n->document($cant('6b147e0c7a777')), 'quantity_{{ax:aleator:1}}') === 2 && $n->editari($cant('6b147e0c7a777')) === []);
+$verifica('id-aleator-mailpoet: .mailpoet_error_<5> în data-parsley-errors-container și clasa lui, cu perechea întreagă, egal la comparație; '
+    . 'containerul fără clasa lui, altă lungime, în alt atribut — diferit',
+    $compara($mp('1l2ns'), $mp('cd75u')) && !$compara($mp('1l2ns', 'zzzzz'), $mp('cd75u')) && !$compara($mp('1l2nsx'), $mp('cd75ux'))
+    && !$compara('<p title="mailpoet_error_1l2ns"></p>', '<p title="mailpoet_error_cd75u"></p>')
+    && str_contains($n->document($mp('1l2ns')), 'data-parsley-errors-container=".mailpoet_error_{{ax:aleator:1}}"'));
 $com = static fn (string $ora, string $de = 'This sitemap was dynamically generated on', string $rest = "<urlset><url><lastmod>2031-03-03T09:%s:00+00:00</lastmod></url></urlset>"): string
     => '<?xml version="1.0" encoding="UTF-8"?>' . "\r\n<!-- " . $de . ' March 3, 2031 at ' . $ora . " am by All in One SEO v9.8.7.6 - the original SEO plugin for WordPress. -->\r\n" . sprintf($rest, substr($ora, -2));
 $rs = static fn (string $corp, string $cale = '/sitemap.xml'): string => $n->raspuns($corp, 'raspuns', $cale);
@@ -446,6 +462,12 @@ $verifica('ora-generarii: doar comentariul întreg al generatorului, doar pe un 
     && $rs($com('9:14')) !== $rs($com('9:15')) && $rs($com('9:14', rest: '<urlset></urlset>')) === $rs($com('9:15', rest: '<urlset></urlset>'))
     && str_contains($rs($com('9:14', rest: '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"></sitemapindex>'), '/page-sitemap.xml'), '{{ax:data}}')
     && !str_contains($rs($com('9:14', rest: '<urlset></urlset>'), '/feed/'), '{{ax:data}}') && !str_contains($rs($com('9:14', rest: '<rss></rss>')), '{{ax:data}}'));
+// Traducerea română a AIOSEO (decembrie 2026, pe un site real): „dinamic generated on <zi> <lună>, <an> at <oră>”; o lună inventată, nu.
+$comRo = static fn (string $zi, string $luna = 'decembrie'): string => '<?xml version="1.0" encoding="UTF-8"?>' . "\n<!-- This sitemap was dinamic generated on "
+    . $zi . ' ' . $luna . ', 2026 at 10:43 pm by All in One SEO v5.0.6.2 - the original SEO plugin for WordPress. -->' . "\n<sitemapindex></sitemapindex>";
+$verifica('ora-generarii în traducerea română a AIOSEO („dinamic generated on 5 decembrie, 2026 at 10:43 pm”): egal la comparație; o lună inventată — diferit',
+    $rs($comRo('5')) === $rs($comRo('6')) && str_contains($rs($comRo('5')), 'dinamic generated on {{ax:data}} by All in One SEO')
+    && $rs($comRo('5', 'brumărel')) !== $rs($comRo('6', 'brumărel')));
 // Sitemap-ul RSS al AIOSEO (/sitemap.rss, rădăcina <rss>): același comentariu întreg; un feed (/feed/, alt .rss) sau alt corp, nu.
 $rssC = '<rss version="2.0"><channel><lastBuildDate>Mon, 03 Mar 2031 09:00:00 +0000</lastBuildDate></channel></rss>';
 $verifica('ora-generarii pe sitemap-ul RSS: doar /sitemap.rss cu <rss>, doar comentariul întreg; /feed/, /alt.rss, /sitemap.rss fără <rss>, <lastBuildDate> — diferite',

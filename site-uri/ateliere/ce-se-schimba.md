@@ -15,6 +15,7 @@ markupul de azi. Fiecare abatere e scrisă aici, cu motivul, în commit-ul piste
 | Unde | Ce se schimbă | De ce |
 |---|---|---|
 | Paginile coșului, ale checkout-ului și ale contului | Nu se țin niciodată în cache (`Cache-Control: no-store, private`); celelalte pagini da, fără nicio dată a vizitatorului în ele. | Datele unui vizitator nu ajung niciodată la altul. |
+| Comparația capturilor (doar la verificare, nu în paginile servite) | În afara celor patru valori aleatoare ale oricărui site WordPress (secretul cardului de încorporare, literele ascunse ale unui email, ID-urile taburilor cardului, ora generării sitemap-ului, și în traducerea română a AIOSEO), încă două se compară fără ele: codul aleator al câmpului „Cantitate” de pe paginile de produs (`quantity_…`, nou la fiecare cerere) și codurile containerelor de eroare din formularul de administrare al abonamentului MailPoet (`mailpoet_error_…`). Paginile servite le păstrează pe cele capturate. | Altfel două cereri la rând pe site-ul de azi ar părea diferite; fiecare regulă e ancorată pe construcția ei exactă (valoarea întreagă, cu perechea ei) și testată (G-captura). |
 
 ## Newsletter: adresele vechi ale MailPoet, paginile abonamentului, formularele de abonare (pista E)
 

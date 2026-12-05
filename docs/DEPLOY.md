@@ -1014,11 +1014,14 @@ sitemap-urile (cu sub-sitemap-urile și XSL-ul găsite în index), feed-urile. D
 `<body>` după UA se scot, adresele proprii absolute devin relative în atribute, CSS și JSON (head-ul SEO, sitemap-urile și robots
 rămân absolute; la comparație doar cele cu schema și gazda exacte ale site-ului, deci o diferență http/https sau www/fără www
 între două răspunsuri rămâne NU); un `{{ax:` aflat deja într-un răspuns e NU. Doar la comparație, fără să schimbe octeții
-păstrați (T păstrează secretul cardului embed), patru variații aleatoare găsite de comparația pe UA pe un site real
+păstrați (T păstrează secretul cardului embed), variațiile aleatoare găsite de comparația pe UA pe site-uri reale
 (`Normalizare::FELURI_COMPARATIE`, declarate și ele în `ce-se-schimba.md`, după revizie): secretul cardului embed, referințele
 numerice cu care un plugin de cookie-uri ascunde un email (doar în `span.cmplz-obfuscate`, cu fanionul ei), ID-urile taburilor
 din cardul embed (valoarea întreagă a atributului, și doar dacă fiecare `aria-controls` are `id`-ul pereche cu aceeași valoare)
-și ora generării, doar în comentariul exact al generatorului și doar într-un sitemap (XML, sau cel RSS al AIOSEO, `/sitemap.rss`). Orice altă diferență între UA-uri sau între
+și ora generării, doar în comentariul exact al generatorului (și în traducerea lui română, „dinamic generated on 5 decembrie, 2026”) și doar
+într-un sitemap (XML, sau cel RSS al AIOSEO, `/sitemap.rss`); din decembrie 2026, pe un site WooCommerce cu MailPoet, și sufixul
+`uniqid()` al câmpului „Cantitate” (`quantity_<13 hex>`, în `id` și `for`, cu perechea întreagă) și sufixul containerelor de eroare
+ale formularului MailPoet (`mailpoet_error_<5>` în `class` și `.mailpoet_error_<5>` în `data-parsley-errors-container`). Orice altă diferență între UA-uri sau între
 două cereri e NU, cu diferența arătată. Ieșirea, numai în dosarul capturii (implicit `site/capturat/`, niciodată în repo, judecat
 pe calea reală): `brut/<sha256 adresei>/` cu corpul decodat al fiecărui răspuns și antetele lui (cele de codare și de fir se scot
 și se notează), `index.json`, `manifest.json` (paginile și fișierele cerute de ele și, recursiv, de foile proprii, cu sha256-ul
