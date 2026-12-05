@@ -86,8 +86,11 @@ final class TaiereRegiuni
                         continue;
                     }
                     if (($r['jeton'] ?? null) === 'titlu') {
+                        // Doar text: textul obișnuit al unui element (H1-ul) sau textul RCDATA al lui <title> însuși (tokenizerul îl dă cu
+                        // `brut` = „title”; în el nu există taguri, iar jetonul se scapă ca HTML). Altceva (un tag, textul brut al altui
+                        // element) = NU.
                         for ($x = $k + 1; $x < $p; $x++) {
-                            if ($tk[$x]->tip !== Token::TEXT || $tk[$x]->brut !== '') {
+                            if ($tk[$x]->tip !== Token::TEXT || ($tk[$x]->brut !== '' && !($t->nume === 'title' && $tk[$x]->brut === 'title'))) {
                                 $probleme[] = $et . ': titlul de la octetul ' . $t->start . ' are și altceva decât text';
                                 continue 3;
                             }

@@ -1213,7 +1213,8 @@ foaia capturată să-l stilizeze (coșul, checkout-ul, contul, listele de artico
   "atribut"}` (`document`: o cale „/…/”, `404`, `produs:*` sau un șablon, `sablon:articol`, `sablon:categorie`, `sablon:cautare`,
   `sablon:comanda`;
   `mod`: `interior`, implicit, sau `atribut`, cu `atribut` = `data-events` sau `class`), plus `{"document", "jeton": "clase_body"}`
-  și `{"document", "selector", "jeton": "titlu"}`. Selectorii au o gramatică închisă (`SchemaDivi4::selectorSigur`: taguri, `#id`,
+  și `{"document", "selector", "jeton": "titlu"}` (un element doar cu text: un H1 sau, din decembrie 2026, `<title>` din head, al
+  cărui text RCDATA e primit). Selectorii au o gramatică închisă (`SchemaDivi4::selectorSigur`: taguri, `#id`,
   `.clasă`, legate prin spații și `>`; fără atribute, pseudo-clase, `*`, virgule, `+`, `~`, escapări), iar randatorii o listă
   închisă (`Regiuni::CATALOG`, cu familiile `wc:`, `wcpc:`, `mailpoet:`, `articol:`, `blog:`, `cautare:`). Un id necunoscut, altă
   formă de selector, o cheie necunoscută sau aceeași regulă de două ori sunt refuzate de `verifica-pachet.php` și de import, pe
@@ -1363,9 +1364,10 @@ cu date demo: P, pagina simplă `/?mailpoet_page=subscriptions` (servită cum e 
 (`/?mailpoet_page=subscriptions&mailpoet_router&endpoint=subscription&action=manage&data=eyJwcmV2aWV3IjoxfQ`), cu regulile ei din
 `import-wordpress.json` (pachetul `ateliere`: `head > title` → jetonul titlului, `h1.entry-title` → `mailpoet:pagina` 0,
 `div.entry-content` → `mailpoet:pagina` 1); din R se iau sufixul titlului și numele câmpurilor formularului. Din amândouă importul
-scoate numele și legătura autorului din linia `p.post-meta` a temei (`CadreMailPoet`, VC-MP-25; rămâne data). Până la două reparații
-ale pistei A (atributele `data-automation-id` și `data-parsley-*` ale formularului de administrare în politica HTML-ului capturat;
-textul RCDATA al lui `<title>` primit de jetonul titlului la tăiere), cadrul R al unei capturi reale e NU, cu motivul lui. Exportul MailPoet (exportatorul din PLAN §7.1, rulat
+scoate numele și legătura autorului din linia `p.post-meta` a temei (`CadreMailPoet`, VC-MP-25; rămâne data). Până la o reparație
+a pistei A (atributele `data-automation-id` și `data-parsley-*` ale formularului de administrare în politica HTML-ului capturat),
+cadrul R al unei capturi reale e NU, cu motivul lui; a doua (textul RCDATA al lui `<title>` primit de jetonul titlului la tăiere)
+s-a făcut la unirea pistelor cu codul comun (decembrie 2026; testul: G-regiuni și G-mailpoet-compat). Exportul MailPoet (exportatorul din PLAN §7.1, rulat
 în WordPress, în `site/privat/mailpoet-export.json`, 0600; `--export-mailpoet=<fișier>` altfel) are forma
 `{"format": "andaxi-mailpoet-export/1", "newslettere": {"<id>": {"html", "text", "partajare"}}, "confirmare": {"subiect", "html", "text"}}`:
 randările cu codurile pe loc ale emailurilor fără corp păstrat în coadă (și ale emailurilor automatizărilor), identificatorul adresei

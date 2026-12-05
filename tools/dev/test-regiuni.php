@@ -642,6 +642,9 @@ $verifica('două regiuni suprapuse (una în alta): NU', str_contains($refuz([['d
 $verifica('regiunea „atribut” pe un element fără atribut: NU', str_contains($refuz([['document' => '/lista/', 'selector' => 'div.proba-regiune-lista', 'regiune' => 'proba:evenimente',
     'mod' => 'atribut', 'atribut' => 'data-events']]), 'n-are atributul data-events'));
 $verifica('titlul cu taguri în el: NU', str_contains($refuz([['document' => '/lista/', 'selector' => 'div.proba-regiune-lista', 'jeton' => 'titlu']]), 'altceva decât text'));
+// Jetonul titlului pe <title> din head (textul lui RCDATA, ca pe cadrul R al paginilor MailPoet, pista E): primit.
+$titluHead = $refuz([['document' => '/lista/', 'selector' => 'head > title', 'jeton' => 'titlu']]);
+$verifica('jetonul titlului pe <title> din head (text RCDATA): primit, fără nicio problemă', $titluHead === '', $titluHead);
 $refuzHtml = $refuz([['document' => '/lista/', 'selector' => 'html', 'regiune' => 'proba:cos', 'mod' => 'atribut', 'atribut' => 'class']]);
 $refuzBody = $refuz([['document' => '/lista/', 'selector' => 'body', 'regiune' => 'proba:cos', 'mod' => 'atribut', 'atribut' => 'class']]);
 $verifica('SPEC-A-08 (B1, B2): o regulă pe un atribut al lui <html> sau pe class-ul lui <body> e NU la plan (regiunea ar rămâne înghețată, ori importul s-ar opri)',
@@ -1054,7 +1057,7 @@ foreach ($inchise as $ruta) {
     }
 }
 $verifica(count($inchise) . ' rute ale magazinului și conturilor CMS-ului (D5): cu magazin_wc niciuna nu se potrivește (GET = 404-ul capturat, POST = 404), '
-    . 'fără redirecționare (POST /checkout, /login, /register, /cos/adauga, /api/cart/…, /contul-meu/…)', count($inchise) === 61 && $releInchise === []
+    . 'fără redirecționare (POST /checkout, /login, /register, /cos/adauga, /api/cart/…, /contul-meu/…)', count($inchise) === 62 && $releInchise === []
     && $gasitaCu === [], implode(', ', array_merge($releInchise, $gasitaCu)));
 $rProd = $cerere($port, '/product/ceai/');
 $dProd = $egale($rProd['corp'], $ca404($r404, '/product/ceai/'));

@@ -222,13 +222,15 @@ capturaDiviProba($lucru . '/captura', $pagini, $optiuni);
 // Cadrele P (pagina MailPoet) și R (previzualizarea administrării), în forma unui articol Divi (tipul `mailpoet_page`): titlul în H1-ul
 // articolului, sub el linia `p.post-meta` a temei cu autorul paginii (numele afișat al contului care a instalat MailPoet, aici o adresă
 // de email, cu legătura spre pagina lui de autor) și data, apoi conținutul. Pe cadrul R, regiunea mailpoet:pagina pe H1 și pe conținut
-// (regulile pachetului ateliere, fără jetonul titlului: tăierea pistei A refuză încă textul lui <title>), conținutul fiind
+// (regulile pachetului ateliere, cu jetonul titlului pe <title>), conținutul fiind
 // previzualizarea randată a administrării (dovada regiunii, la import). Importul scoate autorul din amândouă (CadreMailPoet, E-LEG-08).
 $caleRCaptura = '/?mailpoet_page=subscriptions&mailpoet_router&endpoint=subscription&action=manage&data=eyJwcmV2aWV3IjoxfQ';
 $liniaAutorului = '<p class="post-meta"> de <span class="author vcard"><a href="' . $url . '/author/autor-proba/" title="Articole de autor-proba@example.invalid"'
     . ' rel="author">autor-proba@example.invalid</a></span> | <span class="published">ian. 1, 2024</span></p>';
-$cadruMailPoet = static function (string $cale, string $h1, string $continut) use ($optiuni, $liniaAutorului): string {
-    $html = paginaDiviProba(['cale' => $cale, 'titlu' => 'MailPoet Page', 'id' => 303], $optiuni);
+// <title> e cel pus de MailPoet: pe P „MailPoet Page – <site>” (titlul articolului), pe R titlul administrării cu sufixul site-ului
+// („Administrează-ți abonamentul | <site>”, din care importul ia sufixul și pe care dovada regiunii îl cere întocmai).
+$cadruMailPoet = static function (string $cale, string $h1, string $continut, string $titluHead = '') use ($optiuni, $liniaAutorului): string {
+    $html = paginaDiviProba(['cale' => $cale, 'titlu' => 'MailPoet Page', 'id' => 303, 'seoTitlu' => $titluHead], $optiuni);
     $articol = "<article id=\"post-303\" class=\"et_pb_post post-303 mailpoet_page type-mailpoet_page status-publish hentry\">\n<div class=\"et_post_meta_wrapper\">\n"
         . '<h1 class="entry-title">' . $h1 . "</h1>\n" . $liniaAutorului . "\n</div>\n<div class=\"entry-content\">" . $continut . "</div>\n</article>";
     return (string) preg_replace('#<article id="post-303" .*?</article>#s', str_replace(['\\', '$'], ['\\\\', '\\$'], $articol), $html, 1);
@@ -244,7 +246,8 @@ $adaugaInCaptura = static function (string $cale, string $corp) use ($lucru, $ur
     file_put_contents($lucru . '/captura/index.json', (string) json_encode($index, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
 };
 $adaugaInCaptura('/?mailpoet_page=subscriptions', $cadruMailPoet('/?mailpoet_page=subscriptions', 'MailPoet Page', "\n<p>[mailpoet_page]</p>\n"));
-$adaugaInCaptura($caleRCaptura, $cadruMailPoet($caleRCaptura, 'Administrează-ți abonamentul', $gR->interiorContinut()));
+$adaugaInCaptura($caleRCaptura, $cadruMailPoet($caleRCaptura, 'Administrează-ți abonamentul', $gR->interiorContinut(),
+    'Administrează-ți abonamentul | ' . WP_PROBA_SITE));
 sigileazaCapturaProba($lucru . '/captura', $url);
 $dosarC = DosarCapturi::deschide($lucru . '/captura');
 $aruncate = [];
@@ -257,8 +260,10 @@ foreach ($dosarC->toate() as $x) {
     }
 }
 $reguli = ['continut' => 'capturat', 'dialect' => 'divi4', 'scripturi_aruncate' => array_values($aruncate), 'regiuni' => []];
-// Regulile cadrului R (ale pachetului ateliere, fără jetonul titlului), doar pentru tăierea lui de mai jos.
-$reguliR = array_replace($reguli, ['regiuni' => [['document' => $caleRCaptura, 'selector' => 'h1.entry-title', 'regiune' => 'mailpoet:pagina'],
+// Regulile cadrului R (ale pachetului ateliere: titlul din head, H1-ul și conținutul), doar pentru tăierea lui de mai jos. Jetonul
+// titlului e cerut de dovada documentului (pista A, SPEC-A-07): randatorul mailpoet:pagina cere un titlu.
+$reguliR = array_replace($reguli, ['regiuni' => [['document' => $caleRCaptura, 'selector' => 'head > title', 'jeton' => 'titlu'],
+    ['document' => $caleRCaptura, 'selector' => 'h1.entry-title', 'regiune' => 'mailpoet:pagina'],
     ['document' => $caleRCaptura, 'selector' => 'div.entry-content', 'regiune' => 'mailpoet:pagina']]]);
 $pc = new PlanCapturat();
 $paginiDoc = [];
@@ -1090,7 +1095,9 @@ foreach (['pornit', 'oprit'] as $runda) {
         && $ab(14)['last_engagement_at'] !== $a14['last_engagement_at'], json_encode([$a14['status'], $ab(14)['status'], $a14['last_subscribed_at'], $ab(14)['last_subscribed_at']]));
     // E-LEG-01-R1: clicul pe un link urmărit al CMS-ului (o campanie trimisă de site înainte ca abonatul să refuze urmărirea): cine a
     // refuzat-o ajunge la adresă fără cookie-ul atribuirii comenzilor (nl_cid), ca la MailPoet, care nu pune niciun cookie fără acordul
-    // urmăririi; ceilalți îl primesc ca înainte (spec. mailpoet, rândul 30: lista cookie-urilor, cu pista F).
+    // urmăririi; ceilalți îl primesc ca înainte (spec. mailpoet, rândul 30: lista cookie-urilor, cu pista F). Codul comun cere în plus
+    // acordul pentru statistici (bannerul de cookie-uri): clicul de aici îl are pe tot (CookieConsent::valoareToate), ca la un vizitator
+    // care a acceptat, deci diferența dintre cei doi abonați vine doar din refuzul urmăririi.
     $db->exec("INSERT INTO newsletter_campaigns (name, subject, html_content, status) VALUES ('Proba nl_cid', 'Proba nl_cid', '<p>x</p>', 'sent')");
     $cNl = (int) $db->lastInsertId();
     $clicCms = static function (int $abonat) use ($cNl, $baza0): array {
@@ -1100,6 +1107,7 @@ foreach (['pornit', 'oprit'] as $runda) {
         $cookie = [];
         $locatie = '';
         curl_setopt_array($c, [CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_NOPROXY => '*', CURLOPT_PROXY => '', CURLOPT_TIMEOUT => 60,
+            CURLOPT_COOKIE => \App\Support\CookieConsent::nume() . '=' . \App\Support\CookieConsent::valoareToate(),
             CURLOPT_HEADERFUNCTION => static function ($c, string $linie) use (&$cookie, &$locatie): int {
                 if (stripos($linie, 'set-cookie:') === 0) {
                     $cookie[] = trim(substr($linie, 11));

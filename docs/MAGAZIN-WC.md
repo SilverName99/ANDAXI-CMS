@@ -119,7 +119,8 @@ Rutele magazinului și ale conturilor CMS-ului au condiția inversă, `fara_maga
 doar la adresele WooCommerce): `/magazin`, `/categorie/…`, `/marca/…`, `/eticheta/…`, `/produs/…` (și recenzia), `GET /cos` și
 POST-urile `/cos/…`, `/api/cart/…`, `/api/checkout/…`, `/api/products/…`, `/api/search/products`, `/api/shop/catalog`,
 `/api/fan/…`, `GET` și `POST /checkout`, `GET /checkout/succes/…`, `/plata/…`, `/contul-meu` și `/contul-meu/…`, `/login`,
-`/register`, `/auth/google…` (61 de rute). Pe un site `magazin_wc` ele nu se potrivesc: un GET ajunge la pagina generală (404-ul
+`/register`, `/auth/google…` și `POST /cos/cadou` al cadourilor din coș (62 de rute; cadoul s-a adăugat la unirea cu codul comun,
+decembrie 2026). Pe un site `magazin_wc` ele nu se potrivesc: un GET ajunge la pagina generală (404-ul
 capturat), un POST la 404-ul routerului, deci niciun al doilea drum de comandă și nicio a doua logare, pe lângă regulile
 WooCommerce (data din viitor, validarea câmpurilor checkout-ului, Stripe, apărările formularelor). Pe toate celelalte site-uri
 sunt exact ca înainte. Rămân fără condiție adresele mereu deschise (`POST /checkout/succes/…`, `GET /checkout/bt/retur`,
