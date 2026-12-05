@@ -114,7 +114,11 @@ return [
     // 29 (automatizari/0085, conturi_clienti/0086, 30 nov 2026): opririle emailurilor de serviciu ale automatizărilor (amprentele
     // adreselor), doar structura; momentul ultimei logări a unui cont (`users.last_login_at`, activitatea unei persoane) nu e în
     // `pastreaza`: transformarea `nul` îl golește pe copie.
-    'versiune' => 29,
+    // 30 (cadouri_checkout/0087, 0089, pachete_produse/0088, decembrie 2026; plus campanii/0066, rămasă fără regulă): cadourile
+    // din coș și conținutul lor (ale magazinului: numele, pragul, produsele), copiate; pe comenzi cadoul ales (id-ul, numele și
+    // mărimea, ale magazinului), pe liniile comenzii cadoul și conținutul înghețat al unui pachet (produse și coduri ERP), pe
+    // produse bifa „Stoc din produsele componente” și „arată și ascuns” al campaniei: niciuna nu e o dată a clientului, păstrate.
+    'versiune' => 30,
     'schema' => 'Nou-site-bioscem@c47f270 (tools/dev/migrari/vechi/bs.sql) + database/migrari/asteptat.json',
     // Pachetul de pluginuri pus pe copie (config/plugins.php → licente_dev) și pachetul site-ului (site-uri/<pachet>/).
     'licenta' => 'bioscem',
@@ -135,6 +139,8 @@ return [
             'competition_partners', 'competition_prices'],
         // După catalog și conținut: o campanie arată spre o pagină și spre produse (id-uri, fără chei străine).
         'campanii' => ['campanii', 'campanii_produse'],
+        // 30: cadourile din coș (un cadou arată spre produse, fără chei străine); înaintea comenzilor, care arată spre un cadou.
+        'cadouri' => ['cadouri', 'cadouri_continut'],
         'blog' => ['blog_authors', 'blog_categories', 'blog_posts', 'blog_post_categories', 'blog_templates', 'blog_tags', 'blog_post_tags'],
         'fan' => ['fan_localities', 'fan_localities_extra_km', 'fan_lockers', 'fan_nomenclator_sync', 'fan_streets'],
         'comenzi' => ['coupons', 'users', 'user_addresses', 'orders', 'order_items', 'order_payment_links', 'bt_ipay_transactions',
@@ -274,12 +280,22 @@ return [
             'motive' => ['nume' => 'numele campaniei, dat de magazin (de exemplu „Black Friday”), nu al unei persoane'],
             'emailuri_publice' => 'textul bannerului și al insignei e public (pe fiecare pagină a site-ului) și poate avea adresa magazinului'],
         'campanii_produse' => ['mod' => 'copiaza', 'pastreaza' => ['campanie_id', 'product_id', 'pret_campanie']],
+        // 30 (cadouri_checkout/0087, 0089): cadourile din coș, ale magazinului (numele, poza, descrierea, pragul, perioada) și conținutul
+        // lor (produsele sau codurile ERP, cantitatea, mărimea).
+        'cadouri' => ['mod' => 'copiaza', 'pastreaza' => ['id', 'nume', 'imagine', 'descriere', 'prag', 'activ', 'valabil_de', 'valabil_pana',
+            'ordine', 'created_at', 'updated_at'],
+            'motive' => ['nume' => 'numele cadoului, dat de magazin (de exemplu „Mostră de ceai”), nu al unei persoane'],
+            'emailuri_publice' => 'descrierea cadoului e publică (în coș) și poate avea adresa magazinului'],
+        'cadouri_continut' => ['mod' => 'copiaza', 'pastreaza' => ['id', 'cadou_id', 'product_id', 'cod_erp', 'nume', 'cantitate', 'ordine', 'varianta'],
+            'motive' => ['nume' => 'numele produsului din cadou (din catalog sau din ERP)']],
         'products' => ['mod' => 'copiaza', 'pastreaza' => ['id', 'name', 'sku', 'category', 'category_id', 'product_template_id', 'slug',
             'short_description', 'description', 'product_highlights', 'price', 'vat_percent', 'vat_included', 'sale_price', 'sale_price_periods_json',
             'discount_badge_mode', 'bbd_enabled', 'bbd_entries_json', 'post_cart_note_enabled', 'post_cart_note_text', 'stock', 'out_of_stock',
             'preorder_enabled', 'preorder_max_per_order', 'preorder_max_total', 'weight_grams', 'image_url', 'gallery_json', 'gallery_images_json',
             'similar_products_json', 'badge_popular', 'badge_best_seller', 'badge_seasonal', 'is_active', 'deleted_at', 'created_at', 'updated_at',
-            'brand', 'tags_json', 'preview_token', 'sort_position', 'hidden_in_catalog', 'free_shipping', 'ean', 'bundle_items_json'],
+            'brand', 'tags_json', 'preview_token', 'sort_position', 'hidden_in_catalog', 'free_shipping', 'ean', 'bundle_items_json',
+            // 30 (pachete_produse/0088, campanii/0066): bifa pachetului și „arată și ascuns” al campaniei.
+            'bundle_stock_from_components', 'campanie_arata_ascuns'],
             'motive' => ['name' => 'numele produsului',
             'preview_token' => 'cheia linkului de ciornă al unui produs inactiv (WP-19): a produsului, nu a unui client; copia e privată'],
             'emailuri_publice' => 'descrierile produselor pot avea adresa magazinului'],
@@ -393,8 +409,12 @@ return [
             'erp_factura_numar', 'paid_amount', 'edit_unlocked_at', 'erp_client_agresiv', 'erp_client_agresiv_versiune', 'manual_discount',
             'manual_discount_percent', 'terms_accepted_at', 'sursa', 'pickup_in_person', 'pickup_address', 'pickup_ready_notified_at',
             // campanii/0058: oferta campaniei pe comandă (id-ul campaniei, textul ofertei dat de magazin, reducerea).
-            'campanie_id', 'campanie_oferta', 'campanie_reducere'],
-            'motive' => ['pickup_address' => 'adresa sediului magazinului de la care se ridică comanda (publică; livrare_fan/0052), nu a clientului',
+            'campanie_id', 'campanie_oferta', 'campanie_reducere',
+            // 30 (cadouri_checkout/0087, 0089): cadoul ales pe comandă (id-ul, numele și mărimea, ale magazinului).
+            'cadou_id', 'cadou_nume', 'cadou_varianta'],
+            'motive' => ['cadou_nume' => 'numele cadoului ales, dat de magazin, nu al clientului',
+                'cadou_varianta' => 'mărimea cadoului (o etichetă a magazinului)',
+                'pickup_address' => 'adresa sediului magazinului de la care se ridică comanda (publică; livrare_fan/0052), nu a clientului',
                 'sursa' => 'felul vizitei (google, email, direct …; WP-40, magazin/0051): o categorie, fără nicio dată a clientului',
                 'fan_locker_name' => 'FANbox-ul ales: date publice ale lockerului', 'fan_locker_address' => 'adresa publică a FANbox-ului',
                 'fan_locker_postcode' => 'codul poștal public al FANbox-ului', 'completed_awb_email_sent_at' => 'doar data trimiterii, fără adresă'],
@@ -439,7 +459,11 @@ return [
                 'manual_discount_reason' => ['text'],
             ]],
         'order_items' => ['mod' => 'copiaza', 'pastreaza' => ['id', 'order_id', 'product_id', 'product_name', 'bbd_key', 'quantity', 'unit_price',
-            'line_total', 'created_at', 'erp_discount_percent', 'erp_price_before', 'campanie_reducere', 'campanie_pret_initial'], 'motive' => ['product_name' => 'numele produsului cumpărat']],
+            'line_total', 'created_at', 'erp_discount_percent', 'erp_price_before', 'campanie_reducere', 'campanie_pret_initial',
+            // 30 (cadouri_checkout/0087, pachete_produse/0088): linia cadoului și conținutul înghețat al unui pachet (produse, coduri ERP).
+            'cadou_id', 'cadou_cod_erp', 'bundle_components_json'],
+            'motive' => ['product_name' => 'numele produsului cumpărat',
+                'bundle_components_json' => 'conținutul pachetului cumpărat (produsele lui și codurile ERP), fără nicio dată a clientului']],
         'order_payment_links' => ['mod' => 'anonimizeaza', 'pastreaza' => ['id', 'order_id', 'referinta', 'amount', 'status', 'procesator',
             'created_at', 'expires_at', 'paid_at'],
             'transforma' => [

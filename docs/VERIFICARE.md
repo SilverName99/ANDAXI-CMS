@@ -897,7 +897,11 @@ site din cont (verificat înainte de conexiune) și e goală sau are `_verificar
    newsletterului și etichetele abonaților, `automatizari*` și `newsletter_*etichete`, din regulile Bioscem 27; numărătoarea zilnică
    a emailurilor trimise prin SMTP, `email_trimise_zilnic`, din regulile Bioscem 28; opririle emailurilor de serviciu,
    `automatizari_opriri`, din regulile Bioscem 29). Cererile de ofertă (`quote_requests`, WP-26) se anonimizează ca mesajele de contact.
-   Ziua ultimei logări a unui cont (`users.last_login_at`, activitatea unei persoane) se golește (regulile Bioscem 29). Tabelele de lucru FAN (`fan_*__sync`, `__vechi`) iau regulile tabelului lor.
+   Ziua ultimei logări a unui cont (`users.last_login_at`, activitatea unei persoane) se golește (regulile Bioscem 29).
+   Cadourile din coș și conținutul lor (`cadouri`, `cadouri_continut`), cadoul ales pe comandă (`orders.cadou_*`), linia cadoului și
+   conținutul înghețat al unui pachet (`order_items.cadou_*`, `bundle_components_json`) și bifele produselor
+   (`bundle_stock_from_components`, `campanie_arata_ascuns`) se copiază cum sunt: sunt ale magazinului, nu ale clientului (regulile
+   Bioscem 30, 5 decembrie 2026; până atunci scanerul le refuza ca „fără regulă”, deci o copie a unei baze cu ele nu se încărca). Tabelele de lucru FAN (`fan_*__sync`, `__vechi`) iau regulile tabelului lor.
 6. **Structura**: `SHOW CREATE TABLE` al sursei, cu `sql_mode`-ul ei.
 7. **Datele, grup cu grup** (`grupuri` din reguli: setări, conținut, catalog, blog, FAN, comenzi, recenzii,
    newsletter, mesaje, admini): un grup = un instantaneu al sursei (`START TRANSACTION WITH CONSISTENT SNAPSHOT,
