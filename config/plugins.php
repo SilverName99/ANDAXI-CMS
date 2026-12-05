@@ -1076,8 +1076,9 @@ return [
 
         // Mutarea unui site WooCommerce (docs/MAGAZIN-WC.md): două pluginuri noi, scrise o singură dată de pista A, cu dependențele și
         // tabelele lor (migrările rezervate 0075, 0079). Nu au încă nicio rută, niciun meniu și niciun cron: le aduc pistele lor (I, K),
-        // odată cu codul. Oprite pe orice site până le pune CRM-ul în licență; în licența de dezvoltare „ateliere”. Al treilea plugin
-        // rezervat de pista A, `automatizari` (migrarea 0078), e acum pluginul general al automatizărilor newsletterului (mai sus).
+        // odată cu codul. Oprite pe orice site până le pune CRM-ul în licență; în licența de dezvoltare „ateliere”. Neportate
+        // (`portat` => false) până la pista lor: nu apar pe pagina „Pluginuri” și nu ascund nimic. Al treilea plugin rezervat de
+        // pista A, `automatizari` (migrarea 0078), e acum pluginul general al automatizărilor newsletterului (mai sus).
         'descarcari' => [
             'nume' => 'Descărcări',
             'descriere' => 'Fișierele produselor descărcabile: păstrate în afara site-ului, date după plată, cu limite și expirare, '
@@ -1090,6 +1091,7 @@ return [
                 'Stabilești de câte ori se poate descărca și până când.',
             ],
             'necesita' => ['magazin'],
+            'portat' => false,
             'tabele' => ['produse_fisiere', 'permisiuni_descarcare', 'jurnal_descarcari'],
         ],
 
@@ -1104,6 +1106,7 @@ return [
                 'Evenimentele apar într-un calendar pe site.',
             ],
             'necesita' => ['catalog'],
+            'portat' => false,
             'tabele' => ['produse_date'],
         ],
 

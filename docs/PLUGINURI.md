@@ -3214,8 +3214,8 @@ donații lunare, evenimentele Stripe noi, rambursările, ștergerea contului, me
   docroot-ului și date după plată, cu limite și expirare, în contul clientului și în emailuri; cheia `/?download_file=` a
   adreselor WooCommerce vechi (`DescarcariController::descarca`, pe un site cu `wp-compat.json` → `magazin_wc`). Tabelele
   migrării rezervate `descarcari/0075`: `produse_fisiere`, `permisiuni_descarcare`, `jurnal_descarcari`. Deocamdată doar
-  înregistrarea (pista A): nicio rută, niciun meniu, niciun cron; cheia răspunde 404 până la pista I, care scrie aici restul. Pe
-  pagina „Pluginuri”: categoria „Produse și vânzare”.
+  înregistrarea (pista A): nicio rută, niciun meniu, niciun cron; cheia răspunde 404 până la pista I, care scrie aici restul. Neportat
+  (`'portat' => false`) până atunci: nu apare pe pagina „Pluginuri” (are deja categoria „Produse și vânzare” și textele ei).
 - **Are nevoie de**: `magazin`.
 - **Oprit pe orice site** până îl pune CRM-ul în licență; în licența de dezvoltare `ateliere`.
 
@@ -3224,7 +3224,8 @@ donații lunare, evenimentele Stripe noi, rambursările, ștergerea contului, me
 - **Conține** (mutarea unui site WooCommerce, [MAGAZIN-WC.md](MAGAZIN-WC.md)): datele unui produs-eveniment (zilele, orele, nota),
   alegerea datei la cumpărare și calendarul evenimentelor (regiunile `wcpc:evenimente`, `wcpc:categorii`, modulul
   `wcpc/v1/calendar.js`). Tabelul migrării rezervate `date_evenimente/0079`: `produse_date`. Deocamdată doar înregistrarea
-  (pista A): nicio rută, niciun meniu, niciun cron; pista K scrie aici restul. Pe pagina „Pluginuri”: categoria „Produse și vânzare”.
+  (pista A): nicio rută, niciun meniu, niciun cron; pista K scrie aici restul. Neportat (`'portat' => false`)
+  până atunci: nu apare pe pagina „Pluginuri” (are deja categoria „Produse și vânzare” și textele ei).
 - **Are nevoie de**: `catalog`.
 - **Oprit pe orice site** până îl pune CRM-ul în licență; în licența de dezvoltare `ateliere`.
 
