@@ -165,6 +165,9 @@ admin_componenta('antet-pagina', [
                         <td>
                             <strong><?= htmlspecialchars((string) ($review['product_name'] ?? 'Produs'), ENT_QUOTES) ?></strong><br>
                             <small>/produs/<?= htmlspecialchars((string) ($review['product_slug'] ?? ''), ENT_QUOTES) ?></small>
+<?php if (\App\Support\RecenziiPachete::ascuns((int) ($review['product_id'] ?? 0))): ?>
+                                <br><small class="muted" data-recenzie-pachet-ascunsa title="Bifa „Recenziile se pot da și la pachete” e scoasă (Produse → Pachete produse)">Pachet: nu se vede pe site</small>
+<?php endif; ?>
                         </td>
                         <td><?= htmlspecialchars($sourceLabel, ENT_QUOTES) ?></td>
                         <td>

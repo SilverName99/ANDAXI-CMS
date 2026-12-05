@@ -180,6 +180,7 @@ final class HomeSections
             return '';
         }
 
+        $arataAutor = BlogAutori::arataDinBaza($db);
         $cards = [];
         foreach ($rows as $row) {
             if (!is_array($row)) {
@@ -201,7 +202,8 @@ final class HomeSections
                 $excerpt = mb_substr($excerpt, 0, 140);
             }
 
-            $author = trim((string) ($row['author_name'] ?? ''));
+            // Bifa „Arată autorul la articole” scoasă (BlogAutori): fără numele autorului.
+            $author = $arataAutor ? trim((string) ($row['author_name'] ?? '')) : '';
 
             $cards[] = '<article class="bs-post">'
                 . '<a class="bs-post__media" href="' . self::e($url) . '">'

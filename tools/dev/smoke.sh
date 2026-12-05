@@ -656,11 +656,14 @@ fi
 
 # Newsletterul portat din codul vechi (WP-R din 30 oct, Bioscem e2e2d77 … 739f58c): tools/dev/test-newsletter.php, pe licența „toate”,
 # pe serverul pornit aici: cheile, trimiterea (o dată, încercările, oprirea, lacătul), dubla confirmare și limitele, lista „nu trimite”,
-# dezabonarea și clicurile, pluginul oprit. Pune la loc toată baza (CHECKSUM TABLE).
+# dezabonarea și clicurile, pluginul oprit; builderul în Chromium doar cu capturi (previzualizarea Desktop / Mobil, titlul dintr-o
+# coloană). Pune la loc toată baza (CHECKSUM TABLE).
 if [ "$PACHET" = "toate" ]; then
     scrie ""
     scrie "== Newsletterul (tools/dev/test-newsletter.php)"
-    if "$RADACINA/tools/dev/php.sh" "$RADACINA/tools/dev/test-newsletter.php" > "$TMP/test-newsletter.log" 2>&1; then
+    optiuni_newsletter=()
+    [ "$cu_capturi" = 0 ] && optiuni_newsletter+=("--fara-browser")
+    if "$RADACINA/tools/dev/php.sh" "$RADACINA/tools/dev/test-newsletter.php" "${optiuni_newsletter[@]}" > "$TMP/test-newsletter.log" 2>&1; then
         TRECUTE=$((TRECUTE + 1))
         scrie "  OK    $(tail -1 "$TMP/test-newsletter.log" | sed 's/ Raport: .*//')"
     else
@@ -720,6 +723,57 @@ if [ "$PACHET" = "toate" ]; then
     fi
 fi
 
+# Bannerul de cookie-uri pe categorii (26 nov 2026): tools/dev/test-banner-cookie.php, pe licența „toate”, pe serverul pornit aici:
+# acordul pe categorii, valorile vechi, categoria nouă, cache-ul pe acord, adminul și politica generată; Chromium doar cu capturi
+# (nicio cerere spre terți înainte de acord, butoanele, tastatura, retragerea). Pune la loc setările, paginile și articolul lui.
+if [ "$PACHET" = "toate" ]; then
+    scrie ""
+    scrie "== Bannerul de cookie-uri (tools/dev/test-banner-cookie.php)"
+    optiuni_cookie=()
+    [ "$cu_capturi" = 0 ] && optiuni_cookie+=("--fara-browser")
+    if "$RADACINA/tools/dev/php.sh" "$RADACINA/tools/dev/test-banner-cookie.php" "${optiuni_cookie[@]}" > "$TMP/test-banner-cookie.log" 2>&1; then
+        TRECUTE=$((TRECUTE + 1))
+        scrie "  OK    $(tail -1 "$TMP/test-banner-cookie.log")"
+    else
+        ESECURI=$((ESECURI + 1))
+        scrie "  EȘEC  test-banner-cookie.php:"
+        grep -E 'EȘEC|EROARE|Rezumat' "$TMP/test-banner-cookie.log" | head -20 | sed 's/^/        /' | tee -a "$RAPORT"
+    fi
+fi
+
+# Pluginul automatizari (26 nov 2026): tools/dev/test-automatizari.php (G-automatizari), pe licența „toate”, pe serverul pornit aici:
+# fiecare declanșator și pas, o dată pe subiect, dezabonații, bugetul comun, căderea și reluarea, pluginul oprit, adminul;
+# Chromium doar cu capturi (editorul). Pune la loc toată baza (CHECKSUM TABLE).
+if [ "$PACHET" = "toate" ]; then
+    scrie ""
+    scrie "== Automatizările newsletterului (tools/dev/test-automatizari.php)"
+    optiuni_automatizari=()
+    [ "$cu_capturi" = 0 ] && optiuni_automatizari+=("--fara-browser")
+    if "$RADACINA/tools/dev/php.sh" "$RADACINA/tools/dev/test-automatizari.php" "${optiuni_automatizari[@]}" > "$TMP/test-automatizari.log" 2>&1; then
+        TRECUTE=$((TRECUTE + 1))
+        scrie "  OK    $(tail -1 "$TMP/test-automatizari.log" | sed 's/ Raport: .*//')"
+    else
+        ESECURI=$((ESECURI + 1))
+        scrie "  EȘEC  test-automatizari.php:"
+        grep -E 'EȘEC|EROARE|Rezultat' "$TMP/test-automatizari.log" | head -20 | sed 's/^/        /' | tee -a "$RAPORT"
+    fi
+fi
+
+# Limita zilnică a SMTP-ului (30 nov 2026): tools/dev/test-limita-smtp.php (G-limita-smtp), pe licența „toate”, pe serverul pornit
+# aici, cu un server SMTP fals (fără emailuri adevărate). Pune la loc toată baza (CHECKSUM TABLE).
+if [ "$PACHET" = "toate" ]; then
+    scrie ""
+    scrie "== Limita zilnică a SMTP-ului (tools/dev/test-limita-smtp.php)"
+    if "$RADACINA/tools/dev/php.sh" "$RADACINA/tools/dev/test-limita-smtp.php" > "$TMP/test-limita-smtp.log" 2>&1; then
+        TRECUTE=$((TRECUTE + 1))
+        scrie "  OK    $(tail -1 "$TMP/test-limita-smtp.log" | sed 's/ Raport: .*//')"
+    else
+        ESECURI=$((ESECURI + 1))
+        scrie "  EȘEC  test-limita-smtp.php:"
+        grep -E 'EȘEC|EROARE|Rezultat' "$TMP/test-limita-smtp.log" | head -20 | sed 's/^/        /' | tee -a "$RAPORT"
+    fi
+fi
+
 # Pluginul campanii (5 nov 2026, pentru Biovitality): tools/dev/test-campanii.php, pe licența „toate”, pe serverul pornit aici:
 # regulile (întoarcerea, roboții, adresele neoprite), adminul, prima intrare, insigna, bannerul, fereastra, pluginul oprit, Chromium
 # pe desktop și pe telefon. Pune la loc toată baza (CHECKSUM TABLE).
@@ -733,6 +787,38 @@ if [ "$PACHET" = "toate" ]; then
         ESECURI=$((ESECURI + 1))
         scrie "  EȘEC  test-campanii.php:"
         grep -E 'EȘEC|EROARE|Rezultat' "$TMP/test-campanii.log" | head -20 | sed 's/^/        /' | tee -a "$RAPORT"
+    fi
+fi
+
+# Pluginul cadouri_checkout (2 dec 2026): tools/dev/test-cadouri.php, pe licența „toate”, pe serverul pornit aici: pragul, alegerea,
+# refuzurile, stocul, comanda cu liniile la 0 (totaluri și plăți neschimbate), emailul, contul, adminul, ERP-ul, pluginul oprit
+# octet cu octet, Chromium pe desktop și pe telefon. Pune la loc toată baza (CHECKSUM TABLE).
+if [ "$PACHET" = "toate" ]; then
+    scrie ""
+    scrie "== Cadourile din coș (tools/dev/test-cadouri.php)"
+    if "$RADACINA/tools/dev/php.sh" "$RADACINA/tools/dev/test-cadouri.php" > "$TMP/test-cadouri.log" 2>&1; then
+        TRECUTE=$((TRECUTE + 1))
+        scrie "  OK    $(tail -1 "$TMP/test-cadouri.log" | sed 's/ Raport: .*//')"
+    else
+        ESECURI=$((ESECURI + 1))
+        scrie "  EȘEC  test-cadouri.php:"
+        grep -E 'EȘEC|EROARE|Rezultat' "$TMP/test-cadouri.log" | head -20 | sed 's/^/        /' | tee -a "$RAPORT"
+    fi
+fi
+
+# Pluginul sertar_oferte (2 dec 2026): tools/dev/test-sertar-oferte.php, pe licența „toate”, pe serverul pornit aici: sertarul de
+# până acum neschimbat (și octet cu octet la fel cu pluginul pornit și setările implicite), pagina din Produse, ambele conținuturi,
+# pluginul oprit, Chromium pe desktop și pe telefon. Pune la loc toată baza (CHECKSUM TABLE).
+if [ "$PACHET" = "toate" ]; then
+    scrie ""
+    scrie "== Sertarul lateral „Oferte” (tools/dev/test-sertar-oferte.php)"
+    if "$RADACINA/tools/dev/php.sh" "$RADACINA/tools/dev/test-sertar-oferte.php" > "$TMP/test-sertar-oferte.log" 2>&1; then
+        TRECUTE=$((TRECUTE + 1))
+        scrie "  OK    $(tail -1 "$TMP/test-sertar-oferte.log" | sed 's/ Raport: .*//')"
+    else
+        ESECURI=$((ESECURI + 1))
+        scrie "  EȘEC  test-sertar-oferte.php:"
+        grep -E 'EȘEC|EROARE|Rezultat' "$TMP/test-sertar-oferte.log" | head -20 | sed 's/^/        /' | tee -a "$RAPORT"
     fi
 fi
 

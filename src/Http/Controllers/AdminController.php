@@ -50,6 +50,27 @@ final class AdminController
     private const PRODUCT_REVIEWS_IMPORT_UPLOAD_MAX_SIZE = 12_000_000;
     private const NEWSLETTER_SUBSCRIBERS_IMPORT_UPLOAD_MAX_SIZE = 12_000_000;
     private const ORDER_ALLOWED_STATUSES = ['pending', 'pending_payment', 'processing', 'completed', 'cancelled', 'refunded', 'failed', 'returned'];
+    /** Eticheta stării și a metodei de plată din lista Admin → Comenzi; aceleași în comenzile atribuite unui newsletter. */
+    private const ETICHETE_STARE_COMANDA = [
+        'pending' => 'În așteptare',
+        'pending_payment' => 'Plată în așteptare',
+        'processing' => 'În procesare',
+        'completed' => 'Finalizată',
+        'cancelled' => 'Anulată',
+        'refunded' => 'Rambursată',
+        'returned' => 'Returnată',
+        'failed' => 'Eșuată',
+    ];
+    private const ETICHETE_PLATA_COMANDA = [
+        'cod' => 'Ramburs',
+        'euplatesc' => 'Card',
+        'stripe' => 'Card',
+        'btipay' => 'Card BT',
+        'card' => 'Card',
+        'bank_transfer' => 'OP',
+    ];
+    /** Comenzile atribuite unui newsletter, pe o pagină din Statistici newsletter. */
+    private const COMENZI_ATRIBUITE_PE_PAGINA = 25;
 
     /**
      * Intrare în lista „Status comandă" care NU e un status, ci o încasare:
@@ -102,6 +123,13 @@ final class AdminController
             $setari = Settings::all($db);
             if ($widgeturi['produse']) {
                 $metrics['products'] = (int) $db->query('SELECT COUNT(*) FROM products WHERE deleted_at IS NULL')->fetchColumn();
+                // Pluginul pachete_produse: pachetele stau în „Pachete produse”, nu în lista Produse, deci se numără separat
+                // (aceeași cifră ca lista fiecăreia). Fără plugin sau fără pachete, cifra de până acum.
+                $pacheteNumarate = count(\App\Support\PacheteProduse::idPachete($db));
+                if ($pacheteNumarate > 0) {
+                    $metrics['products'] -= $pacheteNumarate;
+                    $metrics['bundles'] = $pacheteNumarate;
+                }
             }
             if ($widgeturi['comenzi']) {
                 $metrics['orders'] = (int) $db->query('SELECT COUNT(*) FROM orders WHERE deleted_at IS NULL')->fetchColumn();
@@ -1665,14 +1693,24 @@ final class AdminController
             }
         }
 
+        // Pluginul pachete_produse (2 dec 2026): pachetele (produsele cu conținut) stau doar în Produse → „Pachete produse”, deci
+        // lista de aici și numărul ei nu le mai arată. Restul paginii (produsele similare, sugestiile de mărci și etichete) le
+        // păstrează: un produs poate avea un pachet printre cele similare. Fără plugin sau fără pachete: lista întreagă, ca înainte.
+        $pacheteAscunse = $db instanceof PDO ? \App\Support\PacheteProduse::idPachete($db) : [];
+        $produseLista = $pacheteAscunse === [] ? $products : array_values(array_filter(
+            $products,
+            static fn ($p): bool => !is_array($p) || !isset($pacheteAscunse[(int) ($p['id'] ?? 0)])
+        ));
+
         View::render('admin/products', [
             'title' => 'Produse',
+            'produseLista' => $produseLista,
             // WP-19: câmpurile catalogului pe produs (C8, C14b, C14c) și câmpurile suplimentare pe șablon (C14d).
             'catalogProduse' => $this->catalogProduseAdmin($db),
             'campuriPeSablon' => $this->campuriSuplimentarePeSablon($productTemplates, $extraFields),
-            // Pluginul pachete_produse (din Biovitality 90afd46): conținutul pachetelor, produsele care se pot alege și șabloanele
-            // cu sloturi; null fără plugin pe site (editorul nu arată nimic).
-            'pacheteEditor' => \App\Support\PacheteProduse::pentruEditor($db, $products, $productTemplates),
+            // Pluginul pachete_produse: pachetele scoase din listă (un link „#editeaza-<id>” spre unul duce în editorul lui) și, în
+            // editorul produsului, „Transformă în pachet”; null fără plugin pe site (editorul nu arată nimic).
+            'pacheteEditor' => \App\Support\PacheteProduse::activ() ? ['pachete' => array_keys($pacheteAscunse)] : null,
             'categoriiExtra' => $categoriiExtra,
             'products' => $products,
             'brands' => array_values($brands),
@@ -2455,6 +2493,7 @@ final class AdminController
 
         View::render('admin/blog-authors', [
             'title' => 'Autori blog',
+            'arataAutor' => \App\Support\BlogAutori::arata(Settings::all($db)),
             'authors' => is_array($authors) ? $authors : [],
             'selectedAuthorId' => $selectedAuthorId,
             'newRequested' => $newRequested,
@@ -2478,6 +2517,21 @@ final class AdminController
         $this->ensureOptionalSchema($db);
 
         $action = trim((string) ($_POST['action'] ?? 'save'));
+        if ($action === 'afisare') {
+            // Bifa „Arată autorul la articole” (App\Support\BlogAutori, 4 dec 2026): autorii rămân, doar nu se mai văd pe site.
+            if (!\App\Support\AdminCsrf::valid()) {
+                Flash::set('error', 'Sesiunea formularului a expirat. Reîncarcă pagina și încearcă din nou.');
+                header('Location: /admin/blog/authors');
+                return;
+            }
+            $arata = isset($_POST[\App\Support\BlogAutori::CHEIE]);
+            Settings::save($db, [\App\Support\BlogAutori::CHEIE => $arata ? '1' : '0']);
+            ResponseCache::purgePageCache();
+            \App\Support\AdminActivityLog::log($db, 'blog_autor_afisare_salvat', ['arata' => $arata ? 1 : 0]);
+            Flash::set('success', $arata ? 'Autorul se arată la articole.' : 'Autorul nu se mai arată la articole (autorii rămân salvați).');
+            header('Location: /admin/blog/authors#blog-autor-afisare');
+            return;
+        }
         if ($action === 'delete') {
             $id = (int) ($_POST['id'] ?? 0);
             if ($id > 0) {
@@ -4968,7 +5022,7 @@ final class AdminController
         $db = $this->db();
 
         if (!$db instanceof PDO) {
-            header('Location: /admin/products');
+            header('Location: ' . $this->adresaDupaProdus('/admin/products', 0));
             return;
         }
         $this->ensureOptionalSchema($db);
@@ -5026,7 +5080,7 @@ final class AdminController
         $extraValues = is_array($_POST['extra_fields'] ?? null) ? (array) $_POST['extra_fields'] : [];
 
         if ($name === '' || $slug === '') {
-            header('Location: /admin/products/new');
+            header('Location: ' . $this->adresaDupaProdus('/admin/products/new', 0, true));
             return;
         }
 
@@ -5105,11 +5159,11 @@ final class AdminController
 
         if (!$avertismentSalvat) {
             Flash::set('error', 'Produsul a fost adăugat, dar avertismentul nu s-a putut salva. Încearcă din nou din editarea produsului.');
-            header('Location: /admin/products');
+            header('Location: ' . $this->adresaDupaProdus('/admin/products', $productId ?? 0));
             return;
         }
         Flash::set('success', 'Produsul a fost adăugat.' . $mesajEan);
-        header('Location: /admin/products');
+        header('Location: ' . $this->adresaDupaProdus('/admin/products', $productId ?? 0));
     }
 
     /**
@@ -5345,14 +5399,14 @@ final class AdminController
         $id = (int) ($params['id'] ?? 0);
         if ($id <= 0) {
             Flash::set('error', 'Produs invalid.');
-            header('Location: /admin/products');
+            header('Location: ' . $this->adresaDupaProdus('/admin/products', $id));
             return;
         }
 
         $db = $this->db();
         if (!$db instanceof PDO) {
             Flash::set('error', 'Conexiunea DB nu este disponibilă.');
-            header('Location: /admin/products');
+            header('Location: ' . $this->adresaDupaProdus('/admin/products', $id));
             return;
         }
         $this->ensureOptionalSchema($db);
@@ -5369,7 +5423,7 @@ final class AdminController
         $slug = $slugVechiProdus !== '' && $slugTrimis === $slugVechiProdus ? $slugVechiProdus : $this->curataSlugProdus($slugTrimis);
         if ($name === '' || $slug === '') {
             Flash::set('error', 'Numele și slug-ul sunt obligatorii.');
-            header('Location: /admin/products');
+            header('Location: ' . $this->adresaDupaProdus('/admin/products', $id));
             return;
         }
 
@@ -5558,11 +5612,11 @@ final class AdminController
 
         if (!$avertismentSalvat) {
             Flash::set('error', 'Produsul a fost actualizat, dar avertismentul nu s-a putut salva. Încearcă din nou.');
-            header('Location: /admin/products');
+            header('Location: ' . $this->adresaDupaProdus('/admin/products', $id));
             return;
         }
         Flash::set('success', 'Produsul a fost actualizat.' . $redirectProdus . $mesajEan);
-        header('Location: /admin/products');
+        header('Location: ' . $this->adresaDupaProdus('/admin/products', $id));
     }
 
     public function productImageUpload(): void
@@ -5683,7 +5737,7 @@ final class AdminController
 
         $id = (int) ($params['id'] ?? 0);
         if ($id <= 0) {
-            header('Location: /admin/products');
+            header('Location: ' . $this->adresaDupaProdus('/admin/products', 0));
             return;
         }
 
@@ -5700,7 +5754,42 @@ final class AdminController
         }
 
         Flash::set('success', 'Produsul a fost mutat în coșul de gunoi.');
-        header('Location: /admin/products');
+        header('Location: ' . $this->adresaDupaProdus('/admin/products', 0));
+    }
+
+    /**
+     * Pluginul pachete_produse: editorul pachetelor (Produse → „Pachete produse”) salvează și șterge pe rutele produsului,
+     * cu `pachet_editor=1`; după salvare omul se întoarce în editorul pachetului, după ștergere în lista pachetelor, iar o
+     * salvare refuzată din lipsa numelui îl duce înapoi la „Pachet nou”. Fără câmp (formularul produsului) sau fără plugin:
+     * adresa de până acum.
+     */
+    private function adresaDupaProdus(string $implicit, int $id, bool $nou = false): string
+    {
+        if ((string) ($_POST['pachet_editor'] ?? '') !== '1' || !\App\Support\PacheteProduse::activ()) {
+            return $implicit;
+        }
+        if ($nou) {
+            return '/admin/products/pachete/nou';
+        }
+        return $id > 0 ? '/admin/products/pachete/' . $id : '/admin/products/pachete';
+    }
+
+    /**
+     * `GET /admin/products/{id}/edit`: adresa editorului unui produs. Un pachet (cu conținut, pluginul pachete_produse pe site)
+     * se deschide în editorul pachetelor; orice alt produs (și orice produs fără plugin) în lista produselor, cu editorul lui
+     * deschis (`#editeaza-<id>`, WP-35).
+     */
+    public function productEditRedirect(array $params): void
+    {
+        if (!$this->guard()) {
+            return;
+        }
+        $id = (int) ($params['id'] ?? 0);
+        if ($id > 0 && \App\Support\PacheteProduse::estePachet($this->db(), $id)) {
+            header('Location: /admin/products/pachete/' . $id);
+            return;
+        }
+        header('Location: /admin/products' . ($id > 0 ? '#editeaza-' . $id : ''));
     }
 
     public function productsTrash(): void
@@ -5786,16 +5875,7 @@ final class AdminController
             'pending_like_count' => 0,
             'total_value' => 0.0,
         ];
-        $orderStatusLabels = [
-            'pending' => 'În așteptare',
-            'pending_payment' => 'Plată în așteptare',
-            'processing' => 'În procesare',
-            'completed' => 'Finalizată',
-            'cancelled' => 'Anulată',
-            'refunded' => 'Rambursată',
-            'returned' => 'Returnată',
-            'failed' => 'Eșuată',
-        ];
+        $orderStatusLabels = self::ETICHETE_STARE_COMANDA;
         $orderPaymentStatusLabels = [
             'paid' => 'Plătit',
             'unpaid' => 'Neplătit',
@@ -5804,14 +5884,7 @@ final class AdminController
             // Doar plățile BT ajung aici, după o rambursare integrală din admin.
             'refunded' => 'Rambursat',
         ];
-        $orderPaymentMethodLabels = [
-            'cod' => 'Ramburs',
-            'euplatesc' => 'Card',
-            'stripe' => 'Card',
-            'btipay' => 'Card BT',
-            'card' => 'Card',
-            'bank_transfer' => 'OP',
-        ];
+        $orderPaymentMethodLabels = self::ETICHETE_PLATA_COMANDA;
         $ordersStatusCounts = [];
 
         if ($db instanceof PDO) {
@@ -5964,6 +6037,11 @@ final class AdminController
             if ($cuOferta) {
                 $selectPlata .= ', campanie_oferta, campanie_reducere';
             }
+            // Cadoul ales de client (pluginul cadouri_checkout, cadouri_checkout/0087): numele lui, în detaliile comenzii.
+            $cuCadou = $this->tableHasColumn($db, 'orders', 'cadou_id') && $this->tableHasColumn($db, 'order_items', 'cadou_id');
+            if ($cuCadou) {
+                $selectPlata .= ', cadou_id, cadou_nume';
+            }
             $stmt = $db->prepare(
                 'SELECT id, order_number, status, payment_method, payment_status, total, shipping_cost, subtotal, discount_total,
                         coupon_code,
@@ -6002,6 +6080,14 @@ final class AdminController
                 foreach ($orders as $k => $randOferta) {
                     if ((float) ($randOferta['campanie_reducere'] ?? 0) <= 0) {
                         unset($orders[$k]['campanie_oferta'], $orders[$k]['campanie_reducere']);
+                    }
+                }
+            }
+            if ($cuCadou) {
+                // Doar comenzile cu cadou poartă cheile: restul rămân exact ca înainte.
+                foreach ($orders as $k => $randCadou) {
+                    if ((int) ($randCadou['cadou_id'] ?? 0) <= 0) {
+                        unset($orders[$k]['cadou_id'], $orders[$k]['cadou_nume']);
                     }
                 }
             }
@@ -7571,6 +7657,10 @@ final class AdminController
     public const MESAJ_OFERTA_PRODUSE = 'Comanda are oferta campaniei: produsele nu se pot modifica aici. Anulează comanda și '
         . 'plaseaz-o din nou, sau modific-o în ERP.';
 
+    /** Refuzul editării produselor unei comenzi cu un cadou (pluginul cadouri_checkout; orderItemsSave). */
+    public const MESAJ_CADOU_PRODUSE = 'Comanda are un cadou ales de client: produsele nu se pot modifica aici. Anulează comanda și '
+        . 'plaseaz-o din nou, sau modific-o în ERP.';
+
     /**
      * Reducerea ofertei campaniei pe o comandă (orders.campanie_reducere, campanii/0058), 0 fără ofertă sau pe o bază fără
      * migrare. Transportul recalculat din admin o socotește ca pe un cupon, ca în coș: subtotalul de dinainte de ofertă și
@@ -7625,6 +7715,11 @@ final class AdminController
         // grupele) și reducerea pe linie; refacerea liniilor de aici le-ar reprețui fără ofertă. Produsele ei nu se modifică aici.
         if ($this->reducereOfertaComanda($db, $orderId) > 0) {
             echo json_encode(['ok' => false, 'error' => self::MESAJ_OFERTA_PRODUSE]);
+            return;
+        }
+        // Pluginul cadouri_checkout (cadouri_checkout/0087): refacerea liniilor ar pierde liniile cadoului (preț 0, codul din ERP).
+        if (\App\Support\CadouriCheckout::comandaAreCadou($db, $orderId)) {
+            echo json_encode(['ok' => false, 'error' => self::MESAJ_CADOU_PRODUSE]);
             return;
         }
 
@@ -7728,6 +7823,8 @@ final class AdminController
             foreach ($lines as $ln) {
                 $ins->execute(['oid' => $orderId, 'pid' => $ln['pid'], 'name' => $ln['name'], 'qty' => $ln['qty'], 'unit' => $ln['unit'], 'total' => $ln['total']]);
             }
+            // Pluginul pachete_produse: liniile rescrise își refac conținutul pachetelor cu stoc din componente (pentru ERP).
+            \App\Support\PacheteProduse::ingheataPeComanda($db, (int) $orderId);
             $db->prepare('UPDATE orders SET subtotal = :sub, shipping_cost = :ship, total = :tot, manual_discount = :man WHERE id = :id')
                ->execute(['sub' => $subtotal, 'ship' => $shipping, 'tot' => $total, 'man' => $manualDiscount, 'id' => $orderId]);
             $db->commit();
@@ -10257,6 +10354,9 @@ final class AdminController
 
         $fromStatus = trim($fromStatus);
         $toStatus = trim($toStatus);
+        // 26 nov 2026: fiecare schimbare de status (din admin, AWB, ERP) trece pe aici; „Comanda e livrată / finalizată” pentru
+        // automatizări (fără agățări, nimic).
+        \App\Support\Hooks::ruleaza('comanda.status', $db, $orderId, $fromStatus, $toStatus);
         if ($toStatus === 'completed') {
             // Punctele câștigate se acordă cât pluginul „Puncte de fidelitate” e pe
             // site (și când se oprește: comanda a fost plasată cu promisiunea lor).
@@ -10587,9 +10687,16 @@ final class AdminController
              WHERE oi.order_id = :id ORDER BY oi.id ASC'
         );
         $stmt->execute(['id' => $orderId]);
+        // Pluginul cadouri_checkout: liniile cadoului se potrivesc separat, pe „cadou|<cod>” (codul din ERP al cadoului sau al
+        // produsului), cu liniile pe care ERP-ul le trimite cu `cadou: true`; așa un produs cumpărat și dat cadou în aceeași
+        // comandă rămâne pe două linii. Fără cadou, potrivirea e cea de dinainte.
+        $liniiCadou = \App\Support\CadouriCheckout::liniiComanda($db, $orderId);
         foreach ($stmt->fetchAll() ?: [] as $rand) {
             $sku = trim((string) ($rand['sku'] ?? ''));
-            if ($sku !== '' && !isset($existente[$sku])) {
+            if (isset($liniiCadou[(int) $rand['id']])) {
+                $sku = 'cadou|' . ($liniiCadou[(int) $rand['id']] !== '' ? $liniiCadou[(int) $rand['id']] : $sku);
+            }
+            if ($sku !== '' && $sku !== 'cadou|' && !isset($existente[$sku])) {
                 $existente[$sku] = (int) $rand['id'];
             }
         }
@@ -10614,6 +10721,9 @@ final class AdminController
                     continue;
                 }
                 $sku = trim((string) ($linie['sku'] ?? ''));
+                if ($liniiCadou !== [] && ($linie['cadou'] ?? false) === true && $sku !== '') {
+                    $sku = 'cadou|' . $sku;
+                }
                 $nume = trim((string) ($linie['denumire'] ?? '')) ?: 'Produs';
                 // Cantitățile de pe site sunt întregi; ERP-ul le ține cu zecimale.
                 $cant = max(1, (int) round((float) ($linie['cantitate'] ?? 1)));
@@ -11236,6 +11346,7 @@ final class AdminController
             'storeSettingsTab' => trim((string) ($_GET['tab'] ?? 'pages')),
             'cacheStats' => ResponseCache::pageCacheStats(),
             'vatSumar' => $db instanceof PDO ? $this->tvaProduseSumar($db) : [],
+            'serviciiCookie' => \App\Support\ServiciiCookie::servicii($settings, $db instanceof PDO ? $db : null),
         ], 'admin/layout');
     }
 
@@ -11585,6 +11696,22 @@ final class AdminController
             header('Location: /admin/settings/store?tab=seo');
             return;
         }
+        if ($action === 'save_date_firma') {
+            // Datele firmei din subsolul newsletterelor (26 nov 2026; NewsletterService::dateSubsol). Aceleași chei ca datele
+            // operatorului din acordurile GDPR; adresa politicii de confidențialitate e cea din setările conturilor.
+            $valori = [];
+            foreach (['gdpr_operator_nume', 'gdpr_operator_sediu', 'gdpr_operator_regcom', 'gdpr_operator_cui', 'account_gdpr_url'] as $cheie) {
+                $valori[$cheie] = mb_substr(trim((string) preg_replace('/\s+/u', ' ', (string) ($_POST[$cheie] ?? ''))), 0, 190);
+            }
+            Settings::save($db, $valori);
+            NewsletterService::uitaDateSubsol();
+            $lipsa = NewsletterService::dateSubsol(null, $db)['lipsa'];
+            Flash::set($lipsa !== [] ? 'error' : 'success', $lipsa !== []
+                ? 'Datele au fost salvate, dar lipsesc încă: ' . implode(', ', $lipsa) . '. Subsolul newsletterelor le lasă deoparte.'
+                : 'Datele firmei au fost salvate.');
+            header('Location: /admin/settings/store?tab=general#setari-firma');
+            return;
+        }
         if ($action === 'save_flux_merchant') {
             // WP-40 (B8): fluxul Google Merchant pornit sau oprit pe acest site.
             if (!\App\Support\AdminCsrf::valid()) {
@@ -11749,15 +11876,42 @@ final class AdminController
             if ($linkPolitica !== '' && !preg_match('#^(https?://|/)#i', $linkPolitica)) {
                 $linkPolitica = '/' . ltrim($linkPolitica, '/');
             }
+            // Culoarea celor două butoane mari: #rrggbb, sau gol = culoarea principală a temei (bifa, ori o valoare greșită).
+            $culoare = strtolower(trim((string) ($_POST['cookie_banner_culoare'] ?? '')));
+            if (isset($_POST['cookie_banner_culoare_tema']) || preg_match('/^#[0-9a-f]{6}$/D', $culoare) !== 1) {
+                $culoare = '';
+            }
             Settings::save($db, [
                 'cookie_banner_enabled' => isset($_POST['cookie_banner_enabled']) ? '1' : '0',
                 'cookie_banner_text' => trim((string) ($_POST['cookie_banner_text'] ?? '')),
                 'cookie_banner_policy_url' => $linkPolitica,
+                'cookie_banner_culoare' => $culoare,
             ]);
             // Paginile din cache conțin varianta veche a bannerului.
             ResponseCache::purgePageCache();
             Flash::set('success', 'Bannerul de cookies a fost salvat.');
             header('Location: /admin/settings/store?tab=cookies');
+            return;
+        }
+        if ($action === 'genereaza_politica_cookie') {
+            // Pagina „Politica de cookie-uri” din serviciile active (App\Support\ServiciiCookie): făcută prima oară, rescrisă după.
+            if (!$db instanceof PDO) {
+                Flash::set('error', 'Baza de date nu e disponibilă.');
+                header('Location: /admin/settings/store?tab=cookies#setari-politica-cookie');
+                return;
+            }
+            try {
+                $pagina = \App\Support\ServiciiCookie::genereazaPagina($db, Settings::all($db));
+            } catch (Throwable $e) {
+                error_log('ANDAXI-CMS: politica de cookie-uri nu s-a generat: ' . $e->getMessage());
+                Flash::set('error', 'Pagina nu s-a putut genera. Încearcă din nou.');
+                header('Location: /admin/settings/store?tab=cookies#setari-politica-cookie');
+                return;
+            }
+            ResponseCache::purgePageCache();
+            Flash::set('success', ($pagina['creata'] ? 'Pagina Politica de cookie-uri a fost creată: ' : 'Pagina Politica de cookie-uri a fost rescrisă: ')
+                . $pagina['url'] . '. Verifică textul (e un punct de plecare; e bine să-l citească un jurist).');
+            header('Location: /admin/settings/store?tab=cookies#setari-politica-cookie');
             return;
         }
         if ($action === 'save_welcome_popup') {
@@ -14508,9 +14662,19 @@ final class AdminController
                 'totaluri'          => NewsletterService::totaluriTrimiteri($db, $id),
                 'ramase'            => NewsletterService::remainingCount($db, $id, NewsletterService::campaignListIds($row)),
                 'poate_modifica'    => NewsletterService::poateFiModificata($db, $id),
+                // Limita zilnică a SMTP-ului (App\Support\LimitaSmtp; null fără SMTP), pentru pasul „Trimite”.
+                'limita_smtp'       => \App\Support\LimitaSmtp::stare($db, $settings),
                 'email_test'        => $this->emailAdminCurent($db),
                 'nou'               => (string) ($_GET['nou'] ?? '') === '1',
             ];
+        } elseif ($type === 'automatizare') {
+            // Emailul unui pas „Trimite email” dintr-o automatizare (pluginul automatizari; garda: get.type=automatizare).
+            $builder = \App\Http\Controllers\AutomatizariController::datePentruBuilder($db, (int) ($_GET['id'] ?? 0));
+            if ($builder === null) {
+                Flash::set('error', 'Emailul automatizării nu există.');
+                header('Location: /admin/automatizari');
+                return;
+            }
         } else {
             Flash::set('error', 'Tip builder necunoscut.');
             header('Location: /admin/emails/newsletters');
@@ -14529,11 +14693,107 @@ final class AdminController
         // Șabloanele cu înfățișarea magazinului (logo, culori, produse), pentru
         // newslettere și pentru template-urile lor; nu pentru emailurile de comandă.
         $builder['sabloane'] = $type === 'ecommerce' ? [] : NewsletterSabloane::lista($db, $settings);
+        $builder += $this->dateBuilderEmail($db, $settings, $type);
 
         View::render('admin/emails/builder', [
             'title'   => 'Builder email — ' . ($builder['name'] ?? ''),
             'builder' => $builder,
         ], 'admin/layout');
+    }
+
+    /**
+     * Ce mai are nevoie builderul (varianta „C – clasic, curățat”, 26 nov 2026): logo-ul și culorile site-ului, categoriile
+     * catalogului (blocul Meniu), codurile de reducere active (blocul Cod reducere), subsolul automat așa cum îl vede un abonat
+     * și ce date ale firmei lipsesc din el, jetonul CSRF al încărcărilor în galerie.
+     *
+     * @param array<string, mixed> $settings
+     * @return array<string, mixed>
+     */
+    private function dateBuilderEmail(PDO $db, array $settings, string $type): array
+    {
+        $categorii = [];
+        if (\App\Support\Plugins::vizibil('catalog')) {
+            try {
+                foreach ($db->query('SELECT id, name, slug FROM product_categories ORDER BY name ASC')->fetchAll() ?: [] as $rand) {
+                    $slug = trim((string) ($rand['slug'] ?? ''));
+                    if ($slug !== '') {
+                        $categorii[] = ['id' => (int) $rand['id'], 'name' => (string) $rand['name'], 'url' => '/categorie/' . rawurlencode($slug)];
+                    }
+                }
+            } catch (Throwable) {
+                $categorii = [];
+            }
+        }
+        $cupoane = [];
+        if (\App\Support\Plugins::vizibil('magazin')) {
+            try {
+                $cupoane = array_values(array_map('strval', $db->query('SELECT code FROM coupons WHERE is_active = 1 AND COALESCE(is_unique, 0) = 0
+                    AND (ends_at IS NULL OR ends_at >= NOW()) AND code IS NOT NULL AND code <> "" ORDER BY id DESC LIMIT 50')->fetchAll(PDO::FETCH_COLUMN) ?: []));
+            } catch (Throwable) {
+                $cupoane = [];
+            }
+        }
+        NewsletterService::uitaDateSubsol();
+        // Blocul „Articole blog” (30 nov 2026): cele mai noi articole publicate și categoriile blogului, pentru pânză.
+        $cuBlog = $type !== 'ecommerce' && \App\Support\Plugins::vizibil('blog');
+        $categoriiBlog = $cuBlog ? \App\Support\ArticoleEmail::categorii($db) : [];
+        return [
+            'cu_blog' => $cuBlog,
+            'articole_blog' => $cuBlog ? \App\Support\ArticoleEmail::recente($db, \App\Support\ArticoleEmail::RECENTE_BUILDER) : [],
+            'articole_blog_categorii' => $cuBlog ? \App\Support\ArticoleEmail::recentePeCategorie($db, $categoriiBlog) : [],
+            'categorii_blog' => $categoriiBlog,
+            'logo_site' => NewsletterService::logoSite(),
+            'culori_site' => \App\Support\Tema::newsletter()['culori'],
+            'categorii' => $categorii,
+            'cupoane' => $cupoane,
+            'cu_catalog' => \App\Support\Plugins::vizibil('catalog'),
+            'cu_magazin' => \App\Support\Plugins::vizibil('magazin'),
+            'subsol_html' => $type === 'ecommerce' ? '' : NewsletterService::subsolPrevizualizare(),
+            'date_subsol' => NewsletterService::dateSubsol($settings, $db),
+            'csrf' => \App\Support\AdminCsrf::token(),
+        ];
+    }
+
+    /**
+     * GET /admin/emails/builder/produse (JSON): produsele pentru blocul „Produse” al builderului. `q` = căutarea din „Aleg eu”;
+     * `ids` = produsele alese (cu datele de acum); altfel produsele unui bloc „Automat” (`mod=auto`, `sursa`, `zile`,
+     * `categorie_id`, `numar`), cum s-ar alege acum (la „recomandate”, fără abonat: cele mai vândute; la „ultima_comanda”, exemplul:
+     * produsele celei mai noi comenzi a magazinului). App\Support\ProduseEmail.
+     */
+    public function emailsBuilderProduse(): void
+    {
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+        if (!$this->guard()) {
+            echo json_encode(['ok' => false, 'items' => []]);
+            return;
+        }
+        $db = $this->db();
+        if (!$db instanceof PDO) {
+            echo json_encode(['ok' => false, 'items' => [], 'message' => 'Conexiunea DB nu este disponibilă.']);
+            return;
+        }
+        try {
+            if (isset($_GET['q'])) {
+                $items = \App\Support\ProduseEmail::cauta($db, (string) $_GET['q'], 12);
+            } elseif (isset($_GET['ids'])) {
+                $items = \App\Support\ProduseEmail::dupaId($db, array_map('intval', explode(',', (string) $_GET['ids'])));
+            } else {
+                $items = \App\Support\ProduseEmail::rezolva($db, [
+                    'mod' => 'auto',
+                    'sursa' => (string) ($_GET['sursa'] ?? ''),
+                    'zile' => (int) ($_GET['zile'] ?? 30),
+                    'categorie_id' => (int) ($_GET['categorie_id'] ?? 0),
+                    'numar' => (int) ($_GET['numar'] ?? 3),
+                ]);
+            }
+        } catch (Throwable) {
+            $items = [];
+        }
+        if (!\App\Support\Plugins::vizibil('magazin')) {
+            $items = array_map(static fn (array $p): array => ['price' => 0.0, 'old_price' => null] + $p, $items);
+        }
+        echo json_encode(['ok' => true, 'items' => array_values($items)], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 
     public function emailsBuilderSave(): void
@@ -14584,6 +14844,12 @@ final class AdminController
                 $id = (int) $db->lastInsertId();
             }
             AdminActivityLog::log($db, 'email_template_save', ['id' => $id, 'name' => $name]);
+            if ((string) ($_POST['ajax'] ?? '') === '1') {
+                // Salvarea automată a builderului (fetch): răspuns scurt, fără mesaj flash.
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode(['ok' => true, 'id' => $id], JSON_UNESCAPED_UNICODE);
+                return;
+            }
             Flash::set('success', 'Template salvat.');
             header('Location: /admin/emails/builder?type=template&id=' . $id);
             return;
@@ -14624,6 +14890,26 @@ final class AdminController
             AdminActivityLog::log($db, 'email_ecommerce_save', ['ref' => $ref]);
             Flash::set('success', 'Template ecommerce salvat.');
             header('Location: /admin/emails/builder?type=ecommerce&ref=' . urlencode($ref));
+            return;
+        }
+
+        if ($type === 'automatizare') {
+            // Emailul unui pas dintr-o automatizare (pluginul automatizari; garda: post.builder_type=automatizare).
+            $id = (int) ($_POST['builder_id'] ?? 0);
+            $automatizareId = \App\Http\Controllers\AutomatizariController::salveazaDinBuilder($db, $id,
+                trim((string) ($_POST['builder_name'] ?? '')), $subject, $rawBlocks);
+            if ((string) ($_POST['ajax'] ?? '') === '1') {
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode(['ok' => $automatizareId > 0, 'id' => $id], JSON_UNESCAPED_UNICODE);
+                return;
+            }
+            if ($automatizareId <= 0) {
+                Flash::set('error', 'Emailul automatizării nu există.');
+                header('Location: /admin/automatizari');
+                return;
+            }
+            Flash::set('success', 'Emailul automatizării a fost salvat.');
+            header('Location: /admin/emails/builder?type=automatizare&id=' . $id);
             return;
         }
 
@@ -15057,6 +15343,10 @@ final class AdminController
                 $statsTopLinks = [];
                 $statsRecipients = [];
                 $statsRevenue = ['orders_count' => 0, 'revenue' => 0];
+                $statsAttributedOrders = [];
+                $statsAttributedOrdersVisible = false;
+                $statsAttributedOrdersPage = 1;
+                $statsAttributedOrdersPages = 1;
                 if ($statsCampaignId > 0) {
                     try {
                         $stmt = $db->prepare('SELECT c.*, l.name AS list_name FROM newsletter_campaigns c LEFT JOIN newsletter_lists l ON l.id=c.subscriber_list_id WHERE c.id=:id LIMIT 1');
@@ -15183,15 +15473,69 @@ final class AdminController
                             $statsRecipientsCounts = [];
                         }
 
+                        // Vânzările atribuite numără doar comenzile reale: nu și pe cele
+                        // eșuate la plată, returnate, în coș de gunoi sau cu
+                        // plata cu cardul încă neconfirmată. Aceeași condiție pentru
+                        // total și pentru lista comenzilor, ca ele să nu se contrazică.
+                        $undeAtribuite = 'o.nl_campaign_id=:id AND o.status NOT IN ("cancelled","refunded","failed","returned","trash","pending_payment")';
                         try {
-                            // Vânzările atribuite numără doar comenzile reale: nu și pe cele
-                            // eșuate la plată, returnate, în coș de gunoi sau cu
-                            // plata cu cardul încă neconfirmată.
-                            $rev = $db->prepare('SELECT COUNT(*) AS orders_count, COALESCE(SUM(o.total),0) AS revenue FROM orders o WHERE o.nl_campaign_id=:id AND o.status NOT IN ("cancelled","refunded","failed","returned","trash","pending_payment")');
+                            $rev = $db->prepare('SELECT COUNT(*) AS orders_count, COALESCE(SUM(o.total),0) AS revenue FROM orders o WHERE ' . $undeAtribuite);
                             $rev->execute(['id' => $statsCampaignId]);
                             $statsRevenue = $rev->fetch() ?: ['orders_count' => 0, 'revenue' => 0];
                         } catch (\Throwable) {
                             $statsRevenue = ['orders_count' => 0, 'revenue' => 0];
+                        }
+
+                        // Comenzile din spatele totalului (cerute pe 20 nov 2026): numărul, data, clientul,
+                        // totalul, starea și plata, cele mai noi întâi. Sunt datele clienților, deci doar pentru cine vede
+                        // și lista comenzilor (rolul lui, pluginul magazin), cu garda paginii Admin → Comenzi: un admin cu
+                        // rolul emailuri vede statisticile, dar nu și comenzile (Auth::canAccessPath), iar pentru el nici
+                        // nu se citesc.
+                        $statsAttributedOrdersVisible = Auth::canAccessPath('/admin/orders') && \App\Support\Plugins::adresaVizibila('/admin/orders');
+                        $totalAtribuite = (int) ($statsRevenue['orders_count'] ?? 0);
+                        if ($statsAttributedOrdersVisible && $totalAtribuite > 0) {
+                            try {
+                                $pePagina = self::COMENZI_ATRIBUITE_PE_PAGINA;
+                                $statsAttributedOrdersPages = max(1, (int) ceil($totalAtribuite / $pePagina));
+                                $statsAttributedOrdersPage = min(max(1, (int) ($_GET['com_page'] ?? 1)), $statsAttributedOrdersPages);
+                                // Ridicarea de la sediu (livrare_fan/0052): „Plată la ridicare” în locul lui „Ramburs”, ca în listă.
+                                $cuRidicareAtribuite = $this->tableHasColumn($db, 'orders', 'pickup_in_person');
+                                $com = $db->prepare(
+                                    'SELECT o.id, o.order_number, o.created_at, o.billing_first_name, o.billing_last_name, o.billing_email,
+                                            o.total, o.status, o.payment_method, o.deleted_at' . ($cuRidicareAtribuite ? ', o.pickup_in_person' : '') . '
+                                     FROM orders o
+                                     WHERE ' . $undeAtribuite . '
+                                     ORDER BY o.created_at DESC, o.id DESC
+                                     LIMIT ' . $pePagina . ' OFFSET ' . (($statsAttributedOrdersPage - 1) * $pePagina)
+                                );
+                                $com->execute(['id' => $statsCampaignId]);
+                                foreach ($com->fetchAll() ?: [] as $randComanda) {
+                                    $metoda = strtolower((string) ($randComanda['payment_method'] ?? ''));
+                                    $stare = (string) ($randComanda['status'] ?? '');
+                                    $statsAttributedOrders[] = [
+                                        'order_number' => (string) ($randComanda['order_number'] ?? ''),
+                                        'created_at' => (string) ($randComanda['created_at'] ?? ''),
+                                        'client' => \App\Support\CustomerDisplay::nume(
+                                            (string) ($randComanda['billing_first_name'] ?? ''),
+                                            (string) ($randComanda['billing_last_name'] ?? ''),
+                                            (string) ($randComanda['billing_email'] ?? '')
+                                        ),
+                                        'email' => (string) ($randComanda['billing_email'] ?? ''),
+                                        'total' => (float) ($randComanda['total'] ?? 0),
+                                        'status' => strtolower($stare),
+                                        'status_label' => (string) (self::ETICHETE_STARE_COMANDA[$stare] ?? $stare),
+                                        'payment_label' => \App\Support\RidicarePersonala::esteComanda($randComanda) && $metoda === 'cod'
+                                            ? 'Plată la ridicare'
+                                            : (string) (self::ETICHETE_PLATA_COMANDA[$metoda] ?? (string) ($randComanda['payment_method'] ?? '')),
+                                        // Mutată în coș (Admin → Comenzi → Coș): numărată ca până acum, dar nu mai e în listă.
+                                        'in_trash' => !empty($randComanda['deleted_at']),
+                                    ];
+                                }
+                            } catch (\Throwable) {
+                                $statsAttributedOrders = [];
+                                $statsAttributedOrdersPage = 1;
+                                $statsAttributedOrdersPages = 1;
+                            }
                         }
                     }
                 }
@@ -15307,6 +15651,12 @@ final class AdminController
             'statsRecipientsTotal' => $statsRecipientsTotal ?? 0,
             'statsRecipientsCounts' => $statsRecipientsCounts ?? [],
             'statsRevenue' => $statsRevenue ?? ['orders_count' => 0, 'revenue' => 0],
+            'statsAttributedOrders' => $statsAttributedOrders ?? [],
+            'statsAttributedOrdersVisible' => $statsAttributedOrdersVisible ?? false,
+            'statsAttributedOrdersPage' => $statsAttributedOrdersPage ?? 1,
+            'statsAttributedOrdersPages' => $statsAttributedOrdersPages ?? 1,
+            // Limita zilnică a SMTP-ului (App\Support\LimitaSmtp): în Setări trimitere și în lista newsletterelor; null fără SMTP.
+            'limitaSmtp' => in_array($section, ['sender', 'newsletters'], true) ? \App\Support\LimitaSmtp::stare($db, $settings) : null,
         ], 'admin/layout');
     }
 
@@ -16017,6 +16367,13 @@ final class AdminController
                 } elseif (!empty($result['paused'])) {
                     Flash::set('error', 'Trimiterea s-a oprit: ' . (string) ($result['error'] ?? '')
                         . ' Verifică setările de trimitere (Email-uri → Setări trimitere), apoi apasă din nou „Reia trimiterea”.');
+                } elseif (!empty($result['limita_zilnica'])) {
+                    // Limita zilnică a SMTP-ului (App\Support\LimitaSmtp): restul pleacă singur, din ziua următoare.
+                    $plecate = (int) ($result['sent'] ?? 0);
+                    Flash::set('success', 'Trimitere pornită' . ($plecate > 0 ? ': ' . ($plecate === 1 ? 'a plecat acum 1 email' : 'au plecat acum '
+                        . \App\Support\LimitaSmtp::numar($plecate, 'email', 'emailuri')) : '') . '. Limita zilnică de '
+                        . \App\Support\LimitaSmtp::numar(\App\Support\LimitaSmtp::limita(), 'email', 'emailuri') . ' prin SMTP e atinsă azi, așa că '
+                        . ($plecate > 0 ? 'ceilalți abonați' : 'abonații') . ' (' . $ramase . ') îl primesc de mâine, automat. Nu trebuie să apeși nimic.');
                 } else {
                     Flash::set(
                         'success',
@@ -17821,6 +18178,10 @@ final class AdminController
      */
     public function galleryBulkUpload(): void
     {
+        if ((string) ($_POST['raspuns'] ?? '') === 'json') {
+            $this->galleryBulkUploadJson();
+            return;
+        }
         if (!$this->guard()) {
             return;
         }
@@ -17905,6 +18266,94 @@ final class AdminController
         ]);
 
         header('Location: /admin/gallery');
+    }
+
+    /** Extensiile pozelor pe care le primește încărcarea din builderul de email (o poză de email, nu video sau PDF). */
+    private const EXTENSII_POZE_EMAIL = ['jpg', 'jpeg', 'png', 'webp', 'gif'];
+
+    /**
+     * Încărcarea în galerie din builderul de email (26 nov 2026: „Trage poza aici”, fereastra „Alege imagine”, lipirea din
+     * clipboard): aceeași rută și aceeași verificare a fișierului ca încărcarea din Galerie (handleMediaUpload: extensia,
+     * conținutul, numele), doar poze, cu jetonul AdminCsrf (antetul X-CSRF-Token) și răspuns JSON în loc de redirecționare:
+     * {ok, imagini: [{url, title}], esuate: [nume], mesaj}. Pozele intră în galerie ca orice încărcare (active, fără dosar).
+     */
+    private function galleryBulkUploadJson(): void
+    {
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+        $raspunde = static function (int $cod, array $date): void {
+            http_response_code($cod);
+            echo json_encode($date, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        };
+        if (!Auth::check()) {
+            $raspunde(401, ['ok' => false, 'mesaj' => 'Sesiunea a expirat. Reîncarcă pagina și încearcă din nou.']);
+            return;
+        }
+        if (!Auth::canAccessPath('/admin/gallery/bulk-upload')) {
+            $raspunde(403, ['ok' => false, 'mesaj' => 'Nu ai voie să încarci în galerie.']);
+            return;
+        }
+        if (!\App\Support\AdminCsrf::valid()) {
+            $raspunde(403, ['ok' => false, 'mesaj' => 'Formularul a expirat. Reîncarcă pagina și încearcă din nou.']);
+            return;
+        }
+        $db = $this->db();
+        if (!$db instanceof PDO) {
+            $raspunde(500, ['ok' => false, 'mesaj' => 'Conexiunea DB nu este disponibilă.']);
+            return;
+        }
+        $this->ensureOptionalSchema($db);
+        $fisiere = $this->normalizeUploadedFiles($_FILES['image_files'] ?? null);
+        if ($fisiere === []) {
+            $marime = (int) ($_SERVER['CONTENT_LENGTH'] ?? 0);
+            $limita = $this->octetiDinIni((string) ini_get('post_max_size'));
+            $raspunde(400, ['ok' => false, 'mesaj' => $marime > 0 && $limita > 0 && $marime > $limita
+                ? 'Poza are ' . $this->marimeLizibila($marime) . ', peste limita serverului de ' . $this->marimeLizibila($limita) . '.'
+                : 'Nu a ajuns nicio poză.']);
+            return;
+        }
+        $stmt = $db->prepare(
+            'INSERT INTO gallery_images (title, media_type, image_url, folder_id, alt_text, sort_order, is_active)
+             VALUES (:title, :media_type, :image_url, NULL, :alt_text, 0, 1)'
+        );
+        $imagini = [];
+        $esuate = [];
+        foreach ($fisiere as $index => $fisier) {
+            $numeOriginal = (string) ($fisier['name'] ?? '');
+            $baza = trim((string) pathinfo($numeOriginal, PATHINFO_FILENAME));
+            $titlu = trim((string) (preg_replace('/\s+/', ' ', str_replace(['-', '_'], ' ', $baza)) ?? ''));
+            if ($titlu === '') {
+                $titlu = 'Poză ' . ($index + 1);
+            }
+            $incarcat = $this->handleMediaUpload($fisier, 'gallery', $baza !== '' ? $baza : $titlu, self::EXTENSII_POZE_EMAIL);
+            if (!is_array($incarcat)) {
+                $eroare = (int) ($fisier['error'] ?? UPLOAD_ERR_OK);
+                $esuate[] = ($numeOriginal !== '' ? $numeOriginal : 'fișierul ' . ($index + 1))
+                    . (in_array($eroare, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)
+                        ? ' (prea mare: serverul primește cel mult ' . $this->marimeLizibila($this->octetiDinIni((string) ini_get('upload_max_filesize'))) . ')'
+                        : ' (doar poze JPG, PNG, WebP sau GIF)');
+                continue;
+            }
+            $stmt->execute([
+                'title' => $titlu,
+                'media_type' => (string) $incarcat['media_type'],
+                'image_url' => (string) $incarcat['url'],
+                'alt_text' => $titlu,
+            ]);
+            $imagini[] = ['url' => (string) $incarcat['url'], 'title' => $titlu];
+        }
+        \App\Support\AdminActivityLog::log($db, 'galerie_incarcare_multipla', [
+            'incarcate' => count($imagini),
+            'esuate' => count($esuate),
+            'folder_id' => null,
+            'sursa' => 'builder_email',
+        ]);
+        $raspunde($imagini !== [] ? 200 : 400, [
+            'ok' => $imagini !== [],
+            'imagini' => $imagini,
+            'esuate' => $esuate,
+            'mesaj' => $imagini !== [] ? '' : ('Poza nu a putut fi încărcată: ' . implode(', ', $esuate) . '.'),
+        ]);
     }
 
     /**
@@ -22782,6 +23231,7 @@ HTML;
             'titluLista' => \App\Support\BlogAvansat::titluLista($setari),
             'descriere' => \App\Support\BlogAvansat::descriereLista($setari),
             'autorImplicit' => \App\Support\BlogAvansat::autorImplicit($setari),
+            'arataAutor' => \App\Support\BlogAutori::arata($setari),
         ]);
     }
 
@@ -28353,6 +28803,29 @@ HTML;
      * din galerie, GR-04). Conținutul se verifică după tip, nu doar extensia: un PDF începe cu „%PDF-”, o imagine
      * trebuie să fie citită de getimagesize().
      */
+    /**
+     * Pluginul cadouri_checkout (CadouriController::salveaza): o poză încărcată din editorul cadoului intră în galerie ca orice
+     * poză (aceleași verificări ale fișierului, aceleași variante) și întoarce adresa ei; null dacă fișierul nu e o poză bună.
+     */
+    public function urcaPozaInGalerie(PDO $db, mixed $file, string $titlu): ?string
+    {
+        $urcat = $this->handleMediaUpload($file, 'gallery', $titlu, ['jpg', 'jpeg', 'png', 'webp', 'gif']);
+        $url = is_array($urcat) ? trim((string) ($urcat['url'] ?? '')) : '';
+        if ($url === '') {
+            return null;
+        }
+        $titlu = trim($titlu) !== '' ? trim($titlu) : 'Cadou';
+        try {
+            $db->prepare(
+                'INSERT INTO gallery_images (title, media_type, image_url, folder_id, alt_text, sort_order, is_active)
+                 VALUES (:title, :media_type, :image_url, NULL, :alt_text, 0, 1)'
+            )->execute(['title' => $titlu, 'media_type' => 'image', 'image_url' => $url, 'alt_text' => $titlu]);
+        } catch (Throwable) {
+            return null;
+        }
+        return $url;
+    }
+
     private function handleMediaUpload(mixed $file, string $namespace, string $preferredName = '', array $extensiiPermise = self::EXTENSII_MEDIA): ?array
     {
         if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {

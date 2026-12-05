@@ -144,6 +144,17 @@ final class ProduseSimilare
         return implode('', $slideuri);
     }
 
+    /**
+     * Un card, pentru alte secțiuni de pe pagina produsului cu aceleași carduri (pluginul pachete_produse,
+     * {{product_bundles_section}}): același marcaj, aceleași reguli ale pluginurilor.
+     *
+     * @param array<string, mixed> $p un element ca ale lui SiteController::buildSimilarProductsForSite
+     */
+    public static function cardHtml(array $p, string $descriereImplicita = ''): string
+    {
+        return self::card($p, $descriereImplicita);
+    }
+
     /** Un card, ca în JavaScript (inclusiv corpul cardului închis de </article>). */
     private static function card(array $p, string $descriereImplicita): string
     {
@@ -195,7 +206,8 @@ final class ProduseSimilare
                 . self::e((string) $p['campanie_insigna']) . '</span>' : '')
             . '<p class="similar-product-card__desc">' . $descriere . '</p>'
             . '<h4 class="similar-product-card__name"><a href="' . $url . '">' . $nume . '</a></h4>'
-            . (Plugins::vizibil('recenzii') ? '<div class="similar-product-card__rating"><span class="similar-product-card__stars" aria-label="Rating ' . number_format($medie, 1, '.', '') . ' din 5">' . $steleHtml . '</span><span class="similar-product-card__reviews">(' . $recenzii . ')</span></div>' : '')
+            // Un pachet fără recenzii în public (RecenziiPachete; `fara_recenzii` pus de SiteController): fără stele.
+            . (Plugins::vizibil('recenzii') && empty($p['fara_recenzii']) && !RecenziiPachete::ascuns($idProdus) ? '<div class="similar-product-card__rating"><span class="similar-product-card__stars" aria-label="Rating ' . number_format($medie, 1, '.', '') . ' din 5">' . $steleHtml . '</span><span class="similar-product-card__reviews">(' . $recenzii . ')</span></div>' : '')
             . '<div class="similar-product-card__bottom">'
             . (Plugins::vizibil('magazin') ? '<p class="similar-product-card__price">' . $pret . ($pretVechi !== '' ? '<span class="similar-product-card__old">' . $pretVechi . '</span>' : '') . '</p>' : '')
             . (Plugins::permiteInceput('magazin') ? $actiune : '')

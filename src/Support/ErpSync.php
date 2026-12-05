@@ -941,8 +941,27 @@ final class ErpSync
             // O bază fără migrarea campanii/0058: nicio linie cu ofertă.
         }
 
+        // Pluginul cadouri_checkout: liniile cadoului (order_items.cadou_id, cadouri_checkout/0087) pleacă la prețul 0, cu
+        // `cadou: true` și codul din ERP scris în cadou (pentru un produs care nu e pe site), ca ERP-ul să le scadă din stoc la
+        // cost, fără să le judece ca vânzări (pragul de adaos). Celelalte linii: exact ca înainte (fără cheia `cadou`).
+        $liniiCadou = CadouriCheckout::liniiComanda($db, $orderId);
+
         $lines = [];
         foreach ($rows as $row) {
+            $idLinie = (int) ($row['id'] ?? 0);
+            if (isset($liniiCadou[$idLinie])) {
+                $skuCadou = $liniiCadou[$idLinie] !== '' ? $liniiCadou[$idLinie] : trim((string) ($row['sku'] ?? ''));
+                $lines[] = [
+                    'sku' => $skuCadou !== '' ? $skuCadou : 'SITE-' . (int) ($row['product_id'] ?? 0),
+                    'denumire' => (string) ($row['product_name'] ?? 'Cadou'),
+                    'cantitate' => max(1, (int) ($row['quantity'] ?? 1)),
+                    'pretUnitar' => 0.0,
+                    'tvaInclus' => ((int) ($row['vat_included'] ?? 1)) === 1,
+                    'cotaTva' => round((float) ($row['vat_percent'] ?? $cotaImplicita), 2),
+                    'cadou' => true,
+                ];
+                continue;
+            }
             $sku = trim((string) ($row['sku'] ?? ''));
             if ($sku === '') {
                 // Fără SKU nu se poate mapa în ERP, dar nici nu blocăm comanda:
@@ -960,7 +979,9 @@ final class ErpSync
                 'cotaTva' => round((float) ($row['vat_percent'] ?? $cotaImplicita), 2),
             ];
         }
-        return $lines;
+        // Pluginul pachete_produse: sub linia unui pachet cu „Stoc din produsele componente”, produsele lui (conținutul fixat la
+        // plasare), care ies din stoc în ERP; pachetul, cu `faraMiscareStoc`. Fără astfel de linii, liniile de mai sus neatinse.
+        return \App\Support\PacheteProduse::liniiErp($db, $orderId, $rows, $lines);
     }
 
     // ───────────────────────────────────────────────────────────

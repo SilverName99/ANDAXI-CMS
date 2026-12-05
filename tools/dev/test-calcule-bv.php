@@ -38,7 +38,8 @@ declare(strict_types=1);
  * C3 amprenta paginilor (amprenta-site.php) pe codul Biovitality (+26) și pe codul comun cu pachetul Biovitality (+27), pe aceeași
  *    bază: amândouă merg pe paginile publice (lista fixă, prima pagină, harta), comparația spune ce diferă (informativ: e lista a
  *    ce vede altfel un vizitator Biovitality după adoptare; pe server o face proprietarul pe biovitality.ro și pe copie).
- * C4 pachetele, pe aceleași două servere, ca un client (câte o sesiune pe fiecare cod): pagina pachetului (sloturile șablonului),
+ * C4 pachetele, pe aceleași două servere, ca un client (câte o sesiune pe fiecare cod): pagina pachetului (sloturile șablonului; fără
+ *    „Ce conține pachetul” cu un șablon cu sloturi, iar cu unul fără, doar în codul comun: diferența voită din 2 dec 2026),
  *    pagina cu {{products_by_template:…}} (cardurile pachetelor), caseta „Face parte din … pachete” din pagina coșului, pachetele
  *    din coșul flotant (/api/cart/summary), „Schimbă în pachet” din coșul flotant (/api/cart/swap-bundle: perechea bună, una
  *    greșită, un pachet inactiv, unul epuizat, un produs care nu mai e în coș) și din pagina coșului (/cos/schimba-pachet, cu
@@ -610,6 +611,19 @@ try {
     $cssV = $intre($r['vechi'][1], '.test-pachet::after{content:"', '"}');
     $verifica('C4 pagina pachetului: sloturile și în CSS-ul și JavaScript-ul șablonului, la fel', $cssV !== null && $cssV === $intre($r['nou'][1], '.test-pachet::after{content:"', '"}')
         && $intre($r['vechi'][1], 'window.testPachet = "', '"') === '2' && $intre($r['nou'][1], 'window.testPachet = "', '"') === '2');
+    $verifica('C4 pagina pachetului cu șablonul cu sloturi: fără „Ce conține pachetul” în codul comun (pagina rămâne a sloturilor)',
+        !str_contains($r['nou'][1], 'pachet-continut') && !str_contains($r['nou'][1], 'pachete-produse.css'));
+    // Diferența voită (2 dec 2026, hotărârea proprietarului; docs/PLUGINURI.md, „Pachete de produse”): pe pagina unui pachet al
+    // cărui șablon NU folosește sloturile, codul comun pune „Ce conține pachetul”; codul Biovitality nu arăta nimic. Pachetul epuizat
+    // e un astfel de pachet (șablonul produsului demo, fără sloturi).
+    $slugEpuizat = (string) $db->query('SELECT slug FROM products WHERE id = ' . $pPachetEpuizat)->fetchColumn();
+    $numeComp2 = (string) $db->query('SELECT name FROM products WHERE id = ' . $pComp2)->fetchColumn();
+    $r = $amandoua('GET', '/produs/' . rawurlencode($slugEpuizat));
+    $sectiuneN = $bucati($r['nou'][1], 'pachet-continut');
+    $verifica('C4 pagina unui pachet fără sloturi în șablon: „Ce conține pachetul” doar în codul comun (diferență voită), cu produsul lui, '
+        . 'linkul și „Cantitate: 2”; codul Biovitality fără', $r['vechi'][0] === 200 && $r['nou'][0] === 200 && !str_contains($r['vechi'][1], 'pachet-continut')
+        && count($sectiuneN) === 1 && str_contains($sectiuneN[0], 'Ce conține pachetul') && str_contains($sectiuneN[0], htmlspecialchars($numeComp2, ENT_QUOTES))
+        && str_contains($sectiuneN[0], 'Cantitate: 2'), json_encode($sectiuneN, JSON_UNESCAPED_UNICODE) ?: '');
     $r = $amandoua('GET', '/pachete-test');
     $carduriV = $intre($r['vechi'][1], '<div id="test-pachete">', '</div><!--sfarsit-test-pachete-->');
     $carduriN = $intre($r['nou'][1], '<div id="test-pachete">', '</div><!--sfarsit-test-pachete-->');

@@ -133,6 +133,14 @@ $dosarLucru = $dosarDev . '/contract-admin';
 exec('rm -rf ' . escapeshellarg($dosarLucru));
 @mkdir($dosarLucru . '/licenta', 0770, true);
 putenv('LICENTA_DOSAR=' . $dosarLucru . '/licenta');
+// Pagina „Pluginuri” se vede doar cu comutatorul ei pornit în CRM (docs/PLUGINURI.md, „Pagina Pluginuri”; implicit oprit, deci
+// adminul e ca la etichetă). Contractul verifică starea cu pagina: datele CRM-ului în dosarul licenței comparației, cu
+// `pagina_pluginuri: true` și fără prețuri (declarația `pagina-pluginuri`, plimbarea cu tastatura pe /admin/pluginuri). Codul
+// etichetei nu citește fișierul.
+file_put_contents($dosarLucru . '/licenta/' . \App\Support\AbonamentCrm::FISIER, (string) json_encode(['preluat_la' => date('c'),
+    'date' => ['format' => 1, 'site' => \App\Support\Licenta::site(), 'generat_la' => null, 'preturi' => ['moneda' => 'EUR', 'fara_tva' => true,
+        'baza_lunar' => null, 'reduceri' => null, 'pluginuri' => [], 'actualizat_la' => null], 'abonament' => null, 'contact_email' => null,
+        'pagina_pluginuri' => true]], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
 putenv('PHP_CLI_SERVER_WORKERS=4');
 
 $phpDev = [PHP_BINARY];
@@ -245,12 +253,18 @@ try {
             '/admin/seo/redirectionari', '/admin/seo/redirectionari?din=/nu-exista&sursa_noua=404', '/admin/seo/404',
             // Pluginul campanii (5 nov 2026): lista campaniilor și editorul unei campanii noi (doar cu pluginul pornit).
             '/admin/campanii', '/admin/campanii/noua',
+            // Pluginul cadouri_checkout (2 dec 2026): lista cadourilor (cu previzualizarea cardurilor) și editorul unui cadou nou.
+            '/admin/cadouri', '/admin/cadouri/nou',
             // Pluginul fisiere_cloud (din Biovitality): fișierele zonei bunny.net, aplicația de desktop, Setări → bunny.net.
             '/admin/bunny', '/admin/bunny/app', '/admin/settings/bunny',
             // Pluginul concurenta (din Biovitality): analiza prețurilor concurenței.
             '/admin/competition',
             // Pluginul statistici (8 nov 2026): tabloul, impactul unei postări și setările (doar cu pluginul pornit).
-            '/admin/statistici', '/admin/statistici/impact', '/admin/statistici/setari']),
+            '/admin/statistici', '/admin/statistici/impact', '/admin/statistici/setari',
+            // Pagina „Pluginuri” (30 nov 2026): lista (cu sertarul detaliilor) și detaliile unui plugin pe pagina întreagă.
+            '/admin/pluginuri', '/admin/pluginuri/catalog',
+            // Pluginul pachete_produse (2 dec 2026): lista pachetelor și editorul unui pachet nou (doar cu pluginul pe site).
+            '/admin/products/pachete', '/admin/products/pachete/nou']),
             static fn (string $cale): bool => $filtruPagini === '' || preg_match('#' . $filtruPagini . '#', $cale) === 1));
         $probleme = [];
         $numarPagini = 0;

@@ -179,6 +179,40 @@ singură dată pe site:
 Fără cele două rânduri din `.env`, totul merge ca înainte (licența se urcă de mână). Un plugin nou al unei versiuni noi
 de cod (cu o migrare nouă) cere tot actualizarea obișnuită (`deploy/actualizeaza.sh`).
 
+**Prețurile și abonamentul.** Aceleași `LICENTA_URL` și `LICENTA_CHEIE` aduc acum și prețurile pluginurilor și abonamentul
+site-ului, pentru pagina **Pluginuri** din admin ([PLUGINURI.md](PLUGINURI.md), „Pagina Pluginuri”): același cron, imediat după
+licență (rândul `Prețuri și abonament: ok|la_zi|…` din ieșirea lui; codul de ieșire rămâne doar al licenței), și cererea unui
+plugin de pe pagină. Adresele se fac din `LICENTA_URL` (`…/api/site/licenta` → `…/api/site/abonament`,
+`…/api/site/cerere-plugin`), deci nu e nicio variabilă nouă și `.env.example` nu se schimbă. Datele stau în
+`site/storage/licenta/crm-abonament.json` (și cererile în `cereri-pluginuri.json`), în același dosar scriibil ca licența. Un CRM
+care nu are încă `/api/site/abonament` (404) nu strică nimic: pagina arată pluginurile fără prețuri, iar „Vreau acest plugin”
+duce la adresa de email a agenției.
+
+**Pagina Pluginuri e ascunsă implicit** (1 decembrie 2026). Se vede doar pe site-urile unde, în CRM, la site, e pornit comutatorul
+„Pagina «Pluginuri» în adminul site-ului” (câmpul `pagina_pluginuri` din `/api/site/abonament`; [PLUGINURI.md](PLUGINURI.md),
+„Pagina Pluginuri”). Fără date de la CRM, cu un CRM care nu trimite încă acest câmp sau cu el oprit: niciun link, nimic în
+căutare, 404 pe adresele ei. După deploy nu e nimic de făcut pe site; ca s-o arăți unui site, pornești comutatorul în CRM și
+aștepți cronul (cel mult 5 minute) sau apeși „Verifică acum” în Abonamentul tău. Ordinea deploy-urilor nu contează: un CMS nou
+cu un CRM vechi ține pagina ascunsă, iar un CRM nou cu un CMS vechi trimite un câmp pe care site-ul îl lasă deoparte.
+
+### Limita zilnică a SMTP-ului
+
+Un site care trimite prin „Folosire SMTP” (Email-uri → Setări trimitere, cu serverul completat) trimite cel mult **110
+emailuri pe zi** (ziua din ora României): newsletterele, automatizările și emailul clasic de coș abandonat se opresc la
+limită și continuă a doua zi, emailurile comenzilor și ale conturilor pleacă oricum ([PLUGINURI.md](PLUGINURI.md), „Limita
+zilnică a SMTP-ului”). Clientul vede în admin cât a trimis azi, dar nu poate schimba limita. Alt număr pentru un site anume
+(de exemplu o căsuță cu mai multe trimiteri pe zi) se pune doar pe server, în `~/domains/<domeniu>/site/.env`:
+
+```
+SMTP_LIMITA_ZILNICA=300
+```
+
+`0` = fără limită (ca înainte); o valoare care nu e un număr întreg = 110. Se aplică de la următorul email, și în cronuri,
+fără nimic altceva de făcut. SendGrid și copia de verificare nu sunt atinse. Ce s-a trimis azi: rândul `Limita SMTP:
+azi=N/110` din ieșirea cronului newsletterului, sau `SELECT * FROM email_trimise_zilnic ORDER BY zi DESC LIMIT 7` pe baza
+site-ului. Tabelul îl face migrarea `nucleu/0083`, iar încercările emailului de coș abandonat (cel mult 3 pe coș) migrarea
+`magazin/0084`, amândouă cu actualizarea obișnuită.
+
 ### Comenzile
 
 ```sh

@@ -12,6 +12,12 @@ declare(strict_types=1);
  *
  * Câmpurile unui plugin:
  *  - nume, descriere: textele în română (pentru CRM și pentru oameni);
+ *  - categorie: cheia grupului din `categorii` (mai jos) în care apare pluginul pe pagina „Pluginuri” a adminului și pe
+ *    andaxi.ro (aceleași chei în CRM și pe andaxi.ro); obligatorie pentru toate;
+ *  - scurt: o propoziție pentru client, cel mult 90 de caractere („Pe scurt” pe pagina „Pluginuri”);
+ *  - ce_poti_face: 3–5 rânduri pentru client, fiecare cel mult 120 de caractere („Ce poți face”). Unealta internă are
+ *    `'scurt' => ''` și `'ce_poti_face' => []` (nu se arată nicăieri). Le verifică `tools/dev/verifica-rute.php`, iar
+ *    CRM-ul le preia în catalogul lui (`server/scripts/catalog-cms.php`);
  *  - necesita: de ce alte pluginuri are nevoie; o listă în listă înseamnă
  *    „cel puțin unul dintre” (ex. linkul de plată merge cu oricare plată cu cardul);
  *  - bani: pluginul atinge bani (comenzi, plăți, donații). La CRM: trece în
@@ -78,13 +84,26 @@ return [
         ['cheie' => 'clienti', 'tip' => 'grup', 'eticheta' => 'Clienți', 'icon' => 'users',
             'deschis' => ['/admin/users/settings', '/admin/users/gdpr-agreements', '/admin/pages/gdpr-agreements']],
         ['cheie' => 'marketing', 'tip' => 'grup', 'eticheta' => 'Marketing', 'icon' => 'coupon',
-            'deschis' => ['/admin/coupons', '/admin/users/points', '/admin/emails/automation', '/admin/emails/builder', '/admin/campanii']],
+            'deschis' => ['/admin/coupons', '/admin/users/points', '/admin/emails/automation', '/admin/emails/builder', '/admin/campanii',
+                '/admin/cadouri']],
         ['cheie' => 'continut', 'tip' => 'grup', 'eticheta' => 'Conținut', 'icon' => 'pages',
             'deschis' => ['/admin/pages', '/admin/blog', '/admin/gallery', '/admin/design']],
         ['cheie' => 'rapoarte', 'tip' => 'grup', 'eticheta' => 'Rapoarte', 'icon' => 'stats',
             'deschis' => ['/admin/activity-log', '/admin/users/security', '/admin/statistici']],
         ['cheie' => 'setari', 'tip' => 'grup', 'eticheta' => 'Setări', 'icon' => 'settings',
             'deschis' => ['/admin/settings', '/admin/emails/sender', '/admin/emails/test']],
+    ],
+
+    /**
+     * Categoriile pluginurilor, în ordinea în care apar pe pagina „Pluginuri” a adminului (/admin/pluginuri): cheia fixă
+     * (aceeași în CRM și pe andaxi.ro) și numele în română. Fiecare plugin își spune categoria în `categorie`.
+     */
+    'categorii' => [
+        'produse' => 'Produse și vânzare',
+        'plati' => 'Plăți și livrare',
+        'clienti' => 'Clienți și marketing',
+        'continut' => 'Conținut și comunitate',
+        'analiza' => 'Analiză și legături',
     ],
 
     /** Ce are orice site, indiferent de licență. */
@@ -103,6 +122,9 @@ return [
             '/admin/componente',
             // WP-32: „Abonamentul tău” (modulele din licență); „Verifică acum”, preluarea licenței de la CRM.
             '/admin/abonament', 'POST /admin/abonament/verifica',
+            // Pagina „Pluginuri” (doar administratorul general): toate pluginurile de vânzare, cu prețul și starea lor, detaliile
+            // unuia și cererea unui plugin (POST /admin/pluginuri/cere, trimisă la CRM).
+            '/admin/pluginuri', '/admin/pluginuri/*',
             // WP-36: căutarea în tot adminul (fiecare rol vede doar sursele lui; App\Support\CautareAdmin).
             '/admin/cauta',
             // WP-37, WP-38: SEO-ul nucleului (verificările panoului SEO; managerul redirecționărilor și jurnalul 404).
@@ -164,13 +186,23 @@ return [
             'rapoarte_csp',
             // Regiunile dinamice ale documentelor capturate (nucleu/0072; App\Support\CadruCapturat\Regiuni): octeții capturați ai
             // fiecărei regiuni (dovada randatorului), scriși de import.
-            'regiuni_capturate'],
+            'regiuni_capturate',
+            // Limita zilnică a SMTP-ului (nucleu/0083, App\Support\LimitaSmtp): câte emailuri au plecat în fiecare zi.
+            'email_trimise_zilnic'],
     ],
 
     'pluginuri' => [
         'catalog' => [
             'nume' => 'Catalog produse',
             'descriere' => 'Produse, categorii, câmpuri suplimentare, șabloane de pagină de produs, mărci, etichete și căutare.',
+            'categorie' => 'produse',
+            'scurt' => 'Produsele tale pe site, pe categorii, cu filtre și căutare.',
+            'ce_poti_face' => [
+                'Adaugi produse cu poze, preț, descriere și câmpuri proprii.',
+                'Le așezi pe categorii, mărci și etichete.',
+                'Vizitatorii găsesc repede ce caută, cu filtre și căutare.',
+                'Îți arăți oferta și fără coș de cumpărături.',
+            ],
             'necesita' => [],
             'rute_admin' => ['/admin/products/*', '/admin/categories/*'],
             'rute_publice' => ['/magazin', '/categorie/*', '/marca/*', '/eticheta/*', '/produs/*',
@@ -180,7 +212,7 @@ return [
             'rute_conditionate' => ['magazin_wc' => ['/product/*']],
             // WP-19: produsele unui șablon de produs (C14e) și produsele unei pagini de serviciu (GR-17).
             'tokenuri' => ['shop_catalog', 'shop_category', 'shop_title', 'featured_products', 'product_categories',
-                'products_by_template', 'produse_serviciu'],
+                'products_by_template', 'produse_serviciu', 'produse'],
             'meniu' => [
                 ['grup' => 'produse', 'ordine' => 10, 'eticheta' => 'Produse', 'href' => '/admin/products', 'icon' => 'products',
                     'activ' => $activExact('/admin/products')],
@@ -189,6 +221,9 @@ return [
                 // WP-35 (IA-02): câmpurile suplimentare și șabloanele produselor sunt o pagină cu două tab-uri (ambele adrese rămân).
                 ['grup' => 'produse', 'ordine' => 30, 'eticheta' => 'Câmpuri și șabloane', 'href' => '/admin/products/fields',
                     'icon' => 'design', 'activ' => ['/admin/products/fields', '/admin/products/templates']],
+                // Decembrie 2026: cutiile de promoție ale grilei magazinului ({{shop_catalog|design=mixt}}; CutiiPromoAdminController).
+                ['grup' => 'produse', 'ordine' => 35, 'eticheta' => 'Cutii de promoție', 'href' => '/admin/products/cutii-promo',
+                    'icon' => 'design', 'activ' => ['/admin/products/cutii-promo']],
             ],
             'tabele' => ['products', 'product_categories', 'product_category_links', 'product_extra_fields',
                 'product_extra_field_values', 'product_templates', 'product_template_fields',
@@ -200,6 +235,15 @@ return [
             'nume' => 'Magazin online',
             'descriere' => 'Coș, finalizarea comenzii (checkout), comenzi, plata ramburs și prin ordin de plată, emailurile de comandă, '
                 . 'coșul abandonat și coșul flotant, avertismentul pe produs (ex. refrigerat) și fluxul de produse pentru Google Merchant Center.',
+            'categorie' => 'produse',
+            'scurt' => 'Coș de cumpărături și comenzi online, cu plata la livrare sau prin transfer.',
+            'ce_poti_face' => [
+                'Clienții pun produse în coș și plasează singuri comanda.',
+                'Primești comenzile în admin și le urmărești până la livrare.',
+                'Clientul primește singur emailurile despre comandă.',
+                'Încasezi ramburs sau prin ordin de plată; pentru card adaugi un plugin de plată.',
+                'Le amintești clienților de coșul abandonat.',
+            ],
             'necesita' => ['catalog'],
             'bani' => true,
             // WP-25 (VT-X1): evenimentele Stripe pe care le procesează (App\Support\StripeEvenimente; Setări plăți le cere
@@ -251,6 +295,14 @@ return [
         'livrare_fan' => [
             'nume' => 'Livrare FAN Courier',
             'descriere' => 'Tarif, AWB, urmărirea coletelor, FANbox și nomenclatorul de localități și străzi FAN.',
+            'categorie' => 'plati',
+            'scurt' => 'Livrare prin FAN Courier, cu AWB făcut automat și FANbox.',
+            'ce_poti_face' => [
+                'Costul livrării apare singur în coș.',
+                'Clientul alege livrare la adresă sau la un FANbox.',
+                'Faci AWB-ul din admin, fără să-l scrii de mână.',
+                'Clientul își urmărește coletul.',
+            ],
             'necesita' => ['magazin'],
             'rute_admin' => ['/admin/settings/shipping/*', '/admin/orders/{id}/fan-awb', '/admin/orders/{id}/fan-awb-preview',
                 '/admin/orders/{id}/fan-tracking', '/admin/orders/{id}/fanbox',
@@ -274,6 +326,14 @@ return [
         'plata_stripe' => [
             'nume' => 'Plată cu cardul – Stripe',
             'descriere' => 'Plata cu cardul prin Stripe și notificările trimise de Stripe.',
+            'categorie' => 'plati',
+            'scurt' => 'Plata cu cardul prin Stripe, cu Apple Pay și Google Pay.',
+            'ce_poti_face' => [
+                'Clienții plătesc cu cardul direct pe site.',
+                'Merg și Apple Pay și Google Pay.',
+                'Vezi în comandă dacă plata a trecut.',
+                'Merge și pentru donații și cotizații.',
+            ],
             'necesita' => [],
             'bani' => true,
             'rute_mereu_deschise' => ['POST /webhook/stripe'],
@@ -290,6 +350,13 @@ return [
         'plata_euplatesc' => [
             'nume' => 'Plată cu cardul – EuPlătesc',
             'descriere' => 'Plata cu cardul prin EuPlătesc și notificările (IPN) trimise de EuPlătesc.',
+            'categorie' => 'plati',
+            'scurt' => 'Plata cu cardul prin EuPlătesc, cu cardul oricărei bănci.',
+            'ce_poti_face' => [
+                'Clienții plătesc cu cardul oricărei bănci.',
+                'Plata se confirmă singură în comandă.',
+                'Folosești contul tău de EuPlătesc.',
+            ],
             'necesita' => ['magazin'],
             'bani' => true,
             'rute_mereu_deschise' => ['POST /webhook/euplatesc'],
@@ -300,6 +367,13 @@ return [
             'nume' => 'Plată Banca Transilvania',
             'descriere' => 'Plata prin Banca Transilvania iPay, cu rate și puncte STAR: suma se blochează pe card la comandă și se '
                 . 'încasează la aprobarea comenzii (sau automat după 96 de ore).',
+            'categorie' => 'plati',
+            'scurt' => 'Plata cu cardul prin Banca Transilvania, cu rate și puncte STAR.',
+            'ce_poti_face' => [
+                'Clienții plătesc cu cardul, în rate sau cu puncte STAR.',
+                'La comandă, suma doar se blochează pe card.',
+                'Banii se încasează când aprobi comanda sau singuri, după 4 zile.',
+            ],
             'necesita' => ['magazin'],
             'bani' => true,
             'rute_admin' => ['/admin/settings/payments/bt/*', '/admin/orders/{id}/bt/*'],
@@ -312,6 +386,13 @@ return [
         'link_plata' => [
             'nume' => 'Link de plată pentru diferențe',
             'descriere' => 'Clientul plătește cu cardul, dintr-un link primit pe email, diferența rămasă la o comandă.',
+            'categorie' => 'plati',
+            'scurt' => 'Trimiți clientului un link ca să plătească cu cardul o diferență.',
+            'ce_poti_face' => [
+                'Din comandă, îi trimiți clientului pe email un link de plată.',
+                'Clientul plătește cu cardul suma rămasă.',
+                'Vezi plata în comandă.',
+            ],
             'necesita' => ['magazin', ['plata_euplatesc', 'plata_bt', 'plata_stripe']],
             'bani' => true,
             'rute_admin' => ['/admin/orders/{id}/payment-link'],
@@ -325,6 +406,13 @@ return [
         'erp' => [
             'nume' => 'Legătura cu ERP-ul ANDAXI',
             'descriere' => 'Comenzile și stocul cu ERP-ul, retururile, aprobarea comenzilor din ERP, „client agresiv”.',
+            'categorie' => 'analiza',
+            'scurt' => 'Comenzile și stocul, legate direct de ANDAXI ERP.',
+            'ce_poti_face' => [
+                'Comenzile intră singure în ANDAXI ERP.',
+                'Stocul din ERP se vede pe site.',
+                'Aprobi comenzile și faci retururile din ERP.',
+            ],
             'necesita' => ['magazin'],
             // Comenzile pleacă în ERP (facturi, încasări): la CRM, ca orice plugin cu bani (OD-36, D7).
             'bani' => true,
@@ -342,6 +430,13 @@ return [
         'cupoane' => [
             'nume' => 'Cupoane',
             'descriere' => 'Cupoane de reducere și coduri unice încărcate din Excel.',
+            'categorie' => 'clienti',
+            'scurt' => 'Coduri de reducere, generale sau unice.',
+            'ce_poti_face' => [
+                'Faci coduri de reducere pe care clienții le scriu în coș.',
+                'Încarci coduri unice dintr-un fișier Excel.',
+                'Clientul vede reducerea pe loc, în coș.',
+            ],
             'necesita' => ['magazin'],
             'rute_admin' => ['/admin/coupons/*'],
             'rute_publice' => ['/cos/cupon/*', '/api/cart/coupon/*'],
@@ -356,6 +451,13 @@ return [
         'fidelitate' => [
             'nume' => 'Puncte de fidelitate',
             'descriere' => 'Clienții câștigă puncte la comenzi și le folosesc la comenzile următoare.',
+            'categorie' => 'clienti',
+            'scurt' => 'Clienții strâng puncte la comenzi și le folosesc la următoarele.',
+            'ce_poti_face' => [
+                'Clienții primesc puncte la fiecare comandă.',
+                'Folosesc punctele ca reducere la comanda următoare.',
+                'Vezi punctele fiecărui client în admin.',
+            ],
             'necesita' => ['magazin', 'conturi_clienti'],
             'rute_admin' => ['/admin/users/points/*'],
             'rute_publice' => ['/cos/puncte/*'],
@@ -371,6 +473,13 @@ return [
         'recenzii' => [
             'nume' => 'Recenzii produse',
             'descriere' => 'Formular de recenzie, moderare și protecție anti-spam.',
+            'categorie' => 'produse',
+            'scurt' => 'Clienții lasă stele și păreri la produse.',
+            'ce_poti_face' => [
+                'Clienții dau note și scriu păreri pe pagina produsului.',
+                'Tu aprobi fiecare recenzie înainte să apară.',
+                'Mesajele spam sunt oprite automat.',
+            ],
             'necesita' => ['catalog'],
             'rute_admin' => ['/admin/products/reviews/*'],
             'rute_publice' => ['/produs/{slug}/review', '/review-form/*'],
@@ -386,6 +495,13 @@ return [
         'precomenzi' => [
             'nume' => 'Precomenzi',
             'descriere' => 'Vânzare fără stoc, cu limite pe comandă și în total; comenzile așteaptă până le eliberezi, când vine marfa.',
+            'categorie' => 'produse',
+            'scurt' => 'Vinzi produse înainte să ajungă marfa.',
+            'ce_poti_face' => [
+                'Primești comenzi pentru produse care nu sunt încă pe stoc.',
+                'Pui o limită pe comandă și una în total.',
+                'Comenzile așteaptă până le eliberezi, când vine marfa.',
+            ],
             'necesita' => ['magazin'],
             'rute_admin' => ['/admin/orders/{id}/precomanda-elibereaza'],
             'tabele' => ['products.preorder_*', 'orders.preorder_*'],
@@ -394,6 +510,14 @@ return [
         'oferte_bbd' => [
             'nume' => 'Oferte BBD',
             'descriere' => 'Loturi cu dată minimă de valabilitate și preț propriu, alese înainte de adăugarea în coș; panoul lateral „Oferte”.',
+            'categorie' => 'produse',
+            'scurt' => 'Produsele aproape de expirare, vândute la preț redus.',
+            'ce_poti_face' => [
+                'Pui în vânzare loturi cu termen apropiat, fiecare cu prețul lui.',
+                'Clientul alege lotul înainte să pună produsul în coș.',
+                'Ofertele apar și într-un panou „Oferte” pe site.',
+                'Vinzi stocul care expiră în loc să-l arunci.',
+            ],
             'necesita' => ['magazin'],
             // WP-35 (IA-05): lista tuturor ofertelor, în Produse (rolul magazin o vede: e sub /admin/products).
             'rute_admin' => ['/admin/products/oferte-bbd'],
@@ -404,9 +528,41 @@ return [
             'tabele' => ['products.bbd_*', 'order_items.bbd_key'],
         ],
 
+        // Cerut de proprietar pe 2 dec 2026, generic, gratuit (prețul îl pune CRM-ul): sertarul lateral „Oferte” ca plugin separat,
+        // cu setările lui (Produse → „Sertar oferte”): pornit/oprit, conținutul („Oferte”: produsele cu preț redus și, cu oferte_bbd,
+        // loturile BBD; „Cadouri pe praguri”: doar cu cadouri_checkout), titlul, butonul, numărul maxim. Pornit, setările lui câștigă
+        // peste bifa din Setări magazin; fără el, site-urile cu oferte_bbd își păstrează sertarul de până acum. Nu e în niciun pachet și
+        // în nicio licență de dezvoltare. App\Support\SertarOferte, SertarOferteController; docs/PLUGINURI.md, „Sertar lateral „Oferte””.
+        'sertar_oferte' => [
+            'nume' => 'Sertar lateral „Oferte”',
+            'descriere' => 'Sertarul de pe marginea site-ului, cu produsele la preț redus (și loturile BBD, cu pluginul lor) sau cu '
+                . 'cadourile pe praguri și cât mai are clientul de adăugat; pornit sau oprit, cu titlul, butonul și numărul de produse alese în admin.',
+            'categorie' => 'produse',
+            'scurt' => 'Un sertar pe marginea site-ului, cu ofertele sau cu cadourile pe praguri.',
+            'ce_poti_face' => [
+                'Arăți pe orice pagină un sertar cu produsele la preț redus, cu prețul vechi tăiat.',
+                'Sau arăți cadourile pe praguri și cât mai are clientul de adăugat până la fiecare.',
+                'Alegi titlul, textul butonului și câte produse apar.',
+                'Îl pornești sau îl oprești dintr-o bifă.',
+            ],
+            'necesita' => ['magazin'],
+            'rute_admin' => ['/admin/products/sertar-oferte'],
+            'meniu' => [
+                ['grup' => 'produse', 'ordine' => 36, 'eticheta' => 'Sertar oferte', 'href' => '/admin/products/sertar-oferte',
+                    'icon' => 'products', 'activ' => ['/admin/products/sertar-oferte']],
+            ],
+        ],
+
         'produse_promo' => [
             'nume' => 'Produse promoționale',
             'descriere' => 'Mostre și cadouri adăugate în comenzi, cu raport pe client.',
+            'categorie' => 'produse',
+            'scurt' => 'Mostre și cadouri puse în colete, cu istoric pe fiecare client.',
+            'ce_poti_face' => [
+                'Adaugi mostre sau cadouri într-o comandă, din admin.',
+                'Vezi ce a primit fiecare client, comandă cu comandă.',
+                'Ai un raport cu tot ce ai oferit.',
+            ],
             'necesita' => ['magazin'],
             'rute_admin' => ['/admin/promo-products/*', '/admin/orders/{id}/promo', '/admin/orders/{id}/client-promo'],
             'meniu' => [
@@ -425,15 +581,37 @@ return [
             'nume' => 'Pachete de produse',
             'descriere' => 'Produse vândute împreună, ca pachet: conținutul pachetului ales din magazin (pe pagina lui, din șablonul '
                 . 'produsului) și, în coș, pachetele din care face parte un produs, cu schimbarea dintr-un clic.',
+            'categorie' => 'produse',
+            'scurt' => 'Mai multe produse vândute împreună, ca pachet.',
+            'ce_poti_face' => [
+                'Faci pachete din produsele tale.',
+                'Pe pagina pachetului, clientul vede ce conține.',
+                'În coș, clientul vede pachetele din care face parte un produs și trece la pachet dintr-un clic.',
+            ],
             'necesita' => ['magazin'],
             'sursa' => 'Biovitality',
+            // 2 dec 2026: Produse → „Pachete produse”, lista tuturor pachetelor și editorul lor (PacheteProduseAdminController).
+            // Rolul magazin o vede (e sub /admin/products); pachetele se salvează și se șterg pe rutele produsului.
+            'rute_admin' => ['/admin/products/pachete/*'],
+            'meniu' => [
+                ['grup' => 'produse', 'ordine' => 15, 'eticheta' => 'Pachete produse', 'href' => '/admin/products/pachete',
+                    'icon' => 'products', 'activ' => ['/admin/products/pachete']],
+            ],
             'rute_publice' => ['POST /cos/schimba-pachet', 'POST /api/cart/swap-bundle'],
-            'tabele' => ['products.bundle_items_json'],
+            'tabele' => ['products.bundle_items_json', 'products.bundle_stock_from_components', 'order_items.bundle_components_json'],
         ],
 
         'conturi_clienti' => [
             'nume' => 'Conturi clienți',
             'descriere' => 'Înregistrare, autentificare (și cu Google), adrese, resetarea parolei, lista clienților în admin.',
+            'categorie' => 'clienti',
+            'scurt' => 'Clienții își fac cont, își salvează adresele și își văd comenzile.',
+            'ce_poti_face' => [
+                'Clienții își fac cont, și cu Google.',
+                'Își salvează adresele și le aleg la comandă.',
+                'Își schimbă singuri parola, dacă au uitat-o.',
+                'Vezi toți clienții într-o listă, în admin.',
+            ],
             'necesita' => [],
             'rute_admin' => ['/admin/users/*'],
             'rute_publice' => ['/contul-meu/*', '/login', '/register', '/auth/google/*'],
@@ -466,6 +644,14 @@ return [
             // WP-22 (B1): blogul avansat din Biovitality (etichete, căutare, cuprins, bibliografie, articole similare).
             'descriere' => 'Articole, categorii, etichete, autori, șabloane de articol și evenimente; căutare și filtrare în '
                 . 'listă, cuprins, bibliografie și articole similare în articol.',
+            'categorie' => 'continut',
+            'scurt' => 'Articole pe care le citesc clienții și Google.',
+            'ce_poti_face' => [
+                'Scrii articole cu categorii, etichete și autori.',
+                'Cititorii caută și filtrează articolele.',
+                'Articolele au cuprins și articole asemănătoare la final.',
+                'Aduci vizitatori noi din Google, fără reclame plătite.',
+            ],
             'necesita' => [],
             'rute_admin' => ['/admin/blog/*'],
             'rute_publice' => ['/blog/*', '/api/blog/*'],
@@ -494,6 +680,14 @@ return [
         'newsletter' => [
             'nume' => 'Newsletter',
             'descriere' => 'Liste de abonați, formulare de abonare, campanii și statistici.',
+            'categorie' => 'clienti',
+            'scurt' => 'Abonați, campanii pe email și statistici.',
+            'ce_poti_face' => [
+                'Pui pe site un formular de abonare.',
+                'Ții abonații pe liste.',
+                'Trimiți campanii pe email.',
+                'Vezi câți au deschis fiecare email.',
+            ],
             'necesita' => [],
             // Lista de verificare dinaintea trimiterii (pasul 3 din builderul unui newsletter).
             'rute_admin' => ['/admin/emails/builder/verificare'],
@@ -532,12 +726,63 @@ return [
                 'newsletter_subscribers.confirmed_at', 'newsletter_campaigns.last_error', 'newsletter_campaign_sends.attempts',
                 // Abonații și arhiva MailPoet ale unui site mutat (migrarea rezervată newsletter/0077, docs/MAGAZIN-WC.md): cozile
                 // trimise, linkurile din emailurile vechi, bugetul comun al trimiterilor.
-                'newsletter_mailpoet_cozi', 'newsletter_mailpoet_linkuri', 'buget_trimitere'],
+                'newsletter_mailpoet_cozi', 'newsletter_mailpoet_linkuri', 'buget_trimitere',
+                // 26 nov 2026 (newsletter/0082): etichetele abonaților și refuzul urmăririi pe abonat (App\Support\NewsletterEtichete;
+                // le pun și le citesc automatizările).
+                'newsletter_etichete', 'newsletter_abonati_etichete', 'newsletter_subscribers.fara_urmarire'],
+        ],
+
+        // Cerut de proprietar (26 nov 2026), generic, pentru orice site cu newsletter: fluxuri automate (un declanșator, apoi
+        // pași în ordine, cu ramuri „Dacă / altfel”), în editorul vizual din Marketing → Automatizări newsletter. Motorul
+        // rulează în cronul newsletterului (scripts/newsletter-campaigns.php), cu același buget de trimiteri ca și campaniile.
+        // Oprit pe orice site până îl pune CRM-ul în licență; nu e în niciun pachet și în nicio licență de dezvoltare, în afara licenței
+        // „ateliere” a site-ului WooCommerce mutat (docs/MAGAZIN-WC.md).
+        // App\Support\Automatizari\*, AutomatizariController; docs/PLUGINURI.md, „Automatizări newsletter”.
+        'automatizari' => [
+            'nume' => 'Automatizări newsletter',
+            'descriere' => 'Fluxuri automate de emailuri: bun venit, coș abandonat, mulțumire după comandă, clienți inactivi; '
+                . 'așteptări, ramuri „Dacă / altfel”, coduri de reducere unice, etichete și liste.',
+            'categorie' => 'clienti',
+            'scurt' => 'Emailuri care pleacă singure: bun venit, coș abandonat, mulțumire după comandă.',
+            'ce_poti_face' => [
+                'Fiecare abonat nou primește singur un email de bun venit.',
+                'Clienții primesc o amintire când lasă produse în coș.',
+                'Mulțumești după comandă și îi chemi înapoi pe clienții inactivi.',
+                'Alegi pașii: pauze, ramuri „Dacă / altfel”, coduri de reducere unice.',
+            ],
+            'necesita' => ['newsletter'],
+            'rute_admin' => ['/admin/automatizari', '/admin/automatizari/*'],
+            'rute_publice' => ['/automatizari/*'],
+            // Pixelul de deschidere și linkurile din emailurile deja trimise de un flux (semnate): merg mereu, ca linkurile
+            // newsletterului; cu pluginul oprit nu se mai numără nimic, iar un link nesemnat dă 404.
+            'rute_mereu_deschise' => [
+                'GET /automatizari/d/{trimitere}/{token}',
+                'GET /automatizari/c/{trimitere}/{token}',
+                // 30 nov 2026: linkul „Nu mai vreau aceste emailuri” din emailurile de serviciu (semnat, fără logare): pagina cu
+                // butonul și POST-ul lui (și cel „cu un clic” al clientului de email, RFC 8058). Merge și cu pluginul oprit.
+                'GET /automatizari/oprire/{tip}/{amprenta}/{token}',
+                'POST /automatizari/oprire/{tip}/{amprenta}/{token}',
+            ],
+            'meniu' => [
+                ['grup' => 'marketing', 'ordine' => 85, 'eticheta' => 'Automatizări newsletter', 'href' => '/admin/automatizari',
+                    'icon' => 'automation', 'activ' => ['/admin/automatizari']],
+            ],
+            'tabele' => ['automatizari', 'automatizari_pasi', 'automatizari_emailuri', 'automatizari_rulari',
+                'automatizari_trimiteri', 'automatizari_jurnal',
+                // 30 nov 2026 (automatizari/0085): opririle emailurilor de serviciu (amprenta adresei + declanșatorul).
+                'automatizari_opriri'],
         ],
 
         'chat_live' => [
             'nume' => 'Chat live',
             'descriere' => 'Fereastra de chat tawk.to pe site, pornită doar după acordul pentru cookie-uri.',
+            'categorie' => 'clienti',
+            'scurt' => 'Vorbești pe loc cu vizitatorii site-ului.',
+            'ce_poti_face' => [
+                'Apare o fereastră de chat în colțul site-ului.',
+                'Răspunzi vizitatorilor și de pe telefon.',
+                'Chatul pornește doar după ce vizitatorul acceptă cookie-urile.',
+            ],
             'necesita' => [],
             'tabele' => [],
         ],
@@ -548,6 +793,13 @@ return [
         'donatii' => [
             'nume' => 'Donații',
             'descriere' => 'Donații o dată sau lunar, cu istoric în contul donatorului.',
+            'categorie' => 'continut',
+            'scurt' => 'Donații cu cardul, o dată sau lunar.',
+            'ce_poti_face' => [
+                'Oamenii donează cu cardul, o dată sau în fiecare lună.',
+                'Donatorii își văd istoricul în cont.',
+                'Vezi toate donațiile în admin.',
+            ],
             'necesita' => ['plata_stripe'],
             'bani' => true,
             'sursa' => 'vertij-tinitus.ro',
@@ -576,6 +828,14 @@ return [
         'membri' => [
             'nume' => 'Membri',
             'descriere' => 'Categorii de membri, documente, aprobare, cotizație pe 1–12 luni și pagini doar pentru membri.',
+            'categorie' => 'continut',
+            'scurt' => 'Membri cu cotizație plătită online și pagini doar pentru ei.',
+            'ce_poti_face' => [
+                'Oamenii cer să devină membri, iar tu îi aprobi.',
+                'Plătesc cotizația online, pe 1–12 luni.',
+                'Au pagini și documente doar pentru membri.',
+                'Îi împarți pe categorii de membri.',
+            ],
             'necesita' => ['conturi_clienti', 'plata_stripe'],
             'bani' => true,
             'sursa' => 'vertij-tinitus.ro',
@@ -607,6 +867,14 @@ return [
         'cereri_oferta' => [
             'nume' => 'Cereri de ofertă',
             'descriere' => 'Buton pe produs, formular de cerere de ofertă și lista cererilor în admin.',
+            'categorie' => 'produse',
+            'scurt' => 'Butonul „Cere ofertă” pe fiecare produs.',
+            'ce_poti_face' => [
+                'Pe fiecare produs apare butonul „Cere ofertă”.',
+                'Clientul completează un formular scurt.',
+                'Vezi toate cererile într-o listă, în admin.',
+                'Merge și fără coș și fără prețuri afișate.',
+            ],
             'necesita' => ['catalog'],
             'sursa' => 'grafoanaytis.ro',
             'rute_admin' => ['/admin/cereri-oferta', '/admin/cereri-oferta/*'],
@@ -627,6 +895,14 @@ return [
         'fisiere_cloud' => [
             'nume' => 'Fișiere în cloud',
             'descriere' => 'Foldere în cloud, cu parolă și versiuni, plus aplicația Windows.',
+            'categorie' => 'continut',
+            'scurt' => 'Foldere în cloud, cu parolă și versiuni, plus aplicație pentru Windows.',
+            'ce_poti_face' => [
+                'Ții fișierele echipei sau ale clienților în foldere în cloud.',
+                'Pui parolă pe foldere.',
+                'Păstrezi versiunile vechi ale fișierelor.',
+                'Lucrezi cu fișierele și din aplicația pentru Windows.',
+            ],
             'necesita' => [],
             'client' => true,
             'sursa' => 'Biovitality',
@@ -649,6 +925,13 @@ return [
         'concurenta' => [
             'nume' => 'Analiza prețurilor concurenței',
             'descriere' => 'Prețurile concurenților, comparate cu ale magazinului.',
+            'categorie' => 'analiza',
+            'scurt' => 'Prețurile concurenților lângă ale tale, produs cu produs.',
+            'ce_poti_face' => [
+                'Vezi prețurile concurenților lângă ale tale.',
+                'Afli unde ești mai scump și unde mai ieftin.',
+                'Compari produs cu produs.',
+            ],
             'necesita' => ['catalog'],
             'client' => true,
             'sursa' => 'Biovitality',
@@ -663,6 +946,13 @@ return [
         'manechin' => [
             'nume' => 'Manechin',
             'descriere' => 'Clientul alege o zonă a corpului pe un manechin și vede produsele recomandate.',
+            'categorie' => 'produse',
+            'scurt' => 'Clientul alege o zonă a corpului și vede produsele potrivite.',
+            'ce_poti_face' => [
+                'Pe site apare un manechin pe care clientul alege o zonă a corpului.',
+                'Pentru fiecare zonă alegi tu produsele recomandate.',
+                'Potrivit pentru farmacii, produse naturiste și cosmetice.',
+            ],
             'necesita' => ['catalog'],
             'client' => true,
             'rute_admin' => ['/admin/settings/mannequin'],
@@ -677,6 +967,13 @@ return [
         'acorduri_gdpr' => [
             'nume' => 'Acorduri GDPR semnate',
             'descriere' => 'Formular de acord semnat de medici, cu export Excel.',
+            'categorie' => 'continut',
+            'scurt' => 'Acorduri și formulare semnate online, cu export Excel.',
+            'ce_poti_face' => [
+                'Partenerii tăi completează și semnează online un acord.',
+                'Ai toate acordurile semnate într-o listă.',
+                'Le exporți în Excel.',
+            ],
             'necesita' => [],
             'client' => true,
             'rute_admin' => ['/admin/users/gdpr-agreements/*', '/admin/pages/gdpr-agreements/*'],
@@ -698,6 +995,14 @@ return [
             'nume' => 'Campanii pe site',
             'descriere' => 'O campanie programată: pagina ei arătată o dată pe vizită la intrarea pe site, insigna pe produsele '
                 . 'alese și bannerul de sus, doar între data de început și cea de sfârșit.',
+            'categorie' => 'clienti',
+            'scurt' => 'Campanii programate: banner, insigne și pagină, pornite și oprite singure.',
+            'ce_poti_face' => [
+                'Programezi o campanie, de exemplu Black Friday.',
+                'Bannerul de sus și insignele de pe produse apar la data de început.',
+                'Pagina campaniei se arată o dată pe vizită.',
+                'Totul dispare singur la data de sfârșit.',
+            ],
             'necesita' => [],
             'rute_admin' => ['/admin/campanii', '/admin/campanii/*'],
             'rute_publice' => ['/campanie/*'],
@@ -711,6 +1016,33 @@ return [
             'tabele' => ['campanii', 'campanii_produse', 'orders.campanie_*', 'order_items.campanie_*', 'products.campanie_*'],
         ],
 
+        // Cerut de proprietar pe 2 dec 2026, generic: cadouri alese de client în coș sau în checkout, deblocate de un prag al
+        // comenzii (produsele cu TVA, după cupon și reduceri, fără transport). Un singur cadou pe comandă; liniile lui intră pe
+        // comandă la prețul 0, cu „(Cadou)” în nume, iar în ERP cu codul produsului și `cadou: true` (stocul scade la cost).
+        // Oprit pe orice site până îl pune CRM-ul în licență; nu e în niciun pachet și în nicio licență de dezvoltare.
+        // App\Support\CadouriCheckout, CadouriController, migrarea cadouri_checkout/0087; docs/PLUGINURI.md, „Cadouri în Checkout”.
+        'cadouri_checkout' => [
+            'nume' => 'Cadouri în Checkout',
+            'descriere' => 'Cadouri pe care clientul le alege singur în coș sau în checkout, deblocate de valoarea comenzii: un '
+                . 'produs sau un pachet de produse, la preț 0 pe comandă și pe factură, scăzute din stoc.',
+            'categorie' => 'clienti',
+            'scurt' => 'Clientul alege un cadou în coș când comanda trece de un prag.',
+            'ce_poti_face' => [
+                'Faci cadouri dintr-un produs sau din mai multe, cu poză și descriere.',
+                'Pui pentru fiecare cadou suma de la care se deblochează.',
+                'În coș, clientul vede cât mai are de adăugat și alege cadoul dintr-un clic.',
+                'Cadoul intră pe comandă și pe factură la preț 0 și iese din stoc.',
+            ],
+            'necesita' => ['magazin'],
+            'rute_admin' => ['/admin/cadouri', '/admin/cadouri/*'],
+            'rute_publice' => ['POST /cos/cadou'],
+            'meniu' => [
+                ['grup' => 'marketing', 'ordine' => 15, 'eticheta' => 'Cadouri', 'href' => '/admin/cadouri', 'icon' => 'coupon',
+                    'activ' => ['/admin/cadouri']],
+            ],
+            'tabele' => ['cadouri', 'cadouri_continut', 'orders.cadou_*', 'order_items.cadou_*'],
+        ],
+
         // Cerut pentru Biovitality (8 nov 2026), generic: analiza proprie a vizitelor, fără cookie-uri și fără nimic ținut în
         // browser (hash zilnic cu sare ștearsă a doua zi; nicio adresă IP păstrată). Scriptul paginilor (layout.final_body) trimite
         // pagina văzută la POST /api/statistici (luat din public/index.php înaintea sesiunii); coșul, comanda și căutările se notează
@@ -720,6 +1052,15 @@ return [
             'nume' => 'Statistici site',
             'descriere' => 'Analiza proprie a vizitelor, fără cookie-uri: vizitatori, surse (Google, rețele sociale, campanii), pagini, '
                 . 'produse, căutări pe site, comenzi și venituri pe sursă, „Acum pe site” și impactul unei postări pe ore.',
+            'categorie' => 'analiza',
+            'scurt' => 'Câți vizitatori ai și de unde vin, fără cookie-uri.',
+            'ce_poti_face' => [
+                'Vezi câți vizitatori ai și ce pagini citesc.',
+                'Afli de unde vin: Google, rețele sociale, campanii.',
+                'Vezi câte comenzi și ce venit aduce fiecare sursă.',
+                'Vezi cine e pe site chiar acum.',
+                'Nu folosește cookie-uri.',
+            ],
             'necesita' => [],
             'rute_admin' => ['/admin/statistici', '/admin/statistici/*'],
             'rute_publice' => ['POST /api/statistici'],
@@ -731,28 +1072,35 @@ return [
             'tabele' => ['statistici_*', 'orders.statistici_*'],
         ],
 
-        // Mutarea unui site WooCommerce (docs/MAGAZIN-WC.md): trei pluginuri noi, scrise o singură dată de pista A, cu dependențele și
-        // tabelele lor (migrările rezervate 0075, 0078, 0079). Nu au încă nicio rută, niciun meniu și niciun cron: le aduc pistele
-        // lor (I, J, K), odată cu codul. Oprite pe orice site până le pune CRM-ul în licență; în licența de dezvoltare „ateliere”.
+        // Mutarea unui site WooCommerce (docs/MAGAZIN-WC.md): două pluginuri noi, scrise o singură dată de pista A, cu dependențele și
+        // tabelele lor (migrările rezervate 0075, 0079). Nu au încă nicio rută, niciun meniu și niciun cron: le aduc pistele lor (I, K),
+        // odată cu codul. Oprite pe orice site până le pune CRM-ul în licență; în licența de dezvoltare „ateliere”. Al treilea plugin
+        // rezervat de pista A, `automatizari` (migrarea 0078), e acum pluginul general al automatizărilor newsletterului (mai sus).
         'descarcari' => [
             'nume' => 'Descărcări',
             'descriere' => 'Fișierele produselor descărcabile: păstrate în afara site-ului, date după plată, cu limite și expirare, '
                 . 'lista lor în contul clientului și în emailuri.',
+            'categorie' => 'produse',
+            'scurt' => 'Vinzi fișiere: clientul le descarcă după plată.',
+            'ce_poti_face' => [
+                'Pui fișiere la produse: ghiduri, cursuri, materiale.',
+                'Clientul primește linkul de descărcare după plată.',
+                'Stabilești de câte ori se poate descărca și până când.',
+            ],
             'necesita' => ['magazin'],
             'tabele' => ['produse_fisiere', 'permisiuni_descarcare', 'jurnal_descarcari'],
-        ],
-
-        'automatizari' => [
-            'nume' => 'Automatizări newsletter',
-            'descriere' => 'Emailuri trimise singure, după un declanșator (abonarea la o listă, un cont nou, o comandă finalizată cu un '
-                . 'produs), cu o întârziere.',
-            'necesita' => ['newsletter'],
-            'tabele' => ['automatizari', 'automatizari_pasi', 'automatizari_emailuri', 'automatizari_rulari', 'automatizari_jurnal'],
         ],
 
         'date_evenimente' => [
             'nume' => 'Date pentru evenimente',
             'descriere' => 'Datele unui produs-eveniment (zilele, orele, nota), alegerea datei la cumpărare și calendarul evenimentelor.',
+            'categorie' => 'produse',
+            'scurt' => 'Vinzi locuri la ateliere și evenimente, pe date.',
+            'ce_poti_face' => [
+                'Pui zilele și orele fiecărui eveniment.',
+                'Clientul alege data când cumpără.',
+                'Evenimentele apar într-un calendar pe site.',
+            ],
             'necesita' => ['catalog'],
             'tabele' => ['produse_date'],
         ],
@@ -760,6 +1108,9 @@ return [
         'migrare_wordpress' => [
             'nume' => 'Migrare din WordPress',
             'descriere' => 'Unealtă internă ANDAXI: importul clienților și al listelor de email dintr-o copie WordPress.',
+            'categorie' => 'continut',
+            'scurt' => '',
+            'ce_poti_face' => [],
             'necesita' => [],
             'intern' => true,
             'rute_admin' => ['POST /admin/users/import-backup'],
@@ -790,10 +1141,13 @@ return [
         ],
         'GET /admin/emails/builder' => [
             [['get.type' => ['ecommerce']], 'magazin'],
+            // 26 nov 2026: conținutul unui email dintr-o automatizare (același builder).
+            [['get.type' => ['automatizare']], 'automatizari'],
             [[], 'newsletter'],
         ],
         'POST /admin/emails/builder' => [
             [['post.builder_type' => ['ecommerce']], 'magazin'],
+            [['post.builder_type' => ['automatizare']], 'automatizari'],
             [[], 'newsletter'],
         ],
         'POST /admin/emails/builder/preview' => [
@@ -801,6 +1155,10 @@ return [
         ],
         // WP-21 (C11d): coperta și titlul unui link video pentru blocul „Video / TikTok” (newslettere și emailuri ecommerce).
         'POST /admin/emails/builder/video-lookup' => [
+            [[], ['newsletter', 'magazin']],
+        ],
+        // 26 nov 2026: produsele blocului „Produse” (newslettere și emailuri ecommerce), ca preview-ul.
+        'GET /admin/emails/builder/produse' => [
             [[], ['newsletter', 'magazin']],
         ],
         // Jurnalul anti-robot al formularelor: înregistrarea e a conturilor, checkout-ul al magazinului.

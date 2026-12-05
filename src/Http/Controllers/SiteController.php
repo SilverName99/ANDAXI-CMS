@@ -85,6 +85,8 @@ final class SiteController
                 return;
             }
             $settings = $this->cachedSettings($db);
+            // {{produse:…}} și pe prima pagină (DesignuriProduse); fără cod, pagina rămâne neatinsă.
+            $homePage['html_content'] = $this->inlocuiesteProduse($db instanceof PDO ? $db : null, (string) ($homePage['html_content'] ?? ''));
             View::render('site/custom-page', array_merge([
                 'title' => (string) ($homePage['title'] ?? 'Acasă'),
                 'page' => $homePage,
@@ -341,20 +343,23 @@ final class SiteController
             ? ($tip === 'brand' ? $eticheta : 'Produse: ' . $eticheta)
             : 'Nu am găsit produse';
         $produseAfisate = [];
+        $shopPage = $this->findPublishedPageBySlug('magazin');
+        // {{shop_catalog|design=…}} pe pagina „magazin” (DesignuriProduse): același design și aici.
+        $optiuniCatalog = is_array($shopPage) ? $this->optiuniCatalogDinPagina($shopPage) : [];
         $catalog = $this->renderShopCatalogSection(
             $db instanceof PDO ? $db : null,
             '',
-            ['tip' => $tip, 'slug' => $slug],
+            ['tip' => $tip, 'slug' => $slug, 'eticheta' => $eticheta],
             // Sortarea rămâne pe pagina mărcii sau a etichetei.
             $eticheta !== '' ? ($tip === 'brand' ? '/marca/' : '/eticheta/') . rawurlencode($slug) : \App\Support\Catalog::url($this->cachedSettings($this->db())),
-            $produseAfisate
+            $produseAfisate,
+            $optiuniCatalog
         );
 
         if ($eticheta !== '' && $db instanceof PDO) {
             // WP-37: textul scris deasupra listei mărcii sau etichetei (gol = lista ca înainte).
             $catalog = $this->introLista(\App\Support\Seo::citeste($db, $tip === 'brand' ? 'brand' : 'tag', $slug)['intro_html']) . $catalog;
         }
-        $shopPage = $this->findPublishedPageBySlug('magazin');
         if (is_array($shopPage)) {
             $settings = $this->cachedSettings($db instanceof PDO ? $db : null);
             View::render('site/custom-page', array_merge([
@@ -508,12 +513,15 @@ final class SiteController
             $caleCategorie = \App\Support\LinkuriCategorii::cale($pdo, $shopCategoryLabel);
         }
         $produseAfisate = [];
+        // {{shop_catalog|design=…}} (DesignuriProduse); fără opțiuni, catalogul de azi.
+        $optiuniCatalog = is_array($shopPage) ? $this->optiuniCatalogDinPagina($shopPage) : [];
         $catalogHtml = $this->renderShopCatalogSection(
             $db,
             $categoryFilter,
             null,
             $shopCategoryLabel !== '' && $caleCategorie !== '' ? $caleCategorie : $urlCatalog,
-            $produseAfisate
+            $produseAfisate,
+            $optiuniCatalog
         );
         $seoLista = $this->seoListaMagazin($pdo, $shopCategoryLabel, $caleCategorie, $produseAfisate, $shopPage);
         // WP-39 (B4): lista produselor afișate (ItemList), lângă firimiturile categoriei.
@@ -531,6 +539,8 @@ final class SiteController
             $settings = $this->cachedSettings($db);
             // WP-19 (C14e): {{products_by_template:…}} și pe pagina catalogului.
             $shopPage['html_content'] = $this->inlocuiesteProduseDupaSablon($pdo, (string) ($shopPage['html_content'] ?? ''));
+            // {{produse:…}} (DesignuriProduse): secțiunile de produse cu sursa și designul lor.
+            $shopPage['html_content'] = $this->inlocuiesteProduse($pdo, (string) $shopPage['html_content']);
             // Categoria validată (goală dacă filtrul din URL nu există),
             // ca pagina să poată afișa titlul categoriei curente.
             $pageTitle = $shopCategoryLabel !== ''
@@ -863,6 +873,10 @@ final class SiteController
             return;
         }
         unset($post['requires_active_account']);
+        // Bifa „Arată autorul la articole” scoasă (BlogAutori): câmpurile autorului goale, ca pe pagina articolului.
+        if (!\App\Support\BlogAutori::arata($this->cachedSettings($db instanceof PDO ? $db : null))) {
+            $post = \App\Support\BlogAutori::golesteRand($post);
+        }
 
         $this->jsonResponse([
             'ok' => true,
@@ -956,7 +970,8 @@ final class SiteController
                 'titlu' => (string) ($post['title'] ?? ''),
                 'publicat' => (string) ($post['published_at'] ?? ''),
                 'modificat' => (string) ($post['updated_at'] ?? ''),
-                'autor' => (string) ($post['author_name'] ?? ''),
+                // Bifa „Arată autorul la articole” scoasă (BlogAutori): autorul e firma (Organization), nu persoana.
+                'autor' => \App\Support\BlogAutori::arata($settings) ? (string) ($post['author_name'] ?? '') : '',
                 'imagini' => $poza !== '' ? [$poza] : [],
                 'descriere' => $descriere,
                 'firma' => $firma,
@@ -1126,10 +1141,19 @@ final class SiteController
             if (is_array($template)) {
                 // Pluginul pachete_produse (din Biovitality 90afd46): produsele pachetului, pentru sloturile {{bundle_item_N_*}}.
                 $elementePachet = \App\Support\PacheteProduse::pentruPagina($db, $product['bundle_items_json'] ?? '[]');
+                // Și pachetele din care face parte produsul, doar când șablonul le cere ({{product_bundles_section}},
+                // {{product_bundle_N_*}}, {{product_bundles_count}}): altfel nicio citire în plus.
+                $pacheteProdus = str_contains((string) ($template['html_content'] ?? '') . (string) ($template['css_content'] ?? '')
+                    . (string) ($template['js_content'] ?? ''), '{{product_bundle') ? $this->pacheteProdusului($db, $products, $product) : [];
                 $templateRender = $this->buildProductTemplateRender($template, $product, $extraFields, $settings, $productReviews, $similarProducts,
-                    $elementePachet);
+                    $elementePachet, $pacheteProdus);
             }
         }
+        // Pluginul pachete_produse: „Ce conține pachetul” pe pagina unui pachet al cărui șablon nu folosește sloturile
+        // {{bundle_item_…}}; altfel (și fără plugin) gol, iar pagina rămâne cea de dinainte.
+        $pachetContinutHtml = $db instanceof PDO
+            ? \App\Support\PacheteProduse::sectiuneContinut($db, $product, is_array($templateRender) ? $template : null)
+            : '';
 
         $productSeoMeta = [];
         if ($db instanceof PDO) {
@@ -1179,6 +1203,7 @@ final class SiteController
             'similarProductsSectionHtml' => $similarProductsSectionHtml,
             'productTemplate' => $template,
             'productTemplateRender' => $templateRender,
+            'pachetContinutHtml' => $pachetContinutHtml,
             'quantityConfig' => [
                 'style' => in_array((string) ($settings['store_quantity_control_style'] ?? 'default'), ['default', 'stepper'], true)
                     ? (string) ($settings['store_quantity_control_style'] ?? 'default')
@@ -1220,6 +1245,12 @@ final class SiteController
                 'Recenzia nu a putut fi salvată pentru că produsul nu mai este disponibil.',
                 $db
             );
+            return;
+        }
+        // Bifa „Recenziile se pot da și la pachete” scoasă (App\Support\RecenziiPachete): la un pachet nu se primesc recenzii.
+        if (\App\Support\RecenziiPachete::ascuns((int) ($product['id'] ?? 0), $db)) {
+            Flash::set('error', 'La pachete nu se pot lăsa recenzii.');
+            header('Location: /produs/' . rawurlencode((string) $product['slug']));
             return;
         }
 
@@ -1332,6 +1363,12 @@ final class SiteController
         $product = $stmt->fetch() ?: null;
         if (!is_array($product)) {
             Flash::set('error', 'Produsul selectat nu a fost găsit.');
+            header('Location: ' . $redirectTo);
+            return;
+        }
+        // Un pachet, cu bifa „Recenziile se pot da și la pachete” scoasă: nu e în listă, deci nici aici.
+        if (\App\Support\RecenziiPachete::ascuns($productId, $db)) {
+            Flash::set('error', 'La pachete nu se pot lăsa recenzii. Alege un produs din listă.');
             header('Location: ' . $redirectTo);
             return;
         }
@@ -1707,6 +1744,8 @@ final class SiteController
             'summary' => $summary,
             'quantityUi' => $quantityUi,
             'avertismenteDeAratat' => $avertismenteDeAratat,
+            // Pluginul cadouri_checkout: cadourile de sub produse (null = nimic, pagina de dinainte).
+            'stareCadouri' => \App\Support\CadouriCheckout::stare($db, $summary),
         ]);
     }
 
@@ -1946,6 +1985,15 @@ final class SiteController
         }
         // Tabelul confirmărilor îl face migrarea magazin/0032 (Bioscem îl crea aici, din mers).
 
+        // Pluginul cadouri_checkout: cadoul ales, verificat din nou pe server pe sumarul final (activ, perioada, pragul, stocul,
+        // un singur cadou). Unul care nu mai trece întoarce clientul în coș, cu mesajul; fără alegere, nimic.
+        $cadouComanda = \App\Support\CadouriCheckout::pentruComanda($db, $summary);
+        if (!$cadouComanda['ok']) {
+            Flash::set('error', (string) $cadouComanda['mesaj']);
+            header('Location: /cos');
+            return;
+        }
+
         $orderNumber = $this->generateOrderNumber($db, $settings);
         // Cardul și OP-ul așteaptă banii înainte de procesare; doar rambursul
         // intră direct în lucru.
@@ -2148,9 +2196,15 @@ final class SiteController
                             'id' => (int) $db->lastInsertId()]);
                 }
             }
+            // Pluginul cadouri_checkout: liniile cadoului (preț 0, „(Cadou)”), după cele cumpărate; totalurile de mai sus rămân.
+            if (is_array($cadouComanda['cadou'])) {
+                \App\Support\CadouriCheckout::scrieComanda($db, $orderId, $cadouComanda['cadou']);
+            }
             // Ce a confirmat clientul rămâne pe comandă, chiar dacă textul
             // produsului se schimbă mai târziu.
             AvertismentProduse::salveazaConfirmari($db, $orderId, $avertismente, $now);
+            // Pluginul pachete_produse: conținutul pachetelor cu „Stoc din produsele componente”, fixat pe linia lor (pentru ERP).
+            \App\Support\PacheteProduse::ingheataPeComanda($db, (int) $orderId);
             if ($customerUserId > 0 && $pointsApplied > 0) {
                 $consumed = LoyaltyService::consumePointsForOrder(
                     $db,
@@ -2182,6 +2236,8 @@ final class SiteController
 
         // Pagina de confirmare arată emailul întreg doar browserului care a plasat comanda.
         $this->tineMinteComandaPlasata($orderNumber);
+        // 26 nov 2026: „Comandă plasată” pentru automatizări, după tranzacție (fără agățări, nimic).
+        \App\Support\Hooks::ruleaza('comanda.plasata', $db, $orderId);
 
         // Comanda cu produse de precomandă se marchează acum, nu mai jos:
         // plata cu cardul pleacă la procesator și nu mai trece pe acolo, iar
@@ -2326,13 +2382,18 @@ final class SiteController
                 $items = [];
                 try {
                     $itemsStmt = $db->prepare(
-                        'SELECT oi.product_name, oi.quantity, oi.unit_price, p.sku
+                        'SELECT oi.id, oi.product_name, oi.quantity, oi.unit_price, p.sku
                          FROM order_items oi
                          LEFT JOIN products p ON p.id = oi.product_id
                          WHERE oi.order_id = :order_id'
                     );
                     $itemsStmt->execute(['order_id' => (int) $order['id']]);
+                    // Pluginul cadouri_checkout: liniile cadoului (preț 0) nu sunt vânzări, deci nu intră în evenimentul GA4.
+                    $liniiCadou = \App\Support\CadouriCheckout::liniiComanda($db, (int) $order['id']);
                     foreach (($itemsStmt->fetchAll() ?: []) as $row) {
+                        if (isset($liniiCadou[(int) ($row['id'] ?? 0)])) {
+                            continue;
+                        }
                         $items[] = [
                             'item_id' => (string) ($row['sku'] ?? '') !== '' ? (string) $row['sku'] : (string) ($row['product_name'] ?? ''),
                             'item_name' => (string) ($row['product_name'] ?? ''),
@@ -2984,7 +3045,9 @@ final class SiteController
      */
     private static function faraPreturiFaraMagazin(array $produs): array
     {
-        if (!\App\Support\Plugins::vizibil('recenzii')) {
+        if (!\App\Support\Plugins::vizibil('recenzii')
+            || \App\Support\RecenziiPachete::ascuns((int) ($produs['id'] ?? 0))) {
+            // Și un pachet fără recenzii în public (bifa „Recenziile se pot da și la pachete” scoasă).
             unset($produs['reviews_count'], $produs['reviews_average']);
         }
         if (\App\Support\Plugins::vizibil('magazin')) {
@@ -3561,6 +3624,8 @@ final class SiteController
                 );
                 $stmt->execute($parametriComenzi);
                 $orders = $stmt->fetchAll();
+                // Pluginul cadouri_checkout: numele cadoului ales, doar pe comenzile cu cadou.
+                $orders = is_array($orders) ? \App\Support\CadouriCheckout::cuNumeCadou($db, $orders) : $orders;
                 $comenziAscunse = \App\Support\ConfirmareEmail::comenziAscunse($db, (int) ($user['id'] ?? 0), (string) ($user['email'] ?? ''));
                 if (!empty($orders) && is_array($orders[0])) {
                     $latestBillingOrder = $orders[0];
@@ -4036,6 +4101,8 @@ final class SiteController
         ]);
 
         $userId = (int) $db->lastInsertId();
+        // 26 nov 2026: „Cont nou de client” pentru automatizări (fără agățări, nimic).
+        \App\Support\Hooks::ruleaza('cont.creat', $db, $userId, $email);
         // WP-24: după crearea contului, un plugin își salvează datele (de exemplu cererea de membru) și poate trimite
         // vizitatorul altundeva, fără logare automată (de exemplu „confirmă adresa”).
         $dupaCreare = \App\Support\Hooks::primul('inregistrare.dupa_creare', $db, $userId, $dateInregistrare);
@@ -5006,6 +5073,12 @@ final class SiteController
         echo 'Dezabonat';
     }
 
+    /** GET /newsletter/numaratoare/{parametri}.{semnatura}.gif: imaginea blocului „Countdown” (de obicei o ia public/index.php). */
+    public function newsletterNumaratoare(array $params): void
+    {
+        \App\Support\NumaratoareEmail::raspunde((string) ($params['imagine'] ?? ''), strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'HEAD');
+    }
+
     public function newsletterTrackOpen(array $params): void
     {
         $campaignId  = (int) ($params['campaignId'] ?? 0);
@@ -5063,7 +5136,8 @@ final class SiteController
         }
         $destUrl = trim($destinatie);
 
-        if ($campaignId > 0) {
+        // Atribuirea comenzilor la campanie: un cookie de statistici, doar cu acordul pentru ele (bannerul de cookie-uri).
+        if ($campaignId > 0 && \App\Support\CookieConsent::permite('statistici')) {
             setcookie('nl_cid', (string) $campaignId, [
                 'expires'  => time() + 7 * 86400,
                 'path'     => '/',
@@ -5349,10 +5423,14 @@ final class SiteController
         }
         // WP-19: {{products_by_template:…}} (C14e) și {{produse_serviciu}} (GR-17), calculate doar când pagina le are.
         $page['html_content'] = $this->inlocuiesteProduseDupaSablon($db, (string) $page['html_content']);
+        $page['html_content'] = $this->inlocuiesteProduse($db, (string) $page['html_content']);
         if (str_contains((string) $page['html_content'], '{{produse_serviciu}}')) {
             $page['html_content'] = str_replace('{{produse_serviciu}}', $this->renderProduseServiciuSection($db, $slug),
                 (string) $page['html_content']);
         }
+        // {{shop_catalog|design=…}} pe pagina catalogului (DesignuriProduse); fără opțiuni, catalogul de azi.
+        $optiuniCatalog = $slug === $paginaCatalog ? $this->optiuniCatalogDinPagina($page) : [];
+        $nimic = null;
         $checkoutSuccessOrderInfoHtml = '';
         if ($slug === 'checkout/succes' && str_contains($pageHtmlContent, self::CHECKOUT_SUCCESS_ORDER_INFO_TOKEN)) {
             $orderNumber = trim((string) ($_GET['order_number'] ?? ''));
@@ -5364,7 +5442,8 @@ final class SiteController
             'title' => (string) $page['title'],
             'page' => $page,
             'mannequinSectionHtml' => $this->renderMannequinSection($db, $settings),
-            'shopCatalogHtml' => $slug === $paginaCatalog ? $this->renderShopCatalogSection($db, $this->requestCategoryFilter()) : '',
+            'shopCatalogHtml' => $slug === $paginaCatalog ? $this->renderShopCatalogSection($db, $this->requestCategoryFilter(), null, '/magazin', $nimic,
+                $optiuniCatalog) : '',
             'blogPostsHtml' => $slug === 'blog' ? $this->renderBlogPostsSection($db, \App\Support\SeoIndexare::titluBlogCaH1($pageHtmlContent)) : '',
             'cartFormHtml' => $cartFormHtml,
             'checkoutFormHtml' => $checkoutFormHtml,
@@ -5922,6 +6001,14 @@ final class SiteController
                     [$cheie, $valoare] = explode('=', $bucata, 2);
                     $optiuni[strtolower(trim($cheie))] = trim($valoare);
                 }
+                // Cu `design=` din lista albă: secțiunea în acel design (DesignuriProduse), cu aceleași produse. Fără, ca înainte.
+                if (\App\Support\DesignuriProduse::design((string) ($optiuni['design'] ?? ''), \App\Support\DesignuriProduse::DESIGNURI_SECTIUNE) !== '') {
+                    return $this->renderSectiuneProduse(
+                        $db,
+                        ['tip' => 'sablon', 'valoare' => mb_strtolower(trim((string) ($m[1] ?? ''))), 'iduri' => []],
+                        \App\Support\DesignuriProduse::optiuniSectiune(\App\Support\DesignuriProduse::parseazaOptiuni((string) ($m[2] ?? '')), true)
+                    );
+                }
                 return $this->renderProduseDupaSablonSection(
                     $db,
                     (string) ($m[1] ?? ''),
@@ -5929,7 +6016,8 @@ final class SiteController
                     (string) ($optiuni['link'] ?? ''),
                     (string) ($optiuni['text'] ?? ''),
                     (string) ($optiuni['titlu'] ?? ''),
-                    (string) ($optiuni['subtitlu'] ?? '')
+                    (string) ($optiuni['subtitlu'] ?? ''),
+                    in_array(mb_strtolower((string) ($optiuni['filtre'] ?? '')), ['da', '1', 'true'], true)
                 );
             },
             $html
@@ -5944,7 +6032,8 @@ final class SiteController
         string $link = '',
         string $textLink = '',
         string $titlu = '',
-        string $subtitlu = ''
+        string $subtitlu = '',
+        bool $cuFiltre = false
     ): string {
         $slugSablon = trim($slugSablon);
         if ($slugSablon === '' || !$db instanceof PDO) {
@@ -5976,14 +6065,228 @@ final class SiteController
         if ($link !== '' && preg_match('#^(/(?!/)|https?://)#i', $link) !== 1) {
             $link = '';
         }
+        $produse = $this->enrichShopCatalogProducts($db, $produse);
         return $this->renderPhpView('site/components/products-by-template', [
-            'products' => $this->enrichShopCatalogProducts($db, $produse),
+            'products' => $produse,
             'descriereImplicita' => (string) ($this->cachedSettings($db)['catalog_descriere_implicita'] ?? ''),
             'sectionTitle' => $titlu,
             'sectionSubtitle' => $subtitlu,
             'bannerUrl' => $link,
             'bannerText' => $textLink,
+            // `filtre=da`: bara cu „Conține produsul” (la pachete) și ordonarea, în pagină, fără reîncărcare.
+            'filtre' => $cuFiltre ? $this->dateFiltreSectiune($db, $produse) : null,
         ]);
+    }
+
+    /**
+     * Datele barei de filtre a unei secțiuni products_by_template (`filtre=da`), în ordinea cardurilor: prețul de azi, prețul
+     * de bază și, cu pluginul pachete_produse, produsele din fiecare pachet; plus lista acelor produse (numele, câte pachete
+     * le au), după nume. Fără pachete, lista e goală și bara are doar ordonarea.
+     *
+     * @param list<array<string, mixed>> $produse
+     * @return array{randuri: list<array{id: int, pret: float, baza: float, produse: list<int>}>, produse: list<array{id: int, nume: string, numar: int}>}
+     */
+    private function dateFiltreSectiune(PDO $db, array $produse): array
+    {
+        $continut = [];
+        $iduri = array_values(array_filter(array_map(static fn (array $p): int => (int) ($p['id'] ?? 0), $produse)));
+        if ($iduri !== [] && \App\Support\PacheteProduse::activ()) {
+            try {
+                $stmt = $db->prepare('SELECT id, bundle_items_json FROM products WHERE id IN ('
+                    . implode(',', array_fill(0, count($iduri), '?')) . ')');
+                $stmt->execute($iduri);
+                foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $rand) {
+                    $continut[(int) $rand['id']] = array_map(static fn (array $e): int => (int) $e['id'],
+                        \App\Support\PacheteProduse::normalizeaza($rand['bundle_items_json'] ?? '[]'));
+                }
+            } catch (Throwable) {
+                $continut = [];
+            }
+        }
+        $toateComponentele = array_values(array_unique(array_merge([], ...array_values($continut ?: [[]]))));
+        $nume = [];
+        if ($toateComponentele !== []) {
+            try {
+                $stmt = $db->prepare('SELECT id, name FROM products WHERE id IN ('
+                    . implode(',', array_fill(0, count($toateComponentele), '?')) . ') AND deleted_at IS NULL');
+                $stmt->execute($toateComponentele);
+                foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $rand) {
+                    $n = trim((string) ($rand['name'] ?? ''));
+                    if ($n !== '') {
+                        $nume[(int) $rand['id']] = $n;
+                    }
+                }
+            } catch (Throwable) {
+                $nume = [];
+            }
+        }
+        $randuri = [];
+        $numar = [];
+        foreach ($produse as $p) {
+            $id = (int) ($p['id'] ?? 0);
+            $componente = array_values(array_filter($continut[$id] ?? [], static fn (int $c): bool => isset($nume[$c])));
+            foreach ($componente as $c) {
+                $numar[$c] = ($numar[$c] ?? 0) + 1;
+            }
+            $pret = (float) ($p['price'] ?? 0);
+            $randuri[] = ['id' => $id, 'pret' => $pret, 'baza' => max($pret, (float) ($p['base_price'] ?? $pret)), 'produse' => $componente];
+        }
+        $lista = [];
+        foreach ($numar as $c => $n) {
+            $lista[] = ['id' => $c, 'nume' => $nume[$c], 'numar' => $n];
+        }
+        usort($lista, static fn (array $a, array $b): int => strcoll(mb_strtolower($a['nume']), mb_strtolower($b['nume'])) ?: $a['id'] <=> $b['id']);
+        return ['randuri' => $randuri, 'produse' => $lista];
+    }
+
+    /**
+     * {{produse:SURSA|param=…}} (decembrie 2026; App\Support\DesignuriProduse, docs/PLUGINURI.md, „Designurile listelor de
+     * produse”): o secțiune de produse din sursa dată (șablon, categorie, reduse, noi, populare, alese), în grila de azi sau
+     * într-unul dintre designuri. O sursă necunoscută sau fără produse: codul dispare. Pagina fără cod rămâne neatinsă.
+     */
+    private function inlocuiesteProduse(?PDO $db, string $html): string
+    {
+        if (stripos($html, 'produse') === false || preg_match('/\{\{\s*produse\s*:/i', $html) !== 1) {
+            return $html;
+        }
+        // Fără catalog pe site codul rămâne: îl scoate din pagină, cu titlul lui, Plugins::curataTokenuri (tokenul „produse”).
+        if (!\App\Support\Plugins::vizibil('catalog')) {
+            return $html;
+        }
+        return (string) preg_replace_callback(
+            '/\{\{\s*produse\s*:\s*([^{}]*?)\s*\}\}/iu',
+            function (array $m) use ($db): string {
+                $cod = \App\Support\DesignuriProduse::parseazaCod((string) ($m[1] ?? ''));
+                if ($cod === null) {
+                    return '';
+                }
+                return $this->renderSectiuneProduse($db, $cod['sursa'], \App\Support\DesignuriProduse::optiuniSectiune($cod['optiuni']));
+            },
+            $html
+        );
+    }
+
+    /**
+     * Secțiunea unei surse de produse: produsele catalogului (aceleași rânduri ca products_by_template: prețul de azi,
+     * stocul din ERP, fără cele inactive cu setarea), alese de DesignuriProduse::selecteaza, apoi grila de azi
+     * (products-by-template.php) sau vederea designului (produse-design.php).
+     *
+     * @param array{tip: string, valoare: string, iduri: list<int>} $sursa
+     * @param array<string, mixed> $optiuni din DesignuriProduse::optiuniSectiune
+     */
+    private function renderSectiuneProduse(?PDO $db, array $sursa, array $optiuni): string
+    {
+        if (!$db instanceof PDO) {
+            return '';
+        }
+        $context = [];
+        if ($sursa['tip'] === 'sablon') {
+            try {
+                $stmt = $db->prepare('SELECT id FROM product_templates WHERE slug = :slug LIMIT 1');
+                $stmt->execute(['slug' => $sursa['valoare']]);
+                $context['id_sablon'] = (int) ($stmt->fetchColumn() ?: 0);
+            } catch (Throwable) {
+                return '';
+            }
+            if ($context['id_sablon'] <= 0) {
+                return '';
+            }
+        } elseif ($sursa['tip'] === 'categorie') {
+            $context['nume_categorie'] = $this->resolveCategoryNameBySlug($sursa['valoare']);
+            if ($context['nume_categorie'] === '') {
+                return '';
+            }
+        }
+        [$toate] = $this->loadProducts();
+        if ($sursa['tip'] === 'populare') {
+            // „Popularitate” din catalog: vânzările (cu magazinul), insignele, recenziile (cu pluginul lor).
+            $context['sorteaza_populare'] = fn (array $lista): array
+                => $this->applyShopCatalogSort($this->enrichShopCatalogProducts($db, $lista), 'featured');
+        }
+        $produse = \App\Support\DesignuriProduse::selecteaza($toate, $sursa, $optiuni, $context);
+        if ($produse === []) {
+            return '';
+        }
+        // La `populare` rândurile au deja recenziile și vânzările (sortarea de mai sus): nu se mai cer o dată.
+        if ($sursa['tip'] !== 'populare') {
+            $produse = $this->enrichShopCatalogProducts($db, $produse);
+        }
+        $descriereImplicita = (string) ($this->cachedSettings($db)['catalog_descriere_implicita'] ?? '');
+        if ($optiuni['design'] === '') {
+            // Fără design: grila de azi a lui products_by_template, cu aceleași opțiuni.
+            return $this->renderPhpView('site/components/products-by-template', [
+                'products' => $produse,
+                'descriereImplicita' => $descriereImplicita,
+                'sectionTitle' => (string) $optiuni['titlu'],
+                'sectionSubtitle' => (string) $optiuni['subtitlu'],
+                'bannerUrl' => (string) $optiuni['link'],
+                'bannerText' => (string) $optiuni['text'],
+            ]);
+        }
+        $pachete = in_array($optiuni['design'], ['pachet', 'comparatie'], true) ? $this->pacheteDinLista($db, $produse, $toate) : [];
+        return $this->renderPhpView('site/components/produse-design', [
+            'products' => $produse,
+            'descriereImplicita' => $descriereImplicita,
+            'optiuni' => $optiuni,
+            'pachete' => $pachete,
+            'culoare' => \App\Support\Tema::culoarePrincipala(),
+        ]);
+    }
+
+    /**
+     * Pachetele dintre produsele date (pluginul pachete_produse pe site): id → produsele lor (numele, poza, adresa, în
+     * ordinea din editor), câte sunt și economia față de suma prețurilor lor de azi (DesignuriProduse::economiePachet).
+     * Fără plugin sau fără pachete: nimic (designurile arată atunci cardurile obișnuite).
+     *
+     * @param list<array<string, mixed>> $produse
+     * @param list<array<string, mixed>> $toate rândurile catalogului (prețurile produselor din pachete)
+     * @return array<int, array{componente: list<array<string, string>>, numar: int, suma: ?float, economie: ?float}>
+     */
+    private function pacheteDinLista(PDO $db, array $produse, array $toate): array
+    {
+        if (!\App\Support\PacheteProduse::activ()) {
+            return [];
+        }
+        $iduri = array_values(array_filter(array_map(static fn (array $p): int => (int) ($p['id'] ?? 0), $produse)));
+        if ($iduri === []) {
+            return [];
+        }
+        try {
+            $stmt = $db->prepare('SELECT id, bundle_items_json FROM products WHERE id IN (' . implode(',', array_fill(0, count($iduri), '?'))
+                . ') AND deleted_at IS NULL');
+            $stmt->execute($iduri);
+            $randuri = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        } catch (Throwable) {
+            return [];
+        }
+        $dupaId = [];
+        foreach ($toate as $p) {
+            $dupaId[(int) ($p['id'] ?? 0)] = $p;
+        }
+        $pretPachet = [];
+        foreach ($produse as $p) {
+            $pretPachet[(int) ($p['id'] ?? 0)] = (float) ($p['price'] ?? 0);
+        }
+        $elementePeId = [];
+        foreach ($randuri as $rand) {
+            $elemente = \App\Support\PacheteProduse::normalizeaza($rand['bundle_items_json'] ?? '[]');
+            if ($elemente !== []) {
+                $elementePeId[(int) $rand['id']] = $elemente;
+            }
+        }
+        // Produsele tuturor pachetelor dintr-o singură interogare (nu una pe pachet: o secțiune poate avea 48).
+        $componente = \App\Support\PacheteProduse::pentruPagini($db, $elementePeId);
+        $rezultat = [];
+        foreach ($elementePeId as $id => $elemente) {
+            $economie = \App\Support\DesignuriProduse::economiePachet($elemente, $dupaId, $pretPachet[$id] ?? 0.0);
+            $rezultat[$id] = [
+                'componente' => $componente[$id] ?? [],
+                'numar' => count($elemente),
+                'suma' => $economie['suma'] ?? null,
+                'economie' => $economie['economie'] ?? null,
+            ];
+        }
+        return $rezultat;
     }
 
     /**
@@ -6016,7 +6319,8 @@ final class SiteController
         string $categoryFilter = '',
         ?array $filtruExtra = null,
         string $baseUrl = '/magazin',
-        ?array &$produseAfisate = null
+        ?array &$produseAfisate = null,
+        array $optiuniDesign = []
     ): string {
         $categoryFilter = trim($categoryFilter);
         $sort = $this->requestShopCatalogSort();
@@ -6060,6 +6364,10 @@ final class SiteController
         }
         $setari = Settings::all($db);
         $urlCatalog = \App\Support\Catalog::url($setari);
+        if (($optiuniDesign['design'] ?? '') !== '') {
+            return $this->renderShopCatalogDesign($db, $optiuniDesign, $products, $categories, $categoryUrls, $categoryFilter, $sort,
+                $baseUrl !== '' ? $baseUrl : $urlCatalog, $urlCatalog, $setari, $filtruExtra);
+        }
         return $this->renderPhpView('site/components/shop-catalog', [
             'products' => $products,
             'descriereImplicita' => (string) ($setari['catalog_descriere_implicita'] ?? ''),
@@ -6084,6 +6392,122 @@ final class SiteController
     private static function faraAscunseDinCatalog(array $produse): array
     {
         return array_values(array_filter($produse, static fn (array $p): bool => (int) ($p['hidden_in_catalog'] ?? 0) !== 1));
+    }
+
+    /**
+     * Opțiunile lui {{shop_catalog|…}} din textul paginii catalogului (DesignuriProduse::optiuniMagazin), din primul cod cu
+     * opțiuni; fiecare cod cu opțiuni devine apoi {{shop_catalog}}, ca vederea paginii să-l înlocuiască la fel ca azi. O pagină
+     * fără opțiuni nu se atinge (și dă []: catalogul de azi). Un design necunoscut dă tot catalogul de azi.
+     *
+     * @param array<string, mixed> $pagina
+     * @return array<string, mixed>
+     */
+    private function optiuniCatalogDinPagina(array &$pagina): array
+    {
+        $html = (string) ($pagina['html_content'] ?? '');
+        if (!str_contains($html, 'shop_catalog') || preg_match('/\{\{\s*shop_catalog\s*\|([^{}]*)\}\}/i', $html, $m) !== 1) {
+            return [];
+        }
+        $pagina['html_content'] = (string) preg_replace('/\{\{\s*shop_catalog\s*\|[^{}]*\}\}/i', '{{shop_catalog}}', $html);
+        $optiuni = \App\Support\DesignuriProduse::optiuniMagazin(\App\Support\DesignuriProduse::parseazaOptiuni((string) $m[1]));
+        return $optiuni['design'] !== '' ? $optiuni : [];
+    }
+
+    /**
+     * Catalogul într-un design (DesignuriProduse::DESIGNURI_MAGAZIN; views/site/components/shop-catalog-design.php): aceleași
+     * produse, categorii, adrese ale filtrelor și ale sortării ca shop-catalog.php; în plus bannerul categoriei (titlul,
+     * descrierea și poza din SEO-ul ei, Admin → Categorii; altfel poza produsului recomandat, cel mai popular din listă), plăcile
+     * ghidului (categoriile alese în cod sau toate) și cutiile de promoție (Produse → Cutii de promoție, setarea
+     * magazin_cutii_promo).
+     *
+     * @param array<string, mixed> $optiuni
+     * @param list<array<string, mixed>> $products
+     * @param array<string, mixed> $setari
+     */
+    private function renderShopCatalogDesign(?PDO $db, array $optiuni, array $products, array $categories, array $categoryUrls,
+        string $categoryFilter, string $sort, string $baseUrl, string $urlCatalog, array $setari, ?array $filtruExtra): string
+    {
+        $design = (string) $optiuni['design'];
+        $banner = null;
+        if ($design === 'banner-categorie') {
+            $banner = ['eticheta' => 'Magazin', 'titlu' => trim((string) $optiuni['titlu']), 'descriere' => trim((string) $optiuni['subtitlu']),
+                'imagine' => '', 'produs' => null];
+            if ($banner['titlu'] === '') {
+                $banner['titlu'] = 'Toate produsele';
+            }
+            $seo = null;
+            if ($categoryFilter !== '') {
+                $idCategorie = $this->idCategoriePentruNume($db, $categoryFilter);
+                $seo = $idCategorie > 0 ? \App\Support\Seo::citeste($db, 'category', (string) $idCategorie) : null;
+                $banner['eticheta'] = 'Categorie';
+                $banner['titlu'] = $categoryFilter;
+                $banner['descriere'] = '';
+            } elseif (is_array($filtruExtra) && trim((string) ($filtruExtra['eticheta'] ?? '')) !== '') {
+                $seo = \App\Support\Seo::citeste($db, $filtruExtra['tip'] === 'brand' ? 'brand' : 'tag', (string) $filtruExtra['slug']);
+                $banner['eticheta'] = $filtruExtra['tip'] === 'brand' ? 'Marcă' : 'Etichetă';
+                $banner['titlu'] = trim((string) $filtruExtra['eticheta']);
+                $banner['descriere'] = '';
+            }
+            if (is_array($seo)) {
+                $banner['descriere'] = trim((string) ($seo['description'] ?? ''));
+                $banner['imagine'] = trim((string) ($seo['image_url'] ?? ''));
+            }
+            // Produsul recomandat: cel mai popular din listă (sortarea „Popularitate”).
+            $populare = $products !== [] ? $this->applyShopCatalogSort($products, 'featured') : [];
+            $banner['produs'] = $populare[0] ?? null;
+        }
+        $placi = [];
+        if ($design === 'ghid') {
+            $dupaNume = [];
+            foreach ($categories as $categorie) {
+                $valoare = trim((string) ($categorie['value'] ?? ''));
+                if ($valoare !== '') {
+                    $dupaNume[mb_strtolower($valoare)] = $categorie;
+                }
+            }
+            $alese = [];
+            foreach ((array) $optiuni['categorii'] as $cerut) {
+                $nume = \App\Support\LinkuriCategorii::numePentruSlug($db, (string) $cerut['slug']);
+                $categorie = $dupaNume[mb_strtolower($nume)] ?? null;
+                if (is_array($categorie)) {
+                    $alese[] = [$categorie, (string) $cerut['eticheta']];
+                }
+            }
+            if ($alese === []) {
+                foreach ($categories as $categorie) {
+                    if ((int) ($categorie['count'] ?? 0) > 0 && trim((string) ($categorie['value'] ?? '')) !== '') {
+                        $alese[] = [$categorie, ''];
+                    }
+                }
+                $alese = array_slice($alese, 0, 8);
+            }
+            foreach ($alese as [$categorie, $eticheta]) {
+                $valoare = trim((string) $categorie['value']);
+                $placi[] = [
+                    'eticheta' => $eticheta !== '' ? $eticheta : trim((string) ($categorie['label'] ?? $valoare)),
+                    'url' => (string) ($categoryUrls[$valoare] ?? ($urlCatalog . '?categorie=' . rawurlencode($valoare))),
+                    'activa' => mb_strtolower($valoare) === mb_strtolower($categoryFilter),
+                ];
+            }
+        }
+        return $this->renderPhpView('site/components/shop-catalog-design', [
+            'design' => $design,
+            'optiuni' => $optiuni,
+            'products' => $products,
+            'descriereImplicita' => (string) ($setari['catalog_descriere_implicita'] ?? ''),
+            'categories' => $categories,
+            'categoryUrls' => $categoryUrls,
+            'activeCategory' => $categoryFilter,
+            'sort' => $sort,
+            'sortOptions' => $this->shopCatalogSortOptions(),
+            'baseUrl' => $baseUrl,
+            'urlCatalog' => $urlCatalog,
+            'sortareVizibila' => \App\Support\Catalog::sortareVizibila($setari),
+            'banner' => $banner,
+            'placi' => $placi,
+            'cutii' => $design === 'mixt' ? \App\Support\DesignuriProduse::cutiiPromo($setari) : [],
+            'culoare' => \App\Support\Tema::culoarePrincipala(),
+        ]);
     }
 
     /**
@@ -6200,6 +6624,7 @@ final class SiteController
             'titluLista' => \App\Support\BlogAvansat::titluLista($settings),
             'descriere' => \App\Support\BlogAvansat::descriereLista($settings),
             'autorImplicit' => \App\Support\BlogAvansat::autorImplicit($settings),
+            'arataAutor' => \App\Support\BlogAutori::arata($settings),
             'categories' => $avansat ? $this->loadBlogCategoriesWithCounts($db) : [],
             'activeCategory' => $filtru['category'],
             'activeCategoryName' => $this->loadBlogTermName($db, 'blog_categories', $filtru['category']),
@@ -6822,13 +7247,15 @@ HTML;
         }
 
         $products = [];
+        // Fără pachete, cu bifa „Recenziile se pot da și la pachete” scoasă (altfel lista e cea de dinainte).
+        $faraRecenzii = \App\Support\RecenziiPachete::ascunse($db);
         foreach ($rows as $row) {
             if (!is_array($row)) {
                 continue;
             }
             $id = (int) ($row['id'] ?? 0);
             $name = trim((string) ($row['name'] ?? ''));
-            if ($id <= 0 || $name === '') {
+            if ($id <= 0 || $name === '' || isset($faraRecenzii[$id])) {
                 continue;
             }
             $products[] = [
@@ -6962,6 +7389,8 @@ HTML;
         );
         $ordersStmt->execute($parametriComenzi);
         $orders = $ordersStmt->fetchAll() ?: [];
+        // Pluginul cadouri_checkout: numele cadoului ales, doar pe comenzile cu cadou (celelalte rânduri rămân cum erau).
+        $orders = \App\Support\CadouriCheckout::cuNumeCadou($db, $orders);
         $state['comenzi_ascunse'] = \App\Support\ConfirmareEmail::comenziAscunse($db, $userId, $email);
         $state['text_comenzi_ascunse'] = $this->textComenziAscunse(Settings::all($db));
         $addresses = $this->loadCustomerAddresses($db, $userId);
@@ -7122,6 +7551,8 @@ HTML;
             'checkoutInstanceId' => 'checkout-live',
             // Caseta + bifa obligatorie pentru produsele cu avertisment; gol = nimic în pagină.
             'avertismente' => AvertismentProduse::pentruCos($this->db(), (array) ($summary['lines'] ?? [])),
+            // Pluginul cadouri_checkout: alegerea cadoului, compactă, în rezumat (null = formularul de dinainte).
+            'stareCadouri' => \App\Support\CadouriCheckout::stare($this->db(), $summary),
         ]);
     }
 
@@ -7137,6 +7568,8 @@ HTML;
             'quantityUi' => $quantityUi,
             'isLoggedIn' => $isLoggedIn,
             'previewMode' => $previewMode,
+            // Pluginul cadouri_checkout: cadourile de sub produse și cuponul mutat în sumar (null = pagina de dinainte).
+            'stareCadouri' => $previewMode ? null : \App\Support\CadouriCheckout::stare($this->db(), $summary),
         ]);
     }
 
@@ -7391,6 +7824,9 @@ HTML;
                     unset($row['requires_active_account']);
                 }
                 unset($row);
+                // Bifa „Arată autorul la articole” scoasă (BlogAutori): fără numele și poza autorului (prima pagină,
+                // /api/blog/posts, cardurile listei).
+                $rows = \App\Support\BlogAutori::golesteLista($rows, \App\Support\BlogAutori::arata($this->cachedSettings($db)));
 
                 return $rows;
             } catch (Throwable) {
@@ -7738,6 +8174,15 @@ CSS;
         }
 
         $templateJs = (string) ($post['template_js_content'] ?? '');
+        // Bifa „Arată autorul la articole” scoasă (App\Support\BlogAutori, 4 dec 2026): elementele autorului pleacă din șablon,
+        // iar tokenurile lui rămase se golesc (mai jos). În șablonul implicit, primul element de după autor nu mai are „•”.
+        $arataAutor = \App\Support\BlogAutori::arata($settings);
+        if (!$arataAutor) {
+            $templateHtml = \App\Support\BlogAutori::scoateDinSablon($templateHtml);
+            if (str_contains($templateCss, '.blog-article-default__meta-bar .blog-article-default__meta-item::before')) {
+                $templateCss .= "\n.blog-article-default__meta-bar .blog-article-default__meta-item:first-child::before{content:none;margin:0;}";
+            }
+        }
         // Tokenurile noi (WP-22) se înlocuiesc întâi, în șablon, înainte să intre conținutul articolului: un text din
         // articol care arată ca un token nou rămâne cum e scris (ca înainte).
         $tokenuriNoi = [
@@ -7786,6 +8231,9 @@ CSS;
             '{{blog_video_url}}' => $videoUrl,
             '{{blog_video}}' => $videoEmbed,
         ];
+        if (!$arataAutor) {
+            $tokens = \App\Support\BlogAutori::tokenuriGoale() + $tokens;
+        }
 
         $renderHtml = $templateHtml;
         $renderCss = $templateCss;
@@ -8263,12 +8711,15 @@ CSS;
         }
 
         $map = [];
+        // Pachetele fără recenzii în public (bifa „Recenziile se pot da și la pachete” scoasă) n-au nici numărul, nici media:
+        // nici pe card, nici în ordinea după recenzii.
+        $faraRecenzii = \App\Support\RecenziiPachete::ascunse($db);
         foreach ($rows as $row) {
             if (!is_array($row)) {
                 continue;
             }
             $productId = (int) ($row['product_id'] ?? 0);
-            if ($productId <= 0) {
+            if ($productId <= 0 || isset($faraRecenzii[$productId])) {
                 continue;
             }
             $map[$productId] = [
@@ -8292,7 +8743,7 @@ CSS;
                  FROM order_items oi
                  INNER JOIN orders o ON o.id = oi.order_id
                  WHERE o.status = 'completed'
-                   AND oi.product_id IN ($placeholders)
+                   AND oi.product_id IN ($placeholders)" . \App\Support\CadouriCheckout::faraLiniiCadou($db) . "
                  GROUP BY oi.product_id"
             );
             $stmt->execute($productIds);
@@ -8717,6 +9168,8 @@ CSS;
         if (!$db instanceof PDO) {
             return [];
         }
+        // Pluginul cadouri_checkout: liniile de cadou (prețul 0) nu sunt vânzări.
+        $faraCadou = \App\Support\CadouriCheckout::faraLiniiCadou($db);
         CheckoutCalculator::ensureProductVatSchema($db);
 
         $limitSql = max(1, min(24, $limit));
@@ -8735,7 +9188,7 @@ CSS;
                 GROUP BY product_id
              ) r ON r.product_id = p.id
              WHERE o.status = "completed"
-               AND p.deleted_at IS NULL' . $faraInactive . '
+               AND p.deleted_at IS NULL' . $faraInactive . $faraCadou . '
              GROUP BY p.id, p.name, p.slug, p.short_description, p.category, p.price, p.sale_price, p.sale_price_periods_json, p.discount_badge_mode, p.out_of_stock, p.image_url, r.reviews_count, r.reviews_average
              ORDER BY sold_qty DESC, p.id DESC
              LIMIT ' . $limitSql,
@@ -8753,7 +9206,7 @@ CSS;
                 GROUP BY product_id
              ) r ON r.product_id = p.id
              WHERE o.status = "completed"
-               AND p.deleted_at IS NULL' . $faraInactive . '
+               AND p.deleted_at IS NULL' . $faraInactive . $faraCadou . '
              GROUP BY p.id, p.name, p.slug, p.short_description, p.category, p.price, p.sale_price, p.sale_price_periods_json, p.discount_badge_mode, p.out_of_stock, p.image_url, r.reviews_count, r.reviews_average
              ORDER BY sold_qty DESC, p.id DESC
              LIMIT ' . $limitSql,
@@ -8771,7 +9224,7 @@ CSS;
                 GROUP BY product_id
              ) r ON r.product_id = p.id
              WHERE o.status = "completed"
-               AND p.deleted_at IS NULL' . $faraInactive . '
+               AND p.deleted_at IS NULL' . $faraInactive . $faraCadou . '
              GROUP BY p.id, p.name, p.slug, p.short_description, p.category, p.price, p.sale_price, p.image_url, r.reviews_count, r.reviews_average
              ORDER BY sold_qty DESC, p.id DESC
              LIMIT ' . $limitSql,
@@ -8789,7 +9242,7 @@ CSS;
                 GROUP BY product_id
              ) r ON r.product_id = p.id
              WHERE o.status = "completed"
-               AND p.deleted_at IS NULL' . $faraInactive . '
+               AND p.deleted_at IS NULL' . $faraInactive . $faraCadou . '
              GROUP BY p.id, p.name, p.slug, p.short_description, p.category, p.price, p.sale_price, p.image_url, r.reviews_count, r.reviews_average
              ORDER BY sold_qty DESC, p.id DESC
              LIMIT ' . $limitSql,
@@ -10626,6 +11079,7 @@ CSS;
         if ($newUserId <= 0) {
             throw new RuntimeException('Contul Google nu a putut fi creat.');
         }
+        \App\Support\Hooks::ruleaza('cont.creat', $db, $newUserId, $email);
 
         EmailAutomation::sendAccountWelcome(
             $db,
@@ -12751,7 +13205,8 @@ CSS;
         array $settings = [],
         array $productReviews = [],
         array $similarProducts = [],
-        array $bundleItems = []
+        array $bundleItems = [],
+        array $pacheteProdus = []
     ): array
     {
         $shortDescription = (string) ($product['short_description'] ?? '');
@@ -12794,7 +13249,8 @@ CSS;
             $reviewsCount,
             $reviewsAverageLabel,
             $reviewsStarsHtml,
-            $similarProducts
+            $similarProducts,
+            !empty($productReviews['ascunse'])
         );
         $similarProductsSectionHtml = $this->buildSimilarProductsSectionHtml($similarProducts, $settings);
         $productPrice = (float) ($product['price'] ?? 0);
@@ -12945,6 +13401,13 @@ CSS;
                 ? \App\Support\CereriOferta::butonHtml($settings, (string) ($product['slug'] ?? ''), (string) ($product['name'] ?? ''), $mainImage)
                 : '',
         ];
+        // Un pachet fără recenzii în public (bifa „Recenziile se pot da și la pachete” scoasă): codurile recenziilor ies goale.
+        if (!empty($productReviews['ascunse'])) {
+            foreach (['product_reviews_count', 'product_reviews_average', 'product_reviews_average_raw', 'product_reviews_stars',
+                'product_reviews_list', 'product_review_form', 'product_reviews_section', 'product_reviews', 'product_reviews_block'] as $cheieRecenzii) {
+                $map[$cheieRecenzii] = '';
+            }
+        }
         // Catalog fără magazin (de prezentare): produsele n-au preț.
         if (!\App\Support\Plugins::vizibil('magazin')) {
             foreach (['product_price', 'product_price_label', 'product_price_display', 'product_sale_price', 'product_regular_price',
@@ -12980,8 +13443,12 @@ CSS;
         // Sloturile pachetului (pluginul pachete_produse, din Biovitality 90afd46): toate, și cele necompletate, ca un șablon cu
         // patru carduri să nu rămână cu „{{bundle_item_4_name}}” pe ecran; fără plugin pe site, goale.
         \App\Support\PacheteProduse::sloturi($bundleItems, $map, $tokenuriBrute);
+        // Pluginul pachete_produse: {{product_bundles_section}} și sloturile pachetelor din care face parte produsul (goale fără ele).
+        \App\Support\PacheteProduse::sloturiPacheteProdus($pacheteProdus, \App\Support\PacheteProduse::sectiunePacheteProdus($pacheteProdus,
+            (string) ($settings['catalog_descriere_implicita'] ?? '')), $map, $tokenuriBrute);
 
-        $html = $templateHtmlRaw;
+        // Un pachet fără recenzii în public: pleacă și „rândul recenziilor” din șablon, nu doar codurile (RecenziiPachete).
+        $html = !empty($productReviews['ascunse']) ? \App\Support\RecenziiPachete::scoateDinSablon($templateHtmlRaw) : $templateHtmlRaw;
         $css = (string) ($template['css_content'] ?? '');
         $js = (string) ($template['js_content'] ?? '');
         foreach ($map as $key => $value) {
@@ -13378,6 +13845,21 @@ CSS;
                 'items' => [],
             ];
         }
+        // Un pachet, cu bifa „Recenziile se pot da și la pachete” scoasă: ca fără plugin (nici recenzii, nici formular, nici
+        // date structurate), plus `ascunse`, ca șablonul să nu arate nici tab-urile, nici numărul și media.
+        if (\App\Support\RecenziiPachete::ascuns((int) ($product['id'] ?? 0), $db)) {
+            return [
+                'count' => 0,
+                'average' => 0.0,
+                'average_label' => '0.0',
+                'stars_html' => '',
+                'list_html' => '',
+                'form_html' => '',
+                'section_html' => '',
+                'items' => [],
+                'ascunse' => true,
+            ];
+        }
         $reviews = $this->incarcaRecenziileProdusului($db, $product);
         if (!\App\Support\Plugins::permiteInceput('recenzii')) {
             $reviews['form_html'] = '';
@@ -13557,7 +14039,8 @@ CSS;
         int $reviewsCount,
         string $reviewsAverageLabel,
         string $reviewsStarsHtml,
-        array $similarProducts = []
+        array $similarProducts = [],
+        bool $faraRecenzii = false
     ): string
     {
         $tabs = [];
@@ -13607,9 +14090,9 @@ CSS;
             . (int) $reviewsCount
             . ' review-uri';
         // Taburile de recenzii sunt ale pluginului „Recenzii produse”; „Lasă o
-        // recenzie” doar cât pluginul e pornit.
-        $cuRecenzii = \App\Support\Plugins::vizibil('recenzii');
-        $cuRecenzieNoua = \App\Support\Plugins::permiteInceput('recenzii');
+        // recenzie” doar cât pluginul e pornit. Niciunul la un pachet fără recenzii în public (RecenziiPachete).
+        $cuRecenzii = \App\Support\Plugins::vizibil('recenzii') && !$faraRecenzii;
+        $cuRecenzieNoua = \App\Support\Plugins::permiteInceput('recenzii') && !$faraRecenzii;
         if ($cuRecenzii) {
             $tabs[] = [
                 'id' => 'reviews',
@@ -13999,6 +14482,38 @@ CSS;
     }
 
     /**
+     * Pluginul pachete_produse, {{product_bundles_section}}: pachetele active care conțin produsul și care se pot cumpăra acum
+     * (stocul fiecăruia după bifa lui „Stoc din produsele componente”, altfel stocul lui sau cel din ERP: ErpStock pe lista
+     * produselor), ca elementele cardurilor produselor similare, de la cel mai ieftin, cel mult
+     * PacheteProduse::MAX_PACHETE_PRODUS. Fără plugin sau fără pachete: [].
+     *
+     * @param list<array<string, mixed>> $products produsele paginii (loadProducts: normalizate, cu stocul pus)
+     * @return list<array<string, mixed>>
+     */
+    private function pacheteProdusului(?PDO $db, array $products, array $product): array
+    {
+        $ids = array_flip(\App\Support\PacheteProduse::idPacheteCareContin($db, (int) ($product['id'] ?? 0)));
+        if ($ids === []) {
+            return [];
+        }
+        $carduri = [];
+        foreach ($products as $candidat) {
+            if (!is_array($candidat) || !isset($ids[(int) ($candidat['id'] ?? 0)])) {
+                continue;
+            }
+            $card = $this->elementProdusSimilar($candidat);
+            if ($card === null || (int) $card['out_of_stock'] === 1) {
+                continue;
+            }
+            $card['image_url'] = \App\Support\PozeOptimizate::src((string) $card['image_url']);
+            $carduri[] = $card;
+        }
+        usort($carduri, static fn (array $a, array $b): int => [(float) $a['price'], $a['id']] <=> [(float) $b['price'], $b['id']]);
+
+        return array_slice($carduri, 0, \App\Support\PacheteProduse::MAX_PACHETE_PRODUS);
+    }
+
+    /**
      * Elementul unui produs pentru caruselul „Produse similare” (datele din care
      * JavaScript-ul desenează cardul), sau null dacă produsul n-are id, nume sau adresă.
      */
@@ -14062,6 +14577,9 @@ CSS;
         }
         if (!\App\Support\Plugins::vizibil('recenzii')) {
             $item = array_merge($item, ['reviews_count' => 0, 'reviews_average' => 0.0]);
+        } elseif (\App\Support\RecenziiPachete::ascuns((int) ($item['id'] ?? 0))) {
+            // Un pachet fără recenzii în public: cardul fără stele (și în JavaScript, după `fara_recenzii`).
+            $item = array_merge($item, ['reviews_count' => 0, 'reviews_average' => 0.0, 'fara_recenzii' => 1]);
         }
         return $item;
     }
@@ -14704,6 +15222,10 @@ CSS;
                 'out_of_stock' => $isOutOfStock ? 1 : 0,
                 'cart_add_url' => '/cos/adauga/' . $productId,
             ];
+            // Un pachet fără recenzii în public (RecenziiPachete): fără stele pe cardul manechinului.
+            if (\App\Support\RecenziiPachete::ascuns($productId, $db)) {
+                $map[$productId] = array_merge($map[$productId], ['reviews_count' => 0, 'reviews_average' => 0, 'fara_recenzii' => 1]);
+            }
         }
         return $map;
     }

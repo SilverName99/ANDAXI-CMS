@@ -14,6 +14,13 @@ final class EmailAutomation
     /** Semnele rândului ofertei campaniei din tabelul produselor (OrderMailer îl păstrează o dată pe email). */
     public const SEMN_OFERTA = '<!--ax-oferta-campaniei-->';
     public const SEMN_OFERTA_SFARSIT = '<!--/ax-oferta-campaniei-->';
+    /**
+     * De câte ori, cel mult, se încearcă emailul clasic al unui coș abandonat (ca trimiterile campaniilor și ale
+     * automatizărilor, NewsletterService::MAX_INCERCARI): după a treia încercare eșuată coșul nu se mai ia, deci nu mai
+     * consumă un loc din limita zilnică a SMTP-ului la fiecare rulare (`cart_abandonments.abandoned_email_attempts`,
+     * migrarea magazin/0084).
+     */
+    public const INCERCARI_COS_ABANDONAT = 3;
 
     public static function ensureSchema(PDO $db): void
     {
@@ -608,6 +615,18 @@ final class EmailAutomation
             }
         } catch (Throwable) {
         }
+        // Pluginul cadouri_checkout: liniile cadoului (cadouri_checkout/0087; preț 0, „(Cadou)” în nume) poartă `cadou`, ca
+        // TVA-ul din tabelul totalurilor să nu le socotească (o linie fără valoare, poate fără produs pe site). Fără cadou, nimic.
+        try {
+            $cadou = $db->prepare('SELECT cadou_id FROM order_items WHERE order_id = :order_id ORDER BY id ASC');
+            $cadou->execute(['order_id' => $orderId]);
+            foreach ($cadou->fetchAll(PDO::FETCH_ASSOC) ?: [] as $i => $randCadou) {
+                if (isset($rows[$i]) && (int) ($randCadou['cadou_id'] ?? 0) > 0) {
+                    $rows[$i]['cadou'] = true;
+                }
+            }
+        } catch (Throwable) {
+        }
 
         return $rows;
     }
@@ -832,6 +851,9 @@ final class EmailAutomation
     {
         $cota = null;
         foreach ($items as $item) {
+            if (!empty($item['cadou'])) {
+                continue;
+            }
             if (((int) ($item['vat_included'] ?? 1)) !== 1) {
                 return null;
             }
@@ -915,6 +937,44 @@ final class EmailAutomation
             return ['sent' => 0, 'failed' => 0, 'total' => 0];
         }
 
+        // O singură rulare odată (lacăt GET_LOCK pe bază, ca la campanii): două rulări suprapuse ale cronului (una lentă, cu
+        // serverul de email care răspunde greu, și următoarea) citeau aceleași coșuri, deci emailul pleca de două ori (și lua
+        // două locuri din limita zilnică a SMTP-ului), iar un coș care eșuează trecea de INCERCARI_COS_ABANDONAT încercări.
+        // A doua rulare iese fără să atingă nimic (`ocupat`); coșurile ei pleacă la rularea următoare.
+        if (!self::iaLacatCos($db)) {
+            return ['sent' => 0, 'failed' => 0, 'total' => 0, 'limita_zilnica' => false, 'ocupat' => true];
+        }
+        try {
+            return self::trimiteCosuriScadente($db, $settings, $limit);
+        } finally {
+            self::elibereazaLacatCos($db);
+        }
+    }
+
+    /** Numele lacătului cronului de coș abandonat, pe baza de date (mai multe site-uri pot împărți serverul MySQL). */
+    private const LACAT_COS = "CONCAT('cos_abandonat:', MD5(DATABASE()))";
+
+    private static function iaLacatCos(PDO $db): bool
+    {
+        try {
+            return (int) $db->query('SELECT GET_LOCK(' . self::LACAT_COS . ', 0)')->fetchColumn() === 1;
+        } catch (Throwable) {
+            // Fără GET_LOCK pe server: ca înainte, fără lacăt.
+            return true;
+        }
+    }
+
+    private static function elibereazaLacatCos(PDO $db): void
+    {
+        try {
+            $db->query('SELECT RELEASE_LOCK(' . self::LACAT_COS . ')');
+        } catch (Throwable) {
+        }
+    }
+
+    /** Trimiterea propriu-zisă, sub lacătul lui sendDueAbandonedCartEmails. */
+    private static function trimiteCosuriScadente(PDO $db, array $settings, int $limit): array
+    {
         $minutes = (int) ($settings['email_abandoned_after_minutes'] ?? 60);
         if ($minutes <= 0) {
             $minutes = 60;
@@ -936,11 +996,21 @@ final class EmailAutomation
         // iar ei sunau să întrebe ce n-a mers. De aceea fereastra se lărgește la
         // ultimele zile: o adresă care a comandat de curând nu primește
         // „ați uitat produse în coș", oricând ar fi început coșul.
+        // Fără emailuri duble (pluginul automatizari, 26 nov 2026): cu o automatizare „Coș abandonat” activă, coșurile
+        // abonaților activi sunt ale ei, iar aici rămân doar ceilalți. Fără ea, interogarea e cea de dinainte.
+        $faraAbonati = Automatizari\Declansatoare::preiaCosurileAbonatilor($db)
+            ? ' AND NOT EXISTS (SELECT 1 FROM newsletter_subscribers ns WHERE ns.email = ca.email AND ns.status = "active")'
+            : '';
+        // Un email care eșuează (adresa refuzată de server) se reîncearcă la rulările următoare, de cel mult
+        // INCERCARI_COS_ABANDONAT ori în total; apoi coșul rămâne cu eroarea lui și nu se mai ia (altfel ar consuma un loc din
+        // limita zilnică a SMTP-ului la fiecare rulare). Fără coloană (migrarea magazin/0084 nerulată): ca înainte.
+        $cuIncercari = self::areIncercariCos($db);
         $stmt = $db->prepare(
             'SELECT ca.id, ca.session_id, ca.email, ca.customer_name, ca.cart_snapshot
              FROM cart_abandonments ca
-             WHERE ca.converted_at IS NULL
-               AND ca.abandoned_email_sent_at IS NULL
+             WHERE ca.converted_at IS NULL' . $faraAbonati . '
+               AND ca.abandoned_email_sent_at IS NULL' . ($cuIncercari ? '
+               AND ca.abandoned_email_attempts < ' . self::INCERCARI_COS_ABANDONAT : '') . '
                AND ca.email IS NOT NULL
                AND ca.email <> ""
                AND ca.last_seen_at <= :threshold_at
@@ -961,6 +1031,7 @@ final class EmailAutomation
 
         $sent = 0;
         $failed = 0;
+        $limitaZilnica = false;
         foreach ($rows as $row) {
             $id = (int) ($row['id'] ?? 0);
             $to = trim((string) ($row['email'] ?? ''));
@@ -971,6 +1042,12 @@ final class EmailAutomation
             $recipients = OrderMailer::resolveTemplateRecipients('abandoned_cart', $settings, $to);
             if ($recipients === []) {
                 continue;
+            }
+            // Limita zilnică a SMTP-ului (App\Support\LimitaSmtp): un email în masă, deci locurile tuturor destinatarilor se
+            // rezervă înainte. Fără ele, coșul acesta și cele de după rămân neatinse și pleacă a doua zi (nimic marcat).
+            if (LimitaSmtp::rezerva($db, $settings, count($recipients)) === false) {
+                $limitaZilnica = true;
+                break;
             }
 
             $sentAtLeastOne = false;
@@ -995,6 +1072,7 @@ final class EmailAutomation
                             'session_id' => (string) ($row['session_id'] ?? ''),
                             'recipient_mode' => OrderMailer::templateRecipientMode('abandoned_cart', $settings),
                         ],
+                        LimitaSmtp::REZERVAT => true,
                     ]);
                     $lastSubject = (string) ($mail['subject'] ?? '');
                     $sentAtLeastOne = true;
@@ -1030,7 +1108,8 @@ final class EmailAutomation
             try {
                 $fail = $db->prepare(
                     'UPDATE cart_abandonments
-                     SET abandoned_email_error = :error
+                     SET abandoned_email_error = :error' . ($cuIncercari ? ',
+                         abandoned_email_attempts = abandoned_email_attempts + 1' : '') . '
                      WHERE id = :id'
                 );
                 $fail->execute([
@@ -1042,7 +1121,21 @@ final class EmailAutomation
             $failed++;
         }
 
-        return ['sent' => $sent, 'failed' => $failed, 'total' => count($rows)];
+        return ['sent' => $sent, 'failed' => $failed, 'total' => count($rows), 'limita_zilnica' => $limitaZilnica];
+    }
+
+    /** Coloana încercărilor emailului de coș abandonat (migrarea magazin/0084) există pe bază? */
+    private static function areIncercariCos(PDO $db): bool
+    {
+        try {
+            $stmt = $db->query(
+                "SELECT COUNT(*) FROM information_schema.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'cart_abandonments' AND COLUMN_NAME = 'abandoned_email_attempts'"
+            );
+            return $stmt !== false && (int) $stmt->fetchColumn() === 1;
+        } catch (Throwable) {
+            return false;
+        }
     }
 
     private static function isOrderTemplateAlreadySent(PDO $db, int $orderId, string $templateType): bool

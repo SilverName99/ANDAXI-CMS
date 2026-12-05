@@ -223,6 +223,9 @@ $logoutIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H6a2 2 
                                         <div>
                                             <strong><?= htmlspecialchars($orderNo, ENT_QUOTES) ?></strong>
                                             <small><?= htmlspecialchars($dateLabel, ENT_QUOTES) ?></small>
+<?php if (trim((string) ($order['cadou_nume'] ?? '')) !== ''): ?>
+                                            <small data-cadou-comanda>Cadou: <?= htmlspecialchars((string) $order['cadou_nume'], ENT_QUOTES) ?><?= ($order['cadou_linii'] ?? []) !== [] ? ' (' . htmlspecialchars(implode(', ', (array) $order['cadou_linii']), ENT_QUOTES) . ')' : '' ?></small>
+<?php endif; ?>
                                         </div>
                                         <div class="account-section-v2__order-right">
                                             <span class="status-pill <?= $status === 'delivered' ? 'ok' : 'off' ?>">

@@ -442,7 +442,9 @@ final class CheckoutCalculator
             return false;
         }
         try {
-            $stmt = $db->prepare('SELECT product_id FROM order_items WHERE order_id = :id');
+            // Liniile cadoului ales (plugin-ul cadouri_checkout) nu dau transport gratuit: comanda plătită decide.
+            $stmt = $db->prepare('SELECT product_id FROM order_items WHERE order_id = :id'
+                . CadouriCheckout::faraLiniiCadou($db, 'order_items'));
             $stmt->execute(['id' => $orderId]);
             $ids = $stmt->fetchAll(PDO::FETCH_COLUMN) ?: [];
         } catch (Throwable) {

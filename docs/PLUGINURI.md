@@ -3,7 +3,13 @@
 Un site primește **nucleul** (pagini, meniu, galerie, SEO, emailuri, formular de
 contact, administratori) și **pluginurile** din contractul lui. Ce pluginuri are
 un site hotărăște doar CRM-ul, printr-o licență semnată; clientul nu poate porni
-nimic și nu vede nimic despre pluginurile pe care nu le are.
+nimic și nu vede nimic despre pluginurile pe care nu le are. **O singură excepție**
+(hotărârea proprietarului, 30 noiembrie 2026): pagina **„Pluginuri”** din admin
+(`/admin/pluginuri` și `/admin/pluginuri/{cheie}`, doar administratorul general), unde
+se văd toate pluginurile de vânzare, cu prețul și starea lor (mai jos, „Pagina
+Pluginuri”), doar pe site-urile unde proprietarul a pornit-o din CRM (comutatorul
+„Pagina «Pluginuri» în adminul site-ului”, oprit implicit). Uneltele interne nu apar nici acolo. Meniul, Acasă, „Abonamentul tău”,
+căutarea (în afară de titlul paginii) și site-ul public rămân sub regula de mai sus.
 
 ## Unde stă fiecare lucru
 
@@ -12,6 +18,11 @@ nimic și nu vede nimic despre pluginurile pe care nu le are.
 | `config/plugins.php` | **Catalogul**: pentru fiecare plugin numele, descrierea, de ce are nevoie, rutele, paginile, intrările din meniu, cronurile, tabelele. Plus ordinea meniului adminului, rutele împărțite între pluginuri, pachetele de abonament și licențele de dezvoltare ale celor patru site-uri existente și a site-ului WooCommerce mutat, `ateliere` (`licente_dev`, doar pentru teste). |
 | `src/Support/Licenta.php` | Citirea și verificarea licenței (`storage/licenta/licenta.json`) și memoria „ultima bună”. |
 | `src/Support/LicentaSincronizare.php`, `scripts/licenta-sincronizare.php` | Preluarea automată a licenței de la CRM (cronul la 5 minute și „Verifică acum” din Admin → Abonamentul tău); mai jos, „Preluarea automată”. |
+| `src/Support/CrmClient.php` | Cererile spre CRM (licența, prețurile și abonamentul, cererea unui plugin): doar HTTPS, certificatul verificat, fără redirecționări, termene și mărime maximă, cheia ascunsă în mesaje. |
+| `src/Support/AbonamentCrm.php` | Prețurile pluginurilor și abonamentul site-ului de la CRM (`crm-abonament.json`), cererea unui plugin și cererile notate pe site (`cereri-pluginuri.json`); mai jos, „Pagina Pluginuri”. |
+| `src/Support/PaginaPluginuri.php`, `src/Http/Controllers/PluginuriController.php`, `views/admin/pluginuri.php`, `views/admin/pluginuri/`, `public/assets/js/admin/pluginuri.js` | Pagina „Pluginuri” din admin (`/admin/pluginuri`): ce arată (categoriile, starea, prețul, dependențele, pozele, regula R), detaliile, cererea. |
+| `config/pluginuri-imagini.json`, `public/assets/img/pluginuri/` | Pozele pluginurilor de pe pagina „Pluginuri” (capturi cu date inventate) și manifestul lor; [ui/pluginuri-imagini.md](ui/pluginuri-imagini.md). Fără ele pagina merge, fără poze. |
+| `tools/dev/test-pluginuri-pagina.php` | Testele paginii „Pluginuri”, cu un CRM simulat (poarta G-pluginuri). |
 | `src/Support/Plugins.php` | Întrebările pentru tot codul: `activ`, `permiteInceput`, `vizibil`, `stare`; regula dependențelor; proprietarul unei rute; meniul. |
 | `src/Http/rute.php` | Toate rutele site-ului (mutate din `public/index.php`). |
 | `src/Http/GardaPluginuri.php` | Garda routerului: o rută a unui plugin care nu e pe site nu ajunge la controller. |
@@ -168,6 +179,10 @@ curentă a site-ului; site-ul o preia în cel mult 5 minute (sau imediat, cu „
   același eșec cel mult o dată pe oră). Cheia nu se scrie nicăieri.
 - **Ieșirea cronului:** 0 licență nouă sau la zi, 1 un răspuns respins sau CRM-ul care nu răspunde, 2 preluarea
   neconfigurată.
+- **Prețurile și abonamentul** (pagina „Pluginuri”, mai jos): după licență, dacă preluarea e configurată și nu rulează alta,
+  cronul și „Verifică acum” cer și `GET …/api/site/abonament` (`AbonamentCrm::sincronizeaza`), separat de licență: un eșec
+  acolo se notează în jurnal (rândurile încep cu `abonament:`) și pe rândul `Prețuri și abonament: …` din ieșirea cronului,
+  dar nu schimbă nimic la licență, nici mesajul lui „Verifică acum”, nici codul de ieșire.
 
 **La fel ca un fișier urcat de mână.** Licența preluată trece prin aceleași reguli (1–4 de mai sus) și același cod.
 Un plugin pornit astfel:
@@ -285,7 +300,12 @@ statistică poate avea și `cheie`), `cont.stare` (doar pagina contului cu antet
 (câmpurile din editorul paginii și al articolului), `utilizator.sters` (din Admin → Utilizatori și din „Șterge contul”,
 înaintea ștergerii, în aceeași tranzacție), `layout.final_body` (înainte de `</body>` pe paginile publice),
 `plugin.lucruri_in_curs` (pentru lucrurile în curs, WP-27), `layout.inceput_body` (imediat după `<body>` pe paginile publice:
-bannerul pluginului `campanii`). În dezvoltare (`APP_ENV=local`), `CMS_DEV_HOOKS` poate da un
+bannerul pluginului `campanii`), evenimentele pentru automatizări (26 nov 2026, pluginul `automatizari`, doar pornit):
+`newsletter.abonare_confirmata`, `newsletter.eticheta_adaugata`, `cont.creat`, `comanda.plasata`, `comanda.status` (mai jos,
+„Automatizări newsletter”), apoi (30 nov 2026) cele ale membrilor: `membri.decizie` (cererea de membru aprobată sau respinsă, o
+singură dată pe cerere) și `membri.cotizatie` (o cotizație plătită prin Stripe sau luni acordate din admin), și ale donațiilor:
+`donatii.platita` (o donație trecută în „paid”, o singură dată pe rând), `donatii.luna_esuata` (o lună neîncasată, pe un rând nou)
+și `donatii.abonament_oprit` (o donație lunară trecută acum în „oprită”, `cerere` sau `plata`; nu la ștergerea contului). În dezvoltare (`APP_ENV=local`), `CMS_DEV_HOOKS` poate da un
 fișier cu agățări de probă (`tools/dev/test-porturi-vt-gr.php`).
 
 **Conținutul pentru membri** (`App\Support\AccesMembri`, migrarea `nucleu/0034`): o pagină sau un articol cu
@@ -451,7 +471,8 @@ din datele de azi. Codul: `App\Support\EmailContinut`, `App\Http\Controllers\Ist
   nu oprește trimiterea; pe o bază fără migrarea `nucleu/0067` nu se păstrează nimic.
 - **Ce nu se păstrează: newsletterele trimise.** O campanie pleacă la mii de abonați cu același conținut, deci rândurile
   `newsletter_campaign` nu au o copie fiecare: „Vezi” le arată din campanie (`newsletter_campaigns`, după `campaign_id` din
-  `meta_json`; blocurile constructorului sau HTML-ul salvat, ca la trimitere), cu subsolul de dezabonare al trimiterii, dar cu
+  `meta_json`; blocurile constructorului sau HTML-ul salvat, ca la trimitere; blocul „Articole blog” cu articolele publicate
+  până la începutul trimiterii, ca la trimitere, nu cu cele de azi), cu subsolul de dezabonare al trimiterii, dar cu
   un loc gol (`#link-dezabonare-abonat`) în locul linkului personal al abonatului și fără pixelul și linkurile de urmărire.
   O campanie ștearsă: „Newsletterul a plecat dintr-o campanie care nu mai există…”. Newsletterul de test (un destinatar) se
   păstrează ca orice email.
@@ -481,6 +502,281 @@ din datele de azi. Codul: `App\Support\EmailContinut`, `App\Http\Controllers\Ist
   sertarul), între marcajele `em:istoric-vezi` (`$marcajePort` din `tools/dev/compara-cu-baza.php`): rândurile tabelului rămân
   octet cu octet cele din bază. Rândul din `site-uri/*/ce-se-schimba.md`.
 
+## Limita zilnică a SMTP-ului (nucleu)
+
+Cerută de proprietar pe 30 noiembrie 2026 (varianta recomandată): o căsuță de email de la găzduire trimite doar un număr mic
+de emailuri pe zi, iar peste el refuză tot, deci și confirmarea unei comenzi. Când site-ul trimite prin **„Folosire SMTP”**
+(Email-uri → Setări trimitere, cu serverul completat), pleacă cel mult **110 emailuri pe zi calendaristică**, ziua din ora
+României (miezul nopții la București, oricare ar fi `APP_TIMEZONE` sau fusul serverului). Codul: `App\Support\LimitaSmtp`,
+apelat din `OrderMailer` (singurul drum al emailurilor), `NewsletterService::sendCampaignNow`, `App\Support\BugetTrimitere`
+(automatizările) și `EmailAutomation::sendDueAbandonedCartEmails`; migrările `nucleu/0083` și `magazin/0084`; poarta
+`tools/dev/test-limita-smtp.php` (G-limita-smtp, și în testul de fum).
+
+- **Se numără toate** emailurile care pleacă prin SMTP: comenzile și statusurile lor, resetarea parolei, confirmarea adresei,
+  contul nou, formularul de contact, cererile de ofertă, chitanțele donațiilor și ale membrilor, anunțurile către
+  administrator (BT iPay, cererile noi, pasul „Anunță-mă” al automatizărilor), testele, newsletterele, automatizările, coșul
+  abandonat. Fiecare încercare se numără chiar înaintea serverului (și una respinsă: o căsuță o poate număra și ea).
+- **Emailurile în masă se opresc la limită și continuă a doua zi, de unde au rămas**: campaniile newsletterului
+  (cronul și „Trimite acum”), emailurile pașilor automatizărilor (și cele de serviciu, ale membrilor, donațiilor și
+  conturilor: sunt tot emailurile unui pas, cu același drum, `BugetTrimitere::rezerva`; nu sunt chitanțe sau emailuri ale
+  contului, deci nu „pleacă mereu”) și emailul clasic de coș abandonat (`scripts/abandoned-cart-emails.php`). Fiecare își rezervă locul **înainte** să atingă destinatarul; fără loc, lotul se
+  oprește curat: campania rămâne „Se trimite” (nu „Oprit”, fără motiv de oprire), rularea automatizării rămâne la pasul ei,
+  scadentă, coșul rămâne nemarcat. Nimic nu se pierde, nimic nu pleacă de două ori (un destinatar e atins doar cu locul luat),
+  nimic nu ajunge „eșuat” din cauza limitei. A doua zi cronul (la 5 minute, `--seconds=240`) le ia de unde au rămas, în
+  ordinea de dinainte. O campanie continuată a doua zi trimite tuturor aceleași articole în blocul „Articole blog”: cele
+  publicate până la începutul trimiterii (un articol publicat între timp nu intră; produsele „Automat” se aleg însă din nou la
+  fiecare lot).
+- **Automatizările înaintea campaniilor**: în cronul newsletterului (`scripts/newsletter-campaigns.php`) automatizările trec
+  primele, fiindcă țin de un moment (bun venit, după comandă, amintirea coșului), deci își iau primele locurile zilei;
+  campaniile primesc ce rămâne. Scanările declanșatorilor din cron (coșurile, clienții inactivi și, din 30 nov 2026, cei ai
+  membrilor, donațiilor și conturilor, `DeclansatoareServicii::scaneaza`, cel mult o dată pe oră) doar pun rulări în coadă,
+  fără să trimită nimic și fără să ia din buget; emailurile lor pleacă în aceeași trecere, tot înaintea campaniilor și din
+  același buget (`--per-run`), până la același termen (`--seconds`). Cu ziua plină, doar rulările ajunse la un email (și unul
+  de serviciu) așteaptă ziua de mâine (neatinse, cu scadența lor, deci în aceeași ordine); celelalte merg mai departe în aceeași trecere (așteptările, condițiile, etichetele, listele,
+  codurile de reducere și „Anunță-mă”). Ordinea e doar într-o trecere: ce au luat campaniile în trecerile de mai devreme ale
+  zilei rămâne luat (nu există locuri ținute deoparte pentru automatizări). Emailul clasic de coș abandonat are cronul lui
+  (al magazinului), cu rezervarea lui atomică pe coș: nu intră în ordinea asta. O singură rulare a lui lucrează odată (lacăt
+  `GET_LOCK` pe bază, ca la campanii): una pornită cât cea de dinainte încă trimite (un server de email lent) iese fără să atingă
+  nimic și scrie `ruleaza_deja=da` în ieșire; altfel două rulări citeau aceleași coșuri, iar clientul primea emailul de două ori
+  (două locuri din zi).
+- **Un email de coș abandonat care eșuează** (serverul îl refuză, adresa e greșită) se reîncearcă la rulările următoare ale
+  cronului de cel mult **3 ori în total**, ca trimiterile campaniilor și ale automatizărilor; fiecare încercare ia un loc din
+  zi. Apoi coșul nu se mai ia: rămâne netrimis, cu ultima eroare în `cart_abandonments.abandoned_email_error` și
+  `abandoned_email_attempts` = 3 (`EmailAutomation::INCERCARI_COS_ABANDONAT`, migrarea `magazin/0084`). Adminul vede
+  fiecare încercare eșuată în Emailuri trimise (tipul `abandoned_cart`, statusul `failed`, cu eroarea); un ecran care să arate
+  starea emailului pe coș nu există. Fără coloană (migrarea nerulată) cronul trimite ca înainte, fără plafon. Plafonul ține și
+  cu rulări suprapuse ale cronului (lacătul de mai sus): un coș nu ajunge la 4 încercări.
+- **Emailurile obișnuite pleacă mereu**, și peste limită (se numără și ele): un client nu rămâne fără confirmarea comenzii,
+  fără linkul de resetare sau fără confirmarea adresei. La fel anunțurile către administrator, și pasul „Anunță-mă” al
+  automatizărilor: pleacă și cu ziua plină, fără loc rezervat (`OrderMailer` îl numără la plecare, câte unul pe destinatar);
+  îl opresc doar bugetul și timpul trecerii.
+- **Adminul**: în Setări trimitere, sub câmpurile SMTP, „Azi: 37 din 110 emailuri (limita zilnică pentru SMTP)” (și „Limita
+  de azi e atinsă.”), cu ce se oprește și ce nu; în lista newsletterelor, o campanie oprită de limită are „în curs 103/150 ·
+  continuă mâine”; în builderul newsletterului, pasul „Trimite” arată estimarea pentru listele alese („La 110 emailuri pe zi
+  (limita zilnică pentru SMTP), cei 480 de abonați primesc newsletterul în aproximativ 5 zile: azi pleacă 73, restul singur, în
+  zilele următoare.”; câmpul `estimare_smtp` din `POST /admin/emails/builder/verificare`), iar o campanie în curs, „Limita
+  zilnică pentru SMTP (110 emailuri) e atinsă azi, așa că restul pleacă mâine”; „Trimite acum” cu limita atinsă spune că
+  abonații îl primesc de mâine, automat. Ieșirea cronului newsletterului are rândul `Limita SMTP: azi=N/110`, iar a cronului
+  de coș abandonat `limita_zilnica_smtp=atinsa` când s-a oprit la limită.
+- **Cine o schimbă**: doar agenția, pe server: `SMTP_LIMITA_ZILNICA=<număr>` în `.env`-ul site-ului (`0` = fără limită; altă
+  valoare decât un număr = 110; [DEPLOY.md](DEPLOY.md), „Limita zilnică a SMTP-ului”). Nu e o setare în admin.
+- **Unde nu se aplică**: SendGrid; SMTP ales, dar fără server (emailurile pleacă prin `mail()`-ul găzduirii, nu prin căsuță;
+  lista de verificare a newsletterului avertizează deja); copia de verificare (are limita ei de 100 pe zi). Acolo nimic nu se
+  numără și nimic nu se oprește, ca înainte.
+- **Numărătoarea**: tabelul `email_trimise_zilnic` (`zi` cheia, `trimise`, `actualizat_la`), un rând pe zi. Un email obișnuit:
+  `INSERT … ON DUPLICATE KEY UPDATE trimise = trimise + 1`; o rezervare în masă: un singur `UPDATE … SET trimise = trimise + n
+  WHERE zi = azi AND trimise + n <= limita`, deci cronul și o cerere web („Trimite acum”) nu pot lua amândouă ultimul loc; un
+  loc rezervat și nefolosit (destinatarul nu mai trebuia servit) se dă înapoi. Emailul în masă pleacă cu
+  `LimitaSmtp::REZERVAT` în `$historyMeta`, ca `OrderMailer` să nu-l numere a doua oară. Primul email al unei zile noi șterge
+  rândurile mai vechi de 60 de zile. Fără tabel (migrarea nerulată) sau la o eroare a bazei, nimic nu se oprește și nimic nu
+  aruncă: emailurile pleacă nenumărate. Pe copia de verificare tabelul vine doar cu structura (regulile Bioscem 28).
+- **Bugetul trecerii** (`BugetTrimitere`, al cronului newsletterului): automatizările îl folosesc primele, campaniile primesc
+  ce a rămas (ca limită pe campanie; când nu rămâne nimic, continuă la trecerea următoare); termenul (`--seconds`) e același
+  pentru toate. `rezerva` ia deodată o unitate din el și locurile din zi, iar o zi plină îl face „epuizat” pentru emailurile
+  în masă din tot restul trecerii (`trecereTerminata` = doar bugetul sau timpul, pentru „Anunță-mă”).
+
+## Bannerul de cookie-uri (nucleu)
+
+Pe fiecare site, din 26 noiembrie 2026: acordul pentru cookie-uri **pe categorii** (GDPR/ePrivacy). Codul:
+`App\Support\CookieConsent` (cookie-ul acordului), `App\Support\ServiciiCookie` (serviciile, categoriile, politica),
+`views/site/components/banner-cookie.php` (inclus de `views/layout.php` după deschiderea lui `<body>`, înaintea antetului),
+`public/assets/js/consimtamant.js`; adminul: Setări magazin/site → tab-ul **Cookie și popup**. Testul:
+`tools/dev/test-banner-cookie.php` (cu `banner-cookie-browser.cjs`).
+
+- **Categoriile** apar singure, din ce e pornit pe site (`ServiciiCookie::servicii`, după setări și pluginuri); o categorie
+  fără niciun serviciu activ nu se arată, iar fără nicio categorie nu e nimic de cerut (nici banner, nici butonul din colț).
+  Fiecare serviciu e într-o singură categorie și pornește doar cu acordul ei; decizia se ia pe server, deci fără acord
+  codul nici nu e trimis în pagină:
+
+  | Categoria | Serviciile (cookie-urile) | Ce cere acordul |
+  |---|---|---|
+  | Necesare (mereu, nu se pot refuza) | sesiunea (`PHPSESSID`), cookie-ul acordului, anunțul de bun venit închis (stocare locală), chatul tawk.to pus pe „Întotdeauna (strict necesar)” | — |
+  | Statistici | Google Analytics (`_ga`, `_ga_*`), Google Tag Manager (fără cookie al lui), Microsoft Clarity (`_clck`, `_clsk`, `CLID`, `MUID`), sursa comenzii (`ax_sursa`, `bv_gclid`; cu magazinul și `sursa_comenzii` pornită), campania de newsletter (`nl_cid`; cu newsletterul) | `views/layout.php` (GA, GTM, Clarity), `SursaComenzii::laIntrare`/`pentruComanda`, `public/index.php` (`bv_gclid`), `SiteController` (clicul din newsletter, `nl_cid`) |
+  | Marketing | Google Ads (`_gcl_au`, `_gcl_aw`; eticheta gtag și conversia de pe pagina de mulțumire) | `views/layout.php` |
+  | Conținut extern | playerul YouTube (`youtube-nocookie.com`) și Vimeo (`dnt=1`) din articolele publicate cu un link de video (o interogare pe cerere, doar cu blogul), chatul tawk.to care cere acord | `VideoEmbed::render`, `ChatLive::activ` |
+
+  Meta/TikTok nu sunt în nucleu: un pixel pus în Tag Manager sau în codul GA scris de mână trebuie să respecte acordul din
+  setările lui (nota din admin). Statisticile proprii (pluginul `statistici`) nu folosesc cookie-uri și nu cer acord.
+- **Cookie-ul acordului** are numele de până acum (`site.json` → `cookie_consimtamant`, `CookieConsent::nume`) și valoarea
+  `2.<oferite>.<acceptate>` (literele `s`, `m`, `e`; `-` = niciuna), de exemplu `2.sme.s`; 6 luni, `SameSite=Lax`, `Secure`
+  pe https. **Valorile vechi (`all`, `necessary`) nu mai sunt un răspuns**: la actualizare, fiecare vizitator vede bannerul nou
+  o dată, ca să aleagă pe categorii. Când apare o categorie pe care vizitatorul n-a văzut-o (nu e în „oferite”), bannerul se
+  arată din nou, cu alegerile de atunci bifate; până la noua alegere rămân în vigoare doar categoriile acceptate atunci.
+- **Butoanele**: „Accept toate”, „Refuz” și „Setări”, la fel de mari și de rotunjite (pe telefon unul sub altul, toate pe
+  toată lățimea); primele două pline, în aceeași culoare (`cookie_banner_culoare`, #rrggbb; gol = culoarea principală a temei,
+  `Tema::culoarePrincipala`), textul alb sau închis după contrast; „Setări” conturat în aceeași culoare. „Setări” deschide
+  categoriile (comutatoare: `checkbox` cu `role="switch"` și etichetă, nebifate la prima alegere) și „Salvează alegerea”.
+- **După alegere** rămâne un buton mic (44 px) în colțul de jos, „Setări cookie-uri”, care redeschide bannerul (în stânga;
+  în dreapta dacă acolo stau coșul plutitor sau bulina de chat; deasupra lor dacă ambele colțuri sunt ocupate). Orice link
+  `href="#setari-cookie"` sau cu `data-cookie-setari` (de exemplu cel din politica generată) deschide direct setările.
+- **O alegere** care schimbă categoriile acceptate față de cele cu care a fost făcută pagina o reîncarcă (acceptarea pornește
+  serviciile, retragerea le scoate); una care nu schimbă nimic doar închide bannerul. La retragere pagina șterge cookie-urile
+  pe care le poate șterge (`_ga*`, `_gid`, `_gat*`, `_clck`, `_clsk`, `_gcl_*`, `bv_gclid`, `nl_cid`, ale lui tawk.to), iar
+  serverul pe cele de atribuire, și pe `ax_sursa` (HttpOnly), la prima cerere fără acordul pentru statistici.
+- **Paza paginii**: o pagină cu servicii acceptate are în `<head>`, înaintea oricărui script, un rând care compară cookie-ul
+  de acum cu cel pentru care a fost făcută; altul (o pagină din memoria browserului, de dinaintea unei retrageri) = se
+  oprește și se reîncarcă (o singură dată pe valoare, `sessionStorage`). La fel la întoarcerea dintr-o pagină din istoric
+  (`pageshow`).
+- **Modul de consimțământ Google v2** (cu GTM sau gtag în pagină): `gtag('consent', 'default', …)` cu totul refuzat (și
+  `wait_for_update`), apoi `update` cu `analytics_storage` după Statistici și `ad_storage`, `ad_user_data`,
+  `ad_personalization` după Marketing, înaintea etichetelor; la o alegere în pagină, și un `update` înainte de reîncărcare.
+- **Cache-ul de pagini**: cheia are `CookieConsent::cheieCache()` = `nou` (fără alegere validă, inclusiv valorile vechi) sau
+  valoarea normalizată, deci o pagină cu etichete nu ajunge niciodată la cine n-a acceptat categoria lor.
+- **Accesibilitate**: bannerul e o regiune cu nume, primul în pagină (primul Tab ajunge la el), fără să fure focusul la prima
+  afișare; Escape nu face nimic fără alegere. Redeschis din colț, focusul trece pe banner, Escape (sau „×”) îl închide fără
+  schimbări și focusul revine pe buton. Fără JavaScript bannerul nu se arată (nimic nu pornește oricum fără acord).
+- **Textul**: Setări → Cookie și popup → Text; gol = textul implicit (`ServiciiCookie::TEXT_IMPLICIT`), bannerul nu se mai
+  ascunde pe tăcute. Linkurile: „Politica de cookie-uri” (pagina generată, `cookie_politica_url`) și „Politica de
+  confidențialitate” (`cookie_banner_policy_url`, ca până acum; o folosesc și cererile de ofertă).
+- **Adminul** (tab-ul Cookie și popup): lista serviciilor găsite, pe categorii; un **avertisment roșu** când bannerul e oprit,
+  dar site-ul are servicii care cer acord (fără banner ele nu pornesc pentru nimeni); butonul **„Generează pagina Politica de
+  cookie-uri”**: o pagină publicată (prima oară `/politica-de-cookie-uri`, sau cu un număr după, dacă slug-ul e luat; apoi
+  aceeași pagină, `cookie_politica_pagina_id`, i se rescriu doar textul și stilul) cu fiecare cookie (nume, serviciul și
+  furnizorul, scop, durată, categorie), datele firmei (operatorul din Acorduri GDPR, altfel numele și contactul magazinului),
+  cum se retrage acordul, statisticile fără cookie-uri, datele trimise în afara UE. La generare se ține amprenta serviciilor
+  (`cookie_politica_amprenta`); alta acum = avertismentul „Politica de cookie-uri e veche — generează-o din nou”. Textul e un
+  punct de plecare, de verificat de un jurist (spus în admin).
+- **Pluginurile**: `chat_live` și `blog` (videoul) doar adaugă servicii; fără ele, categoria lor nu apare.
+
+## Categoriile și textele pentru client
+
+Catalogul (`config/plugins.php`) are, pe lângă `nume` și `descriere` (texte pentru CRM și pentru oameni), textele pe care le
+citește clientul despre fiecare plugin, aceleași în CMS, în CRM (catalogul lui, generat din acest fișier de
+`server/scripts/catalog-cms.php`) și, cu aceleași chei de categorie, pe andaxi.ro:
+
+- `categorii` (cheie de pe primul nivel): grupurile, în ordinea de afișare: `produse` „Produse și vânzare”, `plati` „Plăți și
+  livrare”, `clienti` „Clienți și marketing”, `continut` „Conținut și comunitate”, `analiza` „Analiză și legături”. Cheile
+  nu se schimbă (le folosesc CRM-ul și andaxi.ro); numele da. `Plugins::categorii()` le dă în ordine.
+- La fiecare plugin: `categorie` (una dintre cheile de mai sus, obligatorie pentru toate), `scurt` (o propoziție pentru
+  client, cel mult 90 de caractere) și `ce_poti_face` (3–5 rânduri, fiecare cel mult 120 de caractere). Unealta internă
+  (`'intern' => true`) are `'scurt' => ''` și `'ce_poti_face' => []`: nu se arată nicăieri.
+- `tools/dev/verifica-rute.php` (verificarea 12, în poarta G-rute) pică dacă o categorie lipsește din `categorii`, dacă un
+  plugin vândut n-are textele sau le are prea lungi, dacă unealta internă are texte sau dacă o categorie rămâne fără niciun
+  plugin vândut.
+
+Textele se scriu simplu, pentru omul care cumpără, nu tehnic („Clienții pun produse în coș și plasează singuri comanda.”),
+fără numele unui client.
+
+## Pagina „Pluginuri”
+
+Singura excepție de la regula „clientul nu vede nimic despre pluginurile pe care nu le are” (capul documentului): în
+**Admin → Pluginuri** (linkul din bara de jos a meniului, deasupra lui „Vezi site-ul”), administratorul general vede **toate
+pluginurile de vânzare**, cu prețul și starea lor, și poate cere unul. Celelalte roluri nu au linkul și nu ajung la pagină (nicio
+listă de roluri din `Auth` nu are `/admin/pluginuri`). Meniul, Acasă, „Abonamentul tău”, căutarea (unde apare doar titlul paginii,
+„Pluginuri”, tot doar pentru administratorul general) și site-ul public rămân sub regulă.
+
+**Comutatorul din CRM** (hotărârea proprietarului, 1 decembrie 2026: „deocamdată” pagina nu se arată): în CRM, la fiecare site,
+„Pagina «Pluginuri» în adminul site-ului”, **oprit implicit**. Site-ul îl primește în același răspuns ca prețurile (`GET
+…/api/site/abonament`, câmpul opțional `"pagina_pluginuri": true|false`, tot în `format` 1) și îl ține în `crm-abonament.json`
+cu restul datelor. Pagina se vede doar cu `true` în ultimele date primite (`AbonamentCrm::paginaActiva`). Fără date de la CRM
+(niciodată primite, fișier stricat), de la un CRM de dinainte de comutator (câmpul lipsă), cu `false` sau cu orice altă valoare
+(`"true"`, `1`; răspunsul nu se respinge pentru atât, prețurile se păstrează): **ascunsă de tot**, adică fără linkul din bara de
+jos, fără intrarea din căutare, iar `GET /admin/pluginuri`, `GET /admin/pluginuri/{cheie}` (și corpul sertarului) și `POST
+/admin/pluginuri/cere` răspund ca o adresă care nu există (404: la GET pagina 404 a site-ului, la POST 404-ul scurt al
+routerului; înaintea gărzii, deci și fără logare). Rutele rămân înregistrate (instantaneele rutelor
+nu se schimbă), prețurile și abonamentul se preiau și se păstrează ca până acum; restul adminului nu se schimbă. O schimbare a
+comutatorului în CRM ajunge pe site la următorul cron al licenței (cel mult 5 minute) sau la „Verifică acum” (Abonamentul tău):
+fișierul se rescrie (conținut nou, nu „la zi”), iar rândul `abonament: … ok: …` din jurnal spune „pagina Pluginuri arătată” sau
+„ascunsă”. Fără `LICENTA_URL`, pagina rămâne cum au lăsat-o ultimele date primite (fișierul nu se șterge); cererile nu pleacă.
+
+- **Ce pluginuri apar:** toate din catalog, în afară de uneltele interne (`'intern' => true`, azi `migrare_wordpress`: niciodată, nici
+  numele lor) și de cele încă neportate (`'portat' => false`). Cele făcute pentru un client (`'client' => true`) apar ca oricare
+  altul, fără nicio insignă.
+- **Adresele** (ale nucleului): `GET /admin/pluginuri` (lista), `GET /admin/pluginuri/{cheie}` (detaliile: pagina întreagă, sau doar
+  corpul sertarului când îl cere `panou.js`, cu `X-Requested-With: XMLHttpRequest`, layout-ul `admin/fragment`; 404 pentru o cheie
+  necunoscută, internă sau neportată), `POST /admin/pluginuri/cere` (cererea). `App\Http\Controllers\PluginuriController`, datele din
+  `App\Support\PaginaPluginuri`.
+- **Lista:** cardul „Abonamentul tău” (mai jos), salturile la categorii, apoi fiecare categorie (`categorii`, în ordinea lor; „<n>
+  active din <m>”) cu cardurile pluginurilor, în ordinea catalogului: numele, „pe scurt”, prețul („<p> €/lună”, „Inclus” la 0, „Preț
+  la cerere” fără preț), starea („Activ”, „Se oprește din <data>”, „Disponibil”, „Cerut”) și „Vezi detalii”, care deschide sertarul
+  (fără JavaScript, pagina detaliilor; `?plugin=<cheie>` îl deschide la încărcare). Pe card: `data-plugin`, `data-stare`
+  (`activ|se_opreste|disponibil|cerut`) și, cu preț, `data-pret`. Niciun total calculat al listei.
+- **Starea:** din `Plugins::stari()`: pornit = activ, se_opreste = se oprește (data: `Plugins::seOpresteDin`, momentul din care e
+  în „se oprește”, deci „din <data>”, ca în „Abonamentul tău”, nu o zi viitoare), oprit = disponibil. „Cerut” dacă pe site e
+  notată o cerere din ultimele 7 zile și pluginul nu e activ.
+- **Detaliile:** numele, categoria, starea; pozele (dacă sunt); „Pe scurt”; „Ce poți face”; „Are nevoie și de” (dependențele pe care
+  site-ul nu le are, cu ale lor: un plugin din `necesita` lipsă se adaugă; o listă „cel puțin unul dintre” fără niciunul pe site
+  adaugă pe cel mai ieftin, la egalitate sau fără prețuri primul din listă, arătată „una dintre: A, B sau C (de la <p> €/lună)”);
+  „Cât costă” (prețul lunar; cu plata la 6 luni sau anuală după abonamentul ales, amândouă fără abonament; „În total: +<suma>
+  €/lună” când s-au adăugat dependențe și toate au preț; fără preț: „Prețul îl afli de la noi.”); apoi, după stare: activ = doar
+  textul; disponibil = formularul „Vreau acest plugin” (un mesaj opțional de cel mult 1000 de caractere; sub el, „Dacă cererea nu
+  pleacă, scrie-ne la <adresa>.”, cu linkul `mailto:`); se oprește = „Pluginul se oprește din <data>: merge încă, dar nu mai
+  pornește nimic nou…” și „Vreau să-l păstrez”; cerut = „Ai cerut acest plugin pe <data>. Te contactăm în curând.”. Fără legătura
+  cu CRM-ul, în locul formularului: „Ca să ceri acest plugin, scrie-ne la <adresa>.” și „Scrie-ne un email” (`mailto:` cu
+  subiectul „Vreau pluginul <nume> pe <site>”); pentru unul care se oprește, „Ca să-l păstrezi, scrie-ne la <adresa>.” și
+  subiectul „Vreau să păstrez pluginul <nume> pe <site>”.
+
+**De unde vin prețurile și abonamentul.** De la CRM, singurul loc unde stau prețurile (le schimbă proprietarul acolo, fără
+deploy): `GET <bază>/api/site/abonament`, cu aceeași adresă și aceeași cheie ca licența. Adresele se fac din `LICENTA_URL`: calea
+lui se termină în `/licenta` („/” final și parametrii nu contează), iar ultimul segment devine `abonament` sau `cerere-plugin`;
+altfel site-ul nu e configurat pentru ele (licența merge ca până acum). Cererea pleacă din cronul licenței și din „Verifică acum”
+(mai sus, „Preluarea automată”), cu `Authorization: Bearer <LICENTA_CHEIE>`, `Accept: application/json`, `User-Agent:
+andaxi-cms/abonament`. Răspunsul (`format`, `site`, `generat_la`, `preturi` cu `baza_lunar`, `reduceri`, `pluginuri`,
+`actualizat_la`; `abonament` cu denumirea, valoarea, perioada, lunile, echivalentul lunar, următoarea plată și starea, sau null;
+`contact_email`; `pagina_pluginuri`, comutatorul de mai sus, opțional) trece prin `AbonamentCrm::valideaza` (doar `format` 1, ca pe andaxi.ro: un format nou poate schimba înțelesul
+câmpurilor, deci se respinge până la o versiune a site-ului care îl știe; câmpurile necunoscute se lasă deoparte; unul respins
+lasă datele de până acum și se notează în jurnal) și se scrie în `storage/licenta/crm-abonament.json`: `{"preluat_la": "…",
+"date": {…}}` (fișier temporar + rename, 0660). Același conținut (fără `generat_la`) = „la zi”, fișierul nu se rescrie; „Date de
+la ANDAXI, actualizate pe …” arată deci momentul ultimei schimbări. La citire datele se validează din nou. Rezultatele: `ok`,
+`la_zi`, `lipsa` (404: un CRM care nu are încă adresa), `respins`, `eroare` (rețea, 401, 429, 5xx), `neconfigurat`, `verificare`
+(copia de verificare nu cere nimic). Jurnalul (`storage/logs/licenta-sincronizare.log`, rândurile cu `abonament:`) se scrie doar
+la o schimbare de rezultat sau, pentru același eșec, cel mult o dată pe oră (starea în
+`storage/licenta/crm-abonament-stare.json`).
+
+**Cardul „Abonamentul tău”:** cu un abonament ales în CRM: denumirea, „Plătești: <valoare> pe lună / la 6 luni / pe an (fără
+TVA)”, la 6 luni și anual „Pe lună: <echivalent>” și reducerea perioadei, „Următoarea plată: <data>”, „Suspendat” sau „Încheiat”
+după stare; fără el (sau fără date de la CRM): „Detaliile abonamentului nu sunt încă aici. Pentru întrebări, scrie-ne la
+<adresa>.”. Apoi explicația (cu baza: „<baza> € pe lună pentru site, plus prețul fiecărui plugin activ”, și reducerile, din
+`PaginaPluginuri::frazaReduceri`: o reducere de 0% nu se pomenește, nici în rândul „Reducere:” al abonamentului), câte pluginuri
+sunt active din câte și nota „Prețuri în euro pe lună, fără TVA.”. Adresa: `contact_email` de la CRM, altfel a agenției
+(`PaginaPluginuri::EMAIL_ANDAXI`, `contact@andaxi.ro`). Tot ce vine de la CRM se scapă la afișare.
+
+**Regula R** (aceeași în CMS, CRM și pe andaxi.ro; `PaginaPluginuri::sumaPerioada`): cu reducerea perioadei `r` (procent, pași de
+0,5), `b = round((100 − r) × 100)`, totalul perioadei în cenți `= round(lunar × luni × b / 100)` (în sus de la jumătate), echivalentul
+lunar `= round(total / luni)` cenți. Lunile: lunar 1, la 6 luni 6, anual 12. De exemplu 5 €/lună anual cu 10%: 54 € pe an (4,50
+€/lună). Banii: „1.404 €”, „123,50 €”, „5 €” (zecimalele doar când nu sunt zero); datele: „1 martie 2027”.
+
+**Cererea unui plugin.** Formularul trimite `POST /admin/pluginuri/cere` (jetonul formularului, `plugin`, `tip` = `activare` pentru un
+plugin disponibil sau `pastrare` pentru unul care se oprește, `mesaj`). Controllerul verifică garda, jetonul, pluginul (de vânzare)
+și tipul față de stare, curăță mesajul (fără caractere de control, rândurile păstrate, cel mult 1000), aplică limita de 5 cereri pe
+oră (`LimitaCereri`, `cerere_plugin`), iar o cerere notată pe site în ultimele 7 zile nu mai pleacă la CRM. Altfel `POST
+<bază>/api/site/cerere-plugin` cu `{"plugin", "tip", "mesaj", "cerut_de": {"nume": "", "email": <adminul>}}` (`User-Agent:
+andaxi-cms/cerere-plugin`). CRM-ul face o sarcină și anunță proprietarul; site-ul nu trimite niciun email. Răspunsurile și mesajele:
+
+| CRM | Mesajul din admin |
+|---|---|
+| 201 `trimisa` | „Am primit cererea pentru „<nume>”. Te contactăm în curând.” (notată pe site) |
+| 200 `deja_cerut` (sau notată pe site) | „Ai cerut deja „<nume>” pe <data>. Te contactăm în curând.” (notată pe site) |
+| 200 `deja_activ` | „„<nume>” e deja pornit pentru site-ul tău. Apare aici în cel mult 5 minute.” |
+| 429 (sau limita de pe site) | „Ai trimis mai multe cereri într-un timp scurt. Încearcă din nou peste o oră.” |
+| eroare, 404 (CRM vechi), alt cod | „Cererea nu a putut fi trimisă acum. Încearcă din nou mai târziu sau scrie-ne la <adresa>.” |
+| fără legătură cu CRM-ul | „Ca să ceri acest plugin, scrie-ne la <adresa>.” („Ca să-l păstrezi, …” pentru unul care se oprește) |
+| copia de verificare | „Pe copia de verificare cererile nu se trimit.” |
+
+Cererile notate stau în `storage/licenta/cereri-pluginuri.json` (`{"format": 1, "cereri": {"<cheie>": {"la": "…", "tip":
+"activare", "cerut_la": "AAAA-LL-ZZ"}}}`; `cerut_la` e ziua din răspunsul CRM-ului); cele mai vechi de 7 zile se scot la
+următoarea scriere. Fiecare cerere se notează în jurnalul activității adminilor (`cerere_plugin`: pluginul, tipul, rezultatul).
+Un POST la `/admin/pluginuri/cere` nu golește memoria paginilor.
+
+**Fără CRM sau cu unul vechi.** Fără `LICENTA_URL`/`LICENTA_CHEIE` (sau cu o adresă care nu se termină în `/licenta`): nicio cerere
+spre CRM; pagina arată pluginurile fără prețuri și fără abonament, iar în locul butonului, adresa de email. Un CRM fără
+`/api/site/abonament` (404): la fel, plus rândul din jurnal; o cerere trimisă primește mesajul de eroare cu adresa de email, iar
+sub formular adresa e și link (`mailto:`). Licența, versiunile și pornirea pluginurilor nu depind de nimic din toate acestea.
+
+**Pozele.** Din `config/pluginuri-imagini.json` (format 1; fiecare plugin: cel mult 4 intrări `{"fisier": "<cheie>-<1…4>.webp",
+"titlu": "…"}`), fișierele în `public/assets/img/pluginuri/`, cum se fac și regulile lor: [ui/pluginuri-imagini.md](ui/pluginuri-imagini.md).
+Pagina ia din manifest doar intrările bune (fișierul de forma cerută și chiar urcat în `public/assets/img/pluginuri/`, titlul de
+cel mult 90 de caractere; o intrare greșită se sare, nu se taie), cu `?v=<cifrele lui generat_la>`; fără manifest sau cu unul
+stricat, nicio poză, iar o poză din manifest care lipsește de pe disc nu lasă o imagine stricată. În detalii:
+`<figure>` cu poza (1200×750, `loading="lazy"`, linkul spre poza întreagă) și titlul ei.
+
+**Testele:** `tools/dev/php.sh tools/dev/test-pluginuri-pagina.php` (poarta G-pluginuri; și cu PHP-ul minim): fără rețea (pluginurile de
+pe pagină, adresele, verificarea răspunsului și a comutatorului, regula R, dependențele, manifestul pozelor și, când există, pozele
+adevărate), preluarea de la un CRM simulat (fiecare rezultat, antetele, fișierul, jurnalul, comutatorul oprit și pornit, codul de
+ieșire al cronului), pagina ascunsă (fără date, câmpul lipsă, `false`: 404 pe fiecare adresă, și fără logare, niciun link, nimic în
+căutare) și arătată (`true`), pagina pe un server al testului (licențele „toate”, „fara”, „bioscem”, prețurile, cardul abonamentului în fiecare variantă, detaliile, rolurile, căutarea) și cererea
+(fiecare răspuns, limita, a doua cerere, fără CRM, jurnalul activității).
+
 ## Pluginurile, unul câte unul
 
 „Se oprește” și „oprit” descriu ce se schimbă față de „pornit”. Datele nu se
@@ -495,7 +791,8 @@ dispar, iar linkurile spre el se scot din pagini.
   Șabloane produse, WP-35); paginile `/magazin`, `/categorie/…`, `/marca/…`,
   `/eticheta/…`, `/produs/…`, căutarea și API-urile de produse; codurile
   `{{shop_catalog}}`, `{{shop_category}}`, `{{shop_title}}`,
-  `{{featured_products}}`, `{{product_categories}}`, `{{products_by_template:…}}`, `{{produse_serviciu}}`; cardul „Produse” din
+  `{{featured_products}}`, `{{product_categories}}`, `{{products_by_template:…}}`, `{{produse_serviciu}}`, `{{produse:…}}`
+  (decembrie 2026, mai jos); Produse → „Cutii de promoție”; cardul „Produse” din
   dashboard; tab-ul „TVA” din Setări magazin; din livrarea 2 SEO (WP-R): adresele
   `/categorie/{slug}` ale categoriilor și 301-ul de la `/magazin?category=…`, rescrierea
   linkurilor vechi spre categorii din pagini, antet, meniu și subsol
@@ -535,7 +832,15 @@ dispar, iar linkurile spre el se scot din pagini.
     șablon ca markup cu `catalog_camp_html_brut` = `1` (BV), altfel escapat ca textul (Bioscem, vertij, grafoanaytis);
   - codurile `{{products_by_template:slug-sablon|limit=…|link=…|text=…|titlu=…|subtitlu=…}}` (produsele unui șablon, în
     cardurile catalogului: `views/site/components/product-card.php` și `product-card-styles.php`, aceleași în
-    `{{shop_catalog}}`; un `link` doar spre o adresă a site-ului sau `http(s)://`), `{{produse_serviciu}}` (pe o pagină
+    `{{shop_catalog}}`; un `link` doar spre o adresă a site-ului sau `http(s)://`; cu `filtre=da`, cerut pe 3 decembrie
+    2026, deasupra cardurilor bara magazinului: butonul „Filtre” deschide „Conține produsul” sub el, în pagină, pe calculator
+    (alt clic îl închide), iar pe telefon (până la 680 px) în sertarul din stânga, peste butonul „Cadouri”; produsele din pachetele secțiunii, după nume, cu câte pachete le au, doar cu pluginul `pachete_produse`; un clic
+    filtrează și închide lista, iar bulina „1” arată filtrul pus. Urmează numărul produselor și „Ordonează”, ca pastilă
+    cu meniu: Recomandate, adică ordinea paginii, Preț crescător, Preț descrescător, Reducere mare, Cele mai noi. Grila are
+    două carduri pe rând și pe telefon, ca magazinul. Totul în pagină, fără reîncărcare, așa că pagina din cache rămâne aceeași.
+    Datele vin într-un `<script type="application/json">` în ordinea cardurilor (`SiteController::dateFiltreSectiune`).
+    Bara e ascunsă până pornește scriptul. Fără `filtre=da`, și cu `design=`, secțiunea e cea de până acum. Testul e în
+    G-designuri: PHP și Chromium, `tools/dev/filtre-sectiune-browser.cjs`), `{{produse_serviciu}}` (pe o pagină
     de serviciu, produsele categoriei cu slug-ul ultimului segment al paginii, în ordinea catalogului) și, în șabloanele
     de produs, `{{product_produse_similare}}` (produsele similare în cardurile simple `produse-categorie.php`, fără
     preț, stele și coș; titlul și subtitlul din `catalog_similare_titlu`/`_subtitlu`; legătura „Cere ofertă” doar cu
@@ -544,6 +849,71 @@ dispar, iar linkurile spre el se scot din pagini.
 - **Pe un site WooCommerce mutat** (`wp-compat.json` → `magazin_wc`; [MAGAZIN-WC.md](MAGAZIN-WC.md), pista A): pagina
   produsului la adresa WooCommerce, `GET /product/{slug}` (ruta cu condiția `magazin_wc`, pe celelalte site-uri nu există;
   404 până la pista G).
+- **Designurile listelor de produse** (decembrie 2026, ales de proprietar din mostre; `App\Support\DesignuriProduse`,
+  vederile `views/site/components/produse-design.php`, `shop-catalog-design.php` și `produs-buton.php`; testele:
+  `tools/dev/test-designuri.php`, poarta G-designuri). **Fără `design=` și fără codul nou, paginile ies octet cu octet ca
+  înainte** (codurile de azi trec pe aceleași căi). Culoarea designurilor e a temei site-ului (`tema.json` →
+  `culoare_principala`), fonturile sunt ale paginii, iar cardurile sunt cele ale catalogului (`product-card.php`): prețul,
+  reducerea, coșul, ofertele BBD („Alege oferta”), precomanda, „Stoc epuizat”, insigna campaniei și regulile pluginurilor
+  (fără magazin: fără prețuri și coș; stelele doar cu recenziile) rămân exact ca în catalog. Numele designului se ia doar din
+  lista albă (altfel aspectul de azi), numerele în limite, linkurile doar spre o adresă a site-ului sau `http(s)://`, iar
+  textele se escapează.
+  - `{{produse:SURSA|param=…}}`: o secțiune de produse într-o pagină (pagini, prima pagină, pagina catalogului). Sursa:
+    `sablon=slug` (produsele cu acel șablon de produs, ca `products_by_template`), `categorie=slug` (principală sau
+    suplimentară), `reduse` (prețul de azi sub prețul de bază), `noi` (id-ul descrescător), `populare` (sortarea
+    „Popularitate” a catalogului: cantitatea vândută în comenzile finalizate, fără liniile de cadou, apoi insignele „cel mai
+    vândut” și „popular”, apoi numărul recenziilor; fără comenzi rămân insignele și recenziile, apoi cele mai noi),
+    `alese=12,18,25` (exact acele produse, în ordinea scrisă; un id inexistent sau inactiv se sare). La `categorie`,
+    `reduse`, `noi` și `populare` lipsesc și produsele ascunse din lista magazinului; `sablon` și `alese` le păstrează.
+    Parametrii: `design=`, `limit=` (implicit 8; 5 la `evidentiat`, 4 la `comparatie`; cel mult 48), `titlu=`,
+    `subtitlu=`, `link=` și `text=` (banda „Vezi toate” de jos, ca la `products_by_template`), `ordine=` (`pret-crescator`,
+    `pret-descrescator`, `noi`, `nume`; la `noi` și `populare` așază primele N alese, la celelalte sortează înaintea
+    limitei). O sursă necunoscută, un șablon sau o categorie inexistente, ori nicio potrivire: codul dispare. Fără
+    `design=`: grila de azi a lui `products_by_template` (4 pe rând). `{{products_by_template:…}}` merge ca înainte și
+    primește și el `design=` (atunci fără limită implicită, ca azi).
+  - designurile secțiunilor: `carusel` (un rând care se derulează nativ, cu oprire pe fiecare card, butoanele ‹ › și
+    tastele ← → pe rândul selectat; butoanele dispar când totul încape), `evidentiat` (primul produs mare: poza, descrierea
+    scurtă, prețul, coșul; următoarele patru mici lângă el), `carduri-late` (câte două pe rând, poza în stânga, descrierea
+    și „Vezi produsul” în dreapta), `oferta` (reducerea mare pe poză, prețul vechi tăiat, bara „Mai sunt X bucăți” doar când
+    stocul e cunoscut, adică din ERP sau socotit din produsele unui pachet, peste 0 și cel mult `prag_stoc=` (implicit 15;
+    stocul scris de mână pe site nu se arată, ca la plafonul din coș); cu `pana=AAAA-LL-ZZ HH:MM` (ora României)
+    „Se termină în …”, scris de server și numărat de un script mic, ascuns când trece; în cache-ul paginilor: scriptul socotește
+    din momentul fix din pagină, nu din textul serverului, deci o pagină ținută arată timpul corect și ascunde numărătoarea
+    la termen; „Mai sunt X” vine din aceleași rânduri ca „Stoc epuizat” al cardurilor, deci e vechi cel mult cât restul
+    magazinului din cache: 60 de secunde cu stocul din ERP, altfel durata regulii de cache a paginii), `comparatie` (produsele pe coloane:
+    poza, câte produse are pachetul, doar dacă e vreun pachet, prețul, prețul vechi, „Economisești”, „Alege”; `recomandat=<id>`
+    evidențiază o coloană; pe telefon tabelul se derulează lateral, cu prima coloană fixă) și `pachet` (pachetele pluginului
+    `pachete_produse`, cu pozele produselor lor și „+” între ele, lista lor și economia: suma prețurilor de azi ale
+    produselor înmulțite cu cantitatea față de prețul pachetului; un pachet cu preț redus arată reducerea lui; un produs care
+    nu e pachet, sau totul fără plugin, are cardul obișnuit).
+  - `{{shop_catalog|design=…}}`: catalogul în alt aspect, cu aceleași produse, filtrul categoriilor (adresele
+    `/categorie/{slug}`), sortarea (`?sort=`) și numărătoarea; codul cu opțiuni devine `{{shop_catalog}}` înainte de vedere,
+    deci restul paginii rămâne la fel. `coloana` (filtrele mereu la vedere în stânga, produsele câte 3; pe telefon sub butonul
+    „Filtre”, într-un sertar), `pastile` (categoriile pe un rând, un clic filtrează; produsele câte 4, sortarea în dreapta),
+    `vitrina` (poze mari, 3 pe rând, 2 pe telefon, fără chenare, numele și prețul centrate; filtrele sub buton), `banner-categorie`
+    (bannerul categoriei deschise: numele, descrierea și poza din SEO-ul ei, Admin → Categorii, altfel poza produsului recomandat,
+    cel mai popular din listă, cu „Vezi recomandarea”; fără categorie `titlu=` și `subtitlu=`, implicit „Toate produsele”;
+    pe pagina unei mărci sau etichete, numele și SEO-ul ei; apoi pastilele și grila), `ghid` (căutarea mare, care filtrează pe
+    loc produsele din pagină, fără diacritice, și „Cu ce te putem ajuta?”, `intrebare=`, cu plăcile nevoilor: categoriile din
+    `categorii=slug:Eticheta,slug2`, în ordinea scrisă, altfel primele 8 categorii cu produse; categoriile n-au ierarhie) și
+    `mixt` (grila de azi cu cutiile de promoție printre produse; filtrele categoriilor se deschid sub butonul „Filtre”, în
+    pagină, ca la catalogul de dinainte; pe telefon în sertarul din stânga, ca la `vitrina`). Sertarele designurilor stau
+    peste butonul „Cadouri” al sertarului de oferte.
+  - Produse → „Cutii de promoție” (`/admin/products/cutii-promo`, `CutiiPromoAdminController`): cutiile grilei `mixt`, fără
+    cod: textul, subtextul, linkul, culoarea (implicit a temei), o poză, după al câtelea produs (0 = înaintea primului) și
+    lățimea (una sau două coloane), cel mult 12. Se țin în setarea `magazin_cutii_promo` (JSON); o cutie cu poziția peste
+    numărul produselor din listă nu apare; fără cutii, grila n-are cutii. Salvarea cere jetonul CSRF, golește cache-ul
+    paginilor și intră în jurnalul adminilor (`cutii_promo_salvate`).
+  - Listele de coduri din editoarele de cod (pagini, șabloane de produs și de blog, antetul și subsolul din Design site) sunt
+    o singură componentă (`views/admin/componente/coduri-disponibile.php`, codurile în `App\Support\CoduriEditoare`): pe
+    grupuri (Produse, Coș și comandă, Cont client, Blog, Evenimente, Altele; la șablonul de produs Produs, Pachete, Câmpuri
+    suplimentare, Recenzii, Iconițe), cu căutare, o propoziție și un exemplu la fiecare cod, „Copiază” (clipboard; fără el,
+    textul rămâne selectat) și „Inserează” la cursor în editorul HTML (CodeMirror). În editorul paginilor, și constructorul
+    codurilor `{{produse:…}}` și `{{shop_catalog|design=…}}`: se aleg sursa, designul, limita, titlul și restul, iar codul se
+    scrie pe loc. Aceleași coduri ca înainte, doar ale pluginurilor de pe site; la șablonul de produs se adaugă codurile pe
+    care pagina produsului le înlocuia deja fără să fie în listă (prețul redus, stocul, greutatea, marca, etichetele,
+    sloturile `{{bundle_item_N_*}}` ale pachetului), iar la pagini `{{shop_title}}`, `{{shop_category}}`,
+    `{{featured_products}}`, `{{product_categories}}` și `{{latest_posts}}`.
 - **Are nevoie de**: nimic.
 - **Se oprește**: ca pornit (nu începe nimic cu bani; produsele rămân vizibile cât
   magazinul își termină comenzile).
@@ -559,7 +929,9 @@ dispar, iar linkurile spre el se scot din pagini.
   ordinul de plată din Setări plăți; coșul, checkout-ul, `/checkout/succes/…`,
   coșul flotant, numărul din coș, prețurile și butoanele „Adaugă în coș”;
   emailurile de comandă (comandă nouă, schimbările de status, datele de plată
-  OP); cronul `scripts/abandoned-cart-emails.php`; numerotarea comenzilor și
+  OP); cronul `scripts/abandoned-cart-emails.php` (un email care eșuează se reîncearcă de cel mult 3 ori pe coș:
+  `cart_abandonments.abandoned_email_attempts`, migrarea `magazin/0084`; o singură rulare odată, lacăt `GET_LOCK`, iar una
+  pornită peste ea iese cu `ruleaza_deja=da`); numerotarea comenzilor și
   cantitățile din Setări magazin; dashboard: „Comenzi” și „Comenzi recente”;
   codurile `{{cart_form}}`, `{{checkout_form}}`, `{{checkout_success_order_info}}`,
   `{{cart_count}}`; bulina cu reducerea (procent sau lei, ca pe cardul din listă) lângă prețul de pe pagina produsului, și
@@ -599,6 +971,8 @@ dispar, iar linkurile spre el se scot din pagini.
   rambursări), plățile lor se confirmă (adresele procesatorilor răspund),
   emailurile lor pleacă, sincronizarea cu ERP-ul și AWB-urile merg mai departe.
   Cronul coșului abandonat nu mai trimite (cere „pornit”).
+- **Cu automatizările newsletterului** (pluginul `automatizari`, mai jos): cât o automatizare „Coș abandonat” e activă, emailul
+  clasic de coș abandonat sare coșurile abonaților activi (le trimite automatizarea; regula „fără emailuri duble”).
 - **Oprit**: fără coș, checkout, prețuri și butoane de coș pe tot site-ul;
   catalogul (dacă e pe site) rămâne vitrină: produsele fără preț, iar API-urile de
   produse nu mai dau prețuri. Emailurile de comandă nu mai pleacă. Contul
@@ -873,6 +1247,21 @@ dispar, iar linkurile spre el se scot din pagini.
   `ReviewGuard::ZILE_GRATIE_FARA_MOMENT` (7) zile după migrarea `recenzii/0030` (paginile din cache
   n-au câmpul), apoi e spam („formular fără momentul deschiderii”). „Aprobă” scoate recenzia din spam;
   „Golește spamul” șterge doar spamul neaprobat.
+- **Recenziile la pachete** (cerute de proprietar pe 3 decembrie 2026, pentru Biovitality; `App\Support\RecenziiPachete`): bifa
+  „Recenziile se pot da și la pachete” stă în Produse → „Pachete produse” (pluginul `pachete_produse`, mai jos; pluginul
+  recenziilor n-are o pagină de setări), setarea `recenzii_la_pachete` (implicit și lipsă = `1`, ca până acum). Debifată, un pachet
+  (un produs cu conținut) n-are recenzii în public: nu apare în `{{product_review_form}}`, o recenzie trimisă pentru el (pe
+  `/produs/{slug}/review` sau `/review-form/submit`) e refuzată cu un mesaj (302, nimic salvat), pagina lui n-are secțiunea, tab-urile
+  „Recenzii” și „Lasă o recenzie”, stelele și nici `aggregateRating`/`review` în datele structurate (codurile
+  `{{product_reviews_*}}` și `{{product_review_form}}` ies goale; din 4 dec 2026 pleacă și „rândul recenziilor” din șablonul
+  paginii, cu textul scris în jurul codurilor, ca să nu rămână „( recenzii)”: o paranteză cu codul în ea, apoi cel mai mare element
+  care cuprinde codul, până la 4 niveluri, cu cel mult 40 de caractere de text și fără alte coduri, poze, butoane, formulare sau
+  linkuri în afară de cele spre recenzii; `RecenziiPachete::scoateDinSablon`), iar cardurile lui n-au stele (catalogul și categoriile, toate
+  designurile, `{{products_by_template:…}}`, produsele similare și `{{product_bundles_section}}`, manechinul); API-urile
+  catalogului (`/api/shop/catalog`, `/api/products/best-sellers`) nu mai au `reviews_count`/`reviews_average` pentru el, iar
+  ordinea după recenzii nu-i mai numără recenziile. Recenziile lui rămân în bază și în Produse → Recenzii (cu nota „Pachet: nu se
+  vede pe site”); bifată la loc, se văd din nou. Pachetele se citesc o dată pe cerere, doar cu bifa scoasă; bifată (sau fără
+  `pachete_produse`), paginile sunt octet cu octet cele de dinainte (testul compară setarea lipsă cu `1` și cu bifa pusă la loc).
 - **Are nevoie de**: catalog.
 - **Se oprește**: recenziile existente se văd, cele noi nu se mai primesc.
 - **Oprit**: nimic despre recenzii pe site sau în admin: nici codurile și tab-ul
@@ -904,6 +1293,58 @@ dispar, iar linkurile spre el se scot din pagini.
   oferte își păstrează prețul.
 - **Oprit**: la fel, plus câmpurile din admin (rămân salvate pe produs) și pagina Oferte BBD
   („Modulul nu este inclus”).
+- **Sertarul** rămâne al acestui plugin cât pluginul `sertar_oferte` (mai jos) nu e pornit: exact ca până acum, cu bifa din
+  Setări magazin. Cu `sertar_oferte` pornit, sertarul și setările lui sunt ale aceluia (caseta din Setări magazin arată doar o notă).
+
+### Sertar lateral „Oferte” (`sertar_oferte`)
+
+Cerut de proprietar pe 2 decembrie 2026, generic, **gratuit** (prețul 0 îl pune CRM-ul). `App\Support\SertarOferte`,
+`SertarOferteController`, vederile `views/admin/sertar-oferte.php` și `views/site/components/sertar-cadouri.php`, sertarul din
+`views/layout.php` (același `<aside class="bv-bbd-sidebar">`, aceleași stiluri și același script), testele
+`tools/dev/test-sertar-oferte.php` (poarta G-sertar, și în testul de fum pe „toate”) și `tools/dev/sertar-oferte-browser.cjs`. Nu e în niciun pachet și în nicio
+licență de dezvoltare; „toate” îl are. **Are nevoie de**: magazin. Fără tabele: setările stau în `settings` (`sertar_oferte_activ`,
+`_mod`, `_titlu`, `_buton`, `_max`, `_inaltime_desktop`, `_inaltime_telefon`, `_text_<cheie>`, `_culoare_<cheie>`; gol = implicit).
+
+- **Conține**: Produse → **Sertar oferte** (`GET`/`POST /admin/products/sertar-oferte`; administratorul general și rolul magazin, ca
+  orice pagină din Produse; jetonul formularului, un rând în Jurnal activitate `sertar_oferte_salvat`, cache-ul paginilor golit):
+  bifa „Afișează sertarul pe site”, **conținutul** („Oferte” sau „Cadouri pe praguri”), titlul din sertar, textul butonului de pe
+  margine (cel mult 20 de caractere) și câte produse (sau cadouri) apar, 1–24 (implicit 10). Un text lăsat gol (sau scris exact ca
+  implicitul) folosește implicitul conținutului ales.
+- **Înălțimea sertarului deschis** (cerută pe 2 decembrie 2026): separat pe calculator (peste 768 px) și pe telefon, în procente din
+  înălțimea ecranului, 30–100 (o valoare mai mare devine 100, una mai mică 30; gol sau nevalidă = înălțimea de până acum,
+  `SertarOferte::inaltime`). Se scrie ca `<style>` lângă sertar (`SertarOferte::cssInaltime`, `vh` și `dvh`); pe telefon, cu o
+  înălțime aleasă, lista nu mai are limita ei de 248 px.
+- **Culorile sertarului** (cerute pe 2 decembrie 2026, lângă înălțime): fundalul și textul butonului de pe margine, fundalul și
+  textul butonului „Vezi coșul” (`SertarOferte::CULORI`), fiecare cu pătrățelul de culoare și codul (#rrggbb sau #rgb). Gol,
+  nevalid sau exact culoarea implicită = culoarea de până acum (se salvează gol). Doar culorile scrise intră în `<style>`-ul de
+  lângă sertar (`SertarOferte::cssCulori`); valorile sunt doar coduri hexazecimale, deci nu pot ieși din regula CSS.
+- **Lista se derulează și pe calculator**: cu pluginul pornit, panoul sertarului e o coloană cât sertarul, iar lista ia cât
+  rămâne și se derulează (cu rotița sau degetul; `SertarOferte::cssBaza`, tot un `<style>` lângă sertar). Înainte, pe calculator,
+  cadourile (sau ofertele) care nu încăpeau erau tăiate, fără derulare. Fără pluginul acesta (doar `oferte_bbd`), sertarul e
+  neatins.
+- **Textele „Cadouri pe praguri”** (secțiunea „Textele cadourilor pe praguri” din pagină, câte un rând, cel mult 80 de caractere,
+  `SertarOferte::TEXTE_CADOURI`): pragul („Peste {suma}”), cadourile fără prag („La orice comandă”), cât mai are de adăugat
+  clientul („Mai adaugă {suma}”), pragul atins („Deblocat: îl alegi în coș”), sub cadourile fără descriere („Cadou la comandă”) și
+  butonul de jos („Vezi coșul”). `{suma}` se înlocuiește cu suma; textele sunt scăpate pe site. Gol (sau exact implicitul) = implicitul.
+- **„Oferte”**: produsele cu preț redus (prețul vechi tăiat, inclusiv perioadele de reducere) și, cu pluginul `oferte_bbd` pornit,
+  loturile BBD (`BbdSidebarOffers::load`, cu `$cuBbd`); titlul implicit „Produse cu preț redus”, butonul „Oferte”.
+- **„Cadouri pe praguri”** (se poate alege doar cu pluginul `cadouri_checkout` pornit; salvarea lui altfel e refuzată, iar dacă
+  pluginul cadourilor se oprește după, sertarul nu mai apare și pagina din admin spune de ce): cadourile active, în perioadă, cu stoc
+  (aceeași regulă ca în coș, cu coșul vizitatorului), pe praguri, crescător: „Peste 200 lei”, cât mai are clientul de adăugat după
+  coșul lui („Mai adaugă 37,02 lei”) sau „Deblocat: îl alegi în coș”, apoi cadourile pragului (poza, numele, descrierea), fiecare cu
+  linkul spre `/cos#cadouri`, și „Vezi coșul” la final. Fără niciun cadou de arătat, fără sertar. Titlul implicit „Cadouri la
+  comandă”, butonul „Cadouri”. Paginile din cache (doar ale vizitatorilor fără coș) au coșul gol, deci pragurile întregi; un
+  vizitator cu produse în coș primește mereu pagina făcută atunci. Orice salvare din admin golește cache-ul, iar cheia paginilor
+  are, în acest mod, cadourile în perioadă acum (`SertarOferte::cheieCache`, ca `Campanii::cheieCache`): un cadou care începe sau se
+  termină fără nicio salvare nu rămâne (și nu lipsește) din paginile ținute. În orice alt caz cheia e exact cea de dinainte.
+- **Cu pluginul pornit, setările lui câștigă**: bifa veche din Setări magazin (`store_bbd_sidebar_enabled`) nu mai contează, iar în
+  locul ei caseta arată o notă cu linkul spre Produse → Sertar oferte. **Cu setările implicite** (nimic salvat), sertarul e octet cu
+  octet cel de până acum (titlul, butonul, eticheta pentru cititorul de ecran, 10 oferte; testul compară `/`, `/magazin`, `/cos` și o
+  pagină de produs cu pluginul oprit, în afară de stilul listei derulabile de mai sus; G-cmp pe „toate”).
+- **Paginile campaniilor fără antet și subsol** (`Campanii::faraAntetSubsol`) nu arată sertarul, în orice mod.
+- **Se oprește** / **Oprit**: sertarul e din nou cel de până acum, al pluginului `oferte_bbd` (cu bifa din Setări magazin, care se
+  vede din nou acolo în locul notei), sau niciunul fără `oferte_bbd`; în „se oprește” pagina din admin spune că setările ei nu se
+  mai aplică; oprit, și pagina din admin 403 și intrarea din meniu lipsesc. Setările rămân în bază.
 
 ### Produse promoționale (`produse_promo`)
 
@@ -964,6 +1405,12 @@ dispar, iar linkurile spre el se scot din pagini.
 - **Pe un site WooCommerce mutat** (`wp-compat.json` → `magazin_wc`; [MAGAZIN-WC.md](MAGAZIN-WC.md), pista A): contul la
   adresele WooCommerce, `GET`/`POST /my-account` și `/my-account/{endpoint*}` (cu condiția `magazin_wc`; 404 până la pista L).
   Tabelele migrării rezervate `conturi_clienti/0076`: `metode_plata_salvate`, `parole_setare`.
+- **Ziua ultimei logări** (30 nov 2026, migrarea `conturi_clienti/0086`, pentru automatizarea „Fără logare de X zile”):
+  `users.last_login_at` (`DATETIME NULL`) se scrie la fiecare intrare în cont, oricare ar fi calea (parola, înregistrarea,
+  Google, linkul de confirmare, linkul unei cereri de membru: toate trec prin `CustomerAuth::login`), pe orice site cu conturi,
+  cu sau fără automatizări. Doar în bază: nu se arată nicăieri și nu schimbă nicio pagină; o greșeală (sau o bază încă fără
+  coloană) nu oprește logarea. NULL = nu s-a logat de la actualizare. O citește doar scanarea automatizărilor. Pe copia de
+  verificare se golește (regulile Bioscem 29: activitatea unei persoane).
 - **Are nevoie de**: nimic.
 - **Se oprește**: ca pornit (clienții își văd contul și comenzile).
 - **Oprit**: fără conturi pe site (linkurile „Contul meu”/„Autentificare” se scot);
@@ -982,8 +1429,9 @@ dispar, iar linkurile spre el se scot din pagini.
   `{{category_event_rows:slug}}` (rânduri compacte, câte 3 pe pagină) și `{{category_grid_paged:slug1,slug2}}` (grila
   din mai multe categorii, câte 6), cu clasele `vtcs__`/`vtcg__`/`vter__` ale conținutului vertij; videoul postării și al evenimentului următor (`VideoEmbed`, din
   vertij `0fc2b2c`: YouTube, Vimeo sau un fișier video urcat în Galerie; playerul YouTube
-  sau Vimeo se încarcă singur doar cu acordul pentru toate cookie-urile, altfel la apăsarea
-  casetei „Pornește videoclipul”; Vimeo cu `dnt=1`). Tabele: `blog_*`.
+  sau Vimeo se încarcă singur doar cu acordul pentru „Conținut extern” (bannerul de cookie-uri), altfel la apăsarea
+  casetei „Pornește videoclipul”; Vimeo cu `dnt=1`). În builderul newsletterului (30 nov 2026, la Newsletter): blocul „Articole
+  blog” (ultimele articole, alese la trimitere, `App\Support\ArticoleEmail`) și grupul de șabloane Blog. Tabele: `blog_*`.
 - **Blogul avansat** (WP-22, din Biovitality `c078bd5` … `6ea2cb1`; migrarea `blog/0033`):
   etichetele (`blog_tags`, `blog_post_tags`), bibliografia (`blog_posts.references_html`), lățimea
   copertei (`featured_image_width`), id-ul din WordPress (`wp_post_id`). Comutatorul
@@ -1016,11 +1464,26 @@ dispar, iar linkurile spre el se scot din pagini.
   lățimea copertei și etichetele; lista din admin își schimbă paginile fără reîncărcare. Câmpurile
   noi se scriu într-o instrucțiune separată, care tace pe o bază fără migrarea `blog/0033` (postarea
   se salvează ca înainte). Editorul se reface în Faza D.
+- **Autorul ascuns** (cerut de proprietar pe 4 dec 2026, pentru Biovitality; `App\Support\BlogAutori`): bifa „Arată autorul la
+  articole” din **Blog → Autori**, secțiunea „Afișare pe site” (setarea `blog_arata_autor`; bifată sau lipsă = ca până acum, paginile
+  octet cu octet; salvarea cere jetonul formularului, scrie `blog_autor_afisare_salvat` în Jurnal activitate și golește cache-ul
+  paginilor). Debifată, autorii rămân în bază, la articole și în admin (se administrează ca înainte), dar pe site nu se mai vede niciun
+  autor: cardurile listei (`/blog`, categoriile, etichetele, căutarea, `{{blog_posts}}`, și previzualizarea lor din editorul de
+  pagini) fără numele și poza autorului; articolul — în șablonul implicit fără numele din rândul de sus (data nu mai are „•” în
+  față), în orice șablon elementele autorului scoase (cele cu o clasă `author`/`autor`, de exemplu `author-box`, cu tot ce au
+  înăuntru; un element care are doar un token al autorului; poza `{{blog_author_avatar}}`; un link spre `{{blog_author_url}}`;
+  separatorul lipit de ele, `<span>•</span>`), iar tokenurile `{{blog_author_name}}`, `_bio`, `_avatar`, `_url`, `_initials` rămase
+  (texte, atribute, CSS, JS) goale; articolele de pe prima pagină (`{{latest_posts}}` și pagina din cod) fără eticheta autorului;
+  `/api/blog/posts` și `/api/blog/posts/{slug}` cu câmpurile autorului goale (cheile rămân); datele structurate BlogPosting cu
+  autorul firma (`Organization`, numele magazinului; Google cere un autor). Nu există pagini de autor (linkul `{{blog_author_url}}`
+  ducea la `/blog?autor=…`, adică la lista întreagă), deci nu e nimic de dat 404 sau de scos din sitemap; nu există flux RSS; blocul
+  „Articole blog” din emailuri și articolele similare nu arătau autorul. Testul: `test-blog-avansat.php`, partea J.
 - **Are nevoie de**: nimic. **Se oprește**: ca pornit. **Oprit**: nimic din blog
   pe site, în pagini, în meniu sau în harta site-ului; titlul pus chiar înaintea
   codului (`<h2>Din blog</h2>`) pleacă odată cu el; rolul „Administrator Blog” nu
   se mai oferă (cine îl are îl păstrează); paginile de categorie, de etichetă și căutarea
-  (`/blog/...`, `/blog?q=`) dau 404 ca restul blogului.
+  (`/blog/...`, `/blog?q=`) dau 404 ca restul blogului; builderul newsletterului nu mai oferă blocul „Articole blog” și
+  șabloanele Blog, iar un bloc „Articole blog” dintr-un email salvat nu mai desenează nimic.
 
 ### Newsletter (`newsletter`)
 
@@ -1035,7 +1498,15 @@ dispar, iar linkurile spre el se scot din pagini.
   „Video / TikTok” (`84e29a9`: coperta cu buton, nu player; `POST /admin/emails/builder/video-lookup`
   ia titlul și coperta prin oEmbed de la TikTok, YouTube, Vimeo și păstrează coperta în
   `uploads/video-thumbs`; ruta e și a magazinului, ca preview-ul); popup-ul de abonare în
-  `public/assets/{css,js}/optin-popup.*` (`855dab2`, folosit de antetul Biovitality).
+  `public/assets/{css,js}/optin-popup.*` (`855dab2`, folosit de antetul Biovitality). Din 4 dec 2026, după „Mă abonez” reușit
+  popup-ul **nu se mai închide singur** (înainte: după 2,2 s, mesajul dublei confirmări nu apuca să fie citit): formularul și „Nu acum”
+  pleacă, mesajul serverului rămâne într-un chenar verde (`aria-live="polite"`, pus de script dacă antetul nu-l are), dedesubt apare
+  butonul „Închide” (făcut de script, `.bv-optin__done`), care primește focusul și e descris de mesaj. Se închide din „Închide”, „×”,
+  Esc sau clic pe fundal; orice închidere după abonare păstrează amânarea de 365 de zile (`bv_optin_pana_la`). Până la abonare, ca
+  înainte: doar „×” și „Nu acum” închid (o zi), fundalul doar clatină fereastra, Esc nu face nimic; o eroare lasă formularul, cu
+  mesajul roșu. `[hidden]` ascunde acum și formularul (`.bv-optin__form{display:block}` îl acoperea: formularul rămânea vizibil sub
+  mesaj). Celelalte formulare de abonare (Formulare opt-in → „Cod embed”, puse în pagini sau în subsol) trimit formularul normal și
+  arată mesajul ca flash pe pagina următoare, fără nicio ascundere automată. Testul: `test-newsletter.php`, partea P.
   Din Bioscem (WP-R din 30 oct, `e2e2d77` … `739f58c`): fiecare abonat primește o campanie o singură dată (lacăt pe campanie,
   adresa trecută „pending” înaintea trimiterii; o trimitere neconfirmată de serverul de email rămâne „unknown”, nu se reia), un
   mesaj respins se reîncearcă de cel mult 3 ori, după 5 respingeri la rând campania trece în „Oprit” (`last_error`) și așteaptă
@@ -1053,8 +1524,225 @@ dispar, iar linkurile spre el se scot din pagini.
   a pluginului; adresele din afara site-ului cerute doar dacă sunt publice, fără redirecționări) și „Alege un șablon” cu
   șabloanele magazinului (`NewsletterSabloane`: logo-ul și culorile din tema pachetului, `tema.json` → `newsletter`, altfel fără
   logo și paleta neutră; fără catalogul pe site, fără carduri de produs; fără magazin, fără prețuri). Componentele adminului
-  folosite de pași (`views/admin/componente/`) sunt ale nucleului ([ui/README.md](ui/README.md)). Tabelele și coloanele noi:
-  migrarea `newsletter/0040`. Testele: `tools/dev/test-newsletter.php`.
+  folosite de pași (`views/admin/componente/`) sunt ale nucleului ([ui/README.md](ui/README.md)). Previzualizarea Desktop / Mobil
+  din builder (26 nov 2026): fiecare clic pune emailul într-un cadru izolat nou, pus în pagină vizibil înainte de `srcdoc` (înainte,
+  același cadru era ascuns și reîncărcat la fiecare clic: după prima previzualizare, Mobil și din nou Desktop puteau rămâne un chenar
+  alb gol până la „Salvează”); doar ultimul clic se pune (un răspuns întârziat nu-l mai acoperă); o eroare (sesiune expirată, refuz)
+  se scrie în locul lui „Se generează previzualizarea…”; înălțimea cadrului e a emailului (`body`, trimisă la fiecare schimbare de
+  mărime), și în pasul Verificare, nu mai crește la fiecare clic. Un titlu (Header) tras într-o coloană a unei secțiuni pornește cu
+  textul închis (`#1f2937`): fără fundal propriu, textul alb implicit era alb pe coloana albă (nevăzut pe pânză și în email); titlurile
+  puse deja așa își păstrează culoarea.
+  **Builderul, varianta „C – clasic, curățat” (26 nov 2026, aprobată de proprietar)** — `views/admin/emails/builder.php` (așezarea,
+  stilul) și `builder-script.php` (scriptul, tot în pagină); același pentru newslettere, șabloanele lor și emailurile comenzilor:
+  - **Așezarea.** Bara de sus: ← Înapoi, numele, starea (Ciornă…), starea salvării, Anulează / Refă, Editez / Desktop / Mobil,
+    Salvează, Continuă la destinatari (pașii newsletterului rămân sub ea). Stânga, paleta de 260 px cu căutare și trei grupuri:
+    Magazin (Logo, Meniu, Produse — cu catalogul pe site —, Cod reducere — cu magazinul), Conținut (Titlu, Text, Imagine, Buton,
+    Video, Citat, Countdown — nu în emailurile comenzilor —, Articole blog — cu blogul pe site, nu în emailurile comenzilor —), Așezare (2 coloane, 3 coloane, Separator,
+    Spațiu) și „Mai mult” (coloanele 60/40, 40/60, 70/30, 30/70, Social media).
+    Un bloc se adaugă cu clic (după blocul ales; într-o coloană, dacă e ales un bloc din ea) sau trăgându-l în email ori într-o
+    coloană. Mijloc: subiectul și emailul de 680 px (lățimea emailului pe calculator), desenat cu același HTML ca
+    `NewsletterService::renderBlock` (varianta de calculator), blocurile lipite, fără benzi gri între ele (o linie albă de sus a unei
+    poze se vede ca în inbox), subsolul automat dedesubt. Blocul ales are chenar, eticheta lui (și într-o coloană) și ⠿ (tragere)
+    ↑ ↓ Duplică Șterge. Desktop / Mobil arată în același loc emailul randat de server (`/admin/emails/builder/preview`) la 680 / 375
+    px (sub 641 px emailul își pune singur mărimile de telefon, deci „Desktop” e 680, nu 640 ca în machetă). Dreapta, panoul de 340
+    px cu Conținut / Aspect / Afișare (fără bloc ales: subiectul, numele și setările șablonului). Sub 1600 px meniul adminului se
+    strânge singur (dacă omul nu l-a deschis anume), ca la 1366 px să încapă emailul și cele două panouri.
+  - **Scrisul pe pânză.** Textul, titlul și citatul blocului ales se scriu direct în email (contenteditable), cu bara mică B / I / U /
+    link / culoare / scoate formatarea; Enter = rând nou. Textul ajunge în bloc în formatul de până acum (text cu rânduri noi și
+    etichetele editorului; culoarea ca `<span style="color:#rrggbb">`), câmpul „Textul” din panou rămâne. Lipirea aduce doar text.
+    Pânza desenează textul ca serverul: totul scăpat, apoi doar etichetele editorului (`allowRichTags`), deci un text cu cod nu rulează
+    în admin ([SECURITATE.md](SECURITATE.md), „Builderul newsletterului”).
+  - **Logo** — logo-ul site-ului (tema pachetului `tema.json` → `newsletter.logo`, ca șabloanele; altfel `email_logo_url`, apoi
+    `store_logo_url`; fără niciunul, numele magazinului scris mare) pe fundal alb, cu mărimea (lățimea în px), alinierea, linkul (prima
+    pagină) și o altă poză, opțional. **Meniu** — categoriile catalogului cu adresele lor (`/categorie/<slug>`), alese din listă,
+    reordonate, redenumite, sau linkuri scrise de mână; fundalul și culoarea textului. **Cod reducere** — codul (cupoanele active ale
+    magazinului, fără cele unice, sugerate), textul de deasupra și de dedesubt, culorile.
+  - **Countdown** (3 dec 2026, cerut de proprietar; tipul `numaratoare`, `App\Support\NumaratoareEmail`, `FontLinii`, `GifAnimat`):
+    o numărătoare inversă zile : ore : minute : secunde, ca **GIF animat făcut de site când se deschide emailul**, ca la magazinele
+    mari. În newslettere, șabloanele lor și emailurile automatizărilor (nu în emailurile comenzilor). Setările: până la **o dată și o
+    oră** (câmpul datetime-local, ora României: `sfarsit` = „2026-12-24T23:59”) sau, doar în emailul unei automatizări de marketing cu
+    magazinul (unde e și „Cod unic”, `numaratoareCod`), până **expiră codul unic al fiecărui abonat** (`mod` = `cod`, mai jos); textul
+    de deasupra (opțional, HTML, ca la „Cod reducere”), textul de după sfârșit (de exemplu „Oferta s-a încheiat”, desenat în imagine),
+    etichetele (zile / ore / min / sec, desenate cu litere mari; doar literele fontului: A–Z, ă â î ș ț, cifrele și semnele obișnuite),
+    mărimea (Mică 360 px, Medie 480, Mare 600; înălțimea 118 px la 600), alinierea, culorile (fundalul, căsuțele, cifrele, etichetele și
+    textul de la final, textul de deasupra) și un link opțional (toată imaginea e un `<a>`, deci trece prin urmărirea clicurilor ca orice
+    link). Pe pânză blocul e desenat cu HTML (aceeași așezare, timpul de acum, în ora României); Desktop / Mobil arată imaginea adevărată.
+    În email: `<img>` cu lățimea și înălțimea în etichetă (Outlook) și `max-width:100%` (telefon), textul alternativ „Timp rămas până pe
+    24.12.2026, ora 23:59”. **Imaginea**: `GET /newsletter/numaratoare/{parametri}.{semnatura}.gif` — `parametri` = base64url al
+    setărilor imaginii (sfârșitul ca timestamp, lățimea, cele patru culori, etichetele, textul de la final; nicio dată personală),
+    `semnatura` = `NewsletterService::semneaza('numaratoare|' . parametri)` (cheia secretă a newsletterului): o semnătură greșită, alți
+    parametri sau o formă greșită dau 404, deci nimeni nu poate cere site-ului altă imagine. Răspunsul îl dă `public/index.php` înaintea
+    sesiunii (ca `POST /api/statistici`: fără cookie, fără fișier de sesiune), cât pluginul `newsletter` e pe site (oprit: 404); ruta
+    există și în router, pentru `verifica-rute`. `Content-Type: image/gif`, `Cache-Control: no-store, no-cache, must-revalidate,
+    max-age=0`. **Cadrele**: 60, câte o secundă, de la secunda cererii (sau până la 00:00:00:00, unde se oprește); GIF-ul se joacă o
+    singură dată și rămâne pe ultimul cadru (fără extensia NETSCAPE2.0 de repetare: o repetare ar întoarce timpul cu un minut);
+    după sfârșit un singur cadru cu 00 și textul de după sfârșit în locul etichetelor. Outlook pe Windows arată doar primul cadru
+    (timpul de la deschidere, fără să se miște): nota din panou o spune. Zilele peste 99 au trei cifre mai mici (cel mult 999).
+    **Desenul**: doar GD, fără FreeType și fără fișier de font: cifrele și literele sunt trasee ale fontului nostru (`FontLinii`, linii
+    groase cu capete rotunde), desenate de 4 ori mai mari și micșorate (margini netede), cu o paletă fixă de 64 de culori (cele patru
+    culori și treptele dintre ele); primul cadru e imaginea întreagă, următoarele doar cifrele căsuțelor care s-au schimbat (de obicei
+    secundele), puse peste. GD scrie un singur cadru, deci `GifAnimat` (scris aici, după specificația GIF89a) ia din `imagegif()` fiecărui
+    cadru tabelul culorilor și datele LZW și le pune cap la cap: antetul, tabelul global, extensia de control a fiecărui cadru (1 s,
+    „nu șterge”), descriptorul cu poziția bucății. Un GIF de 600 px: ~43 KB, 30–70 ms; după sfârșit ~5 KB. **Cache**:
+    `storage/cache/numaratoare/<sha1(parametri)>-<secunda>.gif` (după sfârșit `-gata`), scris atomic; fișierele mai vechi de 5 minute
+    se șterg (cel mult o dată pe minut). **Modul „până expiră codul”**: la trimitere (`renderHtmlFromBlocks` cu semnele pe abonat)
+    blocul devine un semn (comentariu HTML, ca la produsele „Recomandate”), iar `NewsletterService::numaratoareAbonat($html, $sfarsit)`
+    îl înlocuiește cu imaginea semnată pentru sfârșitul acelui abonat: `Trimitere::compune` dă `cod_reducere.expira` al rulării (ora
+    aplicației), deci semnătura acoperă sfârșitul fiecăruia. Fără cod în rulare (niciun pas „Cod unic de reducere” înainte) blocul nu
+    apare; într-o campanie (fără coduri) la fel. Testul unui pas și previzualizările folosesc codul de exemplu (`Servicii::exemple`,
+    peste 14 zile), builderul și emailul salvat un sfârșit de exemplu peste 14 zile. Testele: `test-newsletter.php` (N, G22) și
+    `test-automatizari.php` (sfârșitul fiecărui abonat într-un email trimis, paleta).
+  - **Produse** (`App\Support\ProduseEmail`, folosibil și de automatizări): „Aleg eu” (căutare după nume sau cod, cel mult 12
+    produse, reordonate; la trimitere se iau numele, poza și prețul de atunci, un produs oprit sau șters nu mai apare) sau
+    „Automat”, ales la trimitere: cele mai vândute în ultimele N zile (fără comenzile anulate, eșuate, rambursate, returnate,
+    neplătite; prea puține vânzări: completat cu cele noi), produse noi, din categoria X (principală sau suplimentară), reduse acum
+    (prețul redus sau o perioadă de reducere în curs, ca oferta campaniei), „Recomandate fiecărui abonat” (din categoriile ultimei lui
+    comenzi după adresa de email, fără ce a cumpărat; fără comenzi, cele mai vândute în 90 de zile). La „Automat” intră doar produse
+    active, cu poză (nu SVG: Gmail nu le arată), neascunse din catalog. 1, 2 sau 3 pe rând (pe telefon unul sub altul, coloane
+    „spongioase” cu tabel pentru Outlook); prețul doar cu magazinul pe site. „Recomandate” se aleg pentru fiecare destinatar:
+    `sendCampaignNow` randează emailul o dată cu un semn (comentariu HTML) în locul blocului, iar `NewsletterService::produseAbonat`
+    îl înlocuiește pentru fiecare abonat (testul primește recomandările adresei de test; previzualizarea, „Vezi” din Emailuri trimise
+    și emailul salvat, cele mai vândute). Celelalte „Automat” se aleg o dată la fiecare lot al trimiterii.
+    **„Produsele din ultima comandă”** (din 3 dec 2026, cerut de proprietar), tot pe abonat, cu același semn: produsele celei mai
+    noi comenzi a destinatarului, după adresa de facturare (`billing_email`, fără majuscule și spații; ca „Recomandate” și condițiile
+    automatizărilor), fără comenzile șterse și fără `AcasaAdmin::FARA_VANZARE` (anulate, eșuate, rambursate, returnate, neplătite).
+    Într-un email de automatizare a cărui rulare are o comandă (`comanda_id`: „Comandă plasată”, „Comandă finalizată”),
+    `Trimitere::compune` dă comanda rulării, deci se arată produsele ei, nu ale unei comenzi mai noi. Produsele: în ordinea liniilor,
+    o dată fiecare, fără liniile cadou, doar cele care se mai pot arăta (active, cu poză, neascunse din catalog), cel mult „Câte
+    produse”, cu cardurile obișnuite (poza, numele, prețul de acum, butonul spre pagina produsului; nimic din comandă în linkuri).
+    Cine n-are nicio comandă (sau ale cărui produse nu mai există): după câmpul „Dacă nu are comenzi” (`fara_comanda`), blocul nu
+    apare deloc (`ascunde`, implicit; nici titlul) sau are cele mai vândute din 90 de zile (`vandute`). Fără adresă (pânza
+    builderului, previzualizarea, „Vezi”, emailul salvat) și la un email de test (campania sau pasul unei automatizări) a cărui
+    adresă n-are comenzi: exemplul, produsele celei mai noi comenzi a magazinului care mai are produse (altfel cele mai vândute);
+    pe pânză blocul are nota „Pentru fiecare client: produsele din ultima lui comandă” (doar acolo, nu în email).
+    **„Produsele din coș”** (`sursa` = `cos`, din 3 dec 2026, cerut de proprietar), tot pe abonat, cu același semn: doar în emailurile
+    automatizărilor „Coș abandonat” (mai jos, „Automatizări newsletter”). Builderul o oferă doar acolo (`declansator` din
+    `AutomatizariController::datePentruBuilder` → `produseCos` în datele paginii; în căutarea paletei și „cos abandonat”); într-o
+    campanie, un șablon sau alt flux nu apare în listă, iar un bloc salvat cu ea (de exemplu copiat) e la trimitere ca un coș gol
+    (pe pânză, o notă în locul exemplului). `Trimitere::compune` dă coșul rulării (`cos_id` din contextul ei =
+    `cart_abandonments.id`, pus de `Declansatoare::scaneazaCosuri`). Coșul nu ține id-urile produselor: `cart_snapshot` e textul
+    scris de `SiteController::cartHeartbeat` („<nume> x<cantitate> - <total> RON” pe rând, același text din care emailul clasic își
+    face lista), deci `ProduseEmail::liniiCos` îl citește ca `OrderMailer` și produsul se găsește după nume (exact, neșters; dintre
+    mai multe cu același nume, întâi cel care se poate arăta, apoi cel mai vechi); un produs redenumit după ce a fost pus în coș nu
+    se mai găsește. Un coș scris ca JSON cu `product_id` (datele demo) se citește după id. Produsele: în ordinea din coș, o dată
+    fiecare (cantitățile adunate; „× 2” sub nume de la 2 bucăți, pe pânză la fel), doar cele care se mai pot arăta, cel mult „Câte
+    produse”, cardurile obișnuite (prețul de acum; nimic din coș în linkuri). Variantele, mărimile și loturile BBD sunt ale
+    produsului de bază (linia coșului are numele lui); cadoul ales nu e o linie a coșului, deci nu apare. Coș gol (sau fără niciun
+    produs rămas), coș necunoscut, fără coș: același câmp, aici „Dacă coșul e gol” (`fara_comanda`: ascunde / cele mai vândute din
+    90 de zile). Pânza, previzualizarea și testul: exemplul, cel mai nou coș abandonat al magazinului care mai are produse (altfel
+    cele mai vândute), cu nota „Pentru fiecare client: produsele din coșul lui”; merge și într-o coloană, ca mai jos.
+    **Într-o coloană** (din 3 dec 2026): „Produse” se poate pune și într-o secțiune cu 2 sau 3 coloane (tras din paletă, cu clic
+    cu un bloc din coloană ales, sau din „+ Adaugă” al secțiunii; doar cu catalogul pe site). Acolo cardurile stau câte unul pe
+    rând, cât coloana (cel mult 320 px; într-o coloană de 50%, cardul de 280 px și poza de 244), și câte cel mult două doar de la
+    400 px (coloana de 70%): două carduri de ~140 px ar avea poze mici și butonul mai lat decât cardul. Lățimea pozei e scrisă și
+    în etichetă (Outlook), celula Outlook a cardului e toată coloana. Pe telefon coloanele trec una sub alta, cardurile rămân cât
+    coloana. Un bloc pe abonat dintr-o coloană își ține lățimea coloanei în semn (`_latime`), deci `produseAbonat` îl desenează la
+    fel. Din coloană blocul pornește cu 2 produse, câte unul pe rând, fără titlu. Ruta builderului:
+    `GET /admin/emails/builder/produse` (căutarea, cele alese, alegerea automată de acum; a newsletterului și a magazinului).
+  - **Subsolul automat** (`NewsletterService::withNewsletterFooter`, aceleași semne și același link de dezabonare semnat): denumirea
+    firmei, sediul, nr. Reg. Com., CUI-ul, „Primești acest email pentru că adresa ta e abonată la newsletterul <magazin> (<site>).”,
+    butonul „Dezabonează-mă” (obligatoriu, nu e un bloc, nu se poate scoate) și linkul „Politica de confidențialitate” doar spre o
+    adresă https sau o pagină publicată a site-ului (`account_gdpr_url`). Datele firmei: Setări site → General → **Datele firmei**
+    (aceleași chei ca operatorul acordurilor GDPR: `gdpr_operator_nume`, `gdpr_operator_sediu`, `gdpr_operator_regcom`,
+    `gdpr_operator_cui`); fără denumire apare numele magazinului, un câmp gol lipsește. Cât lipsește ceva, builderul arată sub bară
+    „Subsolul automat al newsletterului nu are încă: …” (cu linkul spre Datele firmei pentru administratorul general). Singura schimbare
+    a emailurilor deja făcute e subsolul: în rest ies octet cu octet ca înainte (testul H1).
+  - **Pozele**: „Trage poza aici” (panoul blocului Imagine, Logo, coperta video) și fereastra „Alege imagine” primesc o poză trasă din
+    calculator, aleasă sau lipită (Ctrl+V, și pe blocul ales); o poză trasă pe pânză face un bloc Imagine (sau o pune în blocul de
+    sub ea). Se încarcă în Galerie prin aceeași rută și aceeași verificare ca acolo (`POST /admin/gallery/bulk-upload` cu
+    `raspuns=json`: doar JPG, PNG, WebP, GIF, cu jetonul `AdminCsrf`).
+  - **Restul**: Anulează / Refă (butoane, Ctrl+Z / Ctrl+Y), Ctrl+S, salvarea automată a ciornei unui newsletter și a unui șablon
+    de newsletter (la 4 s după ultima schimbare, aceeași rută cu `ajax=1`; emailurile comenzilor se salvează doar cu „Salvează”,
+    fiindcă pleacă pe loc), starea salvării lângă butoane, tastatura (butoane adevărate cu nume, blocurile se aleg cu Tab și Enter,
+    Alt+↑/↓ le mută, Esc iese din scris, tab-urile panoului cu săgețile). Blocurile noi (`logo`, `menu`, `products`, `coupon`) le
+    normalizează și randează `NewsletterService` (un cod mai vechi le-ar face text). Șabloanele magazinului (`NewsletterSabloane`)
+    încep cu blocul Logo, au blocul Produse („Aleg eu”, cu cele mai noi produse) și un Cod reducere, fără blocul de text de subsol
+    (subsolul e automat); cum arată din 30 nov 2026, mai jos („Șabloanele refăcute”).
+  - **Mișcarea pe pânză** (26 nov 2026): un bloc mutat (↑ ↓, Alt+↑/↓, tras cu ⠿) alunecă la locul nou și vecinii după el; un bloc
+    nou (din paletă, cu clic sau tras, și într-o coloană; o poză trasă pe pânză) sau duplicat apare (se mărește puțin și se luminează
+    scurt); unul șters se stinge și se strânge în locul lui vechi, cât ceilalți urcă. FLIP cu Web Animations, 220 ms, fără bibliotecă:
+    pozițiile de dinainte, apoi datele și pânza noi pe loc, apoi fiecare bloc pornește din locul vechi; un bloc șters e o copie doar de
+    desen (fără atribute, `inert`), scoasă la final. Blocurile, istoricul (Anulează / Refă nu se animă), salvarea și emailul nu se schimbă;
+    cu „mișcare redusă” în sistem (`prefers-reduced-motion`) nu se mișcă nimic. Testul G20 face aceleași acțiuni cu și fără mișcare.
+  - **„Alege un șablon”** (26 nov 2026, refăcut): o fereastră mare (sub 760 px tot ecranul), în doi pași. **Galeria**: fiecare
+    șablon are o miniatură adevărată, emailul lui randat de server (`POST /admin/emails/builder/preview`, aceeași cale ca Desktop /
+    Mobil), micșorat, într-un cadru izolat fără scripturi (`sandbox=""`, fără clicuri, scos din Tab), cerut doar când cardul ajunge
+    pe ecran (câte trei cereri odată; răspunsul e ținut minte cât e deschisă pagina și folosit și la pasul 2); numele și o descriere
+    scurtă; „Blank” are conturul unui email gol; grupurile Toate / Magazin / Blog (doar cu blogul pe site) / Simple și căutarea
+    (fără diacritice). **Previzualizarea**: clic (sau Enter) pe un card arată șablonul mare, Desktop / Mobil la 680 / 375 px, ca
+    previzualizarea builderului (cadru izolat nou
+    la fiecare schimbare, cu înălțimea emailului; pe un ecran îngust pornește pe Mobil), cu „← Înapoi la șabloane” și „Folosește acest
+    șablon”. Peste un email cu conținut (orice în afară de textul de exemplu al unui „Newsletter nou” neatins) întrebarea e în fereastră:
+    „Șablonul înlocuiește conținutul de acum. Continui?” (Renunță / Da, înlocuiește). Alegerea intră în istoric: după ea, mesajul „Am
+    pus șablonul …” are „Anulează”, iar Anulează / Ctrl+Z pune conținutul înapoi. Tastatura: un singur card în Tab, săgețile (și pe
+    rânduri), Home / End, săgețile între grupuri, Tab ținut în fereastră, Esc închide (focusul revine unde era). Șabloanele și blocurile
+    pe care le pun sunt aceleași (cele simple: `EB_STARTERI` din `builder-script.php`, verificat de testul G18; ale magazinului și
+    ale blogului: `NewsletterSabloane`); `ebApplyStarter(cheie)` pune un șablon direct, fără fereastră și fără întrebare.
+  - **Șabloanele refăcute și cele de blog** (30 nov 2026): aceleași chei și aceleași blocuri ale builderului, doar așezate altfel:
+    logo-ul sus, o poză mare, eticheta mică deasupra titlului, titluri mari, butoane rotunjite, produsele pe carduri albe pe fundalul
+    deschis al temei, citate, separatoare și un final cu „Cu drag, Echipa <magazin>”, rândul de contact (`contact_email`,
+    `contact_phone`, altfel adresele `mailto:` / `tel:` din antetul, meniul sau subsolul site-ului; o adresă cu `'` sau `&` e
+    lăsată deoparte, fiindcă blocul Text n-ar mai face din ea un link) și profilurile sociale ale
+    site-ului (aceleași ca în JSON-LD, `JsonLd::profiluriSociale`; fără ele rândul lipsește, nu rămân linkuri goale). Magazinul
+    (cu logo-ul și culorile din tema pachetului): Noutăți și produse (sub logo meniul cu cele 4 categorii cu cele mai multe produse
+    vizibile, fără categoriile goale), Ofertă / reducere, Sfat / articol, Anunț scurt. **Blog** (doar
+    cu pluginul Blog pe site, nu în emailurile comenzilor): „Articol nou pe blog” (coperta, titlul, rezumatul și butonul spre
+    articol, apoi „Mai poți citi”: încă două articole alese la trimitere), „Articolele lunii” (ultimele 4 articole, ca listă cu poza
+    în stânga, cu data) și „Articol recomandat + alte lecturi” (un articol mare, ales de om, apoi alte trei alese la trimitere); cu
+    articole pe blog, cel mare pornește completat cu cel mai nou articol. Cele simple: Blank, Bun venit, Promoție, Newsletter și Simplu
+    refăcute la fel; „Email comandă” a rămas cum era. Emailurile salvate nu se schimbă (testul H1): ce aduc șabloanele nou e doar
+    în blocurile pe care le pun.
+    **Pozele de exemplu**: unde omul pune poza lui, șabloanele pun un desen neutru, făcut aici (cer, dealuri, soare și semnul
+    „poză”, fără fotografii, fără oameni, fără text, fără mărci; `public/assets/img/newsletter/exemplu-*.png`, PNG fiindcă Gmail nu
+    arată SVG, câțiva KB; refăcute de `tools/dev/poze-exemplu-newsletter.cjs`; în cele simple și locul logo-ului e un astfel de
+    desen, iar cele ale magazinului și ale blogului încep cu blocul Logo, deci cu logo-ul site-ului).
+    Pe pânză o poză de exemplu are eticheta „Imagine de exemplu · înlocuiește-o”, panoul ei spune același lucru și are butonul
+    **„Înlocuiește imaginea”** (fereastra „Alege imagine”: încărcare din calculator, Galerie sau adresă; se poate și trage o poză
+    peste ea). Lista de verificare dinaintea trimiterii are avertismentul **„Ai lăsat imagini de exemplu”** (câte; nu oprește
+    trimiterea). Una uitată pleacă așa cum e: un desen neutru, nu o poză stricată.
+    **Blocul „Articole blog”** (`App\Support\ArticoleEmail`, tipul `articole`): ultimele 1–6 articole publicate, opțional dintr-o
+    categorie (principală sau suplimentară), alese **la trimitere** (la fiecare lot, ca produsele „Automat”, dar doar dintre
+    articolele publicate până la începutul trimiterii campaniei, `newsletter_campaigns.sent_at`: o campanie întinsă pe mai multe
+    loturi sau zile — limita zilnică a SMTP-ului — trimite tuturor abonaților aceleași articole, iar „Vezi” din Emailuri trimise
+    le arată pe acestea; un articol scos din publicare între timp iese totuși din bloc; automatizările aleg la fiecare email,
+    dintre cele publicate până atunci; previzualizarea și
+    pânza arată ce s-ar alege acum; pânza alege din cele mai noi 40 de articole și din cele mai noi 12 ale fiecărei categorii,
+    primite cu pagina, fără o rută nouă); 1 pe rând
+    (listă: poza în stânga, textul în dreapta) sau 2–3 pe rând (carduri; pe telefon unul sub altul și cât ecranul — regula `nl-art-col` din capul emailului, pusă doar în emailurile cu acest bloc —,
+    tabel pentru Outlook); poza,
+    data și rezumatul (`excerpt`, altfel începutul textului) se pot ascunde, textul linkului „Citește articolul →” se schimbă (gol =
+    fără). Intră doar articolele publicate, cu data publicării trecută, neșterse și **fără cele doar pentru membri** (newsletterul îl
+    primesc toți abonații) și fără articolele fără titlu; un articol spre care emailul are deja un link (`/blog/<slug>` relativ sau
+    cu gazda site-ului, de exemplu cel recomandat deasupra; un link spre blogul altui site nu contează) nu se repetă. Rezumatul e text simplu, ca în
+    listele blogului (`PlainText`: paragrafele despărțite de un spațiu, fără textul scripturilor și al stilurilor, entitățile decodate
+    nu devin etichete); gol după etichete (`<p>&nbsp;</p>` din importuri), ia începutul textului; coperta `//…` primește `https:`, una relativă adresa site-ului. Fără articole, blocul nu apare; cu blogul oprit nu mai e în paletă și un bloc salvat nu desenează nimic (linkurile ar
+    duce la 404).
+    **Outlook** (cheia `outlook` a blocurilor Imagine și Buton, pusă de blocurile noi și de șabloane): poza primește și lățimea în
+    pixeli (`width="…"`, din lățimea emailului sau a coloanei și din procentul ei; Outlook pe Windows ignoră lățimea din stil), iar
+    butonul e desenat ca tabel cu `bgcolor` și `mso-padding-alt` (în Outlook butonul rămâne colorat, cu tot spațiul lui); emailul
+    care are măcar un astfel de bloc e pus pentru Outlook într-un tabel de 680 px (comentarii condiționale `<!--[if mso]>`, pe care
+    celelalte programe nu le văd), cu subsolul automat înăuntru. Un bloc fără cheie (orice email salvat înainte) iese octet cu octet ca înainte.
+  Tabelele și coloanele noi:
+  migrarea `newsletter/0040`. Statisticile unei campanii (20 nov 2026): „N comenzi” din cardul „Venituri atribuite” e o
+  ancoră spre panoul „Comenzile atribuite”, exact comenzile numărate în card (aceeași condiție: `orders.nl_campaign_id`, fără
+  cele anulate, rambursate, eșuate, returnate sau cu plata neconfirmată), cele mai noi întâi, câte 25 pe pagină (`com_page`):
+  numărul (spre Admin → Comenzi căutată după el; una mutată în coș, spre coș), data și ora, clientul și adresa lui, totalul,
+  starea și plata, cu etichetele listei comenzilor. Panoul și citirea lui sunt doar pentru cine vede Admin → Comenzi (rolul,
+  pluginul magazin; un admin cu rolul emailuri vede doar numărul), iar fără comenzi atribuite pagina rămâne cum era.
+  Testele: `tools/dev/test-newsletter.php`.
+  **Limita zilnică a SMTP-ului** (30 nov 2026; mai sus, „Limita zilnică a SMTP-ului”): cu trimiterea prin SMTP, o campanie
+  se oprește la 110 emailuri pe zi (împreună cu toate celelalte emailuri ale site-ului) și continuă a doua zi, rămânând „Se
+  trimite”; în listă, „continuă mâine”; pasul „Trimite” arată în câte zile pleacă. În cron, automatizările trec înaintea
+  campaniilor: campaniile primesc ce rămâne din bugetul rulării și din locurile zilei. Blocul „Articole blog” rămâne același
+  în toate zilele trimiterii (articolele publicate până la începutul ei).
+  **Etichetele abonaților și refuzul urmăririi** (26 nov 2026, migrarea `newsletter/0082`, `App\Support\NewsletterEtichete`):
+  `newsletter_etichete` (numele, unic) și `newsletter_abonati_etichete` (ce etichete are fiecare abonat, de când); le pun și le
+  scot pașii automatizărilor, iar o etichetă nouă pe un abonat cheamă punctul `newsletter.eticheta_adaugata` („Primește o
+  etichetă”). `newsletter_subscribers.fara_urmarire` = 1: abonatul a refuzat urmărirea (emailurile automatizărilor pleacă fără
+  pixel și fără linkuri rescrise). Deocamdată fără ecran în Liste abonați: le folosesc doar automatizările (mai jos); campaniile nu
+  se schimbă. Confirmarea dublei abonări cheamă `newsletter.abonare_confirmata` (fără agățări, nimic), cu rândul abonatului
+  de chiar dinaintea clicului (starea, data unei confirmări mai vechi, dacă adresa era pe lista „nu trimite”), citit înainte ca
+  confirmarea să le schimbe (2 dec 2026; le folosește „Doar adresele abonate prima dată” a automatizărilor).
 - **Pe un site mutat de pe MailPoet** (`wp-compat.json` → `mailpoet`; [MAGAZIN-WC.md](MAGAZIN-WC.md), pista A): cheile
   mereu deschise `/?mailpoet_router…` și `/?mailpoet_page=…` (adresele din emailurile trimise de MailPoet; proprietarul,
   `MailPoetCompat\Router`, îl scrie pista E; până atunci 404) și regiunea `mailpoet:pagina`. Tabelele migrării rezervate
@@ -1074,10 +1762,363 @@ dispar, iar linkurile spre el se scot din pagini.
   site-ului (adresa din `APP_URL`, nu bioscem.ro). Un link relativ din newsletter
   duce în site.
 
+### Automatizări newsletter (`automatizari`)
+
+Cerut de proprietar pe 26 noiembrie 2026, generic (orice site cu newsletter: Biovitality, Bioscem, alții): fluxuri de emailuri
+care pleacă singure, într-un editor vizual în stilul editorului de automatizări din MailPoet, mai simplu (macheta aprobată
+„Automatizări – editorul de flux”). Oprit pe orice site până îl pune CRM-ul în licență; nu e în niciun pachet și în nicio
+licență de dezvoltare, în afara licenței `ateliere` a site-ului WooCommerce mutat ([MAGAZIN-WC.md](MAGAZIN-WC.md): pista A
+îl rezervase, cu migrarea 0078; pista J îi adaugă declanșatorii WooCommerce). Codul: `App\Support\Automatizari\*` (`Catalog`, `Flux`, `Rulari`, `Declansatoare`, `Motor`, `Conditii`,
+`CoduriReducere`, `Trimitere`, `Sabloane`, `Ceas`, `Servicii`, `DeclansatoareServicii`), `App\Http\Controllers\AutomatizariController`, `views/admin/automatizari/`,
+`public/assets/js/admin/automatizari-editor.js`; migrările `automatizari/0078_automatizari`, `newsletter/0082_etichete_abonati` și
+`automatizari/0085_automatizari_servicii`;
+poarta `tools/dev/test-automatizari.php` (G-automatizari, și în testul de fum).
+
+- **Conține**: Marketing → **Automatizări newsletter** (`/admin/automatizari`): lista fluxurilor cu comutatorul pornit / oprit,
+  numărătorile (**Intrate** = câți au intrat, **În procesare** = câți sunt acum pe drum, de exemplu într-o așteptare, **Ieșite**
+  = câți au terminat sau au ieșit) și emailurile lor (trimise, deschise, clicuri), Editează / Statistici / Duplică / Șterge, și „Automatizare
+  nouă” cu șabloanele: **Flux gol**, **Bun venit** (abonat confirmat → email → 3 zile → al doilea email), **Coș abandonat**
+  (o oră → amintirea coșului → o zi → dacă n-a cumpărat, cod unic de reducere și al doilea email), **Mulțumire după prima comandă**
+  (prima comandă finalizată → 3 zile → cod unic de reducere și mulțumire), **Recâștigă clienții inactivi** (90 de zile fără comandă →
+  cod → email → 7 zile → dacă a apăsat un link, eticheta „Reactivat”, altfel o ultimă amintire), cu pluginul `cupoane`
+  **Cod de bun venit cu amintire** (din 3 dec 2026: abonat nou, doar adresele abonate prima dată → cod unic de 10%, valabil 14 zile
+  → emailul cu codul → 13 zile → „A folosit codul de reducere”? Nu: amintirea „Codul tău expiră mâine”, cu un „Countdown” până
+  expiră codul), iar cu pluginul `membri` și
+**Bun venit membru** (prima cotizație plătită → o zi → bun venit cu codul de membru) și **Reamintire cotizație** (cu 14 zile
+înainte de expirare → amintire → 7 zile → încă una; iese dacă plătește), iar cu pluginul `donatii` **Mulțumire donație** (prima
+donație → 2 zile → un mulțumesc, pe lângă chitanță) și **Plata donației a eșuat** (o lună neîncasată → o zi → linkul de plată cu
+alt card; iese dacă plata trece), iar cu conturile de clienți **Confirmă adresa** (contul neconfirmat de 2 zile → linkul spre pagina
+de intrare, de unde se cere un link nou → 5 zile → „Ultima amintire”; iese la confirmare). Un șablon e o ciornă: se citește,
+  se schimbă, apoi se pornește. Administratorul general și „Administrator email-uri” (ca la newslettere); ceilalți nu. Pasul
+  „Cod unic de reducere” face cupoane adevărate, deci îl adaugă sau îi schimbă setările doar cine are acces la Cupoane (administratorul
+  general): „Administrator email-uri” îl vede, îl poate muta sau șterge, dar o salvare cu un cod nou sau schimbat e refuzată (403).
+- **Statistici** (`GET /admin/automatizari/{id}/statistici`, `AutomatizariController::statistici`, `App\Support\Automatizari\Statistici`,
+  `views/admin/automatizari/statistici.php`; cerută de proprietar pe 3 dec 2026: „cine a deschis și alte chestii”): butonul
+  „Statistici” de pe fiecare rând al listei și din bara de sus a editorului. Pagina, doar citire, pentru o singură automatizare:
+  antetul (numele, starea, declanșatorul cu setările lui, ← Automatizări, Editează); cardurile **Intrate**, **În procesare**,
+  **Ieșite** (aceleași definiții ca lista: în procesare = rulările `activa` / `in_lucru`), **Emailuri trimise** (trimiterile `sent`
+  ale pașilor „Trimite email”; anunțurile către administrator nu; sub cifră, eșuatele = `failed`), **Deschise** și **Clicuri**
+  (unice: o dată pe email trimis, cu procentul din trimise) și, dacă fluxul are (sau a avut) un pas „Cod unic de reducere”,
+  **Coduri generate** (cupoanele lotului `automatizare-<id>`) și **Coduri folosite** (cele cu `coupons.used_at`, pus în tranzacția
+  comenzii care a folosit codul; Cupoane → Coduri unice, „Folosite”); tabelul **Emailurile fluxului** (fiecare pas „Trimite email”,
+  în ordinea fluxului, plus pașii șterși care au trimis ceva: numele, subiectul, trimise, eșuate, deschise și clicuri cu procentul);
+  tabelul **Oamenii din flux**, câte un rând pe rulare, cei mai noi primii, 50 pe pagină: adresa, „Intrat la”, starea (**În procesare**
+  cu pasul de acum în cuvintele editorului, de exemplu „Așteaptă 2 zile”; **Terminat** cu data; **Ieșit** cu motivul pe românește și
+  data), câte emailuri a primit, **Deschis** și **Clic** (da cu prima oră, nu, „—” fără niciun email, „nu se știe” la cine a refuzat
+  urmărirea sau a primit un email de serviciu fără să fie abonat) și codul de reducere din rulare (folosit cu data / nefolosit /
+  expirat / șters din Cupoane). Tab-urile cu numere (`?filtru=` toti, deschis, nedeschis, clic, in_procesare, iesiti) și căutarea
+  după adresă (`?q=`, „%” și „_” ca litere) stau în adresă; sub tabel, nota că „deschis” nu se poate ști pentru toată lumea (refuzul
+  urmăririi, Apple Mail), deci cifrele sunt un minim. Aceeași gardă și aceleași roluri ca lista (administratorul general și
+  „Administrator email-uri”); o automatizare necunoscută dă 404. Citirile: rulările paginii după `automatizare_id` (cu
+  `EXISTS` pe trimiterile rulării, prin cheia unică rulare + pas, pentru deschis / clic), apoi trimiterile, abonații fără urmărire și
+  cupoanele doar pentru cele 50 de rulări ale paginii; fără tabele noi.
+- **Editorul** (`/admin/automatizari/{id}`): bara de sus (← Automatizări, numele, starea Activă / Oprită / Ciornă, „au intrat / în
+  curs / au terminat”, Statistici, Oprește / Pornește, Salvează și Ctrl+S); pânza cu puncte: cardul „Pornește când”, apoi pașii unul sub
+  altul, cu „+” între ei (fereastra pașilor pe grupuri — Timp și condiții, Mesaje, Abonat — cu căutare fără diacritice, Esc
+  închide); „Dacă / altfel” are ramurile **Da** și **Nu** alături (o ramură goală = „Gata, iese din automatizare”; fluxul continuă
+  doar pe ramuri, nu se mai unesc); panoul din dreapta are setările pasului ales, numărătorile lui și ↑ Mută sus / ↓ Mută jos /
+  Șterge pasul. Un pas adăugat apare, unul mutat alunecă, unul șters se stinge (FLIP cu Web Animations, 220 ms, ca builderul);
+  cu „mișcare redusă” în sistem nu se mișcă nimic. Sub 1600 px meniul adminului se strânge singur (ca la builder). La salvare
+  serverul verifică din nou arborele (tipuri, chei, „Dacă” doar la capăt, cel mult 100 de pași și 12 ramuri una în alta, emailurile
+  doar ale acestei automatizări); o automatizare activă salvată cu un flux incomplet (de exemplu un email nefăcut) se oprește
+  singură, cu motivul pe pânză.
+- **Declanșatorii** (fiecare doar cu pluginul lui pe site; în editor pe grupuri: Newsletter, Magazin, Conturi clienți, Membri,
+  Donații):
+  - **Abonat nou (confirmat)** — după dubla confirmare (`NewsletterService::confirmaAbonare`), opțional doar pentru o listă și
+    **„Doar adresele abonate prima dată (n-au mai fost niciodată abonate)”** (mai jos);
+  - **Comandă plasată** — după tranzacția comenzii din checkout, opțional doar cu anumite produse sau categorii (principală sau
+    suplimentară); o comandă plătită cu cardul sau prin OP așteaptă confirmarea plății (cel mult 3 zile, apoi iese:
+    `plata_neconfirmata`), una anulată iese (`comanda_anulata`), oricând, înaintea pasului următor (și după o așteptare);
+  - **Comanda e livrată / finalizată** — statusul trece în „Finalizată” (`completed`: din Comenzi, la generarea AWB-ului, din
+    ERP), cu produse / categorii și „Doar la prima comandă a clientului” (nicio comandă neanulată mai veche pe aceeași adresă);
+  - **Coș abandonat** — coșul (`cart_abandonments`) unui abonat activ, nevăzut de N minute / ore (cel mult 168), dar trecut de ele de cel mult 3 zile, fără o
+    comandă a aceleiași adrese de la începutul coșului (sau din ultimele 7 zile, plasa emailului clasic); dacă omul cumpără între
+    timp, fluxul se oprește înaintea următorului email (`a_cumparat`);
+  - **Client inactiv de X zile** — abonații a căror ultimă comandă neanulată a trecut de X zile, doar cei care au trecut pragul în
+    ultimele 30 de zile (nu toți clienții vechi deodată, la pornire); se verifică cel mult o dată pe oră (setarea
+    `automatizari_scanare_inactivi`);
+  - **Cont nou creat** — înregistrarea din cont și prima intrare cu Google (adresele interne `@local.invalid` nu);
+  - **Primește o etichetă** — eticheta pusă de pasul „Adaugă etichetă” al altei automatizări;
+  - **Cerere de membru aprobată** (`membri`, emailuri de serviciu, mai jos) — adminul aprobă cererea în Clienți → Cereri conturi
+    (o singură dată pe cerere), opțional doar pentru anumite categorii (ale cererii);
+  - **Cotizația expiră curând** — membrii aprobați a căror cotizație expiră în cel mult X zile (1–90, implicit 14); iese dacă
+    între timp contul e prelungit (plată sau luni acordate: `a_platit`). Cât membrii pot plăti abia după expirare (setarea „Plata
+    cotizației înainte de expirare” din Setări conturi e 0, implicit; mai jos, „Membri”), editorul avertizează: emailul să spună
+    data, nu să îndemne la plată;
+  - **Cotizația a expirat** — membrii aprobați a căror cotizație a expirat de X zile (1–365, implicit 3), dar de cel mult X + 30
+    (doar cine a trecut pragul recent, nu toți membrii vechi deodată); iese la plată (`a_platit`);
+  - **Cotizație plătită** — o cotizație plătită prin Stripe (o singură dată pe plată, și la webhook, și la întoarcere), opțional și
+    lunile acordate din admin fără plată („Și când prelungești contul fără plată”), doar la prima cotizație a membrului, doar pentru
+    anumite categorii; iese dacă plata e rambursată (`rambursata`);
+  - **Donație nouă** (`donatii`, serviciu) — o donație plătită (o singură dată pe rând: plata unică sau prima lună a unei donații
+    lunare; cu „Și la fiecare lună plătită” și lunile următoare); opțional doar cele făcute o dată sau doar cele lunare, o sumă
+    minimă (lei), doar anumite destinații (din Setări donații; la salvare rămân doar cele de acolo), doar la prima donație a omului
+    (nicio altă donație plătită sau rambursată mai veche a aceleiași adrese). Emailul pleacă la adresa scrisă în donație; contul
+    (dacă donația e din cont) contează doar ca să nu scriem unui cont șters (`cont_sters`, fără `cont_schimbat`). Iese dacă donația
+    e rambursată (`rambursata`);
+  - **Donație lunară oprită** — abonamentul trece acum în „oprit” (oprirea din cont sau din Stripe: `cerere`; Stripe după plăți
+    eșuate: `plata`, din `cancellation_details.reason`), doar dacă a fost plătit măcar o dată; adresa și contul primului rând,
+    donația ultimei plăți. Opțiunea „Oprită”: oricum / doar la cerere / doar după plăți eșuate. **Nu pornește la ștergerea
+    contului** (regula proprietarului „niciun email unui cont șters” are întâietate). Iese dacă omul donează din nou după intrare
+    (`a_donat`) sau abonamentul pornește iar (`reactivata`);
+  - **Plata lunară a eșuat** — o lună a unei donații lunare nu se încasează (`invoice.payment_failed`, un rând nou „failed”; o
+    reîncercare a lui Stripe pentru aceeași factură nu mai pornește nimic), doar de la a doua lună (prima o vede donatorul pe
+    ecran) și doar cât abonamentul nu e oprit. Linkul facturii Stripe (`hosted_invoice_url`) se păstrează în rulare doar dacă e
+    https pe `stripe.com` (altfel `{{link_plata_lunii}}` duce la donațiile din cont). Iese dacă luna se încasează între timp
+    (`a_platit`) sau abonamentul se oprește (`donatie_oprita`). Dacă și Stripe trimite emailurile lui despre plăți eșuate, omul
+    le primește pe amândouă;
+  - **Donator inactiv de X zile** (marketing: doar abonații activi) — ultima donație plătită a adresei a trecut de X zile (30–1095,
+    implicit 365), dar de cel mult X + 30; iese dacă donează din nou (`a_donat`);
+  - **Adresă neconfirmată după X zile** (conturi clienți, serviciu) — conturile create de X zile (1–30, implicit 2), dar de cel mult
+    X + 7, a căror adresă nu e încă confirmată (`users.email_confirmed_at` gol) și care au un link de confirmare de la
+    înregistrare (`customer_email_confirmations`, `scop` = `inregistrare`) sau, cu `membri`, o cerere de membru care așteaptă
+    confirmarea pe email; nu adresele interne. **Doar cât confirmarea adresei la înregistrare e pornită**
+    (`customer_email_confirmation_required`): altfel scanarea nu ia pe nimeni, iar fluxul nu pornește („Confirmarea adresei la
+    înregistrare e oprită…”; în editor o casetă spune același lucru). Cât e pornită, un asemenea cont nu intră până nu confirmă,
+    iar pagina de intrare îi oferă un link nou: `{{link_confirmare}}` duce acolo (niciodată un jeton). Iese la confirmare
+    (`confirmat`);
+  - **Fără logare de X zile** (conturi clienți, marketing: doar abonații activi) — clienții a căror ultimă logare
+    (`users.last_login_at`, mai jos, „Conturi clienți”) a trecut de X zile (30–730, implicit 90; minimul e durata unei sesiuni),
+    dar de cel mult X + 30; o logare nouă după intrare îl scoate (`s_a_logat`). Ziua logării se notează de la actualizarea din 30
+    nov 2026: până atunci `last_login_at` e gol și nu intră nimeni, deci fluxul începe să aibă intrări abia după X zile.
+  La cele trei ale cotizației și la cele trei de serviciu ale donațiilor fiecare eveniment pornește fluxul din nou (cheia rulării are mereu evenimentul: o cotizație sau o
+  dată de expirare), deci „O singură dată pe persoană” nu se poate bifa (în editor o notă ține locul bifei). Categoria
+  membrului e `users.profession_id`, altfel a ultimei cereri.
+  Evenimentele vin din codul site-ului prin punctele `App\Support\Hooks` (`newsletter.abonare_confirmata`,
+  `newsletter.eticheta_adaugata`, `cont.creat`, `comanda.plasata`, `comanda.status`, `membri.decizie`, `membri.cotizatie`;
+  `donatii.platita`, `donatii.luna_esuata`, `donatii.abonament_oprit`; `config/hooks.php`, doar cu pluginul pornit, iar cele ale
+  membrilor și ale donațiilor și cu pluginul sursă pornit); coșurile, clienții inactivi, cotizațiile care expiră sau au expirat,
+  donatorii inactivi, conturile neconfirmate și clienții care nu s-au mai logat le caută cronul (cele noi cel mult o dată pe oră, setarea `automatizari_scanare_servicii`, și doar cât
+  există un flux activ cu ele; cel mult 200 pe automatizare într-o trecere). Cine a oprit emailurile acelui declanșator nu e
+  printre candidații cotizațiilor și ai adresei neconfirmate (`automatizari_opriri`, în SQL), iar un candidat care totuși nu
+  poate intra (de exemplu o adresă respinsă de verificarea adresei) nu ține locul altora: scanarea trece de el, cel mult 10
+  pagini de câte 200 (`DeclansatoareServicii::PAGINI_SCANARE`). De ce nu intră nimeni de două ori: evenimentele
+  Stripe repetate primesc „duplicate”, punctele se cheamă doar la o schimbare reală de stare (rândul trecut acum în „paid”,
+  factura nouă, abonamentul trecut acum în „oprit”: `DonationService::markSubscriptionCancelled` întoarce true doar atunci), iar
+  cheia rulării are id-ul rândului sursă. O agățare nu aruncă niciodată (o greșeală nu oprește o comandă, o
+  abonare sau o înregistrare): se notează în jurnalul PHP, fără date personale.
+- **Pașii**: **Așteaptă** (minute, ore, zile, săptămâni; „Trimite doar între 9:00 și 20:00”, orele alese: o scadență în afara
+  intervalului se mută la începutul lui următor), **Dacă / altfel** (condițiile: a deschis emailul anterior — unul anume sau
+  oricare de mai sus —, a apăsat un link, a cumpărat — orice, anumite produse sau categorii, opțional doar de la intrarea în flux;
+  o comandă anulată nu contează —, totalul comenzii fluxului cel puțin X lei, are eticheta, e în lista; cu `membri`: **e membru cu
+cotizația la zi** — ultima cerere aprobată și cotizația plătită până acum — și **categoria de membru este…** — fără nicio
+categorie aleasă fluxul nu pornește; cu `donatii`: **a donat…** — o donație plătită a aceleiași adrese, oricând sau în ultimele N
+zile, fără donația care a pornit fluxul și fără cele rambursate; cu `conturi_clienti`: **are cont pe site** — un cont cu aceeași
+adresă de email; cu `cupoane`, doar în fluxurile de marketing: **a folosit codul de reducere** — mai jos; o condiție al cărei
+plugin e oprit e „Nu”, iar fluxul cu ea nu pornește), **Trimite email**
+  (conținutul în builderul newsletterului, varianta C: `/admin/emails/builder?type=automatizare&id=<email>`, același builder,
+  aceleași blocuri, „← Înapoi” la pasul din editor; în panou previzualizarea izolată și „Trimite un test”), **Anunță-mă pe email**
+  (administratorul: destinatarii pasului sau adresa de contact a site-ului, cu adresa abonatului și numărul comenzii),
+  **Cod unic de reducere** (pluginul `cupoane`: un cupon unic, de o singură folosire, procent sau lei, valabil N zile, implicit
+  14, în lotul `automatizare-<id>` din Cupoane → Coduri unice; codul e făcut din semnătura rulării, deci o rulare reluată primește
+  același cod; până pe 2 dec 2026 pasul se numea „Cod de reducere”: s-a schimbat doar numele arătat, cheia `cod_reducere`, datele
+  salvate și migrările au rămas; lângă titlul panoului, un „?” explică pasul, mai jos),
+  **Adaugă etichetă** / **Scoate eticheta**, **Mută în listă** (din toate celelalte liste sau dintr-una anume; lista implicită
+  rămâne) și **Adaugă în listă**. Nu există, voit: acțiune proprie, schimbarea rolului, schimbarea statusului comenzii.
+- **Condiția „A folosit codul de reducere”** (cheia `a_folosit_codul`, 3 dec 2026, cerută de proprietar): „Da” dacă codul unic
+  făcut pentru rulare de pasul „Cod unic de reducere” de mai sus (contextul rulării, `cod_reducere.cod`) a fost folosit la o
+  comandă: cuponul lui (`coupons`, `is_unique` = 1, lotul `automatizare-<id>`) are `used_at`, pus de checkout în tranzacția
+  comenzii (ca „Coduri folosite” din Statistici). Fără cod în rulare (niciun pas de cod înainte, cupoanele oprite) „Nu”. Folosirea
+  obișnuită: Cod unic (14 zile) → Trimite email → Așteaptă 13 zile → Dacă „A folosit codul de reducere” → Nu: o amintire că
+  expiră mâine (șablonul „Cod de bun venit cu amintire”). Ca pasul codului, se oferă doar cu pluginul `cupoane`
+  (`Catalog::CONDITII_PLUGINURI`) și doar în fluxurile de marketing (`Catalog::CONDITII_MARKETING`: editorul nu o arată când
+  declanșatorul e de serviciu; `Catalog::conditiiDisponibile($declansator)`). **Validarea** (`Flux::problemePornire`, ca o condiție
+  fără pluginul ei): fluxul **nu pornește** (și unul activ salvat așa se oprește singur, cu motivul pe pânză) dacă pe drumul de la
+  început până la condiție nu e niciun pas „Cod unic de reducere” (`Flux::tipuriInainte`; un pas de cod de pe ramura vecină nu
+  contează) — altfel condiția ar fi mereu „Nu” și amintirea ar pleca la toți — sau dacă fluxul e de serviciu. Editorul arată
+  același lucru dinainte, ca avertisment în panoul pasului „Dacă”, plus nota cu așteptarea. Testul: `tools/dev/test-automatizari.php`
+  (C4: nefolosit „Nu”, folosit „Da”, fără cod „Nu”, serviciu „Nu”, fluxul cu amintire pe doi abonați, validarea; G: șablonul și datele
+  editorului; H: avertismentul și lista condițiilor la un declanșator de serviciu).
+- **„?” la „Cod unic de reducere”** (2 dec 2026, cerut de proprietar): lângă titlul panoului pasului, butonul „?” al componentei
+  de ajutor a adminului (`adm-ajutor__buton` / `adm-ajutor`, din `componente.js`: clicul sau atingerea, Enter și Spațiu îl deschid
+  și îl închid, Esc îl închide; `aria-label`, `aria-expanded`, `aria-controls`). În plus, în editor, trecerea mouse-ului îl
+  deschide, iar ieșirea din antetul panoului îl închide, dacă nu l-a fixat un clic. Explică pe scurt: fiecare om care ajunge la
+  pas primește un cod doar al lui, făcut automat, bun o singură dată; codurile sunt în Cupoane → Coduri unice; valabilitatea de 14
+  zile (de la început, se schimbă la „Valabil (zile)”); omul primește codul doar printr-un pas „Trimite email” de după, cu
+  `{{cod_reducere}}`, `{{cod_reducere_valoare}}` și `{{cod_reducere_expira}}`; cu bifa „Doar adresele abonate prima dată” a
+  declanșatorului „Abonat nou (confirmat)” nimeni nu primește două coduri. La ceilalți pași și la declanșator „?” nu apare. Testul:
+  `tools/dev/test-automatizari.php` (A, G și H: numele în fereastra „+”, pe card și în panou, mouse, clic, tastatură, atingere).
+- **Codurile din emailuri** (subiect și text): `{{prenume}}` (sau „acolo”), `{{nume}}`, `{{email}}`, `{{cod_reducere}}`,
+  `{{cod_reducere_valoare}}`, `{{cod_reducere_expira}}`, `{{numar_comanda}}`, `{{total_comanda}}`, `{{magazin}}`; la declanșatorii
+  membrilor și `{{cod_membru}}`, `{{categoria}}`, `{{data_expirarii}}` (zi.lună.an), `{{zile_ramase}}` și `{{link_cotizatie}}`
+  (pagina cotizației din cont), luate din cont la trimitere; la donații `{{suma_donatiei}}` („50,00 lei”), `{{destinatia}}`,
+  `{{link_doneaza}}` (prima pagină, cu butonul de donație), `{{link_donatii_cont}}` și, doar la „Plata lunară a eșuat”,
+  `{{link_plata_lunii}}`; la „Adresă neconfirmată” `{{link_confirmare}}` (pagina de intrare, unde se cere un link nou de
+  confirmare; nu conține niciun jeton); valorile se scapă în HTML. Builderul arată doar codurile
+  declanșatorului (fără cele de reducere în fluxurile de serviciu, fără cele ale comenzii la declanșatorii noi). **Un cod necunoscut
+  sau scris greșit iese gol** (din 30 nov 2026, în subiect, în text și în anunțul către administrator; înainte rămânea în email
+  ca text). Un cod cunoscut scris cu litere mari sau cu spații (`{{COD_REDUCERE}}`, `{{ Prenume }}`) se înlocuiește ca forma lui
+  (din 3 dec 2026, `Trimitere::inlocuiesteCodurile`; câmpul codului din blocul „Cod reducere” arată literele mari, deci așa se
+  scria ușor); restul acoladelor rămân neatinse. Blocul „Cod reducere” al builderului primește `{{cod_reducere}}` ca cod.
+  **Blocul „Cod unic”** (din 3 dec 2026, cerut de proprietar): în paleta builderului, grupul Magazin, doar în emailul unei
+  automatizări de marketing (codurile declanșatorului au `{{cod_reducere}}`) și cu magazinul; e un bloc „coupon” cu `unic: 1`, al
+  cărui cod e mereu `{{cod_reducere}}` (`NewsletterService::normalizeBlock` îl rescrie la salvare), fără câmpul codului: panoul
+  spune că fiecare abonat primește codul lui de la pasul „Cod unic de reducere”. Pornește cu „{{cod_reducere_valoare}} reducere la
+  prima ta comandă” deasupra și „Valabil până pe {{cod_reducere_expira}}” dedesubt (textele vin din pagină, `codUnic`, doar unde
+  blocul e în paletă). Aspectul e al blocului „Cod reducere”. **Blocul „Countdown”** (din 3 dec 2026; mai sus, „Newsletter”) are,
+  tot doar acolo, modul „Expirarea codului unic”: fiecare abonat vede timpul rămas până expiră codul lui (`cod_reducere.expira` al
+  rulării, pus în imaginea semnată la trimitere); fără cod în rulare blocul nu apare. Șablonul „Cod de bun venit cu amintire” îl are
+  în amintire. Blocurile „Produse” „Recomandate” și „Produsele din ultima comandă” se aleg pentru
+  fiecare abonat (ca la campanii); „Produsele din ultima comandă” arată, la declanșatorii comenzilor, comanda care a pornit
+  rularea (`comanda_id`), altfel cea mai nouă comandă a adresei; fără comandă blocul nu apare (sau, ales, cele mai vândute).
+  **„Produsele din coș”** (din 3 dec 2026; mai sus, „Newsletter”) e doar în emailurile fluxurilor „Coș abandonat”: fiecare abonat
+  vede produsele coșului care a pornit rularea (`cos_id`), cu cantitatea; un coș rămas fără produse care se vând: fără bloc (sau,
+  ales în „Dacă coșul e gol”, cele mai vândute). **Fără link de refacere a coșului**: coșul stă în sesiunea browserului
+  (`$_SESSION['cart']`), iar `cart_abandonments` ține doar textul lui; emailul clasic trimite spre `/cos` (`cart_action_url`), care
+  arată coșul doar în același browser, cât sesiunea mai există. De aceea nu există un cod `{{link_cos}}`: un buton „Finalizează
+  comanda” spre `/cos` merge doar pentru cine deschide emailul în browserul în care a lăsat coșul.
+- **Cine intră și cine primește** (fix pe declanșator, scris în catalog: `public`):
+  - **marketing** (toți declanșatorii newsletterului, ai magazinului, „Cont nou creat”, „Donator inactiv” și „Fără logare”): doar **abonații activi** ai
+    newsletterului (status `active`, nu pe lista „nu trimite”); o adresă care nu e abonată nu intră deloc (nici la comenzi, coșuri
+    sau conturi). **La fiecare email** abonatul se verifică din nou: un dezabonat, respins (`bounced`) sau șters iese din flux
+    (`neabonat`), fără email. Fiecare email are subsolul de dezabonare cu linkul semnat al abonatului (obligatoriu, ca la campanii)
+    și antetele `List-Unsubscribe` / `List-Unsubscribe-Post`;
+  - **serviciu** (cei patru ai membrilor, trei ai donațiilor și „Adresă neconfirmată”; 30 nov 2026): **toți cei în cauză**, abonați sau nu, chiar dezabonați de la newsletter
+    (lista „nu trimite” a newsletterului nu contează: e a marketingului). Și ei se verifică la intrare și **înaintea fiecărui
+    email** (`Servicii::destinatar`), în ordine: există lista opririlor (`lista_oprire_lipsa`, altfel nu intră nimeni), adresa e
+    validă și nu e internă `@local.invalid` (`adresa_invalida`), omul nu a oprit emailurile de acest fel (`oprit_de_destinatar`),
+    contul fluxului există (`cont_sters`) și are aceeași adresă (`cont_schimbat`); unui cont șters nu i se mai trimite nimic. Fiecare
+    email are subsolul „de ce primești acest email” (cu datele firmei, ca la newsletter) și linkul **„Nu mai vreau aceste emailuri”**
+    (mai jos), plus antetele `List-Unsubscribe` / `List-Unsubscribe-Post` spre el. Un flux de serviciu **nu poate avea „Cod unic
+    de reducere”** (pasul nu se oferă, iar fluxul cu el nu pornește), iar pașii cu etichete și liste nu fac nimic pentru cine nu e
+    abonat (**nu abonăm pe nimeni**). Emailurile de serviciu trec prin același buget al trimiterii; în istoricul emailurilor au tipul
+    `automatizare_serviciu`.
+- **Linkul „Nu mai vreau aceste emailuri”** (doar la emailurile de serviciu): `GET` și `POST /automatizari/oprire/{tip}/{amprenta}/{token}`
+  (`AutomatizariController::oprire`), **mereu deschise** (linkurile din emailurile trimise merg și cu pluginul oprit sau după ce
+  automatizarea e ștearsă). Adresa nu conține adresa de email și niciun id: `{tip}` e declanșatorul, `{amprenta}` SHA-256 al
+  adresei (ca `NewsletterService::amprentaAdresa`), `{token}` semnătura lor cu cheia newsletterului (prefixul `automatizare|o|`,
+  deci nu poate semna altceva). GET arată pagina „Nu mai vrei aceste emailuri?” cu un singur buton; POST-ul butonului sau POST-ul
+  „cu un clic” al clientului de email (`List-Unsubscribe=One-Click`, RFC 8058, răspuns `text/plain` „Gata”) scrie oprirea în
+  `automatizari_opriri` (amprenta, declanșatorul, sursa `link` / `unu_clic`) și scoate pe loc rulările active ale acelui
+  declanșator pentru acea adresă (`oprit_de_destinatar`; cele luate chiar atunci de cron se opresc la emailul lor). Oprirea e
+  pe fel de email (declanșator), pentru o singură adresă, fără logare; nu există (voit) o anulare din admin: panoul declanșatorului
+  arată doar câte persoane au cerut-o. Fără sesiune, fără cookie, `Cache-Control: no-store, private`, `X-Robots-Tag: noindex`,
+  `Referrer-Policy: no-referrer`. Un link nesemnat sau stricat primește ce dă site-ul unei adrese necunoscute (GET: pagina 404 a
+  site-ului, prin aceeași gardă a pluginurilor; POST: textul 404 al routerului), oricare ar fi starea pluginului. Fiind o adresă
+  mereu deschisă, prefixul `/automatizari/oprire/` e, ca orice astfel de adresă (regula verificată de G-seo, A1), printre căile
+  pe care stratul SEO nu le atinge (`SeoRedirects::caiExcluse`: fără redirecționări, fără rând în jurnalul 404, fără cookie-ul
+  sursei vizitei), iar pagina 404 de acolo are capul de dinainte de livrarea SEO (cu canonical și `og:url`, fără `og:site_name`
+  / `og:locale`), ca la `/automatizari/d/` și `/automatizari/c/`. Doar aceste adrese, care înainte nu existau, se văd altfel pe un
+  site fără plugin.
+- **Doar adresele abonate prima dată** (bifa declanșatorului „Abonat nou (confirmat)”, setarea `doar_noi`, oprită implicit; 2 dec
+  2026, cerută de proprietar pentru fluxul „abonat nou → cod de reducere → email”): fără reintrare, o adresă intră oricum o singură
+  dată, dar cine s-a mai abonat înainte să existe fluxul (sau înainte de o ștergere) ar primi un cod nou. Cu bifa, cine s-a mai
+  abonat vreodată nu intră (fără email, fără cod, fără rând în jurnal); pe card, „· doar abonați noi”, în listă „(doar abonați
+  noi)”. Verdictul (`Declansatoare::abonareAnterioara`) se ia o dată pe confirmare, înaintea oricărei intrări (rularea făcută chiar
+  atunci de alt flux nu contează), și doar dacă un flux activ are bifa (altfel nicio cerere în plus). O adresă **nu e nouă** dacă
+  are măcar una dintre urmele de mai jos, în ordinea verificării:
+  1. **Starea de dinainte a rândului** nu era „pending” (de obicei „unsubscribed”: s-a dezabonat singur, din linkul newsletterului,
+     sau din admin). Un rând se naște „pending” din formular sau „active” din admin / import și nu redevine „pending” niciodată,
+     deci „pending” înseamnă că rândul n-a fost activ. Starea o dă confirmarea (`$inainte`, citit înaintea UPDATE-ului, care o
+     suprascrie). Dubla confirmare (rândul „pending”, oricâte cereri, apoi clicul) e deci o abonare nouă; un abonat activ care se
+     abonează și la altă listă nu trece deloc pe aici (formularul îi adaugă lista, fără email de confirmare: `deja_activ`).
+  2. **O confirmare mai veche** (`confirmed_at` al rândului înaintea clicului; tot din `$inainte`).
+  3. **Lista „nu trimite”** (`newsletter_suprimate`): adresa unui abonat șters din admin. Confirmarea o scoate de pe listă
+     înaintea agățărilor, deci contează valoarea citită înainte (și, pentru o chemare fără ea, lista de acum). Lista nu spune dacă
+     rândul șters fusese confirmat: o adresă ștearsă cât aștepta confirmarea e socotită tot abonată (fără cod, ca la orice dubiu).
+  4. **O campanie trimisă** adresei (`newsletter_campaign_sends`, după adresă, fără litere mari): campaniile pleacă doar la
+     abonații activi, iar rândurile rămân și după ștergerea abonatului (de exemplu una de dinainte de lista „nu trimite”).
+  5. **„Emailuri trimise”** (`email_send_history`) are spre adresă o campanie (`newsletter_campaign`) sau un email al unei
+     automatizări de marketing (`newsletter_automatizare`): doar abonaților activi; rămân și după ștergerea campaniei sau a
+     automatizării. Confirmările abonării (`newsletter_confirmare`), testele și emailurile de serviciu nu contează (pleacă și
+     adreselor neabonate).
+  6. **O rulare de automatizare ca abonat activ** (`automatizari_rulari` cu `abonat_id`): `abonat_id` se pune doar când adresa
+     era abonat activ la intrare (la fluxurile de serviciu e gol pentru cine nu e abonat).
+
+  Ce nu e o urmă, voit: **listele** (`newsletter_list_subscribers`): adresa are un singur rând (`email` unic), legăturile cu listele
+  se fac la cerere, înaintea confirmării, iar o a doua cerere neconfirmată ar arăta o legătură „mai veche”; o abonare în altă listă
+  se vede deja la 1 sau 2. **Emailurile de confirmare** și **comenzile / conturile** (nu sunt abonări). O adresă scrisă altfel (alt
+  domeniu, un alias) e altă adresă. Ce nu se mai poate ști: un abonat șters înainte de lista „nu trimite” care n-a primit nicio
+  campanie păstrată și niciun email de automatizare. Cererile 4 și 5 citesc tabele fără index pe adresă; rulează doar la o
+  confirmare și doar cu bifa. Testul: `tools/dev/test-automatizari.php` (B1b, plus salvarea din G și bifa din H).
+- **O singură dată pe persoană**: implicit, un abonat intră o singură dată într-o automatizare (cheia unică = amprenta adresei).
+  Debifat („permite reintrarea”): după fiecare eveniment nou (altă comandă, alt coș, altă confirmare) intră din nou, dar același
+  eveniment tot o singură dată (și când bifa se schimbă după ce automatizarea a rulat: un coș care a primit deja o amintire sau
+  un client inactiv intrat după ultima lui comandă nu intră a doua oară).
+- **Urmărirea**: pixelul de deschidere și linkurile de clic (`GET /automatizari/d/{trimitere}/{token}`,
+  `GET /automatizari/c/{trimitere}/{token}?u=…`), semnate cu cheia secretă a newsletterului (mesajul are prefixul lor, deci nu
+  poate semna un link de campanie sau de dezabonare); clicul duce doar la adresa semnată pentru acea trimitere (altfel pagina 404,
+  nicio trambulină), nu pune niciun cookie de urmărire (doar sesiunea, ca linkurile newsletterului) și e numărat și ca deschidere.
+  Sunt **mereu deschise**: linkurile din emailurile deja trimise merg și cu pluginul oprit (fără să mai numere). **Refuzul
+  urmăririi**: un abonat cu `newsletter_subscribers.fara_urmarire` = 1 primește emailurile automatizărilor fără pixel și fără
+  linkuri rescrise, iar condițiile „a deschis / a apăsat” sunt „Nu” pentru el; dacă refuză după ce un email a plecat (cu pixel și
+  linkuri), de atunci pixelul și clicurile lui nu se mai numără (linkul duce tot unde trebuie). Testul nu e urmărit niciodată.
+  **Emailurile de serviciu** sunt urmărite doar pentru un abonat activ care nu a refuzat urmărirea; cine nu e abonat nu a văzut
+  niciodată anunțul urmăririi din newsletter, deci emailul lui pleacă fără pixel și fără linkuri rescrise, iar „a deschis / a
+  apăsat” sunt „Nu”. Linkul de oprire nu se rescrie niciodată.
+- **Cronul și bugetul comun**: motorul (`Motor::ruleaza`) rulează în `scripts/newsletter-campaigns.php`, **înaintea
+  campaniilor** (din 30 nov 2026: fluxurile țin de un moment, campaniile pot aștepta), sub același lacăt și cu același buget al
+  rulării (`--per-run`, `App\Support\BugetTrimitere`; și anunțurile către administrator se numără): automatizările îl folosesc
+  primele, campaniile primesc ce a rămas (ca limită pe campanie), iar ce nu încape pleacă la trecerea următoare (rularea
+  rămâne scadentă, la pasul ei; campania „Se trimite”). Cel mult 200 de rulări și 30 de pași pe rulare într-o trecere; până la
+  același termen (`--seconds`), pentru toate. Peste buget, cu trimiterea prin SMTP, limita zilnică (mai sus, „Limita zilnică a
+  SMTP-ului”): emailul unui pas (și unul de serviciu, `Motor::pasEmailServiciu`) își rezervă locul din zi înaintea rezervării
+  trimiterii (`BugetTrimitere::rezerva`); fără loc,
+  rularea rămâne la pasul ei, cu scadența ei, și pleacă a doua zi, iar trecerea merge mai departe cu celelalte rulări (cu ziua
+  plină, cele ajunse la un email nici nu se mai iau). „Anunță-mă” e un anunț către administrator: pleacă și cu ziua plină, fără
+  loc rezervat, și se numără (câte unul pe destinatar). Un rând în plus în ieșirea cronului: `Automatizari: rulari=…, trimise=…,
+  esuate=…, intrate_cos=…, intrate_inactivi=…, intrate_servicii=…`. Lista avertizează când cronul nu a rulat în ultima oră.
+- **Fără trimiteri duble, și după o cădere**: o rulare scadentă e revendicată (`automatizari_rulari.revendicata_*`, un jeton);
+  fiecare email e rezervat („pending”, unic pe rulare și pas) **înaintea** trimiterii. Un proces oprit la jumătate lasă rularea
+  revendicată: după 15 minute o trecere o reia, iar un „pending” rămas devine „unknown” (poate a plecat) și **nu se retrimite**,
+  fluxul merge mai departe (ca trimiterile campaniilor). Un email respins se reîncearcă la 15 minute, de cel mult 3 ori, apoi
+  rularea iese (`eroare_trimitere`); după 5 respingeri la rând trecerea se oprește (serverul de email are o problemă). Ceasul
+  motorului (`Ceas`) e înghețat în teste.
+- **Ieșirile noi** (30 nov 2026; în jurnal, motivul ieșirii): `adresa_invalida`, `oprit_de_destinatar`, `lista_oprire_lipsa`,
+  `cont_sters`, `cont_schimbat` (emailurile de serviciu, mai sus), `a_platit` (cotizația a fost plătită sau prelungită după ce
+  omul a intrat într-un flux „expiră” / „a expirat”), `rambursata` (cotizația fluxului „plătită” a fost rambursată),
+  `a_donat` (a donat din nou), `reactivata` (donația lunară a pornit iar), `donatie_oprita` (abonamentul lunii neîncasate s-a
+  oprit), `confirmat` (adresa contului a fost confirmată), `s_a_logat` (clientul s-a logat după intrare), `plugin_oprit`
+  (pluginul sursă al declanșatorului e oprit: nicio amintire spre pagini care nu mai există; cât „se oprește”, rulările merg mai
+  departe). Se verifică înaintea fiecărui pas al declanșatorilor membrilor, ai donațiilor și ai conturilor (cei noi). Și
+  `declansator_schimbat`: declanșatorul fluxului s-a schimbat în editor dinspre sau spre unul de serviciu, iar rulările în curs
+  au ieșit la salvare (publicul unei rulări e al declanșatorului cu care a intrat: un abonat intrat într-un flux de marketing nu
+  primește emailurile lui ca emailuri de serviciu; între declanșatorii de marketing rulările merg mai departe, ca înainte).
+- **Emailurile existente rămân neschimbate**: confirmarea plății cotizației (`account_activation_paid`) și emailul deciziei
+  (`account_verification_decision`) și chitanța de mulțumire a donației (`donation_thanks`) pleacă exact ca până acum, orice ar face
+  automatizările; o automatizare e mereu ceva în plus,
+  trimis din cron, niciodată în cererea care a pornit-o.
+- **Coșul abandonat: regula fără emailuri duble** (față de emailul clasic din Emailuri de comandă → Coș abandonat,
+  `EmailAutomation::sendDueAbandonedCartEmails`): **cât o automatizare „Coș abandonat” e activă (cu pluginul pornit), coșurile
+  abonaților activi sunt ale ei**, iar emailul clasic le sare; cei care nu sunt abonați primesc emailul clasic ca până acum (dacă
+  e pornit). Un coș luat de automatizare e marcat pe loc (`abandoned_email_sent_at`, `abandoned_email_error` = `automatizare`),
+  deci emailul clasic nu-l mai ia niciodată, nici după ce automatizarea se oprește. Și invers: un coș care are deja o amintire
+  (`abandoned_email_sent_at`: emailul clasic, trimis de exemplu înainte ca automatizarea să pornească sau cât a fost oprită, ori
+  altă automatizare „Coș abandonat”) nu mai intră; un coș intră o singură dată, și cu reintrarea (omul care revine pe linkul din
+  email și pleacă iar nu primește fluxul de la capăt). Cu automatizarea oprită (sau pluginul oprit
+  ori „se oprește”) emailul clasic își ia înapoi coșurile abonaților care n-au fost luate. Regula se vede în listă, în panoul
+  declanșatorului și pe pagina Automatizări (emailurile comenzilor).
+- **Oprirea, ștergerea, copia**: o automatizare oprită nu-și mișcă rulările (stau unde au ajuns) și nu primește pe nimeni; la
+  repornire merg mai departe. Un pas șters din editor: rulările care așteptau la el ies (`pas_sters`). „Duplică” face o ciornă cu
+  aceiași pași și o copie a emailurilor, fără rulări. „Șterge” scoate automatizarea cu pașii, emailurile, rulările, trimiterile și
+  jurnalul; cupoanele trimise rămân valabile, iar linkurile din emailurile trimise merg.
+- **Tabele**: `automatizari`, `automatizari_pasi` (graful: următorul, Da, Nu), `automatizari_emailuri`, `automatizari_rulari`
+  (UNIQUE automatizare + subiect), `automatizari_trimiteri`, `automatizari_jurnal` (fără adrese de email: id-uri, pași, motive;
+  din el vin numărătorile pe pas); în newsletter `newsletter_etichete`, `newsletter_abonati_etichete` și
+  `newsletter_subscribers.fara_urmarire` (migrarea `newsletter/0082`; mai sus, „Newsletter”); `automatizari_opriri` (migrarea
+  `automatizari/0085`: amprenta adresei, declanșatorul, sursa, data; fără adresa însăși). `automatizari_rulari.abonat_id` e NULL
+  la cine nu e abonat (emailurile de serviciu); rulările păstrează adresa de email, iar ștergerea unui cont nu le șterge: la
+  ștergere (agățarea `utilizator.sters`, cât pluginul e vizibil) rulările în curs ale fluxurilor de serviciu ale contului ies pe
+  loc cu `cont_sters`, și cele ale donațiilor făcute fără cont cu adresa lui, dacă adresa e confirmată (ca la donațiile din cont);
+  celelalte ies la următorul pas cu `cont_sters`. Pe copia de verificare: doar structura (regulile Bioscem 27 și 29).
+- **Are nevoie de**: newsletter. Declanșatorii comenzilor, ai coșului și ai clienților inactivi cer și magazinul, „Cont nou”,
+  „Adresă neconfirmată”, „Fără logare” și condiția „Are cont pe site” cer conturile de clienți, cei ai membrilor (și condițiile lor) cer `membri`, cei ai donațiilor (și „A donat…”) cer `donatii`, codul de
+  reducere și condiția „A folosit codul de reducere” cer cupoanele (fără ele nu se oferă,
+  iar un pas rămas e sărit).
+- **Se oprește**: nimeni nu mai intră (agățările și scanările cer „pornit”); fluxurile în curs se termină din cron; emailul
+  clasic de coș abandonat ia din nou coșurile abonaților neluate. Adminul rămâne. La fel când se oprește pluginul sursă
+  (`membri`, `donatii`, `conturi_clienti`): nu mai intră nimeni în fluxurile lui, iar cele în curs merg mai departe; cu pluginul sursă oprit ies (`plugin_oprit`).
+- **Oprit**: meniul dispare, adresele adminului dau „Modulul nu este inclus în abonament”, builderul cu `type=automatizare` la fel;
+  motorul nu mișcă nimic, cronul newsletterului nu mai are rândul automatizărilor, coșurile abonaților se întorc la emailul
+  clasic; pixelul și linkurile din emailurile trimise merg (fără să numere), la fel linkul „Nu mai vreau aceste emailuri” (oprirea
+  se scrie), un link nesemnat dă pagina 404. Datele rămân.
+- **Neinclus acum**: importul automatizărilor MailPoet din WordPress (vine cu migrarea GT).
+
 ### Chat live (`chat_live`)
 
 - **Conține**: bulina tawk.to de pe site (pornită doar după acordul pentru
-  cookie-uri, cu numele și emailul clientului logat), tab-ul „Chat live” din
+  „Conținut extern” din bannerul de cookie-uri, afară de varianta „Întotdeauna”, care o face strict necesară; cu numele și
+  emailul clientului logat), tab-ul „Chat live” din
   Setări magazin. Setări: `tawk_*`. Fără tabele.
 - **Are nevoie de**: nimic.
 - **Se oprește**: bulina nu mai apare (o conversație nouă nu mai începe); tab-ul se
@@ -1376,24 +2417,185 @@ licență (`"campanii": "pornit"`). Pentru teste: `tools/dev/php.sh tools/dev/li
   o campanie anume); pentru o promoție lungă, doar bannerul și insignele (debifat „Arată pagina campaniei la prima intrare”).
   Detaliile: [SEO.md](SEO.md), §5b, „Pagina campaniei (interstițial)”. Adminul rămâne doar al administratorului general.
 
+### Cadouri în Checkout (`cadouri_checkout`)
+
+Cerut de proprietar pe 2 decembrie 2026, generic. `App\Support\CadouriCheckout`, `CadouriController`, vederile
+`views/site/components/cadouri.php` (cardurile, în coș și în checkout), `views/admin/cadouri.php` și `views/admin/cadou-editor.php`,
+migrarea `cadouri_checkout/0087`, testele `tools/dev/test-cadouri.php` (poarta G-cadouri, și în testul de fum pe „toate”) și
+`tools/dev/cadouri-browser.cjs`. **Oprit pe orice site**: nu e în niciun pachet și în nicio licență de dezvoltare (`licente_dev`); îl
+pune doar CRM-ul în licență (`"cadouri_checkout": "pornit"`). Pentru teste: `tools/dev/php.sh tools/dev/licenta.php magazin
+cadouri_checkout=pornit` (sau „toate”, care îl are). **Are nevoie de**: magazin.
+
+- **Conține**: Marketing → **Cadouri** (`/admin/cadouri`, lista cu starea, pragul, conținutul, stocul și previzualizarea cardurilor
+  la o valoare a coșului aleasă în pagină, și secțiunea „Texte”; `/admin/cadouri/nou`, `/admin/cadouri/{id}`, editorul; `POST
+  /admin/cadouri/salveaza`, `POST /admin/cadouri/{id}/sterge`, `POST /admin/cadouri/texte`, cu jetonul formularului și un rând în
+  Jurnal activitate, `cadou_salvat` / `cadou_sters` / `cadouri_texte_salvate`; doar administratorul general); alegerea din coș și din checkout (`POST /cos/cadou`); liniile cadoului pe comandă, în emailuri, în contul
+  clientului, în Admin → Comenzi și în ERP. Tabele: `cadouri`, `cadouri_continut` (și `varianta`, `cadouri_checkout/0089`),
+  `orders.cadou_*` (și `cadou_varianta`), `order_items.cadou_*`; setările `cadouri_text_*` (textele).
+  Previzualizarea din editor și din listă e blocul de pe site în modul `previzualizare`, care e un `<div>` (fără formularul și
+  jetonul coșului): în editor stă în formularul cadoului, iar un `<form>` al ei îl închidea înaintea butonului „Salvează cadoul”
+  (reparat pe 2 dec; testul verifică formularul butonului și salvează din Chromium).
+- **Un cadou** are numele (160), poza (încărcată din editor, intră și în galerie, sau aleasă din galerie; pe site ajunge doar o
+  adresă care e în `gallery_images`; fără poză, cardul ia poza primului produs), descrierea scurtă (300), **pragul** (lei), bifa
+  „Activ”, o perioadă opțională (de la / până la, ora României, câmpurile `datetime-local`), ordinea și conținutul: cel mult 12 rânduri,
+  fiecare **un produs din magazin** (și unul ascuns sau inactiv: se dă doar cadou, nu are nevoie de pagină pe site) sau **un cod din
+  ERP** scris de mână, cu numele lui (apare pe comandă și pe factură), fiecare cu cantitatea (1–99) și, opțional, **varianta
+  (mărimea)**, mai jos. Un rând gol nu se salvează.
+  Refuzuri la salvare (422, formularul rămâne completat): fără nume, fără conținut, pragul negativ, perioada întoarsă, codul cu alte
+  caractere decât litere, cifre, `. _ / -` și spații, codul fără nume, poza din afara galeriei, cantitatea în afara 1–99, un produs
+  șters, o mărime mai lungă de 40 de caractere sau cu alte caractere decât litere, cifre, spații și `. , _ / + ( ) -`. Ștergerea unui cadou nu atinge comenzile plasate cu el.
+- **Mărimile unui cadou** (hotărârea proprietarului din 2 dec: un singur cadou își are mărimile în el; `cadouri_checkout/0089`,
+  coloana `cadouri_continut.varianta`): în „Ce conține”, coloana **„Variantă (mărime)”**, o etichetă scurtă („23-26”). Rândurile
+  **fără** etichetă intră mereu în cadou (ca înainte); rândurile **cu** etichetă sunt alternative: clientul alege exact o etichetă
+  și primește toate rândurile ei (o mărime poate avea mai multe rânduri). Un cadou cu rânduri etichetate cere alegerea mărimii. Se
+  oferă **doar mărimile cu stoc** pe toate rândurile lor, socotite împreună cu rândurile fără etichetă (aceeași regulă a stocului:
+  ERP-ul, pachetele cu stoc din componente, ce e deja în coș; `CadouriCheckout::cuStoc` dă `variante_stoc`); fără nicio mărime cu
+  stoc, cadoul nu apare (ca un cadou fără stoc). Pragul (blocat / deblocat) nu se schimbă. Editorul arată „Mărimi pe site acum”
+  (și cele fără stoc), lista „Mărimi cu stoc: …”; conținutul se citește „1 × Șosete demo 23-26 (23-26)”. Cadourile fără etichete
+  merg exact ca înainte (și se salvează fără coloana nouă, deci și pe o bază încă nemigrată, unde se citesc fără mărimi).
+- **Pragul** (decizia 2): valoarea produselor din coș **cu TVA, după cupon și reduceri, fără transport**: `subtotal − cupon − puncte +
+  TVA-ul adăugat` din sumarul coșului (`CadouriCheckout::bazaPrag`; oferta campaniei e deja în prețuri), comparată la bani întregi.
+- **Stocul** (hotărârea proprietarului din 2 dec): un cadou cu un produs fără stoc **nu apare deloc** (nici gri, nici „indisponibil”),
+  nici în coș, nici în checkout, și e refuzat la alegere și la plasare. Produsul de pe site: stocul din ERP când site-ul e legat de ERP
+  (Setări → ERP ANDAXI, stocul pornit) și ERP-ul îl știe — cât cere cadoul plus cât e deja în coș din același produs —, altfel bifa
+  „epuizat” a produsului (ca în magazin). **Codul din ERP**: doar stocul din ERP (`ErpStock::availability`, același cache de 60 de
+  secunde ca magazinul); fără legătura de stoc, cu ERP-ul care nu răspunde sau nu știe codul, stocul e **necunoscut** și cadoul nu se
+  arată. Editorul și lista spun asta pe rând: „în stoc”, „fără stoc — nu se afișează”, „stoc necunoscut — nu se afișează”.
+  **Un pachet cu „Stoc din produsele componente”** (pluginul `pachete_produse`) urmează regula pachetului, nu fișa lui: dat cadou, are
+  stoc când fiecare produs al lui (disponibilul din ERP după SKU, altfel stocul de pe site, ca la pachet:
+  `PacheteProduse::disponibilProduse`) ajunge pentru cât cere cadoul (pachete × cantitatea din pachet) plus cât ia deja coșul din
+  același produs; iar un pachet bifat aflat în coș ia din stoc produsele lui (nu pachetul), deci ele se adună la „cât e deja în coș” al
+  oricărui produs sau cod din ERP al cadoului. Un pachet fără bifă e un produs ca oricare. Pragul socotește pachetul din coș la prețul
+  lui, ca pe orice produs. Pe comandă, linia unui pachet bifat dat cadou își fixează și ea conținutul, iar în ERP pleacă cu
+  `cadou: true` și `faraMiscareStoc`, cu produsele lui dedesubt la 0, cu `parinteLinie` și tot cu `cadou: true` (pragul de adaos nu
+  le judecă; ERP-ul de la integrarea pachetelor cu cadourile, migrările ERP `20261202120000` și `20261202130000`).
+- **În coș** (doar cu pluginul pornit **și** cel puțin un cadou activ, în perioadă, cu stoc; altfel pagina e octet cu octet cea de
+  dinainte): **cuponul** („Cod cupon”, Aplică, Elimină cupon, cu notele lui) trece în **„Sumar comandă”** (dreapta, sub bara
+  transportului gratuit); în locul lui, sub produse, blocul **„Alege un cadou”**: cardurile, în ordinea lor. Cel deblocat e un buton
+  („Alege cadoul”; ales: chenarul verde și „✓ Ales”, „Renunț la cadou” dedesubt); cel blocat e gri, cu **lacătul** peste el,
+  „Pentru comenzi de la X lei” și **„Mai adaugă X lei”**. Pe telefon (coloana unică a coșului) cadourile stau **înaintea sumarului**,
+  câte unul pe rând, cu ținte de atingere de cel puțin 72 px. Punctele de fidelitate rămân sub produse. Cardul unui cadou cu mărimi
+  arată doar numele și poza; clicul deschide **fereastra mărimilor** (un `<dialog>` modal: focusul în ea, Esc și clicul pe fundal
+  o închid; pe telefon, foaie jos pe ecran), cu mărimile cu stoc ca butoane radio mari (cel puțin 44 px), „Renunță” și
+  „Confirmă”; ales, cardul spune „Cadoul tău · mărimea 23-26”. „Renunță” (cerut pe 3 decembrie 2026) scoate cadoul ales
+  (`cadou=0`, fără să ceară mărimea): clientul care nu vrea cadou nu rămâne cu el; „×” doar închide. Textul lui „×” stă într-un
+  `<span>`, ca scriptul numărului din coș (layout, linkurile text spre `/cos`) să nu-i adauge „(3)”.
+- **În checkout**, compact, în „Rezumat comandă”, sub produse („Cadoul tău”), fără lista cardurilor (prea lungă pe telefon): cu un
+  cadou ales, poza, numele, „Mărimea X” și butonul **„Modifică”**; fără cadou ales și cu cel puțin unul deblocat, butonul **„Alege
+  cadoul”**; fără niciunul deblocat, doar rândul **„Mai adaugă X lei ca să primești un cadou”** (cea mai mică lipsă până la un prag,
+  `CadouriCheckout::lipsaMinima`), fără buton. „Modifică” / „Alege cadoul” deschid fereastra cu doi pași: 1. cadoul (cardurile, cele
+  blocate gri, cu lacăt; „Renunț la cadou”), 2. mărimea (doar la un cadou cu mărimi; „Înapoi”, „Confirmă”). Cu JavaScript alegerea
+  pleacă fără reîncărcarea paginii (ce s-a scris în formular rămâne); fără el, formularul obișnuit și întoarcerea la `/cos#cadouri`
+  sau `/checkout#cadouri`, iar fereastra se deschide din adresă: `/checkout?cadouri=alege` (butoanele sunt linkuri spre ea) și
+  `?cadou_marimi=<id>` (mărimile unui cadou, în coș sau în checkout; doar un număr: o listă `?cadou_marimi[]=` nu deschide nimic).
+- **Textele** (Marketing → Cadouri → „Texte”, `POST /admin/cadouri/texte`, setările `cadouri_text_*`; gol sau scris exact ca azi =
+  textul de azi, `CadouriCheckout::TEXTE`): titlul „Alege un cadou”, subtitlul, mesajul „Ai ales: {cadou}. Primești cadoul în colet,
+  la preț 0.” (`{cadou}` = numele cu mărimea), butoanele „Alege cadoul” (și pe cardurile deblocate) și „Modifică”, rândul „Mai
+  adaugă {suma} ca să primești un cadou”. Totul e scăpat (`CadouriCheckout::textHtml`); doar valorile locurilor intră, scăpate,
+  în `<strong>`.
+- **Alegerea** (`POST /cos/cadou`, `cadou` = id-ul sau 0 = renunț, `varianta` = mărimea, `jeton`, `redirect_to` = doar `/cos` sau
+  `/checkout`; cu `Accept: application/json` răspunde `{ok, mesaj, ales, html}`): jetonul sesiunii vizitatorului
+  (`CadouriCheckout::jeton`, anti-CSRF; lipsă sau greșit = 403), **un singur cadou** (o listă `cadou[]` = refuz), cadoul de arătat acum
+  (activ, în perioadă, cu stoc) și deblocat de coșul de acum; la un cadou cu mărimi, o singură mărime (`varianta[]` = refuz), una
+  dintre cele cu stoc (fără ea: „Alege mărimea cadoului.”, iar fără JavaScript întoarcerea cu `?cadou_marimi=<id>`); la un cadou fără
+  mărimi, `varianta` se ignoră. Altfel 422 cu mesajul. Alegerea stă în sesiunea coșului (`$_SESSION['cart']['cadou']`, id-ul, și
+  `['cadou_varianta']`, mărimea), se golește odată cu coșul. **Clientul nu e crezut pe cuvânt**: la fiecare afișare a coșului și a checkout-ului alegerea se verifică din nou și, dacă
+  nu mai trece (sub prag, oprit, în afara perioadei, șters, fără stoc, mărimea aleasă fără stoc), se scoate singură cu o notă scurtă
+  („Cadoul „X” a fost scos: valoarea produselor din coș a scăzut sub Y lei.” / „Cadoul ales nu mai este disponibil și a fost scos din
+  comandă.” / „Cadoul „X” a fost scos: mărimea 23-26 nu mai este pe stoc. Îl poți alege din nou, cu altă mărime.”).
+- **La plasare** (`SiteController::checkoutSubmit`, `CadouriCheckout::pentruComanda`) totul se verifică încă o dată pe sumarul final;
+  un cadou care nu mai trece oprește comanda și întoarce clientul în coș cu mesajul (nicio comandă, nimic consumat). În tranzacția
+  comenzii, după liniile cumpărate, fiecare produs al cadoului devine o linie `order_items` cu **prețul 0** și „**(Cadou)**” la
+  capătul numelui (`cadou_id`; `product_id` sau, pentru un cod din ERP, NULL și `cadou_cod_erp`), iar comanda primește `cadou_id` și
+  `cadou_nume` (înghețat). Cu o mărime, mărimea se verifică și ea (fără stoc între timp: nicio comandă, înapoi în coș); pe comandă
+  intră doar rândurile ei și cele fără etichetă, rândurile mărimii cu „mărimea 23-26” înainte de „(Cadou)” („Șosete demo 27-30
+  mărimea 27-30 (Cadou)”), `cadou_nume` = „<cadou>, mărimea 27-30”, `cadou_varianta` = „27-30”. ERP-ul primește aceleași linii, de
+  aceeași formă (`cadou: true`, prețul 0, codul fiecărui rând): nu are nevoie de nicio schimbare. Totalurile se socotesc înainte, din sumarul coșului: **subtotalul, cuponul, TVA-ul, transportul, totalul și
+  suma de plată** (ramburs, OP, EuPlătesc, Stripe, BT) sunt exact cele ale aceleiași comenzi fără cadou (testul le compară).
+- **Unde se vede cadoul**: emailurile comenzii (linia „(Cadou)” la 0,00 lei; TVA-ul din tabelul totalurilor nu socotește liniile de
+  cadou); contul clientului (sub numărul comenzii, „Cadou: <nume> (1 × …)”, în toate cele trei aspecte ale paginii); Admin → Comenzi
+  (liniile „(Cadou)” la 0 și, în fereastra comenzii, caseta „Cadou ales de client”). Produsele unei comenzi cu cadou **nu se editează**
+  din Admin → Comenzi (`orderItemsSave` răspunde `AdminController::MESAJ_CADOU_PRODUSE`; refacerea liniilor ar pierde cadoul), ca la
+  oferta campaniei; reducerea comercială și destinația se schimbă ca la orice comandă. Codul ferestrei comenzii pentru cadou se scrie în
+  pagină doar când lista are o comandă cu cadou (altfel pagina e cea de dinainte). Din ERP (`comanda_modificata`) liniile de cadou se
+  potrivesc separat de cea cumpărată din același produs (cheia `cadou|<cod>`, cu `cadou: true` venit de la ERP).
+- **ERP** (`ErpSync::buildLines`): liniile cadoului pleacă cu `sku` = codul din ERP al cadoului sau SKU-ul produsului, `pretUnitar` 0,
+  „(Cadou)” în `denumire` și **`cadou: true`**; celelalte linii exact ca înainte (fără cheia `cadou`), `total` e al comenzii. ERP-ul
+  (de la commit-ul „Comenzi site: cadoul ales de client pe site”, migrarea ERP `20261202120000_cadou_comanda_site`) le ține pe comandă
+  și pe factură cu semnul de cadou, le rezervă și le descarcă din stoc la cost, nu le judecă la pragul de adaos, le lasă lângă linia
+  cumpărată din același produs și în BI le ține costul, fără bucăți. Un ERP mai vechi ignoră cheia: linia ajunge ca o linie la prețul
+  0 (pragul de adaos, pornit, ar opri-o; două linii din același produs ar opri aprobarea), deci **ERP-ul se actualizează înaintea
+  pornirii pluginului** pe un site legat de ERP.
+- **Vânzările numărate** nu iau liniile de cadou (`CadouriCheckout::faraLiniiCadou`, doar pe o bază la zi cu migrările): „cele mai
+  vândute” din magazin și din newslettere, declanșatorul „a cumpărat” al automatizărilor, evenimentul GA4 `purchase` de pe pagina de
+  mulțumire. Tot așa, un produs dat cadou nu schimbă comanda plătită: nu-i dă transport gratuit (`comandaAreTransportGratuit`), nu o
+  pune în așteptare ca precomandă și nu intră în cantitatea precomandată (`Precomanda`), nu aduce bonusul de puncte al categoriei
+  (`LoyaltyService`).
+- **Se oprește**: nimic nou: blocul dispare din coș și din checkout (pagina de dinainte), alegerea rămasă în sesiune se scoate, iar o
+  comandă plasată nu mai primește cadou; adminul rămâne, comenzile plasate își păstrează liniile. **Oprit**: la fel, plus `POST
+  /cos/cadou` 404, adminul 403, meniul dispare; cadourile rămân în bază.
+- **Fără niciun cadou de arătat** (cazul de pe orice site cu pluginul pornit și fără cadouri): o interogare pe afișarea coșului și a
+  checkout-ului, niciun octet schimbat (testul compară coșul și checkout-ul cu pluginul pornit, fără cadouri, cu cele cu pluginul oprit;
+  G-cmp pe „toate”).
+- **De confirmat cu contabilul**: cum se trece un cadou dat la vânzare (protocol sau reclamă, TVA-ul pentru bunurile date gratuit);
+  site-ul și ERP-ul fac factura cu linia la 0 și descarcă stocul la cost.
+
 ### Pachete de produse (`pachete_produse`)
 
 Din Biovitality (`90afd46`, `83067d3`, `afc6fd7`, `7391226`; „ultimul commit revizuit” `d95598e`). `App\Support\PacheteProduse`,
-`PacheteProduseController`, migrarea `pachete_produse/0055`. Pe Biovitality (`licente_dev.biovitality`, deci și licența copiei de
+`PacheteProduseController`, `PacheteProduseAdminController` (din 2 dec 2026), migrările `pachete_produse/0055` și `0088`. Pe Biovitality (`licente_dev.biovitality`, deci și licența copiei de
 verificare) și pe „toate”; pe niciun alt site și în niciun pachet de abonament (îl pune CRM-ul în licență doar unui site care
 vinde pachete).
 
 - **Un pachet e un produs ca oricare altul**: prețul (cu reducerea și perioadele ei), TVA-ul, stocul (și cel din ERP), greutatea,
   transportul gratuit, cuponul, punctele, linia comenzii și ce pleacă în ERP sunt ale lui, deci coșul, checkout-ul, comanda și
-  ERP-ul îl socotesc exact ca pe orice produs (ca în codul Biovitality, nu se desface în componente). În plus știe din ce produse
+  ERP-ul îl socotesc exact ca pe orice produs (ca în codul Biovitality, nu se desface în componente; excepția, doar cu bifa
+  „Stoc din produsele componente”, mai jos). În plus știe din ce produse
   ale magazinului e făcut: `products.bundle_items_json`, `[{"id": <produs>, "qty": "<cantitatea, text>", "desc": "<descrierea
   proprie>"}]`, în ordinea din editor, cel mult 12, fiecare produs o dată.
-- **Conține**: în editorul produsului (Produse, secțiunea „Câmpuri suplimentare”), caseta „Conținutul pachetului” (produsul ales
-  din listă, cantitatea, descrierea proprie, ordinea ↑ ↓, ✕), arătată doar când șablonul ales folosește un slot
-  `{{bundle_item_…}}`; salvată într-o instrucțiune separată, doar când formularul a trimis câmpul. În șablonul produsului, sloturile
+- **Adminul** (din 2 dec 2026, hotărârea proprietarului; `PacheteProduseAdminController`, `views/admin/pachete-produse.php`,
+  `views/admin/pachete-editor.php`, `public/assets/js/admin/pachete.js`): Produse → **„Pachete produse”** (`/admin/products/pachete`,
+  `rute_admin` ale pluginului, deci și rolul magazin), lista tuturor pachetelor (orice produs neșters cu conținut, și cele de dinainte):
+  poza, numele (spre editor) cu adresa, prețul și prețul redus de azi (o perioadă care cuprinde ziua, altfel prețul redus), stocul (al
+  lui, „din ERP” sau „din componente”), câte produse conține, starea (activ, ascuns din catalog, fără stoc), SKU-ul; căutarea după
+  nume sau SKU (fără diacritice), „+ Pachet nou”, „Editează” și „Șterge” (`POST /admin/products/{id}/delete`, aceeași ștergere ca a
+  unui produs: în „Coș produse”, de unde se restaurează). **Editorul pachetului** (`/admin/products/pachete/nou`,
+  `/admin/products/pachete/{id}`), independent de șablon: numele, slug-ul, categoria, șablonul paginii (la un pachet nou ales singur:
+  șablonul activ cu sloturi `{{bundle_item_…}}` folosit de cele mai multe pachete, altfel primul cu sloturi, altfel cel implicit),
+  activ și „Ascuns din lista magazinului”; conținutul (produsele magazinului căutate după nume sau SKU, și cele ascunse din catalog
+  sau inactive, marcate; cantitatea, descrierea proprie, ↑ ↓, ✕, cel mult 12, fiecare o dată — regulile de dinainte); prețul,
+  prețul redus și perioadele lui, TVA-ul și „TVA în preț”; SKU-ul (codul pachetului în ERP), stocul (din ERP, doar citit), greutatea,
+  „Fără stoc” și bifa **„Stoc din produsele componente”** (mai jos); imaginea și galeria (din Galerie sau încărcate pe loc); descrierea
+  scurtă și cea lungă; titlul și descrierea pentru Google (panoul SEO comun). Formularul pleacă pe rutele produsului (`POST
+  /admin/products`, `POST /admin/products/{id}/update`), cu `pachet_editor=1`, deci salvarea e chiar a produsului (coșul, cupoanele,
+  punctele, comenzile și ERP-ul îl tratează ca înainte); după salvare omul se întoarce în editorul pachetului
+  (`AdminController::adresaDupaProdus`). Câmpurile produsului pe care editorul nu le arată (marca, etichetele, punctele forte,
+  insignele, bulina reducerii, produsele similare, câmpurile suplimentare, categoriile în plus, ofertele BBD, precomanda, nota de sub
+  coș, canonicalul și poza SEO) pleacă ascunse, cu valoarea din bază; cele scrise doar când vin în formular (EAN, poziția în liste,
+  transportul gratuit, avertismentul, robots/og) lipsesc, deci rămân. **Pachetele stau doar acolo**: lista Produse (și numărul ei, și
+  „N Produse” de pe Acasă, unde pachetele au „N Pachete”, spre lista lor) nu le mai arată; produsele similare, sugestiile de mărci și
+  etichete din editorul produsului le păstrează. `GET /admin/products/{id}/edit` (nouă, a catalogului) duce un pachet în editorul lui
+  și orice alt produs în lista Produse, cu editorul deschis (`#editeaza-<id>`); un `#editeaza-<id>` spre un pachet (căutarea din
+  admin, SEO, Oferte BBD) duce tot acolo, iar căutarea din admin trimite pachetele direct în editorul lor. În editorul produsului,
+  caseta „Conținutul pachetului” a plecat (formularul nu mai trimite `bundle_items_json`, deci o salvare de acolo nu atinge
+  conținutul); în locul ei, la un produs salvat, „Transformă în pachet” (editorul pachetelor pe același produs: îl face pachet când
+  i se pune conținutul; golit, redevine produs obișnuit, înapoi în Produse). Fără plugin, nimic din toate acestea: meniul, lista
+  Produse (cu pachetele în ea, ca produse) și editorul produsului sunt cele de dinainte.
+- **Conține, pe site**: în șablonul produsului, sloturile
   `{{bundle_item_N_name}}`, `_desc` (descrierea proprie, altfel descrierea scurtă a produsului), `_qty`, `_url`, `_image_url`,
   `_image` (un `<img>` gata făcut; restul se escapează) pentru N = 1…12 și `{{bundle_items_count}}`: numele, poza și descrierea se
-  citesc din produsul ales la fiecare afișare, un produs șters e sărit, sloturile necompletate ies goale. În coș (pagina coșului și
+  citesc din produsul ales la fiecare afișare, un produs șters e sărit, sloturile necompletate ies goale. **„Ce conține pachetul”**
+  (`PacheteProduse::sectiuneContinut`): pe pagina unui pachet al cărui șablon NU folosește sloturile (aspectul implicit al paginii
+  de produs, sub butonul de coș, sau un șablon fără `{{bundle_item_…}}`, după el), o secțiune cu produsele lui, în ordine: poza,
+  numele cu linkul spre pagina lui (un produs inactiv fără link), cantitatea („Cantitate: …”) și descrierea proprie din pachet,
+  dacă e scrisă (fără ea, nimic: descrierea scurtă a produsului rămâne doar pentru sloturi), cu stilurile din
+  `pachete-produse.css`, încărcate doar atunci. Cu un șablon cu sloturi nu se schimbă nimic. **`{{product_bundles_section}}`**
+  (constructorul de șabloane, „Coduri generale produse”, cardul „Pachete din care face parte produsul”, doar cu pluginul): pe pagina
+  unui produs, secțiunea „Face parte din pachetele:” cu cardul produselor similare (`ProduseSimilare::cardHtml`: poza, numele,
+  prețul cu cel vechi tăiat, linkul, „Adaugă în coș”) pentru fiecare pachet activ care îl conține și se poate cumpăra acum (stocul
+  după bifa lui, mai jos, ori al lui / din ERP), de la cel mai ieftin (prețul de azi), cel mult 6; plus `{{product_bundles_count}}`
+  și `{{product_bundle_N_name|url|image_url|price}}` pentru N = 1…6. Fără pachete (sau fără plugin) codurile ies goale și foaia de
+  stil nu se încarcă; pachetele se citesc doar dacă șablonul are un astfel de cod. În coș (pagina coșului și
   coșul flotant), pe linia unui produs care intră în pachete, caseta „Face parte dintr-un pachet” / „Face parte din N pachete”:
   fiecare pachet activ, cu stoc și care nu e deja în coș, de la cel mai ieftin (prețul redus, altfel prețul), cu poza, „Vezi
   pachetul” și „Schimbă în pachet” (`POST /cos/schimba-pachet`, formularul coșului, butonul cu „cheie:idPachet”; `POST
@@ -1404,13 +2606,37 @@ vinde pachete).
   are pachete (pagina coșului o pune înaintea listei, coșul flotant o cere din răspunsul lui, `pachete_css`); `bundle_hints` apare
   în liniile sumarului și ale coșului flotant doar unde sunt propuneri. Cu niciun pachet pe site (azi pe orice site în afară de
   Biovitality), paginile, coșul și răspunsurile lui sunt octet cu octet cele de dinainte (G-cmp).
+- **Recenziile la pachete** (3 dec 2026; `App\Support\RecenziiPachete`, la „Recenzii produse” mai sus): în lista pachetelor,
+  secțiunea „Recenzii la pachete” cu bifa „Recenziile se pot da și la pachete” (bifată implicit), cu câte recenzii aprobate au acum
+  pachetele; `POST /admin/products/pachete/recenzii` (jetonul formularului, un rând `pachete_recenzii_salvat` în Jurnal activitate,
+  cache-ul paginilor golit). Fără pluginul `recenzii` pe site, în locul bifei o notă, iar salvarea e refuzată. Fără acest plugin
+  bifa nu contează: pachetele sunt produse obișnuite, cu recenziile lor.
 - **Paginile cu pachete** (`/pachete` la Biovitality): pagini din Conținut → Pagini cu `{{products_by_template:…}}` (al catalogului,
   WP-19), în cardurile catalogului.
+- **„Stoc din produsele componente”** (bifa din editorul pachetului, oprită implicit; `products.bundle_stock_from_components`,
+  migrarea `pachete_produse/0088`): oprită, stocul pachetului e cel de azi (al lui sau cel din ERP după SKU-ul lui). Pornită, pachetul
+  are câte se pot face acum: min peste produsele lui din floor(disponibilul produsului / cantitatea lui în pachet) — disponibilul din
+  ERP când produsul e legat prin SKU (și ERP-ul îl știe), altfel stocul de pe site (0 la „Fără stoc”, șters sau inactiv); cantitatea
+  scrisă ca text („2 cutii”) se citește ca număr (fără număr, 1). Un singur loc: `ErpStock::applyToProducts` îl pune după ERP
+  (`PacheteProduse::stocDinComponente`), deci se aplică peste tot unde se citește stocul: pagina produsului (plafonul cantității),
+  cardurile, „Adaugă în coș”, plafonul din coș, „Schimbă în pachet” (și propunerile din coș), checkout-ul și verificarea de la
+  plasare; plafonul se aplică pachetului ca unui produs cu stoc din ERP (`stock_from_erp`). La plasarea comenzii, conținutul fiecărui
+  pachet bifat se fixează pe linia lui (`order_items.bundle_components_json`: id, SKU, nume, cantitatea pe un pachet; și după ce
+  adminul rescrie liniile comenzii), iar în ERP (`ErpSync::buildLines` → `PacheteProduse::liniiErp`) pleacă linia pachetului ca până
+  acum (prețul și SKU-ul lui, o linie pe factură) cu `faraMiscareStoc: true`, iar imediat sub ea produsele lui, „conținut pachet”:
+  SKU-ul, numele, cantitatea totală (pe pachet × pachete), prețul 0, cota lor de TVA și `parinteLinie` = numărul liniei pachetului
+  (1, 2, …). În ERP (ANDAXI-ERP, `comenzi-site/pachete.ts`) pachetul nu rezervă și nu scoate marfă, produsele lui ies din stoc la
+  cost, chiar sub linia pachetului pe factură („(din pachetul …)”), pragul de adaos judecă pachetul cu costul lor, iar BI-ul îi pune
+  pachetului costul lor. **ERP-ul se actualizează înaintea magazinului**: un ERP mai vechi n-ar ști cheile și ar scoate din stoc și
+  pachetul. Fără bifă (orice pachet de azi) payload-ul e octet cu octet cel de dinainte. Cu pluginul `cadouri_checkout`: un pachet
+  bifat poate fi dat cadou (stocul lui după produsele lui, liniile lui în ERP cu `cadou: true`; „Cadouri în Checkout”, „Stocul”), iar
+  produsele pachetelor bifate din coș contează la stocul cadourilor.
 - **Are nevoie de**: magazin. **Se oprește**: ca pornit (nu începe nimic cu bani; „Schimbă în pachet” e refuzat oricum cât magazinul
-  se oprește, „Momentan nu se mai pot plasa comenzi online.”). **Oprit**: nicio casetă în coș și în editor, adresele de schimbare
-  404, sloturile șablonului ies goale; produsele-pachet rămân produse obișnuite (se vând, cu prețul lor), conținutul lor rămâne în
+  se oprește, „Momentan nu se mai pot plasa comenzi online.”). **Oprit**: nicio casetă în coș, nicio pagină „Pachete produse” (403) și nicio intrare în meniu, adresele de
+  schimbare 404, sloturile și codurile șablonului ies goale, nicio secțiune „Ce conține pachetul”, bifa stocului ignorată; produsele-pachet rămân produse obișnuite (se vând, cu prețul lor), conținutul lor rămâne în
   bază, neatins la salvarea produsului.
-- **Dovada**: `tools/dev/test-calcule-bv.php` (în G-calc) față de codul Biovitality la `d95598e`, pe o bază făcută ca a lui, cu
+- **Dovada**: `tools/dev/test-pachete-admin.php` (adminul, pagina „Ce conține pachetul”, `{{product_bundles_section}}`, stocul din
+  produsele componente cu ERP-ul simulat, comanda și payload-ul ERP, recenziile la pachete, pluginul oprit; baza pusă la loc); `tools/dev/test-calcule-bv.php` (în G-calc) față de codul Biovitality la `d95598e`, pe o bază făcută ca a lui, cu
   pachete inventate: calculele coșurilor cu pachete (și pachetele propuse pe linii), pagina pachetului, cardurile, caseta din coș,
   coșul flotant și „Schimbă în pachet”, și în Chromium; pe copia de verificare, `compara-calcule.php --profil=biovitality`.
 
@@ -1708,6 +2934,15 @@ migrarea `donatii/0062`. Are nevoie de `plata_stripe`; în pachetul „Asociați
   contului (`utilizator.sters`) oprește în Stripe donațiile lui lunare active și dezleagă rândurile de cont. Donațiile făcute fără cont cu adresa contului apar (și se pot opri) doar după ce adresa e
   dovedită (`users.email_confirmed_at`, regula comenzilor fără cont, G-M4); până atunci tab-ul arată „Confirmă adresa ca să le vezi aici”
   cu butonul nucleului (`/contul-meu/confirmare-email`).
+- **Automatizările** (30 nov 2026, doar cu pluginul `automatizari` pornit; „Automatizări newsletter”, mai sus): `applyDonationResult`
+  cheamă punctul `donatii.platita` după trecerea reală în „paid” (înaintea emailului de mulțumire), handler-ul lunilor
+  (`invoice.paid` / `invoice.payment_succeeded`) la fel pentru rândul trecut acum în „paid”; `invoice.payment_failed` cheamă
+  `donatii.luna_esuata` doar pentru un rând nou; `opreste()` (din cont, `cerere`), `customer.subscription.deleted` și
+  `customer.subscription.updated` încheiat cheamă `donatii.abonament_oprit` doar când `DonationService::markSubscriptionCancelled`
+  întoarce true (de acum `bool`: true doar dacă măcar un rând nu era oprit; starea din bază rămâne aceeași ca înainte, rândurile
+  deja oprite își păstrează momentul). Ștergerea contului (`utilizatorSters`) nu cheamă punctul. Fiecare chemare e într-un
+  `try/catch`: o greșeală a automatizărilor nu oprește webhook-ul (Stripe nu-l reia din cauza noastră). Răspunsurile webhook-ului
+  și chitanța rămân aceleași.
 - **Admin** (Clienți → Donații, Setări → Setări donații): lista cu filtrul de stare, căutarea și totalurile (încasat, luna curentă, plătite,
   donatori lunari activi); setările sertarului.
 - **Diferențe față de vertij** (în `site-uri/vertij/ce-se-schimba.md`): jetonul formularului (AdminCsrf) pe setări și pe oprirea donației;
@@ -1771,6 +3006,12 @@ Are nevoie de `conturi_clienti` și `plata_stripe`; în pachetul „Asociație�
   data expirării dacă mai are zile, o singură dată (doar cererea care trece plata în „paid”), cu chitanța și emailul „Contul tău este
   activ”. Întoarcerea are un buget pe vizitator (20 la 15 minute) și primește doar un id de sesiune Checkout (`cs_…`). Cu pluginul „se
   oprește” nu pornește nicio plată nouă. Cererea nouă după o respingere: `/contul-meu/cerere-noua`.
+  **Plata înainte de expirare** (30 nov 2026, setarea `account_activation_renew_days`, 0–60 de zile, **implicit 0**): cu 0 (sau
+  nescrisă) membrul plătește abia după expirare, ca până acum (pagina și răspunsurile neschimbate octet cu octet); cu N > 0 un membru
+  activ căruia îi mai rămân cel mult N zile vede, sub cardul contului activ, formularul „Plătește perioada următoare” (perioada nouă
+  începe de la data expirării, deci nu pierde nicio zi), iar butonul dezactivat de dinainte spune „Reînnoire disponibilă peste
+  <zile rămase − N> zile” (`ProfessionAccounts::accountState` → `can_pay`; `POST /contul-meu/activare` refuză doar un membru activ
+  fără `can_pay`).
 - **Conținutul pentru membri**: poarta nucleului (`AccesMembri`, mai sus), cu agățările `continut.membru_activ` (aprobat și cotizația la zi),
   `continut.nota` și `continut.nota_titlu` (explicația pe stări a vertij: oaspete, confirmare, verificare, respins, neactivat, expirat; 403,
   noindex); bifa „Doar cont activ” din editorul paginii și al articolului.
@@ -1781,8 +3022,15 @@ Are nevoie de `conturi_clienti` și `plata_stripe`; în pachetul „Asociație�
   („Membru activ”, „Cerere în verificare”, „Confirmă emailul”, „Cerere respinsă”, „Cotizație neachitată”, „Cont fără cerere de membru”)
   și cardul „Statutul de membru” din „Profilul meu” (cod, categorie, stare, valabilitatea; „Vezi cotizația”). La ștergerea unui cont (din admin sau de client, `utilizator.sters`): cererile, documentele de pe disc,
   plățile cotizației și poza de profil.
+- **Automatizările** (30 nov 2026, doar cu pluginul `automatizari` pornit): `decizie` cheamă punctul `membri.decizie` după ce
+  cererea a trecut din „pending” (o singură dată pe cerere, după jurnalul adminului, înaintea emailului deciziei);
+  `applyActivationSessionResult` cheamă `membri.cotizatie` (`platita`) după ce plata a trecut în „paid” (o singură dată pe plată,
+  înaintea emailului de confirmare); `prelungeste` îl cheamă cu `gratuita` după rândul `granted`. Fiecare chemare e într-un
+  `try/catch`: o greșeală a automatizărilor nu oprește decizia, plata sau webhook-ul. Emailurile pluginului rămân aceleași
+  (mai sus, „Automatizări newsletter”).
 - **Setări conturi** (Clienți → Setări conturi): documentele, duratele, prefixul codului (implicit „M”; vertij înghețat „SVTH”), eticheta
-  contului din antet, numele și logo-ul emailurilor, poza de profil, acordul GDPR, textele secțiunii de activare și ale notei.
+  contului din antet, numele și logo-ul emailurilor, poza de profil, acordul GDPR, textele secțiunii de activare și ale notei, „Plata
+  cotizației înainte de expirare (zile)” (mai sus; cât e 0 și n-a fost scrisă niciodată, o salvare nu o scrie).
 - **Diferențe față de vertij** (în `site-uri/vertij/ce-se-schimba.md`): linkul de confirmare cere apăsarea butonului și parola contului
   (vertij confirma și loga la simpla deschidere); logarea unui cont neconfirmat oprită; jetonul formularului pe POST-urile din admin și
   pe formularele contului (cotizația, poza, cererea nouă); documentul cu CSP sandbox; plata cotizației prelungește contul o singură dată
@@ -1811,18 +3059,9 @@ donații lunare, evenimentele Stripe noi, rambursările, ștergerea contului, me
   docroot-ului și date după plată, cu limite și expirare, în contul clientului și în emailuri; cheia `/?download_file=` a
   adreselor WooCommerce vechi (`DescarcariController::descarca`, pe un site cu `wp-compat.json` → `magazin_wc`). Tabelele
   migrării rezervate `descarcari/0075`: `produse_fisiere`, `permisiuni_descarcare`, `jurnal_descarcari`. Deocamdată doar
-  înregistrarea (pista A): nicio rută, niciun meniu, niciun cron; cheia răspunde 404 până la pista I, care scrie aici restul.
+  înregistrarea (pista A): nicio rută, niciun meniu, niciun cron; cheia răspunde 404 până la pista I, care scrie aici restul. Pe
+  pagina „Pluginuri”: categoria „Produse și vânzare”.
 - **Are nevoie de**: `magazin`.
-- **Oprit pe orice site** până îl pune CRM-ul în licență; în licența de dezvoltare `ateliere`.
-
-### Automatizări newsletter (`automatizari`)
-
-- **Conține** (mutarea unui site WooCommerce, [MAGAZIN-WC.md](MAGAZIN-WC.md); o funcție generală a CMS-ului, pe orice site cu
-  newsletter): emailuri trimise singure după un declanșator (abonarea confirmată la o listă, un cont nou, o comandă ajunsă într-un
-  status, cu un produs anume), cu pași de așteptare. Tabelele migrării rezervate `automatizari/0078`: `automatizari`,
-  `automatizari_pasi`, `automatizari_emailuri`, `automatizari_rulari`, `automatizari_jurnal`. Deocamdată doar înregistrarea
-  (pista A): nicio rută, niciun meniu, niciun cron; pista J scrie aici restul.
-- **Are nevoie de**: `newsletter`.
 - **Oprit pe orice site** până îl pune CRM-ul în licență; în licența de dezvoltare `ateliere`.
 
 ### Date pentru evenimente (`date_evenimente`)
@@ -1830,7 +3069,7 @@ donații lunare, evenimentele Stripe noi, rambursările, ștergerea contului, me
 - **Conține** (mutarea unui site WooCommerce, [MAGAZIN-WC.md](MAGAZIN-WC.md)): datele unui produs-eveniment (zilele, orele, nota),
   alegerea datei la cumpărare și calendarul evenimentelor (regiunile `wcpc:evenimente`, `wcpc:categorii`, modulul
   `wcpc/v1/calendar.js`). Tabelul migrării rezervate `date_evenimente/0079`: `produse_date`. Deocamdată doar înregistrarea
-  (pista A): nicio rută, niciun meniu, niciun cron; pista K scrie aici restul.
+  (pista A): nicio rută, niciun meniu, niciun cron; pista K scrie aici restul. Pe pagina „Pluginuri”: categoria „Produse și vânzare”.
 - **Are nevoie de**: `catalog`.
 - **Oprit pe orice site** până îl pune CRM-ul în licență; în licența de dezvoltare `ateliere`.
 
@@ -1972,6 +3211,7 @@ tools/dev/php.sh tools/dev/test-pluginuri.php --fara-garda   # fără cererea fi
 tools/dev/php.sh tools/dev/test-pluginuri.php --capturi=DIR  # capturile meniului adminului, pe pachete, în DIR
 tools/dev/php.sh tools/dev/test-campanii.php                 # pluginul campanii (regulile, adminul, site-ul, Chromium 1366/390 px)
 tools/dev/php.sh tools/dev/test-statistici.php               # pluginul statistici (sursele, hash-ul, agregarea, punctul de primire, tabloul, Chromium)
+tools/dev/php.sh tools/dev/test-cadouri.php                 # pluginul cadouri_checkout (pragul, alegerea, stocul, comanda, plățile, ERP-ul, oprit = ca înainte, Chromium)
 tools/dev/compara-cu-baza.sh                                 # „toate” = HTML identic cu codul Bioscem
 tools/dev/compara-cu-baza.sh --licenta=bioscem               # la fel, cu licența de dezvoltare a Bioscem (fără unealta internă)
 tools/dev/smoke.sh --toate-pachetele                         # testul de fum pe fiecare pachet

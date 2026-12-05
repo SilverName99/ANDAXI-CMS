@@ -25,6 +25,8 @@ $couponAppliesOnlySelectedProducts = ((int) (($coupon['applies_only_selected_pro
 $ofertaCampanie = is_array($summary['campanie_oferta'] ?? null) ? $summary['campanie_oferta'] : null;
 // Câmpul de cupon doar cât pluginul „Cupoane” e pornit (punctele le oprește deja sumarul coșului).
 $poateCupon = \App\Support\Plugins::permiteInceput('cupoane');
+// Pluginul cadouri_checkout: alegerea cadoului, compactă, sub produsele din rezumat (doar cu cel puțin un cadou de arătat).
+$cadouri = is_array($stareCadouri ?? null) && ($stareCadouri['cadouri'] ?? []) !== [] && !$previewMode ? $stareCadouri : null;
 // Produsele de precomanda se platesc acum, dar pleaca abia cand vine marfa.
 // Se spune si pe fiecare rand, si o data langa butonul de plasare — omul
 // trebuie sa vada asta inainte sa plateasca, nu dupa.
@@ -540,6 +542,9 @@ $avertismente = is_array($avertismente ?? null) ? $avertismente : [];
                         </li>
                     <?php endforeach; ?>
                 </ul>
+<?php if ($cadouri !== null): ?>
+<?= \App\Support\View::fragment('site/components/cadouri', ['stareCadouri' => $cadouri, 'modCadouri' => 'checkout']) ?>
+<?php endif; ?>
 <?php if ($poateCupon || $pointsEnabled): ?>
                 <div class="bv-checkout-v3__coupon">
 <?php if ($poateCupon): ?>

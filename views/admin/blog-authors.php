@@ -69,6 +69,22 @@ admin_componenta('antet-pagina', [
         </table>
     </div>
 </section>
+<?php
+// Bifa „Arată autorul la articole” (4 dec 2026; App\Support\BlogAutori): bifată = ca până acum. Debifată, autorii rămân aici
+// și la articole, doar nu se mai văd pe site.
+ob_start();
+?>
+<form method="post" action="/admin/blog/authors" id="blog-autor-afisare-form">
+    <?= \App\Support\AdminCsrf::camp() ?>
+    <input type="hidden" name="action" value="afisare">
+    <label style="display:flex;gap:8px;align-items:flex-start;font-weight:500;"><input type="checkbox" name="<?= adm_e(\App\Support\BlogAutori::CHEIE) ?>" value="1"<?= !isset($arataAutor) || !empty($arataAutor) ? ' checked' : '' ?> style="margin-top:3px;">
+        <span>Arată autorul la articole</span></label>
+    <p class="muted" style="margin:6px 0 0 26px;">Debifat: pe site nu se mai vede autorul (numele, poza, descrierea) în lista blogului, pe pagina articolului, în articolele de pe prima pagină și în datele pentru Google (acolo autorul devine firma). Autorii și legătura lor cu articolele rămân salvate; bifează la loc ca să apară din nou.</p>
+    <div style="margin:12px 0 0;"><button class="btn" type="submit">Salvează</button></div>
+</form>
+<?php
+admin_componenta('sectiune-formular', ['id' => 'blog-autor-afisare', 'titlu' => 'Afișare pe site', 'continut' => (string) ob_get_clean()]);
+?>
 
 <div class="modal-overlay<?= $modalOpen ? ' open' : '' ?>" id="blog-author-modal">
     <div class="modal-card">

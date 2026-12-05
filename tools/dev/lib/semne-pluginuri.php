@@ -37,7 +37,10 @@ return [
     // WP-32: rândul lor din „De făcut” pe Acasă.
     'recenzii' => ['/Lasă o recenzie/u', '/\bRecenzii\b/u', '/recenzi[ei] no(i|uă) de aprobat/u'],
     'precomenzi' => ['/Precomand[ăa]/u', '/Precomenzi/u'],
-    'oferte_bbd' => ['/\bBBD\b/u', '/Sertar Oferte/u', '/Sertar lateral „Oferte”/u'],
+    // Caseta din Setări magazin: bifa ei (titlul casetei, „Sertar lateral „Oferte””, e și numele pluginului sertar_oferte).
+    'oferte_bbd' => ['/\bBBD\b/u', '/Sertar Oferte/u', '/Afișează sertarul „Oferte” pe site/u'],
+    // Sertarul lateral ca plugin (2 dec 2026): pagina lui din Produse și nota din Setări magazin.
+    'sertar_oferte' => ['/Sertar oferte/u', '/Conținutul sertarului/u'],
     'produse_promo' => ['/[Pp]romoțional/u'],
     // Pachetele de produse (din Biovitality 90afd46, 7391226): conținutul pachetului în editorul produsului, caseta din coș.
     'pachete_produse' => ['/Conținutul pachetului/u', '/Adaugă produs în pachet/u', '/Face parte din(tr-un pachet| \d+ pachete)/u',
@@ -57,6 +60,10 @@ return [
     'cereri_oferta' => ['/Cereri de ofertă/u', '/ofertă de preț/u', '/Cere ofertă/u'],
     // Campaniile (5 nov 2026): intrarea din Marketing și butonul paginii campaniei.
     'campanii' => ['/Campanii pe site/u', '/Înapoi în site-ul principal/u'],
+    // Cadourile din coș (2 dec 2026): blocul din coș și din checkout, intrarea „Cadouri” din Marketing nu (e și un cuvânt obișnuit).
+    'cadouri_checkout' => ['/Alege un cadou/u', '/Cadoul tău/u', '/Un singur cadou pe comandă/u'],
+    // Pluginul automatizari (26 nov 2026): intrarea din meniu și nota coșului abandonat preluat.
+    'automatizari' => ['/Automatizări newsletter/u', '/automatizarea preia abonații/u'],
     // Statisticile (8 nov 2026): textele paginilor lui (eticheta „Statistici” din meniu e și a tab-ului newsletterului).
     'statistici' => ['/Impactul unei campanii/u', '/Acum pe site/u'],
     // Fișierele din cloud (din Biovitality): intrările bunny.net din Conținut și Setări, butonul din Galerie, aplicația de desktop,

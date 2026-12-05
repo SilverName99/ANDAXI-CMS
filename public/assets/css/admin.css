@@ -193,6 +193,7 @@ body.ax-admin [tabindex]:not([tabindex="-1"]):focus-visible {
 .ax-meniu-link:hover,
 .ax-meniu-sublink:hover { background: var(--ax-bara-2); color: #ffffff; }
 .ax-meniu-link.active,
+.ax-meniu-link.is-active,
 .ax-meniu-sublink.active { background: var(--ax-accent); color: var(--ax-accent-text); }
 .ax-meniu-eticheta { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ax-meniu-sageata { display: inline-flex; transition: transform .15s ease; color: var(--ax-bara-text-slab); }
@@ -910,3 +911,91 @@ body.ax-admin .ax-nota-salt kbd { background: transparent; color: inherit; borde
 .adm-cauta__nume { font-weight: 600; color: var(--ax-link); }
 .adm-cauta__detaliu { color: var(--ax-text-3); font-size: var(--ax-text-mic); }
 .adm-cauta__nota { margin: 0; padding: 8px 16px 0; color: var(--ax-atentie); font-size: var(--ax-text-mic); }
+
+/* Pagina „Pluginuri” (/admin/pluginuri): abonamentul, salturile la categorii, cardurile pluginurilor (o coloană sub 640 px,
+   două de la 640 px, trei de la 1200 px) și detaliile unui plugin (pagina întreagă sau sertarul „plugin-detaliu”). */
+.adm-pluginuri-abonament { background: var(--ax-suprafata); border: 1px solid var(--ax-linie); border-radius: var(--ax-raza-mare); padding: 14px 16px; margin: 0 0 14px; box-shadow: var(--ax-umbra); }
+.adm-pluginuri-abonament__titlu { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
+.adm-pluginuri-abonament__date { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; font-size: var(--ax-text-baza); }
+.adm-pluginuri-abonament__date li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.adm-pluginuri-abonament__text, .adm-pluginuri-abonament__subsol { margin: 0 0 6px; color: var(--ax-text-2); line-height: 1.55; }
+.adm-pluginuri-abonament__nota { margin: 0; color: var(--ax-text-slab); font-size: var(--ax-text-mai-mic); }
+.adm-pluginuri-salturi ul { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 6px; padding: 0; }
+.ax-continut .adm-pluginuri-salturi a { display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; border: 1px solid var(--ax-linie-tare); border-radius: 999px; background: var(--ax-suprafata); color: var(--ax-text-2); font-size: var(--ax-text-mic); text-decoration: none; }
+.ax-continut .adm-pluginuri-salturi a:hover { background: var(--ax-suprafata-2); color: var(--ax-text); }
+.adm-pluginuri-categorie { margin: 20px 0 0; scroll-margin-top: calc(var(--ax-antet-inaltime) + 12px); }
+.adm-pluginuri-categorie__antet { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 10px; }
+.adm-pluginuri-categorie__titlu { margin: 0; font-size: 16px; font-weight: 600; }
+.adm-pluginuri-categorie__numar { margin: 0; color: var(--ax-text-slab); font-size: var(--ax-text-mic); }
+.adm-pluginuri-grila { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+@media (min-width: 640px) { .adm-pluginuri-grila { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1200px) { .adm-pluginuri-grila { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.adm-plugin { display: flex; flex-direction: column; gap: 8px; background: var(--ax-suprafata); border: 1px solid var(--ax-linie); border-left: 4px solid var(--ax-linie-tare); border-radius: var(--ax-raza-mare); padding: 12px 14px; }
+.adm-plugin[data-stare="activ"] { border-left-color: var(--ax-ok); }
+.adm-plugin[data-stare="se_opreste"] { border-left-color: #d97706; }
+.adm-plugin[data-stare="cerut"] { border-left-color: var(--ax-info); }
+.adm-plugin__nume { margin: 0; font-size: 14.5px; font-weight: 600; }
+.adm-plugin__scurt { margin: 0; flex: 1 1 auto; color: var(--ax-text-3); font-size: var(--ax-text-mic); line-height: 1.55; }
+.adm-plugin__jos { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+.adm-plugin__pret { font-weight: 600; font-variant-numeric: tabular-nums; }
+.ax-continut .adm-plugin__detalii { align-self: flex-start; display: inline-flex; align-items: center; min-height: 36px; color: var(--ax-link); font-size: var(--ax-text-mic); font-weight: 600; }
+.ax-continut .adm-plugin__detalii:hover { color: var(--ax-link-hover); }
+#plugin-detaliu .adm-panou--sertar { width: min(640px, 100vw); }
+.adm-plugin-detaliu { display: flex; flex-direction: column; gap: 14px; max-width: 860px; }
+.adm-plugin-detaliu--pagina { background: var(--ax-suprafata); border: 1px solid var(--ax-linie); border-radius: var(--ax-raza-mare); padding: 16px 18px; box-shadow: var(--ax-umbra); }
+.adm-plugin-detaliu__inapoi { margin: 0; }
+.adm-plugin-detaliu__antet { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.adm-plugin-detaliu__nume { margin: 0; flex: 1 1 100%; font-size: 18px; font-weight: 600; }
+.adm-plugin-detaliu__categorie { margin: 0; color: var(--ax-text-slab); font-size: var(--ax-text-mic); }
+.adm-plugin-detaliu__parte h3 { margin: 0 0 6px; font-size: var(--ax-text-baza); font-weight: 600; }
+.adm-plugin-detaliu__parte p { margin: 0 0 4px; color: var(--ax-text-2); line-height: 1.55; }
+.adm-plugin-detaliu__parte ul { margin: 0; padding-left: 20px; color: var(--ax-text-2); line-height: 1.6; }
+.adm-plugin-detaliu__nota { margin: 4px 0 0; color: var(--ax-text-slab); font-size: var(--ax-text-mai-mic); }
+.adm-plugin-detaliu__actiune { border-top: 1px solid var(--ax-linie); padding-top: 12px; }
+.adm-plugin-detaliu__actiune p { margin: 0 0 8px; }
+.adm-plugin-galerie { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.adm-plugin-galerie figure { margin: 0; }
+.adm-plugin-galerie img { display: block; width: 100%; height: auto; border: 1px solid var(--ax-linie); border-radius: var(--ax-raza); }
+.adm-plugin-galerie figcaption { margin-top: 4px; color: var(--ax-text-slab); font-size: var(--ax-text-mai-mic); }
+.adm-plugin-cerere { display: grid; gap: 6px; }
+.adm-plugin-cerere textarea { width: 100%; min-height: 84px; }
+.adm-plugin-cerere .btn { justify-self: start; }
+
+/* Lista codurilor din editoarele de cod (componenta coduri-disponibile, decembrie 2026): grupurile, căutarea, „Copiază” și
+   „Inserează”, constructorul codurilor {{produse:…}} și {{shop_catalog|design=…}}. */
+.adm-coduri { margin-top: 12px; border: 1px solid var(--ax-linie-tare); border-radius: var(--ax-raza-mare); background: var(--ax-suprafata-2, #f9fafb); }
+.adm-coduri__cap { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 12px 14px; cursor: pointer; font-weight: 700; color: var(--ax-text-2, var(--ax-text)); }
+.adm-coduri__numar { font-weight: 400; font-size: var(--ax-text-mic); color: var(--ax-text-3, var(--ax-text-slab)); }
+.adm-coduri__corp { padding: 0 14px 14px; display: grid; gap: 14px; }
+.adm-coduri__descriere { margin: 0; color: var(--ax-text-3, var(--ax-text-slab)); }
+.adm-coduri__unelte { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; position: sticky; top: 0; z-index: 2; background: var(--ax-suprafata-2, #f9fafb); padding: 4px 0; }
+.adm-coduri__cauta { flex: 1 1 320px; max-width: 520px; }
+.adm-coduri__cauta input { width: 100%; }
+.adm-coduri__mesaj { font-size: var(--ax-text-mic); color: var(--ax-text-slab); }
+.adm-coduri__grup-titlu { margin: 0 0 8px; font-size: var(--ax-text-mic); text-transform: uppercase; letter-spacing: .05em; color: var(--ax-text-slab); }
+.adm-coduri__lista { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 8px; }
+.adm-coduri__cod { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--ax-linie); border-radius: var(--ax-raza); background: var(--ax-suprafata); }
+.adm-coduri__cod[hidden], .adm-coduri__grup[hidden] { display: none; }
+.adm-coduri__text { display: grid; gap: 3px; min-width: 0; }
+.adm-coduri__sir { font-family: var(--ax-font-mono); font-size: var(--ax-text-mic); font-weight: 600; overflow-wrap: anywhere; }
+.adm-coduri__ce { font-size: var(--ax-text-mic); color: var(--ax-text); }
+.adm-coduri__exemplu { font-size: var(--ax-text-mai-mic); color: var(--ax-text-slab); overflow-wrap: anywhere; }
+.adm-coduri__exemplu code { font-size: inherit; }
+.adm-coduri__butoane { display: flex; flex-direction: column; gap: 4px; flex: 0 0 auto; }
+.adm-coduri__butoane .btn, .adm-coduri__rezultat .btn { min-height: 32px; padding: 4px 10px; font-size: var(--ax-text-mai-mic); }
+.adm-coduri__constructor { border: 1px dashed var(--ax-linie-tare); border-radius: var(--ax-raza); padding: 12px; background: var(--ax-suprafata); }
+.adm-coduri__taburi { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.adm-coduri__tab { border: 1px solid var(--ax-linie-tare); background: var(--ax-suprafata); border-radius: 999px; padding: 5px 12px; font: inherit; font-size: var(--ax-text-mic); cursor: pointer; }
+.adm-coduri__tab.is-activ { background: var(--ax-accent); border-color: var(--ax-accent); color: var(--ax-accent-text); }
+.adm-coduri__forma { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px 12px; }
+.adm-coduri__forma label { display: grid; gap: 3px; font-size: var(--ax-text-mic); font-weight: 600; }
+.adm-coduri__forma label[hidden], .adm-coduri__forma p[hidden], .adm-coduri__forma[hidden] { display: none; }
+.adm-coduri__forma input, .adm-coduri__forma select { width: 100%; font-weight: 400; }
+.adm-coduri__nota { margin: 0; align-self: end; font-size: var(--ax-text-mic); }
+.adm-coduri__rezultat { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.adm-coduri__rezultat code { flex: 1 1 260px; padding: 8px 10px; border-radius: var(--ax-raza); background: var(--ax-pagina); font-family: var(--ax-font-mono); font-size: var(--ax-text-mic); overflow-wrap: anywhere; }
+.adm-coduri__gol { margin: 0; color: var(--ax-text-slab); }
+@media (max-width: 640px) {
+    .adm-coduri__cod { flex-direction: column; }
+    .adm-coduri__butoane { flex-direction: row; }
+}

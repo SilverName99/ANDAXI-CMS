@@ -18,6 +18,8 @@ $emailDeliveryMethod = strtolower((string) ($settings['email_delivery_method'] ?
 if (!in_array($emailDeliveryMethod, ['smtp', 'sendgrid'], true)) {
     $emailDeliveryMethod = 'smtp';
 }
+// Limita zilnică a SMTP-ului (App\Support\LimitaSmtp::stare): null fără SMTP (SendGrid, fără server); altfel ziua de azi.
+$limitaSmtp = is_array($limitaSmtp ?? null) ? $limitaSmtp : null;
 
 $newsletterTemplates = is_array($newsletterTemplates ?? null) ? $newsletterTemplates : [];
 $selectedNewsletter = is_array($selectedNewsletter ?? null) ? $selectedNewsletter : null;
@@ -178,6 +180,12 @@ if (count($taburiEmail) > 1) {
                     <label>SMTP Password</label>
                     <input type="password" name="smtp_password" value="<?= htmlspecialchars((string) ($settings['smtp_password'] ?? ''), ENT_QUOTES) ?>">
                 </div>
+                <?php if ($limitaSmtp !== null): ?>
+                    <div class="field" style="grid-column:1/-1;" id="limita-smtp-azi">
+                        <p style="margin:0;"><strong>Azi: <?= (int) $limitaSmtp['trimise'] ?> din <?= (int) $limitaSmtp['limita'] ?> emailuri</strong> (limita zilnică pentru SMTP)<?= $limitaSmtp['atinsa'] ? '. Limita de azi e atinsă.' : '' ?></p>
+                        <p style="margin:4px 0 0;color:var(--ax-text-3);font-size:13px;line-height:1.5;">Newsletterele, automatizările și emailurile de coș abandonat se opresc la limită și continuă singure a doua zi, de unde au rămas. Emailurile comenzilor, ale conturilor, formularul de contact și anunțurile către tine pleacă oricum (se numără și ele). Ziua începe la miezul nopții, ora României. Limita o poate schimba doar programatorul, pe server.</p>
+                    </div>
+                <?php endif; ?>
             </div>
 
             <div class="email-delivery-fields sendgrid-fields" style="grid-column:1/-1;">
@@ -272,6 +280,16 @@ if (count($taburiEmail) > 1) {
 
     <section class="panel">
         <h2 style="margin-top:0;">Setări abandon coș</h2>
+<?php
+// Pluginul automatizari (26 nov 2026): regula fără emailuri duble, doar cât e pornit și are o automatizare „Coș abandonat” activă.
+if (\App\Support\Plugins::activ('automatizari')):
+    $dbAutomatizari = \App\Support\Database::connection((array) ((require __DIR__ . '/../../config/app.php')['db'] ?? []));
+    if ($dbAutomatizari instanceof PDO && \App\Support\Automatizari\Declansatoare::preiaCosurileAbonatilor($dbAutomatizari)): ?>
+        <p class="adm-nota" style="margin:0 0 12px;padding:10px 12px;border-radius:10px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;">
+            O automatizare „Coș abandonat” e pornită (<a href="/admin/automatizari">Marketing → Automatizări newsletter</a>): coșurile
+            abonaților activi primesc doar emailurile ei. Emailul de mai jos pleacă doar celor care nu sunt abonați la newsletter.
+        </p>
+<?php endif; endif; ?>
         <form method="post" action="/admin/emails" class="form-grid">
             <input type="hidden" name="section" value="automation">
             <div class="field">
@@ -476,6 +494,10 @@ if (count($taburiEmail) > 1) {
                             if ($cardStatus === 'sending') {
                                 $statusLabel .= ' ' . (int) ($campaign['total_sent'] ?? 0)
                                     . '/' . (int) ($campaign['total_recipients'] ?? 0);
+                                // Oprită azi de limita zilnică a SMTP-ului: cronul o continuă mâine, singur.
+                                if ($limitaSmtp !== null && $limitaSmtp['atinsa']) {
+                                    $statusLabel .= ' · continuă mâine';
+                                }
                             }
                             ?>
                             <article class="newsletter-campaign-card <?= ((int) ($selectedCampaign['id'] ?? 0) === $campaignId) ? 'selected' : '' ?>">
@@ -487,6 +509,9 @@ if (count($taburiEmail) > 1) {
                                     <?php endif; ?>
                                     <?php if ($cardStatus === 'paused' && trim((string) ($campaign['last_error'] ?? '')) !== ''): ?>
                                         <p style="color:var(--ax-eroare);"><small>Oprit: <?= htmlspecialchars((string) $campaign['last_error'], ENT_QUOTES) ?> Deschide-l și apasă „Reia trimiterea”.</small></p>
+                                    <?php endif; ?>
+                                    <?php if ($cardStatus === 'sending' && $limitaSmtp !== null && $limitaSmtp['atinsa']): ?>
+                                        <p><small>Limita zilnică de <?= htmlspecialchars(\App\Support\LimitaSmtp::numar((int) $limitaSmtp['limita'], 'email', 'emailuri'), ENT_QUOTES) ?> prin SMTP e atinsă azi: continuă mâine, singur, de unde a rămas.</small></p>
                                     <?php endif; ?>
                                 </div>
                                 <div class="newsletter-campaign-meta">
@@ -1406,8 +1431,14 @@ if (count($taburiEmail) > 1) {
         .nl-stats-chart-wrap { overflow-x: auto; }
         .nl-stats-empty { text-align: center; padding: 32px 16px; color: var(--ax-text-3); font-size: 14px; }
         .nl-stats-search { width: 100%; max-width: 340px; padding: 7px 12px; border: 1px solid var(--ax-linie); border-radius: 6px; font-size: 13px; margin-bottom: 10px; }
-        .nl-stats-detalii-btn { display: inline-block; padding: 4px 12px; background: var(--ax-accent); color: #fff; border-radius: 6px; font-size: 12px; text-decoration: none; font-weight: 600; }
-        .nl-stats-detalii-btn:hover { background: #15654e; }
+        /* Regula generală a linkurilor din admin (culoarea accentului) bătea „color: #fff” al butonului:
+           textul ieșea albastru pe albastru. Cu „a.” și :visited/:hover/:focus, butonul își păstrează textul alb. */
+        .nl-stats-wrap a.nl-stats-detalii-btn,
+        .nl-stats-wrap a.nl-stats-detalii-btn:visited,
+        .nl-stats-wrap a.nl-stats-detalii-btn:hover,
+        .nl-stats-wrap a.nl-stats-detalii-btn:focus { display: inline-block; padding: 6px 14px; background: var(--ax-accent); color: #fff; border-radius: 6px; font-size: 12.5px; line-height: 1.2; text-decoration: none; font-weight: 600; }
+        .nl-stats-wrap a.nl-stats-detalii-btn:hover { filter: brightness(.9); }
+        .nl-stats-wrap a.nl-stats-detalii-btn:focus-visible { outline: 2px solid var(--ax-accent); outline-offset: 2px; }
         .nl-stats-nota { margin: -12px 0 20px; color: var(--ax-text-3); font-size: 12.5px; line-height: 1.55; }
         </style>
         <div class="nl-stats-wrap">
@@ -1529,6 +1560,11 @@ if (count($taburiEmail) > 1) {
             $dcTotaluri = is_array($statsCampaignDetail['totaluri'] ?? null) ? $statsCampaignDetail['totaluri'] : [];
             $dcOrders  = (int) ($statsRevenue['orders_count'] ?? 0);
             $dcRevenue = (float) ($statsRevenue['revenue'] ?? 0);
+            // Comenzile atribuite (lista din spatele cardului „Venituri atribuite”): doar pentru cine vede lista comenzilor.
+            $acComenzi = is_array($statsAttributedOrders ?? null) ? $statsAttributedOrders : [];
+            $acVizibile = !empty($statsAttributedOrdersVisible) && $acComenzi !== [];
+            $acPage = max(1, (int) ($statsAttributedOrdersPage ?? 1));
+            $acPages = max(1, (int) ($statsAttributedOrdersPages ?? 1));
             ?>
             <div class="nl-stats-breadcrumb">
                 <a href="?tab=stats">&#8592; Toate campaniile</a>
@@ -1566,7 +1602,7 @@ if (count($taburiEmail) > 1) {
                 <div class="nl-stats-kpi">
                     <div class="nl-kpi-icon">💰</div>
                     <div class="nl-kpi-val"><?= $dcOrders > 0 ? number_format($dcRevenue, 2) . ' RON' : '—' ?></div>
-                    <div class="nl-kpi-sub"><?= $dcOrders > 0 ? $dcOrders . ' comenzi' : '' ?></div>
+                    <div class="nl-kpi-sub"><?php if ($dcOrders > 0 && $acVizibile): ?><a class="nl-stats-ancora" href="#nl-comenzi-panel"><?= $dcOrders ?> comenzi</a><?php else: ?><?= $dcOrders > 0 ? $dcOrders . ' comenzi' : '' ?><?php endif; ?></div>
                     <div class="nl-kpi-label">Venituri atribuite</div>
                 </div>
             </div>
@@ -1581,6 +1617,110 @@ if (count($taburiEmail) > 1) {
                 </p>
             <?php endif; ?>
             <p class="nl-stats-nota">„Venituri atribuite” = comenzile plasate în cel mult 7 zile după un clic din acest newsletter, din același browser (fără cele anulate, returnate, eșuate sau cu plata neconfirmată).</p>
+<?php /* Comenzile atribuite: doar cu cel puțin o comandă și doar pentru cine vede lista comenzilor; altfel pagina rămâne cum era. */ ?>
+<?php if ($acVizibile): ?>
+            <?php
+            // Paginile listei păstrează filtrul și pagina destinatarilor; ancora aduce ecranul înapoi la panou.
+            $acLink = static function (int $pagina) use ($statsCampaignId, $statsRecipientsFilter, $statsRecipientsQuery, $statsRecipientsPerPage, $statsRecipientsPage): string {
+                $params = [
+                    'tab' => 'stats',
+                    'campaign_id' => (int) $statsCampaignId,
+                    'recip_f' => (string) ($statsRecipientsFilter ?? 'all'),
+                    'recip_q' => (string) ($statsRecipientsQuery ?? ''),
+                    'recip_per_page' => (int) ($statsRecipientsPerPage ?? 50),
+                    'recip_page' => (int) ($statsRecipientsPage ?? 1) > 1 ? (int) $statsRecipientsPage : null,
+                    'com_page' => $pagina > 1 ? $pagina : null,
+                ];
+                return '?' . http_build_query(array_filter($params, static fn ($v) => $v !== '' && $v !== null)) . '#nl-comenzi-panel';
+            };
+            ?>
+            <style>
+            .nl-stats-ancora { color: var(--ax-accent); font-weight: 600; text-decoration: none; }
+            .nl-stats-ancora:hover { text-decoration: underline; }
+            .nl-stats-table .nl-stats-mic { display: block; color: var(--ax-text-3); font-size: 11.5px; }
+            .nl-stats-comenzi .ac-nr, .nl-stats-comenzi .ac-data, .nl-stats-comenzi .ac-total { white-space: nowrap; }
+            /* Sub bara de sus a adminului (lipită), nu ascuns de ea, când „N comenzi” din card aduce ecranul aici. */
+            #nl-comenzi-panel { scroll-margin-top: 68px; }
+            /* Pe telefon fiecare comandă e un card de trei rânduri: numărul și totalul, clientul și starea, data și plata. */
+            @media (max-width: 640px) {
+                .nl-stats-comenzi, .nl-stats-comenzi tbody { display: block; }
+                .nl-stats-comenzi thead { display: none; }
+                .nl-stats-comenzi tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "nr total" "client stare" "data plata";
+                    gap: 4px 12px; padding: 12px 2px; border-bottom: 1px solid var(--ax-suprafata-2); }
+                .nl-stats-comenzi tr:last-child { border-bottom: none; }
+                .nl-stats-comenzi td, .nl-stats-comenzi tr:hover td { display: block; padding: 0; border: none; background: none; }
+                .nl-stats-comenzi .ac-nr { grid-area: nr; }
+                .nl-stats-comenzi .ac-total { grid-area: total; text-align: right; }
+                .nl-stats-comenzi .ac-client { grid-area: client; overflow-wrap: anywhere; }
+                .nl-stats-comenzi .ac-stare { grid-area: stare; text-align: right; }
+                .nl-stats-comenzi .ac-data { grid-area: data; color: var(--ax-text-3); font-size: 12px; }
+                .nl-stats-comenzi .ac-plata { grid-area: plata; text-align: right; color: var(--ax-text-3); font-size: 12px; }
+            }
+            </style>
+            <div class="nl-stats-panel" id="nl-comenzi-panel">
+                <p class="nl-stats-section-title">Comenzile atribuite (<?= number_format($dcOrders) ?>)</p>
+                <div style="overflow-x:auto;">
+                <table class="nl-stats-table nl-stats-comenzi">
+                    <thead><tr><th>Comanda</th><th>Plasată</th><th>Client</th><th>Total</th><th>Status</th><th>Plata</th></tr></thead>
+                    <tbody>
+                    <?php foreach ($acComenzi as $ac): ?>
+                        <?php
+                        $acNumar = (string) ($ac['order_number'] ?? '');
+                        $acInCos = !empty($ac['in_trash']);
+                        // Pagina comenzii din admin: lista Comenzi căutată după număr (ca din Acasă și din căutare); una mutată în coș, coșul.
+                        $acUrl = $acInCos ? '/admin/orders/trash' : '/admin/orders?q=' . rawurlencode($acNumar);
+                        // Data ca în lista comenzilor (zi.lună.an oră:minut).
+                        $acCandRaw = trim((string) ($ac['created_at'] ?? ''));
+                        $acCandTs = $acCandRaw !== '' ? strtotime($acCandRaw) : false;
+                        $acCand = $acCandRaw === '' ? '-' : ($acCandTs !== false ? date('d.m.Y H:i', $acCandTs) : $acCandRaw);
+                        $acStare = (string) ($ac['status'] ?? '');
+                        ?>
+                        <tr>
+                            <td class="ac-nr">
+                                <a class="nl-stats-ancora" href="<?= htmlspecialchars($acUrl, ENT_QUOTES) ?>"><?= htmlspecialchars($acNumar, ENT_QUOTES) ?></a>
+                                <?php if ($acInCos): ?><span class="nl-stats-badge" title="Mutată în coș din Admin → Comenzi">în coș</span><?php endif; ?>
+                            </td>
+                            <td class="ac-data"><?= htmlspecialchars($acCand, ENT_QUOTES) ?></td>
+                            <td class="ac-client">
+                                <strong><?= htmlspecialchars((string) ($ac['client'] ?? '') !== '' ? (string) $ac['client'] : 'Client', ENT_QUOTES) ?></strong>
+                                <span class="nl-stats-mic"><?= htmlspecialchars((string) ($ac['email'] ?? ''), ENT_QUOTES) ?></span>
+                            </td>
+                            <td class="ac-total"><strong><?= number_format((float) ($ac['total'] ?? 0), 2) ?> RON</strong></td>
+                            <td class="ac-stare"><span class="nl-stats-badge <?= $acStare === 'completed' ? 'green' : ($acStare === 'processing' ? 'blue' : '') ?>"><?= htmlspecialchars((string) ($ac['status_label'] ?? ''), ENT_QUOTES) ?></span></td>
+                            <td class="ac-plata"><?= htmlspecialchars((string) ($ac['payment_label'] ?? ''), ENT_QUOTES) ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+                </div>
+                <?php if ($acPages > 1): ?>
+                <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-top:12px;">
+                    <span style="color:var(--ax-text-3);font-size:13px;">
+                        Pagina <?= $acPage ?> din <?= $acPages ?> — <?= number_format($dcOrders) ?> comenzi
+                    </span>
+                    <span style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+                        <?php if ($acPage > 1): ?>
+                            <a class="btn btn-light" style="padding:6px 12px;" href="<?= htmlspecialchars($acLink(1), ENT_QUOTES) ?>">« Prima</a>
+                            <a class="btn btn-light" style="padding:6px 12px;" href="<?= htmlspecialchars($acLink($acPage - 1), ENT_QUOTES) ?>">‹ Înapoi</a>
+                        <?php endif; ?>
+                        <?php
+                        $acStart = max(1, $acPage - 2);
+                        $acEnd = min($acPages, $acStart + 4);
+                        $acStart = max(1, $acEnd - 4);
+                        for ($acI = $acStart; $acI <= $acEnd; $acI++):
+                        ?>
+                            <a class="btn <?= $acI === $acPage ? '' : 'btn-light' ?>" style="padding:6px 12px;"
+                               href="<?= htmlspecialchars($acLink($acI), ENT_QUOTES) ?>"><?= $acI ?></a>
+                        <?php endfor; ?>
+                        <?php if ($acPage < $acPages): ?>
+                            <a class="btn btn-light" style="padding:6px 12px;" href="<?= htmlspecialchars($acLink($acPage + 1), ENT_QUOTES) ?>">Înainte ›</a>
+                            <a class="btn btn-light" style="padding:6px 12px;" href="<?= htmlspecialchars($acLink($acPages), ENT_QUOTES) ?>">Ultima »</a>
+                        <?php endif; ?>
+                    </span>
+                </div>
+                <?php endif; ?>
+            </div>
+<?php endif; ?>
 
             <!-- Hourly opens chart -->
             <?php if (!empty($statsHourlyOpens)): ?>

@@ -125,6 +125,15 @@ $value = static fn (string $key, string $default = ''): string => (string) ($set
             </small>
         </div>
         <div class="field">
+            <label>Plata cotizației înainte de expirare (zile)</label>
+            <input type="number" name="account_activation_renew_days" min="0" max="60" step="1"
+                   value="<?= (int) $value('account_activation_renew_days', '0') ?>">
+            <small style="color:#64748b;">
+                Cu câte zile înainte de expirare poate membrul să plătească perioada următoare (0 = doar după expirare, ca acum).
+                Perioada nouă începe de la data expirării, deci nu pierde nicio zi.
+            </small>
+        </div>
+        <div class="field">
             <label>Prefix cod de membru</label>
             <input type="text" name="account_member_code_prefix" maxlength="10"
                    value="<?= htmlspecialchars($value('account_member_code_prefix', \App\Support\ProfessionAccounts::PREFIX_COD_IMPLICIT), ENT_QUOTES) ?>">

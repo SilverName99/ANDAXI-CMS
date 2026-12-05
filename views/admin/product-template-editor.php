@@ -37,6 +37,9 @@ $isActive = (int) ($productTemplate['is_active'] ?? 1) === 1;
             // WP-19 (GR-16): banda simplă a produselor din aceeași categorie (fără preț, stele și coș).
             ['label' => 'Produse din aceeași categorie (bandă simplă)', 'token' => '{{product_produse_similare}}'],
         ];
+        // Pluginul pachete_produse: pachetele din care face parte produsul ({{product_bundles_section}} și sloturile lor), doar cu
+        // pluginul pe site (fără el codurile ies goale și nu se oferă).
+        $generalProductTokens = array_merge($generalProductTokens, \App\Support\PacheteProduse::coduriPacheteProdus());
         $reviewTokens = [
             ['label' => 'Număr review-uri', 'token' => '{{product_reviews_count}}'],
             ['label' => 'Rating mediu', 'token' => '{{product_reviews_average}}'],
@@ -89,31 +92,6 @@ $isActive = (int) ($productTemplate['is_active'] ?? 1) === 1;
                 'token' => '{{field_' . $key . '}}',
             ];
         }
-        $allTokens = [];
-        foreach ($generalProductTokens as $item) {
-            if (!is_array($item)) {
-                continue;
-            }
-            $allTokens[] = ['group' => 'General', 'label' => (string) ($item['label'] ?? ''), 'token' => (string) ($item['token'] ?? '')];
-        }
-        foreach ($extraFieldTokens as $item) {
-            if (!is_array($item)) {
-                continue;
-            }
-            $allTokens[] = ['group' => 'Câmpuri', 'label' => (string) ($item['label'] ?? ''), 'token' => (string) ($item['token'] ?? '')];
-        }
-        foreach ($reviewTokens as $item) {
-            if (!is_array($item)) {
-                continue;
-            }
-            $allTokens[] = ['group' => 'Recenzii', 'label' => (string) ($item['label'] ?? ''), 'token' => (string) ($item['token'] ?? '')];
-        }
-        foreach ($iconTokens as $item) {
-            if (!is_array($item)) {
-                continue;
-            }
-            $allTokens[] = ['group' => 'Iconițe', 'label' => (string) ($item['label'] ?? ''), 'token' => (string) ($item['token'] ?? '')];
-        }
         ?>
 
         <div class="page-toolbar">
@@ -137,101 +115,20 @@ $isActive = (int) ($productTemplate['is_active'] ?? 1) === 1;
             <input type="text" id="template-description" name="description" value="<?= htmlspecialchars($templateDescription, ENT_QUOTES) ?>" placeholder="Ex: layout cu bloc informații extinse">
         </div>
 
-        <article class="panel" style="margin-top:12px;background:var(--ax-suprafata-2);border-color:var(--ax-linie-tare);">
-            <h4 style="margin-top:0;">Coduri disponibile pentru template</h4>
-            <p style="margin:0 0 10px;color:var(--ax-text-3);">Poți copia aceste coduri și le poți insera în HTML/CSS/JS.</p>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-                <button type="button" class="btn btn-secondary template-token-tab is-active" data-token-tab="general">
-                    Coduri generale produse
-                </button>
-                <button type="button" class="btn btn-secondary template-token-tab" data-token-tab="all">
-                    Toate codurile
-                </button>
-                <button type="button" class="btn btn-secondary template-token-tab" data-token-tab="extra">
-                    Coduri câmpuri suplimentare
-                </button>
-<?php if ($cuRecenzii): ?>
-                <button type="button" class="btn btn-secondary template-token-tab" data-token-tab="reviews">
-                    Coduri recenzii
-                </button>
-<?php endif; ?>
-                <button type="button" class="btn btn-secondary template-token-tab" data-token-tab="icons">
-                    Iconițe
-                </button>
-            </div>
-
-            <div class="template-token-panel is-active" data-token-panel="general" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;">
-                <?php foreach ($generalProductTokens as $item): ?>
-                    <div style="padding:8px;border:1px solid var(--ax-linie);border-radius:8px;background:var(--ax-suprafata);">
-                        <strong style="display:block;font-size:13px;"><?= htmlspecialchars((string) $item['label'], ENT_QUOTES) ?></strong>
-                        <code><?= htmlspecialchars((string) $item['token'], ENT_QUOTES) ?></code>
-                    </div>
-                <?php endforeach; ?>
 <?php
-/* WP-26 (GR-15): butonul „Cere ofertă” cu sertarul lui, doar cu pluginul cereri_oferta pe site. */
+// Codurile șablonului pe grupuri, cu căutare, „Copiază” și „Inserează” (decembrie 2026; App\Support\CoduriEditoare,
+// componenta coduri-disponibile): aceleași ca tab-urile de dinainte (generale, câmpuri, recenzii, iconițe, pachete), plus cele pe
+// care pagina produsului le știe și nu erau în listă (prețul redus, stocul, marca, etichetele, sloturile pachetului).
+admin_componenta('coduri-disponibile', [
+    'id' => 'coduri-sablon-produs',
+    'titlu' => 'Coduri disponibile pentru template',
+    'descriere' => 'Poți copia aceste coduri și le poți insera în HTML/CSS/JS; „Inserează” le scrie la cursor, în editorul HTML.',
+    'tinta' => 'html-code',
+    'deschis' => true,
+    'grupuri' => \App\Support\CoduriEditoare::sablonProdus($generalProductTokens, $extraFieldTokens, $reviewTokens, $iconTokens,
+        is_array($availablePlaceholders ?? null) ? $availablePlaceholders : []),
+]);
 ?>
-<?= \App\Support\Dev::marcaj('gr:token-oferta') ?>
-<?php if (\App\Support\Plugins::tokenVizibil('product_quote_button')): ?>
-                    <div style="padding:8px;border:1px solid var(--ax-linie);border-radius:8px;background:var(--ax-suprafata);">
-                        <strong style="display:block;font-size:13px;">Buton „Cere ofertă” (cu formularul cererii)</strong>
-                        <code>{{product_quote_button}}</code>
-                    </div>
-<?php endif; ?>
-<?= \App\Support\Dev::marcaj('gr:token-oferta', true) ?>
-            </div>
-
-            <div class="template-token-panel" data-token-panel="all" style="display:none;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;">
-                <?php foreach ($allTokens as $item): ?>
-                    <div style="padding:8px;border:1px solid var(--ax-linie);border-radius:8px;background:var(--ax-suprafata);">
-                        <small style="display:block;color:var(--ax-text-3);font-weight:700;"><?= htmlspecialchars((string) $item['group'], ENT_QUOTES) ?></small>
-                        <strong style="display:block;font-size:13px;"><?= htmlspecialchars((string) $item['label'], ENT_QUOTES) ?></strong>
-                        <code><?= htmlspecialchars((string) $item['token'], ENT_QUOTES) ?></code>
-                    </div>
-                <?php endforeach; ?>
-<?= \App\Support\Dev::marcaj('gr:token-oferta-toate') ?>
-<?php if (\App\Support\Plugins::tokenVizibil('product_quote_button')): ?>
-                    <div style="padding:8px;border:1px solid var(--ax-linie);border-radius:8px;background:var(--ax-suprafata);">
-                        <small style="display:block;color:var(--ax-text-3);font-weight:700;">General</small>
-                        <strong style="display:block;font-size:13px;">Buton „Cere ofertă” (cu formularul cererii)</strong>
-                        <code>{{product_quote_button}}</code>
-                    </div>
-<?php endif; ?>
-<?= \App\Support\Dev::marcaj('gr:token-oferta-toate', true) ?>
-            </div>
-
-            <div class="template-token-panel" data-token-panel="extra" style="display:none;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;">
-                <?php if ($extraFieldTokens === []): ?>
-                    <p class="muted" style="margin:0;">Nu există câmpuri suplimentare active.</p>
-                <?php else: ?>
-                    <?php foreach ($extraFieldTokens as $item): ?>
-                        <div style="padding:8px;border:1px solid var(--ax-linie);border-radius:8px;background:var(--ax-suprafata);">
-                            <strong style="display:block;font-size:13px;"><?= htmlspecialchars((string) $item['label'], ENT_QUOTES) ?></strong>
-                            <code><?= htmlspecialchars((string) $item['token'], ENT_QUOTES) ?></code>
-                        </div>
-                    <?php endforeach; ?>
-                <?php endif; ?>
-            </div>
-
-<?php if ($cuRecenzii): ?>
-            <div class="template-token-panel" data-token-panel="reviews" style="display:none;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;">
-                <?php foreach ($reviewTokens as $item): ?>
-                    <div style="padding:8px;border:1px solid var(--ax-linie);border-radius:8px;background:var(--ax-suprafata);">
-                        <strong style="display:block;font-size:13px;"><?= htmlspecialchars((string) $item['label'], ENT_QUOTES) ?></strong>
-                        <code><?= htmlspecialchars((string) $item['token'], ENT_QUOTES) ?></code>
-                    </div>
-                <?php endforeach; ?>
-            </div>
-<?php endif; ?>
-
-            <div class="template-token-panel" data-token-panel="icons" style="display:none;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;">
-                <?php foreach ($iconTokens as $item): ?>
-                    <div style="padding:8px;border:1px solid var(--ax-linie);border-radius:8px;background:var(--ax-suprafata);">
-                        <strong style="display:block;font-size:13px;"><?= htmlspecialchars((string) $item['label'], ENT_QUOTES) ?></strong>
-                        <code><?= htmlspecialchars((string) $item['token'], ENT_QUOTES) ?></code>
-                    </div>
-                <?php endforeach; ?>
-            </div>
-        </article>
 
         <div class="editor-grid" id="template-editor-grid" style="margin-top:14px;">
             <div class="code-column" id="code-column">
@@ -280,8 +177,6 @@ $isActive = (int) ($productTemplate['is_active'] ?? 1) === 1;
     const codeSearchBtn = document.getElementById('code-search-btn');
     const codeBeautifyBtn = document.getElementById('code-beautify-btn');
     const codeFullscreenBtn = document.getElementById('code-fullscreen-btn');
-    const tokenTabButtons = document.querySelectorAll('.template-token-tab');
-    const tokenPanels = document.querySelectorAll('.template-token-panel');
     const templateNameInput = document.getElementById('template-name');
     const templateSlugInput = document.getElementById('template-slug');
     let slugTouched = templateSlugInput.value.trim() !== '';
@@ -829,18 +724,6 @@ img{max-width:100%;height:auto;}
         const active = getActiveCodeType();
         editors[active]?.refresh?.();
         codeFullscreenBtn.textContent = codeColumn.classList.contains('is-fullscreen') ? 'Exit fullscreen' : 'Fullscreen';
-    });
-
-    tokenTabButtons.forEach((btn) => {
-        btn.addEventListener('click', () => {
-            const tab = btn.getAttribute('data-token-tab') || 'general';
-            tokenTabButtons.forEach((b) => b.classList.toggle('is-active', b === btn));
-            tokenPanels.forEach((panel) => {
-                const isActive = panel.getAttribute('data-token-panel') === tab;
-                panel.classList.toggle('is-active', isActive);
-                panel.style.display = isActive ? 'grid' : 'none';
-            });
-        });
     });
 
     const slugify = (value) => value

@@ -250,12 +250,15 @@ final class CautareAdmin
              WHERE deleted_at IS NULL AND ' . self::conditie(['name', 'sku'], $cuvinte, $parametri, 'p') . '
              ORDER BY (sku = :exact) DESC, (name LIKE :inceput) DESC, name, id LIMIT ' . self::LIMITA,
             $parametri);
+        // Pluginul pachete_produse: un pachet se deschide în editorul pachetelor (fără plugin sau fără pachete: niciunul).
+        $pachete = $randuri !== [] ? PacheteProduse::idPachete($db) : [];
         return array_map(static fn (array $r): array => [
             'titlu' => (string) $r['name'],
-            'detaliu' => implode(' · ', array_filter([trim((string) $r['sku']) !== '' ? 'Cod ' . trim((string) $r['sku']) : '',
+            'detaliu' => implode(' · ', array_filter([isset($pachete[(int) $r['id']]) ? 'Pachet' : '',
+                trim((string) $r['sku']) !== '' ? 'Cod ' . trim((string) $r['sku']) : '',
                 (int) $r['is_active'] === 1 ? '' : 'inactiv'], static fn (string $p): bool => $p !== '')),
             // Lista produselor deschide editorul produsului din adresă (WP-35, „#editeaza-<id>”).
-            'url' => '/admin/products#editeaza-' . (int) $r['id'],
+            'url' => isset($pachete[(int) $r['id']]) ? '/admin/products/pachete/' . (int) $r['id'] : '/admin/products#editeaza-' . (int) $r['id'],
         ], $randuri);
     }
 
@@ -313,8 +316,8 @@ final class CautareAdmin
     // ------------------------------------------------------------------ paginile adminului și acțiunile
 
     /**
-     * Paginile din admin: intrările meniului (din catalog: doar ale pluginurilor site-ului, cu etichetele lor de pe site) și
-     * tab-urile paginilor de setări, fiecare doar cu pluginul ei și cu dreptul rolului pe adresa ei.
+     * Paginile din admin: intrările meniului (din catalog: doar ale pluginurilor site-ului, cu etichetele lor de pe site), pagina
+     * „Pluginuri” (doar titlul ei) și tab-urile paginilor de setări, fiecare doar cu pluginul ei și cu dreptul rolului pe adresa ei.
      *
      * @param list<string>|null $roluri
      * @return list<array{titlu: string, detaliu: string, url: string, cuvinte: string}>
@@ -331,6 +334,12 @@ final class CautareAdmin
                 $intrari[] = ['titlu' => (string) $intrare['eticheta'], 'detaliu' => $slot['tip'] === 'link' ? '' : (string) $slot['eticheta'],
                     'url' => (string) $intrare['href'], 'cuvinte' => ''];
             }
+        }
+        // Pagina „Pluginuri” (din bara de jos a meniului, doar administratorul general): doar titlul ei, fără numele vreunui plugin;
+        // doar cu comutatorul ei pornit în CRM (AbonamentCrm::paginaActiva), ca linkul.
+        if (self::poate('/admin/pluginuri', $roluri) && AbonamentCrm::paginaActiva()) {
+            $intrari[] = ['titlu' => 'Pluginuri', 'detaliu' => '', 'url' => '/admin/pluginuri',
+                'cuvinte' => 'pluginuri module functii abonament preturi cere plugin'];
         }
         $magazin = Plugins::vizibil('magazin');
         $setari = $magazin ? 'Setări magazin' : 'Setări site';

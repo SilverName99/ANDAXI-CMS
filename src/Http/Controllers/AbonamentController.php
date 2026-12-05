@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Support\AbonamentCrm;
 use App\Support\AdminCsrf;
 use App\Support\Flash;
 use App\Support\LicentaSincronizare;
@@ -15,11 +16,16 @@ use App\Support\View;
  * general (nicio listă de roluri nu are adresa). Arată ce module are site-ul acum: pluginurile în starea „pornit” sau „se
  * oprește” (Plugins::stari(), adică licența aplicată), cu numele și descrierea din catalog (config/plugins.php), iar pentru
  * cele care se opresc, data din care se opresc (Plugins::seOpresteDin). Fără uneltele interne ANDAXI (`'intern' => true`, de
- * exemplu migrarea din WordPress): nu se vând, deci nu sunt în abonament. Nu numește niciodată un plugin absent sau oprit.
+ * exemplu migrarea din WordPress): nu se vând, deci nu sunt în abonament. Nu numește niciodată un plugin absent sau oprit:
+ * regula „clientul nu vede nimic despre pluginurile pe care nu le are” rămâne aici neschimbată. Singura ei excepție e pagina
+ * „Pluginuri” (`/admin/pluginuri`, PluginuriController, tot doar administratorul general), unde se văd toate pluginurile de
+ * vânzare, cu prețul și starea lor.
  *
  * Cu preluarea automată configurată (LICENTA_URL, LICENTA_CHEIE; App\Support\LicentaSincronizare) pagina arată și ultima
  * preluare a licenței de la ANDAXI, iar „Verifică acum” (`POST /admin/abonament/verifica`, tot doar administratorul general,
- * cu jetonul formularului) o cere pe loc, exact ca cronul. Fără ea, pagina e cea de până acum.
+ * cu jetonul formularului) o cere pe loc, exact ca cronul, și apoi, tot ca cronul, prețurile și abonamentul
+ * (App\Support\AbonamentCrm::sincronizeaza): un eșec acolo nu schimbă mesajul despre licență. Fără preluare, pagina e cea de
+ * până acum.
  */
 final class AbonamentController
 {
@@ -84,6 +90,13 @@ final class AbonamentController
             return;
         }
         $rezultat = LicentaSincronizare::ruleaza('admin');
+        if (!in_array($rezultat['rezultat'], [LicentaSincronizare::NECONFIGURAT, LicentaSincronizare::OCUPAT], true)) {
+            try {
+                // Prețurile și abonamentul (pagina „Pluginuri”), ca în cron: nu schimbă nimic la licență și nici mesajul.
+                AbonamentCrm::sincronizeaza('admin');
+            } catch (\Throwable) {
+            }
+        }
         $bun = in_array($rezultat['rezultat'], [LicentaSincronizare::OK, LicentaSincronizare::LA_ZI], true);
         Flash::set($bun ? 'success' : 'error', match ($rezultat['rezultat']) {
             LicentaSincronizare::OK => 'Licența nouă (v' . $rezultat['versiune'] . ') a fost primită și aplicată.',

@@ -13,11 +13,15 @@ declare(strict_types=1);
 
 use App\Http\Controllers\AbonamentController;
 use App\Http\Controllers\OferteBbdController;
+use App\Http\Controllers\SertarOferteController;
+use App\Http\Controllers\PacheteProduseAdminController;
 use App\Http\Controllers\PacheteProduseController;
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\AbonareCapturataController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\AutomatizariController;
 use App\Http\Controllers\BlogCapturatController;
+use App\Http\Controllers\CadouriController;
 use App\Http\Controllers\CampaniiController;
 use App\Http\Controllers\StatisticiController;
 use App\Http\Controllers\CereriOfertaController;
@@ -29,9 +33,11 @@ use App\Http\Controllers\ContWcController;
 use App\Http\Controllers\DesktopApiController;
 use App\Http\Controllers\DonatiiController;
 use App\Http\Controllers\FisiereCloudController;
+use App\Http\Controllers\CutiiPromoAdminController;
 use App\Http\Controllers\IstoricEmailController;
 use App\Http\Controllers\MagazinWcController;
 use App\Http\Controllers\MembriController;
+use App\Http\Controllers\PluginuriController;
 use App\Http\Controllers\RedirectionariController;
 use App\Http\Controllers\SeoAdminController;
 use App\Http\Controllers\SiteController;
@@ -175,6 +181,9 @@ return static function (Router $router): void {
     $router->post('/newsletter/confirmare/{token}', [SiteController::class, 'newsletterConfirmare']);
     $router->get('/newsletter/track/open/{campaignId}/{subscriberId}/{token}', [SiteController::class, 'newsletterTrackOpen']);
     $router->get('/newsletter/track/click/{campaignId}/{subscriberId}/{token}', [SiteController::class, 'newsletterTrackClick']);
+    // Imaginea blocului „Countdown” din emailuri (3 dec 2026; App\Support\NumaratoareEmail): o ia de obicei public/index.php
+    // înaintea sesiunii; aici doar dacă ajunge la router.
+    $router->get('/newsletter/numaratoare/{imagine}', [SiteController::class, 'newsletterNumaratoare']);
     $router->get('/contul-meu', [SiteController::class, 'account'], 'fara_magazin_wc');
     $router->get('/login', [SiteController::class, 'loginPage'], 'fara_magazin_wc');
     $router->get('/register', [SiteController::class, 'registerPage'], 'fara_magazin_wc');
@@ -257,6 +266,9 @@ return static function (Router $router): void {
     $router->get('/admin/products/trash', [AdminController::class, 'productsTrash']);
     $router->get('/admin/products/export', [AdminController::class, 'productsExport']);
     $router->get('/admin/products/new', [AdminController::class, 'createProductForm']);
+    // Adresa editorului unui produs: un pachet (pluginul pachete_produse pe site) se deschide în editorul pachetelor, orice alt
+    // produs în lista produselor, cu editorul deschis (#editeaza-<id>).
+    $router->get('/admin/products/{id}/edit', [AdminController::class, 'productEditRedirect']);
     $router->post('/admin/products', [AdminController::class, 'createProduct']);
     $router->post('/admin/products/{id}/update', [AdminController::class, 'updateProduct']);
     $router->post('/admin/products/{id}/stoc-erp', [AdminController::class, 'productErpStockRefresh']);
@@ -340,6 +352,8 @@ return static function (Router $router): void {
     // Lista de verificare dinaintea trimiterii unui newsletter (pasul 3 din builder; JSON, nu trimite nimic).
     $router->post('/admin/emails/builder/verificare', [AdminController::class, 'emailsBuilderVerificare']);
     $router->post('/admin/emails/builder/video-lookup', [AdminController::class, 'emailsVideoLookup']);
+    // Produsele blocului „Produse” al builderului (căutarea din „Aleg eu”, cele alese, cele dintr-un bloc „Automat”; JSON).
+    $router->get('/admin/emails/builder/produse', [AdminController::class, 'emailsBuilderProduse']);
     $router->get('/admin/emails/{section}', [AdminController::class, 'emailsSection']);
     $router->post('/admin/emails', [AdminController::class, 'emailsSave']);
     $router->post('/admin/emails/test', [AdminController::class, 'emailsSendTest']);
@@ -428,8 +442,16 @@ return static function (Router $router): void {
     $router->get('/admin/abonament', [AbonamentController::class, 'arata']);
     // „Verifică acum”: preluarea licenței de la CRM, pe loc (App\Support\LicentaSincronizare; jetonul formularului).
     $router->post('/admin/abonament/verifica', [AbonamentController::class, 'verifica']);
+    // Pagina „Pluginuri” (doar administratorul general; docs/PLUGINURI.md, „Pagina Pluginuri”): toate pluginurile de vânzare,
+    // cu prețul și starea lor, detaliile unuia (pagina întreagă sau corpul sertarului) și cererea unui plugin, trimisă la CRM.
+    $router->get('/admin/pluginuri', [PluginuriController::class, 'lista']);
+    $router->get('/admin/pluginuri/{cheie}', [PluginuriController::class, 'detaliu']);
+    $router->post('/admin/pluginuri/cere', [PluginuriController::class, 'cere']);
     // WP-35 (IA-05): „Oferte BBD”, toate ofertele cu dată minimă de valabilitate din toate produsele (doar citire).
     $router->get('/admin/products/oferte-bbd', [OferteBbdController::class, 'lista']);
+    // Pluginul sertar_oferte (2 dec 2026; App\Support\SertarOferte): Produse → „Sertar oferte”, setările sertarului lateral.
+    $router->get('/admin/products/sertar-oferte', [SertarOferteController::class, 'pagina']);
+    $router->post('/admin/products/sertar-oferte', [SertarOferteController::class, 'salveaza']);
     // WP-36 (faza D): căutarea în tot adminul (Ctrl+K): JSON pentru fereastra ei, pagina rezultatelor fără JavaScript.
     $router->get('/admin/cauta', [CautareAdminController::class, 'cauta']);
     // WP-37 (B1): verificările panoului SEO (lipsă, prea lung, duplicat; JSON, doar citire), sub paginile fiecărui rol:
@@ -454,6 +476,38 @@ return static function (Router $router): void {
     // (formularul coșului) și din coșul flotant (JSON).
     $router->post('/cos/schimba-pachet', [PacheteProduseController::class, 'schimbaInCos'], 'fara_magazin_wc');
     $router->post('/api/cart/swap-bundle', [PacheteProduseController::class, 'schimbaInCosApi'], 'fara_magazin_wc');
+    // Produse → „Pachete produse” (2 dec 2026): lista pachetelor și editorul lor; salvarea și ștergerea trec pe rutele produsului.
+    $router->get('/admin/products/pachete', [PacheteProduseAdminController::class, 'lista']);
+    $router->get('/admin/products/pachete/nou', [PacheteProduseAdminController::class, 'nou']);
+    $router->get('/admin/products/pachete/{id}', [PacheteProduseAdminController::class, 'editor']);
+    // Bifa „Recenziile se pot da și la pachete” (3 dec 2026; App\Support\RecenziiPachete), din lista pachetelor.
+    $router->post('/admin/products/pachete/recenzii', [PacheteProduseAdminController::class, 'salveazaRecenzii']);
+    // Produse → „Cutii de promoție” (decembrie 2026, pluginul catalog; App\Support\DesignuriProduse): cutiile grilei magazinului
+    // în designul „mixt” ({{shop_catalog|design=mixt}}).
+    $router->get('/admin/products/cutii-promo', [CutiiPromoAdminController::class, 'pagina']);
+    $router->post('/admin/products/cutii-promo', [CutiiPromoAdminController::class, 'salveaza']);
+    // Pluginul automatizari (26 nov 2026; App\Support\Automatizari\*): Marketing → Automatizări newsletter (lista, șabloanele,
+    // editorul vizual, pornirea și oprirea, copia, ștergerea, emailul de test) și, mereu deschise, pixelul și linkurile de clic
+    // din emailurile trimise de un flux.
+    $router->get('/admin/automatizari', [AutomatizariController::class, 'lista']);
+    $router->post('/admin/automatizari/noua', [AutomatizariController::class, 'noua']);
+    $router->get('/admin/automatizari/{id}', [AutomatizariController::class, 'editor']);
+    $router->get('/admin/automatizari/{id}/previzualizare', [AutomatizariController::class, 'previzualizare']);
+    // Statisticile unei automatizări (3 dec 2026): cifrele, emailurile pe pași, cine a intrat, a deschis, a dat clic (doar citiri).
+    $router->get('/admin/automatizari/{id}/statistici', [AutomatizariController::class, 'statistici']);
+    $router->post('/admin/automatizari/{id}/salveaza', [AutomatizariController::class, 'salveaza']);
+    $router->post('/admin/automatizari/{id}/stare', [AutomatizariController::class, 'stare']);
+    $router->post('/admin/automatizari/{id}/duplica', [AutomatizariController::class, 'duplica']);
+    $router->post('/admin/automatizari/{id}/sterge', [AutomatizariController::class, 'sterge']);
+    $router->post('/admin/automatizari/{id}/email-nou', [AutomatizariController::class, 'emailNou']);
+    $router->post('/admin/automatizari/{id}/email-test', [AutomatizariController::class, 'emailTest']);
+    $router->post('/admin/automatizari/{id}/eticheta', [AutomatizariController::class, 'eticheta']);
+    $router->get('/automatizari/d/{trimitere}/{token}', [AutomatizariController::class, 'deschidere']);
+    $router->get('/automatizari/c/{trimitere}/{token}', [AutomatizariController::class, 'clic']);
+    // Linkul „Nu mai vreau aceste emailuri” al emailurilor de serviciu (semnat; pagina cu butonul și POST-ul lui, și cel „cu un
+    // clic” al clientului de email). Mereu deschis: linkurile din emailurile trimise merg și cu pluginul oprit.
+    $router->get('/automatizari/oprire/{tip}/{amprenta}/{token}', [AutomatizariController::class, 'oprire']);
+    $router->post('/automatizari/oprire/{tip}/{amprenta}/{token}', [AutomatizariController::class, 'oprire']);
     // Pluginul campanii (5 nov 2026, pentru Biovitality; App\Support\Campanii): pagina de deschidere a campaniei active și
     // Marketing → Campanii pe site (administratorul general).
     $router->get('/campanie/{slug}', [CampaniiController::class, 'pagina']);
@@ -462,6 +516,16 @@ return static function (Router $router): void {
     $router->post('/admin/campanii/salveaza', [CampaniiController::class, 'salveaza']);
     $router->get('/admin/campanii/{id}', [CampaniiController::class, 'editeaza']);
     $router->post('/admin/campanii/{id}/sterge', [CampaniiController::class, 'sterge']);
+    // Pluginul cadouri_checkout (2 dec 2026; App\Support\CadouriCheckout): alegerea cadoului din coș și din checkout (formularul
+    // sau JSON, jetonul sesiunii) și Marketing → Cadouri (administratorul general).
+    $router->post('/cos/cadou', [CadouriController::class, 'alege'], 'fara_magazin_wc');
+    $router->get('/admin/cadouri', [CadouriController::class, 'lista']);
+    $router->get('/admin/cadouri/nou', [CadouriController::class, 'nou']);
+    $router->post('/admin/cadouri/salveaza', [CadouriController::class, 'salveaza']);
+    // Textele blocului de pe site (titlul, subtitlul, mesajul alegerii, butoanele checkout-ului), din lista cadourilor.
+    $router->post('/admin/cadouri/texte', [CadouriController::class, 'texte']);
+    $router->get('/admin/cadouri/{id}', [CadouriController::class, 'editeaza']);
+    $router->post('/admin/cadouri/{id}/sterge', [CadouriController::class, 'sterge']);
     // Pluginul fisiere_cloud (din Biovitality; App\Http\Controllers\FisiereCloudController, DesktopApiController): Setări → bunny.net,
     // Conținut → bunny.net (fișierele zonei, lacătele, versiunile, parolele pe foldere), Aplicația de desktop și API-ul aplicației
     // Windows (autentificare cu cheie de aplicație, nu cu sesiune; adresele și răspunsurile codului Biovitality, neschimbate).

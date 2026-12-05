@@ -370,13 +370,14 @@ return [
             'motiv' => 'Conturi clienți → „Confirmare email la înregistrare”: formularul cu bifa „Cere confirmarea adresei de email” '
                 . '(customer_email_confirmation_required), ca în Utilizatori → Setări al Biovitality'],
     ],
-    // Pluginul pachete_produse (5 nov 2026, din Biovitality 90afd46): în editorul produsului, conținutul pachetului (câmpul ascuns pe
-    // care îl completează caseta „Conținutul pachetului”, arătată doar când șablonul ales folosește un slot {{bundle_item_…}}). Doar cu
-    // pluginul pe site (licența „toate” aici; Biovitality); cu licența Bioscem lipsește.
+    // Pluginul pachete_produse. Din 2 dec 2026 conținutul unui pachet se editează doar în Produse → „Pachete produse” (pagini noi,
+    // fără contract la etichetă: le plimbă G-tastatura, iar ce trimit le verifică tools/dev/test-pachete-admin.php), deci editorul
+    // produsului nu mai trimite `bundle_items_json` (câmpul ascuns din 5 nov, „pachet-continut”, a plecat: nu mai e de declarat).
+    // Doar cu pluginul pe site (licența „toate” aici; Biovitality); cu licența Bioscem nimic din toate acestea.
     'pachete_produse' => [
-        'pachet-continut' => ['ce' => 'adaugat', 'rand' => '^camp POST /admin/products input:hidden bundle_items_json = \\[\\]$',
-            'cale' => '^/admin/products$', 'licenta' => 'toate', 'rol' => ['adm', 'magazin'],
-            'motiv' => 'conținutul pachetului (products.bundle_items_json), salvat doar când formularul îl trimite'],
+        'meniu-pachete' => ['ce' => 'adaugat', 'rand' => '^link /admin/products/pachete$', 'licenta' => 'toate', 'rol' => ['adm', 'magazin'],
+            'motiv' => 'intrarea nouă „Pachete produse” din Produse (lista pachetelor; doar cu pluginul pachete_produse, pentru cine are '
+                . 'voie la produse) și, în editorul produsului, linkul „Transformă în pachet” (adresa lui completă o pune scriptul)'],
     ],
     // Pluginul campanii (5 nov 2026, pentru Biovitality): intrarea nouă „Campanii pe site” din Marketing, doar cu pluginul pornit
     // (licența „toate”; nu e în nicio licență de dezvoltare a unui site) și doar pentru administratorul general. Paginile lui sunt
@@ -384,6 +385,35 @@ return [
     'campanii' => [
         'meniu-campanii' => ['ce' => 'adaugat', 'rand' => '^link /admin/campanii$', 'licenta' => 'toate', 'rol' => 'adm',
             'motiv' => 'intrarea „Campanii pe site” din Marketing (pagina campaniei la intrare, insigna produselor, bannerul de sus)'],
+    ],
+    // Pluginul cadouri_checkout (2 dec 2026): intrarea nouă „Cadouri” din Marketing, doar cu pluginul pornit (licența „toate”; nu e
+    // în nicio licență de dezvoltare a unui site) și doar pentru administratorul general. Paginile lui sunt noi, deci nu sunt în
+    // contractul etichetei: le plimbă G-tastatura, iar ce trimit le verifică tools/dev/test-cadouri.php.
+    'cadouri_checkout' => [
+        'meniu-cadouri' => ['ce' => 'adaugat', 'rand' => '^link /admin/cadouri$', 'licenta' => 'toate', 'rol' => 'adm',
+            'motiv' => 'intrarea „Cadouri” din Marketing (cadourile alese de client în coș și în checkout)'],
+    ],
+    // Pluginul sertar_oferte (2 dec 2026, gratuit): intrarea nouă „Sertar oferte” din Produse (pagina lui e nouă, fără contract la
+    // etichetă: o plimbă G-tastatura, iar ce trimite verifică tools/dev/test-sertar-oferte.php), doar cu pluginul pornit (licența
+    // „toate”; nu e în nicio licență de dezvoltare a unui site), pentru cine are voie la produse. Cu el pornit, setările lui câștigă:
+    // în Setări magazin, caseta „Sertar lateral „Oferte”” pierde formularul cu bifa veche (store_bbd_sidebar_enabled, ignorată) și
+    // arată o notă cu linkul spre pagina pluginului.
+    'sertar_oferte' => [
+        'meniu-sertar' => ['ce' => 'adaugat', 'rand' => '^link /admin/products/sertar-oferte$', 'licenta' => 'toate', 'rol' => ['adm', 'magazin'],
+            'motiv' => 'intrarea „Sertar oferte” din Produse (setările sertarului lateral; în Setări magazin, linkul din nota casetei)'],
+        'setari-nota' => ['ce' => 'adaugat', 'cale' => '^/admin/settings/store$', 'rand' => '^data data-sertar-oferte-nota = $', 'licenta' => 'toate',
+            'rol' => 'adm', 'motiv' => 'nota din caseta „Sertar lateral „Oferte”” (sertarul se setează din Produse → Sertar oferte)'],
+        'setari-bifa-veche' => ['ce' => 'scos', 'cale' => '^/admin/settings/store$', 'licenta' => 'toate', 'rol' => 'adm',
+            'rand' => '^(form POST /admin/settings/store|camp POST /admin/settings/store (input:checkbox store_bbd_sidebar_enabled = 1'
+                . '|input:hidden action = save_bbd_sidebar))$',
+            'motiv' => 'formularul cu bifa „Afișează sertarul „Oferte” pe site”: cu pluginul sertar_oferte pornit, bifa nu mai contează'],
+    ],
+    // Pluginul automatizari (26 nov 2026): intrarea nouă „Automatizări newsletter” din Marketing, doar cu pluginul pornit (licența
+    // „toate”; nu e în nicio licență de dezvoltare a unui site), pentru administratorul general și „Administrator emailuri”
+    // (Auth::canAccessPath). Paginile lui sunt noi: ce trimit le verifică tools/dev/test-automatizari.php (G).
+    'automatizari' => [
+        'meniu-automatizari' => ['ce' => 'adaugat', 'rand' => '^link /admin/automatizari$', 'licenta' => 'toate', 'rol' => ['adm', 'emailuri'],
+            'motiv' => 'intrarea „Automatizări newsletter” din Marketing (fluxurile automate: lista, editorul, șabloanele)'],
     ],
     // Pluginul fisiere_cloud (din Biovitality): intrările bunny.net din Conținut (fișierele, pentru rolurile care au dreptul, ca în codul
     // Biovitality) și din Setări (doar administratorul general), butonul „Fișiere bunny.net” din Galerie și rolul „Cloud user” din
@@ -444,5 +474,176 @@ return [
         'editor-articol-bifa' => ['ce' => 'adaugat', 'rand' => '^camp POST /admin/blog/posts input:(hidden requires_active_account_present = 1'
             . '|checkbox requires_active_account = )$', 'licenta' => 'toate', 'rol' => ['adm', 'blog', 'emailuri'],
             'motiv' => 'bifa „Doar pentru conturi active” din editorul articolului (agățarea editor.articol.campuri; fără value, ca în vertij)'],
+    ],
+    // Bannerul de cookie-uri pe categorii (26 nov 2026; docs/PLUGINURI.md, „Bannerul de cookie-uri”): în Setări → Cookie și popup,
+    // culoarea celor două butoane mari (cu bifa „culoarea principală a site-ului”) și formularul „Generează pagina Politica de
+    // cookie-uri” (aceeași adresă ca restul paginii). Ce trimit le verifică tools/dev/test-banner-cookie.php (B15, B16, B19).
+    'cookie-banner-v2' => [
+        'culoare-butoane' => ['ce' => 'adaugat', 'rand' => '^camp POST /admin/settings/store input:color cookie_banner_culoare$',
+            'cale' => '^/admin/settings/store$', 'rol' => 'adm', 'motiv' => 'culoarea butoanelor „Accept toate” și „Refuz” (cookie_banner_culoare)'],
+        'culoare-tema' => ['ce' => 'adaugat', 'rand' => '^camp POST /admin/settings/store input:checkbox cookie_banner_culoare_tema = 1$',
+            'cale' => '^/admin/settings/store$', 'rol' => 'adm', 'motiv' => 'bifa „Culoarea principală a site-ului” (golește cookie_banner_culoare)'],
+        'politica-generare' => ['ce' => 'adaugat', 'rand' => '^camp POST /admin/settings/store input:hidden action = genereaza_politica_cookie$',
+            'cale' => '^/admin/settings/store$', 'rol' => 'adm', 'motiv' => 'acțiunea butonului „Generează pagina Politica de cookie-uri”'],
+    ],
+    // Builderul newsletterului, varianta „C – clasic, curățat” (26 nov 2026; docs/PLUGINURI.md, „Newsletter”): pagina e refăcută,
+    // dar trimite aceeași cerere ca înainte (formularul #eb-form, aceleași câmpuri, aceeași adresă; salvarea automată e același POST
+    // cu ajax=1). Se schimbă atributele data-* (și cele din șabloanele JavaScript ale pânzei și ale panoului, pe care contractul le
+    // citește din script) și linkurile desenate cu href="#" pe pânză. Plus caseta „Datele firmei” din Setări site → General
+    // (subsolul newsletterelor). Ce trimit le verifică tools/dev/test-newsletter.php (H, G).
+    'builder-c' => [
+        'builder-c-date-noi' => ['ce' => 'adaugat', 'cale' => '^/admin/emails/builder', 'rol' => ['adm', 'emailuri'],
+            'rand' => '^data (data\\-act \\= dup|data\\-act \\= jos|data\\-act \\= sterge|data\\-act \\= sus|data\\-act \\= trage|data\\-adauga\\-cat \\=|data\\-adauga\\-link \\=|data\\-adau'
+            . 'ga\\-prod \\= \\$\\{p\\.id\\}|data\\-alege\\-fisier \\=|data\\-alege\\-galerie \\= \\$\\{k\\}|data\\-alege\\-galerie \\= bg_image|data\\-alege\\-sub \\= \\$\\{ci\\}\\.\\$\\{cbi\\'
+            . '}|data\\-arata \\= \\$\\{k\\}|data\\-arata \\= _o|data\\-arata \\= _v|data\\-block\\-type \\= coupon|data\\-block\\-type \\= logo|data\\-block\\-type \\= menu|data\\-blo'
+            . 'ck\\-type \\= products|data\\-cat\\-noua \\=|data\\-cauta \\= 2 coloane sectiune 50|data\\-cauta \\= 3 coloane sectiune 33|data\\-cauta \\= buton link apasa|data'
+            . '\\-cauta \\= citat parere client|data\\-cauta \\= cod reducere cupon voucher discount|data\\-cauta \\= coloane 30 \\/ 70 sectiune|data\\-cauta \\= coloane 40 \\'
+            . '/ 60 sectiune|data\\-cauta \\= coloane 60 \\/ 40 sectiune|data\\-cauta \\= coloane 70 \\/ 30 sectiune|data\\-cauta \\= imagine poza foto banner|data\\-cauta \\='
+            . ' logo sigla antet|data\\-cauta \\= meniu categorii linkuri navigare|data\\-cauta \\= produse produs recomandate vandute noi reduse ultima comanda client|data\\-cauta \\= separato'
+            . 'r linie|data\\-cauta \\= social media facebook instagram retele|data\\-cauta \\= spațiu gol distanta|data\\-cauta \\= text paragraf scris|data\\-cauta \\= ti'
+            . 'tlu header antet titlul|data\\-cauta \\= video tiktok youtube vimeo|data\\-cauta\\-produs \\=|data\\-cmd \\= bold|data\\-cmd \\= italic|data\\-cmd \\= link|data\\'
+            . '-cmd \\= removeFormat|data\\-cmd \\= underline|data\\-col\\-adauga \\= \\$\\{ci\\}|data\\-col\\-i \\= \\$\\{cale\\}|data\\-col\\-tip \\= \\$\\{ci\\}|data\\-culoare \\= \\$\\{c'
+            . '\\}|data\\-culori \\= \\$\\{k\\}|data\\-dir \\= \\-1|data\\-dir \\= 1|data\\-drop\\-poza \\= \\$\\{k\\}|data\\-grup \\= asezare|data\\-grup \\= continut|data\\-grup \\= maga'
+            . 'zin|data\\-grup \\= mai\\-mult|data\\-ik \\= label|data\\-ik \\= url|data\\-inapoi\\-sectiune \\=|data\\-item \\= \\$\\{j\\}|data\\-item\\-mut \\= \\$\\{j\\}|data\\-item\\-s'
+            . 'terge \\= \\$\\{j\\}|data\\-k \\= \\$\\{k\\}|data\\-k \\= bg_size|data\\-k \\= categorie_id|data\\-k \\= code|data\\-k \\= content|data\\-k \\= font_family|data\\-k \\= su'
+            . 'rsa|data\\-k\\-culoare \\= \\$\\{k\\}|data\\-kc \\= \\$\\{k\\}|data\\-logo\\-site \\=|data\\-pad \\= o|data\\-pad \\= v|data\\-prod\\-mut \\= \\$\\{j\\}|data\\-prod\\-sterge \\='
+            . ' \\$\\{j\\}|data\\-rezultate\\-produse \\=|data\\-seg \\= \\$\\{k\\}|data\\-sk \\= platform|data\\-sk \\= url|data\\-social \\= \\$\\{j\\}|data\\-social\\-adauga \\=|data\\-s'
+            . 'ocial\\-sterge \\= \\$\\{j\\}|data\\-stare \\= salvat|data\\-sub \\= \\$\\{c\\}|data\\-tab \\= afisare|data\\-tab \\= aspect|data\\-tab \\= continut|data\\-unelte \\=|dat'
+            . 'a\\-val \\= \\$\\{attr\\(val\\)\\}) ?$',
+            'motiv' => 'atributele data-* ale builderului „C – clasic, curățat” (paleta, pânza, panoul Conținut / Aspect / Afișare, bara de text, încărcarea pozelor; multe în șabloanele JavaScript ale panoului)'],
+        'builder-c-date-scoase' => ['ce' => 'scos', 'cale' => '^/admin/emails/builder', 'rol' => ['adm', 'emailuri'],
+            'rand' => '^data (data\\-action \\= down|data\\-action \\= dup|data\\-action \\= remove|data\\-action \\= up|data\\-align\\-key \\= \\$\\{key\\}|data\\-block\\-i \\= \\$\\{blockIdx'
+            . '\\}|data\\-cbi \\= \\$\\{cbi\\}|data\\-checkkey \\= hide_desktop|data\\-checkkey \\= hide_mobile|data\\-checkkey \\= hide_tablet|data\\-col \\= \\$\\{ci\\}|data\\-col\\-'
+            . 'add \\= \\$\\{ci\\}|data\\-col\\-add\\-type \\= \\$\\{ci\\}|data\\-col\\-move \\= \\$\\{ci\\}\\-\\$\\{cbi\\}\\-down|data\\-col\\-move \\= \\$\\{ci\\}\\-\\$\\{cbi\\}\\-up|data\\-col\\-re'
+            . 'move \\= \\$\\{ci\\}\\-\\$\\{cbi\\}|data\\-color\\-target \\= \\$\\{key\\}|data\\-drop\\-index \\= \\$\\{i\\+1\\}|data\\-drop\\-index \\= 0|data\\-index \\= \\$\\{i\\}|data\\-key \\'
+            . '= \\$\\{key\\}|data\\-key \\= bg_size|data\\-key \\= border_radius|data\\-key \\= btn_pad_h|data\\-key \\= btn_pad_v|data\\-key \\= font_family|data\\-key \\= height'
+            . '|data\\-key \\= padding_bottom|data\\-key \\= padding_left|data\\-key \\= padding_right|data\\-key \\= padding_top|data\\-key \\= width|data\\-link\\-index \\= \\$\\'
+            . '{j\\}|data\\-rich\\-tag \\= b|data\\-rich\\-tag \\= i|data\\-rich\\-tag \\= s|data\\-rich\\-tag \\= u|data\\-social\\-add \\= \\$\\{blockIndex\\}|data\\-social\\-key \\= pl'
+            . 'atform|data\\-social\\-key \\= url|data\\-social\\-remove \\= \\$\\{j\\}|data\\-subalign \\= \\$\\{cheie\\}|data\\-subbgcolor \\=|data\\-subbgnone \\=|data\\-subcheckkey'
+            . ' \\= hide_desktop|data\\-subcheckkey \\= hide_mobile|data\\-subcheckkey \\= hide_tablet|data\\-subimg\\-pick \\=|data\\-subkey \\= \\$\\{k\\}|data\\-subkey \\= btn_p'
+            . 'ad_h|data\\-subkey \\= btn_pad_v|data\\-subkey \\= content|data\\-subkey \\= font_family|data\\-subkey \\= padding_bottom|data\\-subkey \\= padding_left|data\\-s'
+            . 'ubkey \\= padding_right|data\\-subkey \\= padding_top|data\\-subkey \\= width|data\\-subrich\\-link \\=|data\\-subrich\\-tag \\= b|data\\-subrich\\-tag \\= i|data\\-'
+            . 'subrich\\-tag \\= s|data\\-subrich\\-tag \\= u|data\\-subwidth\\-label \\=|data\\-val \\= center|data\\-val \\= left|data\\-val \\= right) ?$',
+            'motiv' => 'atributele data-* ale builderului de dinainte (zonele de lăsare dintre blocuri, panoul vechi, câmpurile coloanelor)'],
+        'builder-c-linkuri' => ['ce' => 'adaugat', 'cale' => '^/admin/emails/builder', 'rol' => ['adm', 'emailuri'],
+            'rand' => '^link (\\#|\' \\+ esc\\(adresa\\) \\+ \'|\' \\+ h \\+ \') ?$',
+            'motiv' => 'linkurile din șabloanele JavaScript ale pânzei (butoanele, meniul, produsele se desenează cu href="#", ca să nu ducă nicăieri din editor)'],
+        'builder-c-link-firma' => ['ce' => 'adaugat', 'cale' => '^/admin/emails/builder', 'rol' => ['adm', 'emailuri'],
+            'rand' => '^link (\\/admin\\/settings\\/store\\?tab\\=general\\#setari\\-firma) ?$',
+            'motiv' => 'avertismentul „Subsolul automat … nu are încă” și panoul subsolului duc la Setări site → Datele firmei'],
+        'builder-c-link-scos' => ['ce' => 'scos', 'cale' => '^/admin/emails/builder', 'rol' => ['adm', 'emailuri'],
+            'rand' => '^link (\\$\\{url\\}) ?$',
+            'motiv' => 'linkul din șablonul JavaScript al builderului de dinainte'],
+        'builder-c-celula' => ['ce' => 'adaugat', 'cale' => '^/admin/emails/builder', 'rol' => ['adm', 'emailuri'],
+            'rand' => '^celula (\\$\\{h\\}) ?$',
+            'motiv' => 'celula tabelului unui card de produs, în șablonul JavaScript al pânzei (ca ProduseEmail::html)'],
+        'date-firma' => ['ce' => 'adaugat', 'cale' => '^/admin/settings/store$', 'rol' => 'adm',
+            'rand' => '^camp (POST \\/admin\\/settings\\/store input\\:hidden action \\= save_date_firma|POST \\/admin\\/settings\\/store input\\:text account_gdpr_url|POST \\/admin\\/'
+            . 'settings\\/store input\\:text gdpr_operator_cui|POST \\/admin\\/settings\\/store input\\:text gdpr_operator_nume|POST \\/admin\\/settings\\/store input\\:text g'
+            . 'dpr_operator_regcom|POST \\/admin\\/settings\\/store input\\:text gdpr_operator_sediu) ?$',
+            'motiv' => 'caseta „Datele firmei” din Setări site → General (subsolul newsletterelor; aceleași chei ca operatorul GDPR)'],
+    ],
+    // „Alege un șablon” refăcut (26 nov 2026; docs/PLUGINURI.md, „Newsletter”): galeria cu miniaturile șabloanelor (emailul randat de
+    // server, micșorat), grupurile Toate / Magazin / Simple, căutarea și pasul 2 cu previzualizarea Desktop / Mobil. Pagina trimite
+    // aceleași cereri (miniaturile și previzualizarea: POST /admin/emails/builder/preview, ca Desktop / Mobil din builder); se adaugă doar
+    // atributele data-* ale ferestrei (șabloanele și textele lor de căutare). Ce pun șabloanele verifică test-newsletter.php (G14–G19).
+    'builder-sabloane' => [
+        'sabloane-date-noi' => ['ce' => 'adaugat', 'cale' => '^/admin/emails/builder', 'rol' => ['adm', 'emailuri'],
+            'rand' => '^data (data\\-cauta \\= blank pornești de la zero, doar cu un titlu\\.|data\\-cauta \\= email comandă confirmarea comenzii,'
+            . ' cu produsele și totalul\\.|data\\-grup \\= simple|data\\-mini \\= magazin\\:anunt|data\\-mini \\= magazin\\:noutati|data\\-mini'
+            . ' \\= magazin\\:oferta|data\\-mini \\= magazin\\:sfat|data\\-mini \\= newsletter|data\\-mini \\= order|data\\-mini \\= promo|data\\'
+            . '-mini \\= simple|data\\-mini \\= welcome|data\\-pas \\= galerie|data\\-sab\\-grup \\= magazin|data\\-sab\\-grup \\= simple|data\\-'
+            . 'sab\\-grup \\= toate|data\\-sab\\-inchide \\=|data\\-sab\\-mod \\= desktop|data\\-sab\\-mod \\= mobile|data\\-sablon \\= blank|data'
+            . '\\-sablon \\= magazin\\:anunt|data\\-sablon \\= magazin\\:noutati|data\\-sablon \\= magazin\\:oferta|data\\-sablon \\= magazin\\:s'
+            . 'fat|data\\-sablon \\= newsletter|data\\-sablon \\= order|data\\-sablon \\= promo|data\\-sablon \\= simple|data\\-sablon \\= welc'
+            . 'ome|data\\-sectiune \\= magazin|data\\-sectiune \\= simple) ?$',
+            'motiv' => 'atributele data-* ale ferestrei „Alege un șablon” (cardurile cu miniaturi, grupurile, previzualizarea Desktop / Mobil)'],
+    ],
+    // Șabloanele refăcute și cele de blog (30 nov 2026; docs/PLUGINURI.md, „Newsletter”): descrierile noi ale șabloanelor (textul
+    // de căutare al cardurilor), grupul „Blog” al ferestrei „Alege un șablon” (doar cu pluginul Blog pornit), blocul „Articole blog” din
+    // paletă, butonul „Înlocuiește imaginea” din panoul unei poze și celulele șabloanelor JavaScript ale pânzei (cardurile articolelor,
+    // butonul în tabel pentru Outlook). Pagina trimite aceleași cereri; ce pun șabloanele verifică test-newsletter.php (S, G14–G21).
+    'newsletter-sabloane-blog' => [
+        'sabloane-blog-date' => ['ce' => 'adaugat', 'cale' => '^/admin/emails/builder', 'rol' => ['adm', 'emailuri'],
+            'rand' => '^data (data\\-alege\\-galerie \\= image_url|data\\-block\\-type \\= articole|data\\-cauta \\= anunț scurt logo, o poză, titlul'
+            . ', două rânduri și un buton\\. pentru vești rapide\\.|data\\-cauta \\= articol nou pe blog coperta, titlul, rezumatul și bu'
+            . 'tonul spre articol; dedesubt încă două articole, alese la trimitere\\.|data\\-cauta \\= articol recomandat \\+ alte lectur'
+            . 'i un articol mare, ales de tine, și alte trei sub el, alese singure la trimitere\\.|data\\-cauta \\= articole blog blog p'
+            . 'ostari ultimele automat|data\\-cauta \\= articolele lunii ultimele 4 articole de pe blog, alese singure la trimitere, cu'
+            . ' poză, dată, titlu și rezumat\\.|data\\-cauta \\= bun venit locul logo\\-ului, o poză, mesajul de bun venit, trei motive p'
+            . 'e coloane și un buton\\.|data\\-cauta \\= newsletter titlul ediției, un articol cu poză mare, alte două pe coloane și un '
+            . 'citat\\.|data\\-cauta \\= noutăți și produse logo, o poză mare, mesajul lunii, 4 produse pe carduri și buton spre magazin'
+            . '\\.|data\\-cauta \\= ofertă \\/ reducere reducerea mare pe culoarea magazinului, o poză, codul de cupon, produsele în ofer'
+            . 'tă\\.|data\\-cauta \\= promoție oferta pe o bandă închisă, o poză mare, două produse cu preț și un buton\\.|data\\-cauta \\='
+            . ' sfat \\/ articol o poză, un sfat util, un citat, link spre blog și două produse recomandate\\.|data\\-cauta \\= simplu lo'
+            . 'cul logo\\-ului, titlu, text, un buton, un separator și o notă la final\\.|data\\-grup \\= blog|data\\-mini \\= blog\\:artico'
+            . 'l_nou|data\\-mini \\= blog\\:articol_recomandat|data\\-mini \\= blog\\:articolele_lunii|data\\-sab\\-grup \\= blog|data\\-sablon'
+            . ' \\= blog\\:articol_nou|data\\-sablon \\= blog\\:articol_recomandat|data\\-sablon \\= blog\\:articolele_lunii|data\\-sectiune \\'
+            . '= blog) ?$',
+            'motiv' => 'descrierile noi ale șabloanelor, grupul „Blog”, blocul „Articole blog” și butonul „Înlocuiește imaginea” al pozei'],
+        'sabloane-blog-celule' => ['ce' => 'adaugat', 'cale' => '^/admin/emails/builder', 'rol' => ['adm', 'emailuri'],
+            'rand' => '^celula (\\$\\{img\\}|\\$\\{parti\\(a, pe \\=\\=\\= 3\\)\\}|` \\+ \\(img \\? `\\$\\{img\\}` \\: \'\'\\) \\+ `\\$\\{parti\\(a, false\\)\\}` \\+ `|`'
+            . ' \\+ `\\$\\{esc\\(b\\.label \\?\\? \'Buton\'\\)\\}` \\+ `|` \\+ `` \\+ `\\$\\{esc\\(b\\.label \\?\\? \'Buton\'\\)\\}` \\+ `) ?$',
+            'motiv' => 'celulele din șabloanele JavaScript ale pânzei: cardurile blocului „Articole blog” (ca ArticoleEmail::html) și butonul în tabel pentru Outlook'],
+    ],
+    // Blocul „Countdown” al builderului (3 dec 2026; docs/PLUGINURI.md, „Newsletter”): butonul din paletă (grupul Conținut, nu în
+    // emailurile comenzilor) și câmpul datei din panoul lui (scriptul paginii). Pagina trimite aceleași cereri; ce pune blocul
+    // verifică test-newsletter.php (N, G22) și test-automatizari.php.
+    'newsletter-countdown' => [
+        'countdown-paleta' => ['ce' => 'adaugat', 'cale' => '^/admin/emails/builder', 'rol' => ['adm', 'emailuri'],
+            'rand' => '^data (data\\-block\\-type \\= numaratoare|data\\-cauta \\= countdown numaratoare inversa timp ramas oferta cronometru ceas'
+            . '|data\\-k \\= sfarsit) ?$',
+            'motiv' => 'blocul „Countdown” din paletă (căutarea lui) și câmpul „Se încheie pe” din panoul blocului'],
+    ],
+    // Blocul „Produse” cu „Produsele din ultima comandă” (3 dec 2026; docs/PLUGINURI.md, „Newsletter”): câmpul „Dacă nu are
+    // comenzi” din panoul blocului (scriptul paginii); căutarea din paletă are și „ultima comanda client” (în builder-c, mai sus).
+    // Pagina trimite aceleași cereri; ce pune blocul verifică test-newsletter.php (H6c–H6g, G23) și test-automatizari.php.
+    'newsletter-ultima-comanda' => [
+        'ultima-comanda-panou' => ['ce' => 'adaugat', 'cale' => '^/admin/emails/builder', 'rol' => ['adm', 'emailuri'],
+            'rand' => '^data data\\-k \\= fara_comanda ?$',
+            'motiv' => 'câmpul „Dacă nu are comenzi” (ascunde blocul / cele mai vândute) al sursei „Produsele din ultima comandă”'],
+    ],
+    // Pagina „Pluginuri” (30 nov 2026; docs/PLUGINURI.md, „Pagina Pluginuri”): un link nou în bara de jos a meniului, deasupra lui
+    // „Vezi site-ul”, doar pentru administratorul general (pe celelalte roluri nu apare). Pagina însăși e nouă (nu există la
+    // etichetă, deci nu e în contract): o parcurge plimbarea cu tastatura, iar ce trimite verifică tools/dev/test-pluginuri-pagina.php.
+    // Linkul apare doar cu comutatorul paginii pornit în CRM (`pagina_pluginuri`); contract-admin.php îl pornește în dosarul
+    // licenței comparației, deci contractul verifică starea cu pagina (cea fără pagină e adminul de la etichetă).
+    'pagina-pluginuri' => [
+        'meniu-pluginuri' => ['ce' => 'adaugat', 'rand' => '^link /admin/pluginuri$', 'rol' => 'adm',
+            'motiv' => 'linkul „Pluginuri” din bara de jos a meniului (toate pluginurile de vânzare, cu prețul și starea lor; doar administratorul general)'],
+    ],
+    // Designurile listelor de produse (decembrie 2026; docs/PLUGINURI.md, „Designurile listelor de produse”). Intrarea „Cutii de promoție”
+    // din Produse (pagina însăși e nouă, deci nu e în contract; ce trimite verifică tools/dev/test-designuri.php, D) și lista codurilor
+    // din cele patru editoare de cod: componenta coduri-disponibile (grupurile, căutarea, „Copiază”, „Inserează”, constructorul) în locul
+    // listelor de dinainte (tab-urile șablonului de produs, butoanele „Inserează în HTML” ale antetului). Aceleași coduri, nicio cerere
+    // nouă: doar atributele data-* ale componentei se schimbă.
+    'designuri-produse' => [
+        'meniu-cutii-promo' => ['ce' => 'adaugat', 'rand' => '^link /admin/products/cutii-promo$',
+            'motiv' => 'intrarea „Cutii de promoție” din Produse (cutiile grilei magazinului în designul „mixt”) și linkul din constructorul codurilor'],
+        'coduri-componenta' => ['ce' => 'adaugat', 'cale' => '^/admin/(pages/(new|\\d+/edit)|products/templates/\\d+/builder|blog/templates/\\d+/builder|design)',
+            'rand' => '^data data-(adm-cod-rand|adm-coduri|adm-coduri-cauta|adm-coduri-gol|adm-coduri-grup|adm-coduri-mesaj|adm-copiaza|adm-insereaza) = $',
+            'motiv' => 'lista codurilor ca o singură componentă: rândurile codurilor, grupurile, căutarea, „Copiază” și „Inserează”'],
+        'coduri-tinta' => ['ce' => 'adaugat', 'cale' => '^/admin/(pages/(new|\\d+/edit)|products/templates/\\d+/builder|blog/templates/\\d+/builder|design)',
+            'rand' => '^data data-tinta = (html-code|design-html)$', 'motiv' => 'editorul HTML în care „Inserează” scrie codul, la cursor'],
+        'coduri-constructor' => ['ce' => 'adaugat', 'cale' => '^/admin/pages/(new|\\d+/edit)$',
+            'rand' => '^data data-(adm-constructor|adm-constructor-cod|adm-constructor-panou = (produse|magazin)|adm-constructor-tab = (produse|magazin)|'
+                . 'c = (sursa|categorie|sablon|alese|design|limit|ordine|titlu|subtitlu|link|text|prag_stoc|pana|recomandat|intrebare|categorii)|'
+                . 'c-pentru = (categorie|sablon|alese)|c-design = (oferta|comparatie|banner-categorie|ghid|mixt))( = )?$',
+            'motiv' => 'constructorul codurilor {{produse:…}} și {{shop_catalog|design=…}} din editorul paginilor (câmpurile lui nu se trimit: nu au nume)'],
+        'coduri-taburi-vechi' => ['ce' => 'scos', 'cale' => '^/admin/products/templates/\\d+/builder$',
+            'rand' => '^data data-token-(panel|tab) = (general|all|extra|reviews|icons)$',
+            'motiv' => 'tab-urile listei de dinainte a șablonului de produs (Coduri generale, Toate, Câmpuri, Recenzii, Iconițe), acum grupuri cu căutare'],
+    ],
+    // Bifa „Arată autorul la articole” (4 dec 2026; docs/PLUGINURI.md, „Blog”, App\Support\BlogAutori): secțiunea „Afișare pe site” din
+    // Blog → Autori, un formular nou spre aceeași adresă ca restul paginii (action=afisare, cu jetonul formularului).
+    'blog-autor-afisare' => [
+        'formular' => ['ce' => 'adaugat', 'rand' => '^form POST /admin/blog/authors$', 'cale' => '^/admin/blog/authors$',
+            'motiv' => 'formularul „Afișare pe site” (bifa „Arată autorul la articole”), lângă cele de salvare și ștergere a autorilor'],
+        'actiune' => ['ce' => 'adaugat', 'rand' => '^camp POST /admin/blog/authors input:hidden action = afisare$', 'cale' => '^/admin/blog/authors$',
+            'motiv' => 'acțiunea formularului (salvarea bifei, nu a unui autor)'],
+        'jeton' => ['ce' => 'adaugat', 'rand' => '^camp POST /admin/blog/authors input:hidden _csrf = <TOKEN>$', 'cale' => '^/admin/blog/authors$',
+            'motiv' => 'jetonul formularului (AdminCsrf), cerut la salvarea bifei'],
+        'bifa' => ['ce' => 'adaugat', 'rand' => '^camp POST /admin/blog/authors input:checkbox blog_arata_autor = 1$', 'cale' => '^/admin/blog/authors$',
+            'motiv' => 'bifa „Arată autorul la articole” (setarea blog_arata_autor; bifată = ca până acum)'],
     ],
 ];

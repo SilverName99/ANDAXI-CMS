@@ -17,7 +17,8 @@ declare(strict_types=1);
  *  5. cronurile din catalog există și au garda; orice script cu gardă e în catalog;
  *  6. dependențele și pachetele folosesc chei cunoscute, fără cerc;
  *  7. cheile pluginurilor sunt exact cele 26 hotărâte + unealta internă + campaniile (5 nov 2026) + statisticile (8 nov 2026)
- *     + descărcările, automatizările și datele evenimentelor (mutarea unui site WooCommerce, 24 nov 2026);
+ *     + descărcările și datele evenimentelor (mutarea unui site WooCommerce, 24 nov 2026) + automatizările (26 nov 2026)
+ *     + cadourile din coș (2 dec 2026);
  *  8. codul întreabă doar de chei care există (Plugins::activ('…') etc.);
  *  9. în șabloane (views/), fiecare bloc `<?php if (…): ?>` … `<?php endif; ?>`
  *     scris pe coloana 0 (așa se ascunde bucata unui plugin) închide tot ce
@@ -45,6 +46,12 @@ declare(strict_types=1);
  *     care se adoptă (oricare în afara celor cu numele public) fără lista lui pică. Înainte,
  *     proba ei pe o clonă inventată (lista_neagra_autotest): fiecare loc citit (fișier urmărit,
  *     neurmărit, index, mesajul unui commit nepublicat) și acoperirea pachetelor.
+ * 12. textele pentru client ale paginii „Pluginuri” (/admin/pluginuri; docs/PLUGINURI.md, „Pagina Pluginuri”):
+ *     fiecare plugin are o `categorie` care există în `categorii`; fiecare plugin care nu e
+ *     unealtă internă are `scurt` (nevid, cel mult 90 de caractere) și 3–5 rânduri
+ *     `ce_poti_face` (fiecare nevid, cel mult 120 de caractere); unealta internă are
+ *     `'scurt' => ''` și `'ce_poti_face' => []`; fiecare categorie are cel puțin un plugin
+ *     care nu e unealtă internă.
  *
  * Listează toate rutele cu proprietarul lor. Cod de ieșire 0 doar dacă totul e în regulă.
  *
@@ -83,9 +90,15 @@ $cheiHotarate = ['catalog', 'magazin', 'livrare_fan', 'plata_stripe', 'plata_eup
     'campanii',
     // Pluginul nou cerut de proprietar pe 8 nov 2026 (statisticile site-ului, fără cookie-uri; docs/PLUGINURI.md).
     'statistici',
-    // Mutarea unui site WooCommerce pe drumul capturat (planul din 24 nov 2026, §4; docs/MAGAZIN-WC.md): fișierele descărcabile,
-    // automatizările email și datele produselor-eveniment, scrise în catalog de pista A (fundația).
-    'descarcari', 'automatizari', 'date_evenimente'];
+    // Mutarea unui site WooCommerce pe drumul capturat (planul din 24 nov 2026, §4; docs/MAGAZIN-WC.md): fișierele descărcabile și
+    // datele produselor-eveniment, scrise în catalog de pista A (fundația).
+    'descarcari', 'date_evenimente',
+    // Pluginul nou cerut de proprietar pe 26 nov 2026 (automatizările newsletterului; docs/PLUGINURI.md).
+    'automatizari',
+    // Pluginul nou cerut de proprietar pe 2 dec 2026 (cadourile din coș și din checkout; docs/PLUGINURI.md).
+    'cadouri_checkout',
+    // Pluginul nou cerut de proprietar pe 2 dec 2026 (sertarul lateral „Oferte” ca plugin separat, gratuit; docs/PLUGINURI.md).
+    'sertar_oferte'];
 $lipsa = array_diff($cheiHotarate, array_keys($pluginuri));
 $inPlus = array_diff(array_keys($pluginuri), $cheiHotarate);
 if ($lipsa !== []) {
@@ -120,6 +133,48 @@ foreach ($pluginuri as $cheie => $definitie) {
                 $problema('Pluginul neportat „' . $cheie . '” are deja „' . $camp . '”.');
             }
         }
+    }
+}
+
+// 12. Categoriile și textele pentru client (pagina „Pluginuri” din admin).
+$categorii = (array) ($catalog['categorii'] ?? []);
+if ($categorii === []) {
+    $problema('Catalogul nu are „categorii” (pagina „Pluginuri” din admin le arată în ordinea lor).');
+}
+$categoriiFolosite = [];
+foreach ($pluginuri as $cheie => $definitie) {
+    $categorie = $definitie['categorie'] ?? null;
+    if (!is_string($categorie) || !isset($categorii[$categorie])) {
+        $problema('Pluginul „' . $cheie . '” are categoria „' . (is_scalar($categorie) ? (string) $categorie : '?')
+            . '”, care nu e în „categorii”.');
+    }
+    $scurt = $definitie['scurt'] ?? null;
+    $cePotiFace = $definitie['ce_poti_face'] ?? null;
+    if (($definitie['intern'] ?? false) === true) {
+        if ($scurt !== '' || $cePotiFace !== []) {
+            $problema('Unealta internă „' . $cheie . '” are texte pentru client („scurt”, „ce_poti_face”); trebuie să fie goale.');
+        }
+        continue;
+    }
+    if (is_string($categorie)) {
+        $categoriiFolosite[$categorie] = true;
+    }
+    if (!is_string($scurt) || trim($scurt) === '' || mb_strlen($scurt) > 90) {
+        $problema('Pluginul „' . $cheie . '” are „scurt” gol sau mai lung de 90 de caractere.');
+    }
+    if (!is_array($cePotiFace) || !array_is_list($cePotiFace) || count($cePotiFace) < 3 || count($cePotiFace) > 5) {
+        $problema('Pluginul „' . $cheie . '” trebuie să aibă 3–5 rânduri în „ce_poti_face”.');
+    } else {
+        foreach ($cePotiFace as $rand) {
+            if (!is_string($rand) || trim($rand) === '' || mb_strlen($rand) > 120) {
+                $problema('Pluginul „' . $cheie . '” are în „ce_poti_face” un rând gol sau mai lung de 120 de caractere.');
+            }
+        }
+    }
+}
+foreach (array_keys($categorii) as $categorie) {
+    if (!isset($categoriiFolosite[$categorie])) {
+        $problema('Categoria „' . $categorie . '” nu are niciun plugin (în afara uneltelor interne).');
     }
 }
 

@@ -198,7 +198,11 @@ if (is_array($customer)) {
 <?php foreach ($orders as $order): ?>
 <?php $paid = (string) ($order['payment_status'] ?? '') === 'paid'; ?>
                             <tr>
-                                <td><strong><?= $esc($order['order_number'] ?? '') ?></strong></td>
+                                <td><strong><?= $esc($order['order_number'] ?? '') ?></strong>
+<?php if (trim((string) ($order['cadou_nume'] ?? '')) !== ''): ?>
+                                    <br><small data-cadou-comanda>Cadou: <?= $esc((string) $order['cadou_nume']) ?><?= ($order['cadou_linii'] ?? []) !== [] ? ' (' . $esc(implode(', ', (array) $order['cadou_linii'])) . ')' : '' ?></small>
+<?php endif; ?>
+</td>
                                 <td><?= $esc($formatDate($order['created_at'] ?? '')) ?></td>
                                 <td><span class="acc-tag"><?= $esc($order['status'] ?? '') ?></span></td>
                                 <td><span class="acc-tag <?= $paid ? 'is-ok' : 'is-off' ?>"><?= $esc($order['payment_status'] ?? '') ?></span></td>

@@ -100,6 +100,18 @@ poarta G-deploy-wp "repetiția adoptării WordPress cap-coadă pe o găzduire si
     "tools/dev/php.sh tools/dev/test-deploy-wp.php" ADOPTA-WP-9b
 poarta G-regiuni "regiunile dinamice ale documentelor capturate și fundația mutării unui site WooCommerce (pista A, docs/MAGAZIN-WC.md și docs/DEPLOY.md, „Regiunile dinamice”): regulile din import-wordpress.json (gramatica închisă a selectorilor, lista închisă a randatorilor: un id necunoscut și orice altă formă de selector refuzate), tăierea în {{ax:regiune:<id>:<n>}} prin Html5\\Editare, octeții capturați în regiuni_capturate, dovada pe octeți (un octet schimbat = NU cu primul octet diferit, nimic scris), randarea pe server (dus-întors = T octet cu octet; un {{ax: din datele cererii rămâne text), cache-ul pagina|sesiune (o regiune „sesiune” = no-store, private și nimic în cache-ul de pagini), {{ax:clase_body}} și {{ax:titlu}}; doar cu wp-compat.json → magazin_wc: rutele noi și cheile de pe / (CompatWp\\Interogari), fiecare 404 cât pista ei nu e construită, sursele Stripe în CSP doar pe checkout și pe metodele de plată; rutele magazinului și ale conturilor CMS-ului închise cu magazin_wc (D5); fără magazin_wc ca înainte, cu proprietarii adreselor rutelor condiționate neschimbați pe patru licențe (INERT-1); adresele din care parse_url nu scoate o cale (N6) și sesiunea lângă randatorii „pagina” (SEC-A3); înregistrările pistelor (pluginurile, licența „ateliere”, sloturile, schema, evenimentele Stripe, DupaPlata, stripe-aspect.json), pe o captură inventată și randatori de probă (tools/dev/test-regiuni.php)" \
     "tools/dev/php.sh tools/dev/test-regiuni.php" MAGAZIN-WC-A
+poarta G-pluginuri "pagina „Pluginuri” din admin (catalogul de vânzare, prețurile și abonamentul de la CRM, cererea unui plugin; CRM simulat, licențele toate/fara/bioscem, rolurile, căutarea, pozele dacă au venit); și cu php$MINIM" \
+    "tools/dev/php.sh tools/dev/test-pluginuri-pagina.php ;; CMS_DEV_PHP=php$MINIM tools/dev/php.sh tools/dev/test-pluginuri-pagina.php" PLG
+poarta G-automatizari "automatizările newsletterului (pluginul automatizari): fiecare declanșator din calea lui, pașii, o singură dată pe subiect, reintrarea, dezabonații săriți, bugetul comun cu campaniile, căderea și reluarea fără retrimitere, pluginul oprit, adminul și editorul în Chromium; și cu php$MINIM" \
+    "tools/dev/php.sh tools/dev/test-automatizari.php ;; CMS_DEV_PHP=php$MINIM tools/dev/php.sh tools/dev/test-automatizari.php --fara-browser" AUT
+poarta G-limita-smtp "limita zilnică a SMTP-ului (App\\Support\\LimitaSmtp): numărarea atomică, ziua României, emailurile în masă oprite și reluate a doua zi (campanii, cronul de două ori, automatizări, coșul abandonat), cele obișnuite trimise peste limită, adminul, SMTP fals; și cu php$MINIM" \
+    "tools/dev/php.sh tools/dev/test-limita-smtp.php ;; CMS_DEV_PHP=php$MINIM tools/dev/php.sh tools/dev/test-limita-smtp.php" SMTP
+poarta G-cadouri "cadourile din coș și din checkout (pluginul cadouri_checkout): pragul cu cupon și puncte, un singur cadou, scoaterea sub prag și la stoc epuizat, perioada, stocul din ERP (și necunoscut), refuzurile (blocat, oprit, două cadouri, jetonul), liniile la 0 cu totalurile și plata neschimbate (ramburs, OP, EuPlătesc, Stripe, BT), emailul, contul, Admin → Comenzi, payload-ul ERP, cadoul lângă pachetele cu stoc din produsele componente (stocul, pragul, payload-ul), mărimile dintr-un cadou (stocul pe mărime, comanda, ERP-ul), checkout-ul compact și textele editabile, pluginul oprit = octet cu octet ca înainte, adminul, Chromium 1366/390 px; și cu php$MINIM" \
+    "tools/dev/php.sh tools/dev/test-cadouri.php ;; CMS_DEV_PHP=php$MINIM tools/dev/php.sh tools/dev/test-cadouri.php --fara-browser" CAD
+poarta G-sertar "sertarul lateral „Oferte” (pluginul sertar_oferte): setările, sertarul de până acum (oferte_bbd) neschimbat și octet cu octet la fel cu pluginul pornit și setările implicite, Produse → „Sertar oferte” (jetonul, textele scăpate, maximul, oprit), „Oferte” fără BBD, „Cadouri pe praguri” după coșul vizitatorului, pluginul oprit și „se oprește”, Chromium 1366/390 px; și cu php$MINIM; apoi campaniile (pagina fără antet și subsol ascunde sertarul)" \
+    "tools/dev/php.sh tools/dev/test-sertar-oferte.php ;; CMS_DEV_PHP=php$MINIM tools/dev/php.sh tools/dev/test-sertar-oferte.php --fara-browser ;; tools/dev/php.sh tools/dev/test-campanii.php" SRT
+poarta G-designuri "designurile listelor de produse ({{produse:…}}, {{shop_catalog|design=…}}): sursele, parametrii (lista albă, escaparea), fiecare design pe o pagină cu produse, oferta (stocul cunoscut, termenul), comparația, pachetele, catalogul cu aceleași filtre, sortări și adrese (un design necunoscut = pagina de azi), cutiile de promoție, lista codurilor din editoare, Chromium 1280/390 px; și cu php$MINIM" \
+    "tools/dev/php.sh tools/dev/test-designuri.php ;; CMS_DEV_PHP=php$MINIM tools/dev/php.sh tools/dev/test-designuri.php --fara-browser" DES
 
 # WP → porți, din „Acceptance” și „Bioscem identity” ale fiecărui WP (planul, §5). „Toate porțile”
 # = cele care există la acel WP. WP-14 mută G-cmp pe --site=bioscem (se schimbă aici, atunci).
@@ -258,14 +270,41 @@ declare -A PORTI=(
     # înghețării Bioscem (tools/inghetare/genereaza-setari.php --site=bioscem). Testul de fum al pachetului ateliere însuși
     # (SITE_DATE_DOSAR=site-uri/ateliere) nu e o poartă: eșecurile lui așteptate sunt în docs/MAGAZIN-WC.md.
     [MAGAZIN-WC-A]="G-rute G-regiuni G-capturat G-compat G-wp G-html5 G-html-capturat G-deploy-wp G-plug G-cmp G-smoke G-seo G-php"
+    # Automatizările newsletterului (26 nov 2026, pluginul automatizari): migrările noi (G-mig), rutele și garda (G-rute, G-plug),
+    # Bioscem neschimbat (G-cmp: pluginul nu e în licența lui), adminul (G-admin), copia de verificare (G-verif: regulile 27),
+    # poarta lui (G-automatizari) și testul de fum, unde rulează și ea.
+    [AUT]="G-rute G-mig G-cmp G-plug G-admin G-verif G-automatizari G-smoke G-php"
+    # Limita zilnică a SMTP-ului (30 nov 2026): migrările nucleu/0083 și magazin/0084 (G-mig), rutele neschimbate (G-rute), Bioscem neschimbat
+    # (G-cmp: emailurile capturate trec prin mail(), unde limita nu se aplică), copia de verificare (G-verif: regulile 28),
+    # newsletterul și automatizările (G-automatizari), poarta ei și testul de fum, unde rulează și ea.
+    [SMTP]="G-rute G-mig G-cmp G-plug G-verif G-automatizari G-limita-smtp G-smoke G-php"
+    # Pagina „Pluginuri” (30 nov 2026): rutele noi și catalogul (G-rute), Bioscem neschimbat (G-cmp), pluginurile și căutarea pe
+    # licențe (G-plug), adminul și tastatura (G-admin, G-tastatura: linkul din bara de jos, pagina nouă), preluarea licenței (G-lic:
+    # aceeași cerere, prin CrmClient), poarta ei (G-pluginuri) și testul de fum.
+    [PLG]="G-rute G-cmp G-plug G-admin G-tastatura G-lic G-pluginuri G-smoke G-php"
+    # Cadourile din coș (2 dec 2026, pluginul cadouri_checkout): migrarea cadouri_checkout/0087 (G-mig), rutele și catalogul (G-rute),
+    # Bioscem neschimbat (G-cmp: pluginul e în „toate”, fără cadouri nimic nu se schimbă), pluginurile (G-plug), adminul și tastatura
+    # (G-admin, G-tastatura: intrarea „Cadouri” și paginile noi), pachetele (G-pachet), poarta lui (G-cadouri) și testul de fum.
+    [CAD]="G-rute G-mig G-cmp G-plug G-admin G-tastatura G-pachet G-cadouri G-smoke G-php"
+    # Sertarul lateral „Oferte” ca plugin (2 dec 2026, sertar_oferte, gratuit): rutele și catalogul (G-rute), Bioscem neschimbat (G-cmp:
+    # pluginul e în „toate”, cu setările implicite sertarul e cel de până acum), pluginurile (G-plug: sertarul fără oferte_bbd),
+    # adminul și tastatura (G-admin, G-tastatura: intrarea „Sertar oferte”, nota din Setări magazin), poarta lui (G-sertar), cadourile
+    # (G-cadouri) și testul de fum.
+    [SRT]="G-rute G-cmp G-plug G-admin G-tastatura G-sertar G-cadouri G-smoke G-php"
+    # Designurile listelor de produse (dec 2026, pluginul catalog): rutele noi (Cutii de promoție) și catalogul (G-rute), pluginurile și
+    # tokenul nou „produse” (G-plug), adminul și tastatura (G-admin, G-tastatura: lista codurilor din cele patru editoare, intrarea
+    # „Cutii de promoție”), pachetele (G-pachet), golden master-ul (G-calc: paginile fără codurile noi neschimbate), poarta lor
+    # (G-designuri) și sintaxa (G-php). G-cmp nu: editoarele de cod din admin au acum lista nouă a codurilor (diferență voită față de
+    # Bioscem, nedeclarată încă în compara-cu-baza.php).
+    [DES]="G-rute G-plug G-admin G-tastatura G-pachet G-calc G-designuri G-php"
 )
 ORDINE_WP="WP-01 WP-02 WP-03 WP-04 WP-05 WP-06 WP-07 WP-08a WP-08 WP-09 WP-10 WP-11 WP-11b BV-pachet WP-12 WP-12b WP-13 WP-14
 WP-15 WP-16 WP-17 WP-18 WP-19 WP-20 WP-21 WP-22 WP-23 WP-24 WP-25 WP-26 WP-27 WP-28 WP-29 WP-30 WP-31 WP-32 WP-33
-WP-34 WP-35 WP-36 WP-37 WP-38 WP-39 WP-40 WP-41 WP-R E2-deploy ADOPTA-WP-2 ADOPTA-WP-3 ADOPTA-WP-4a ADOPTA-WP-5a ADOPTA-WP-8a ADOPTA-WP-6 ADOPTA-WP-10 ADOPTA-WP-9b MAGAZIN-WC-A"
+WP-34 WP-35 WP-36 WP-37 WP-38 WP-39 WP-40 WP-41 WP-R E2-deploy ADOPTA-WP-2 ADOPTA-WP-3 ADOPTA-WP-4a ADOPTA-WP-5a ADOPTA-WP-8a ADOPTA-WP-6 ADOPTA-WP-10 ADOPTA-WP-9b MAGAZIN-WC-A AUT SMTP PLG CAD SRT DES"
 
 if [ "$LISTA" = 1 ]; then
     echo "Porțile:"
-    for p in G-rute G-cmp G-cmp-istoric G-plug G-plug-fiecare G-smoke G-seo G-php G-runner G-baza G-mig G-nestrict G-inst G-vechi G-paths G-verif G-sonde G-calc G-vizual G-pachet G-lic G-admin G-tastatura G-deploy G-wp G-html5 G-html-capturat G-captura G-compat G-capturat G-formulare G-deploy-wp G-paritate G-regiuni; do
+    for p in G-rute G-cmp G-cmp-istoric G-plug G-plug-fiecare G-smoke G-seo G-php G-runner G-baza G-mig G-nestrict G-inst G-vechi G-paths G-verif G-sonde G-calc G-vizual G-pachet G-lic G-admin G-tastatura G-deploy G-wp G-html5 G-html-capturat G-captura G-compat G-capturat G-formulare G-deploy-wp G-paritate G-regiuni G-automatizari G-limita-smtp G-pluginuri G-cadouri G-sertar G-designuri; do
         printf '  %-15s %s (din %s)\n' "$p" "${DESCRIERE[$p]}" "${ADUSA_DE[$p]}"
     done
     echo

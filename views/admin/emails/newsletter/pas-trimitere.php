@@ -12,6 +12,7 @@
  * @var int    $nlRamase
  * @var int    $nlTotalDestinatari
  * @var bool   $nlPoateModifica
+ * @var array|null $nlLimitaSmtp  limita zilnică a SMTP-ului (App\Support\LimitaSmtp::stare), null fără SMTP
  */
 $etichetaStare = \App\Support\NewsletterService::STARI[$nlStare] ?? $nlStare;
 $trimise = (int) ($nlTotaluri['trimise'] ?? 0);
@@ -65,7 +66,11 @@ $panouRezumat = (string) ob_get_clean();
             <?php admin_componenta('mesaj', [
                 'tip' => 'info',
                 'titlu' => 'Se trimite: ' . $trimise . ' din ' . $totalPlan . ' au plecat (' . $procent . '%).',
-                'text' => 'Restul pleacă automat, la câteva minute. Nu trebuie să apeși nimic și poți închide pagina. Dacă ai văzut o greșeală, apasă „Oprește trimiterea”.',
+                'text' => (is_array($nlLimitaSmtp ?? null) && $nlLimitaSmtp['atinsa']
+                    ? 'Limita zilnică pentru SMTP (' . \App\Support\LimitaSmtp::numar((int) $nlLimitaSmtp['limita'], 'email', 'emailuri')
+                        . ') e atinsă azi, așa că restul pleacă mâine, automat, de unde a rămas. '
+                    : 'Restul pleacă automat, la câteva minute. ')
+                    . 'Nu trebuie să apeși nimic și poți închide pagina. Dacă ai văzut o greșeală, apasă „Oprește trimiterea”.',
                 'actiuni' => $actiuniTrimitere,
             ]); ?>
             <div class="nlp-progres" aria-hidden="true"><span style="width:<?= $procent ?>%;"></span></div>
@@ -115,6 +120,11 @@ $panouRezumat = (string) ob_get_clean();
         </div>
 
         <?php admin_componenta('panou-lateral', ['id' => 'nlp-panou-rezumat', 'titlu' => 'Rezumat', 'continut' => $panouRezumat]); ?>
+
+        <?php if (is_array($nlLimitaSmtp ?? null) && $nlPoateModifica && $nlStare !== 'paused'): ?>
+            <?php // Estimarea cu limita zilnică a SMTP-ului: textul vine din lista de verificare (estimare_smtp), după destinatarii aleși. ?>
+            <p id="nlp-estimare-smtp" role="status" style="margin:14px 0 0;padding:10px 14px;border:1px solid var(--ax-linie);border-radius:8px;background:var(--ax-suprafata-2);font-size:14px;line-height:1.5;" hidden></p>
+        <?php endif; ?>
 
         <?php if ($nlPoateModifica && $nlStare !== 'paused'): ?>
             <div class="nlp-optiuni" style="margin-top:14px;">

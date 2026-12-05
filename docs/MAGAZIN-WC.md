@@ -200,8 +200,10 @@ de azi nu se schimbă.
 
 ### Pluginurile noi și migrările rezervate
 
-Trei pluginuri noi în catalog, fără rute, meniu sau cronuri până la pista lor ([PLUGINURI.md](PLUGINURI.md)): `descarcari` (cere
-`magazin`), `automatizari` (cere `newsletter`), `date_evenimente` (cere `catalog`), cu tabelele migrărilor lor. Tabelele noi ale
+Două pluginuri noi în catalog, fără rute, meniu sau cronuri până la pista lor ([PLUGINURI.md](PLUGINURI.md)): `descarcari` (cere
+`magazin`) și `date_evenimente` (cere `catalog`), cu tabelele migrărilor lor. Al treilea plugin rezervat aici, `automatizari` (cere
+`newsletter`, migrarea 0078), a fost construit între timp ca pluginul general al automatizărilor newsletterului (26 noiembrie 2026,
+pe toate site-urile; [PLUGINURI.md](PLUGINURI.md), „Automatizări newsletter”): pista J își pune declanșatorii WooCommerce în el. Tabelele noi ale
 pluginurilor existente sunt și ele în catalog (`order_item_meta`, `order_notes` la `magazin`; `metode_plata_salvate`,
 `parole_setare` la `conturi_clienti`; `newsletter_mailpoet_cozi`, `newsletter_mailpoet_linkuri`, `buget_trimitere` la
 `newsletter`). Numerele migrărilor sunt fixate de acum, ca pistele să nu se ciocnească:
@@ -214,7 +216,7 @@ pluginurilor existente sunt și ele în catalog (`order_item_meta`, `order_notes
 | 0075 | `descarcari/0075_descarcari` | D (schema), I |
 | 0076 | `conturi_clienti/0076_conturi_wp` | D |
 | 0077 | `newsletter/0077_mailpoet` | E |
-| 0078 | `automatizari/0078_automatizari` | J |
+| 0078 | `automatizari/0078_automatizari` (făcută: pluginul general al automatizărilor, 26 nov 2026) | J (declanșatorii) |
 | 0079 | `date_evenimente/0079_date_produse` | K |
 | 0080 | `cupoane/0080_cupoane_wc` | D |
 | 0081 | `plata_stripe/0081_stripe_oc` (de rezervă: retras în `migrari.lock` dacă pista H nu are nevoie de un tabel) | H |

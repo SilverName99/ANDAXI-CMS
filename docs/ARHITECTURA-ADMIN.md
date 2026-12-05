@@ -40,7 +40,7 @@ cu numele paginii: de exemplu pe grafoanaytis grupul „Comenzi” are doar „C
 |---|---|---|
 | IA-01 | „Email-uri” e împărțită după cine o folosește; fiecare bucată are titlul ei și doar tab-urile ei: **Newsletter** (Newslettere, Șabloane newsletter, Liste abonați, Formulare opt-in), **Emailuri de comandă** (Emailuri de comandă, Setări trimitere, Trimite email test; fără magazin se numește „Trimiterea emailurilor”), **Mesaje de contact**, **Emailuri trimise** (Emailuri trimise, Statistici newsletter), **Automatizări**. | Aceleași: `/admin/emails/newsletters?tab=…`, `/admin/emails/{sender,test,automation}` |
 | IA-02 | O pagină **Câmpuri și șabloane**, cu tab-urile „Câmpuri suplimentare” și „Șabloane produse”; o singură intrare în meniu. | Ambele rămân: `/admin/products/fields`, `/admin/products/templates` (fiecare cu tab-ul ei) |
-| IA-03 | **Setări magazin / site** în șase tab-uri: General (numele în titluri, paginile, favicon, culoarea adminului, mentenanța), Magazin (TVA, numerotarea, cantitatea, sertarul „Oferte”; „Produse” pe un catalog fără magazin), SEO și Google, Cookie și popup, Viteză, Chat live. Fiecare casetă se salvează ca înainte; după salvare rămâi în tab. | `/admin/settings/store?tab=general|magazin|seo|cookies|viteza|chat`; cele vechi (`?tab=tva`, `?tab=caching` …) deschid tab-ul nou la caseta lor |
+| IA-03 | **Setări magazin / site** în șase tab-uri: General (numele în titluri, paginile, favicon, culoarea adminului, mentenanța), Magazin (TVA, numerotarea, cantitatea, sertarul „Oferte”; „Produse” pe un catalog fără magazin), SEO și Google, Cookie și popup (bannerul de cookie-uri pe categorii, cu lista serviciilor găsite, culoarea butoanelor și generarea paginii „Politica de cookie-uri”, din 26 nov 2026; popupul de anunț), Viteză, Chat live. Fiecare casetă se salvează ca înainte; după salvare rămâi în tab. | `/admin/settings/store?tab=general|magazin|seo|cookies|viteza|chat`; cele vechi (`?tab=tva`, `?tab=caching` …) deschid tab-ul nou la caseta lor |
 | IA-04 | Pagina **Google** e caseta „Google” din tab-ul „SEO și Google”; fără intrare în meniu. | `/admin/settings/google` → `/admin/settings/store?tab=google` (302); formularul postează tot la `/admin/settings/google` |
 | IA-05 | Pagină nouă **Oferte BBD** (Produse): toate ofertele, după data de valabilitate, cu căutare și stări (valabile, oprite, expirate); doar citire, „Deschide produsul” duce la editor. Doar cu pluginul oferte BBD. | `/admin/products/oferte-bbd` (nouă) |
 | IA-06 | O pagină **Cupoane**, cu tab-urile „Cupoane” și „Coduri unice”; în meniu doar „Cupoane”. | Ambele rămân: `/admin/coupons`, `/admin/coupons/unique` |
@@ -76,7 +76,9 @@ Două straturi peste `AdminCsrf`, pentru toate paginile, oricare ar fi ruta (det
   ce era salvat e refuzată întreagă, cu un mesaj în română și un rând în Jurnal activitate (`cod_activ_refuzat`); una
   neschimbată (codul scris de administratorul general rămâne) trece. `App\Http\GardaCodActiv`, `App\Support\CodActiv`.
   Previzualizările din editoare sunt izolate (`sandbox="allow-scripts"` fără `allow-same-origin`), deci codul din ele nu
-  mai atinge originea adminului.
+  mai atinge originea adminului. Cea din Antet, subsol și meniu are totuși stilurile site-ului: foile din `<head>`-ul
+  paginilor publice (`Tema::foiDeStil`), JavaScript-ul Bootstrap al temei și fonturile, pe care i le trimite pagina
+  adminului prin `postMessage` ([PACHETE.md](PACHETE.md), „Tema”; [SECURITATE.md](SECURITATE.md), N1).
 
 ## SEO în admin (WP-37, 1 noiembrie)
 
@@ -123,13 +125,21 @@ scrie. `docs/SEO.md` §2b.
 - **Produse**: Produse · Categorii produse · Câmpuri și șabloane · Oferte BBD · Recenzii · Produse promoționale
 - **Clienți**: Clienți · Conturi clienți · Acorduri GDPR · Mesaje de contact
 - **Marketing**: Cupoane · Fidelitate · Newslettere · Șabloane newsletter · Liste abonați · Formulare opt-in · Automatizări ·
-  Campanii pe site (pluginul `campanii`, 5 nov 2026: doar unde licența îl pornește; doar administratorul general)
+  Automatizări newsletter (pluginul `automatizari`, 26 nov 2026: doar unde licența îl pornește; administratorul general și
+  „Administrator email-uri”) · Campanii pe site (pluginul `campanii`, 5 nov 2026: doar unde licența îl pornește; doar
+  administratorul general)
 - **Conținut**: Pagini · Postări blog · Categorii · Șabloane blog · Autori blog · Galerie · Antet, subsol și meniu
 - **Rapoarte**: Statistici (pluginul `statistici`, 8 nov 2026: doar unde licența îl pornește; administratorul general,
   „Administrator magazin”, „Administrator emailuri”) · Jurnal activitate · Încercări de înregistrare și comandă (fără magazin:
   „Încercări de înregistrare”) · Statistici newsletter · Emailuri trimise
 - **Setări**: Setări magazin (Setări site fără magazin) · Setări plăți · Setări livrare · ERP ANDAXI · Coș flotant · Manechin ·
   Emailuri de comandă · Setări trimitere · Trimite email test · Administratori · Abonamentul tău
+
+Sub meniu, în bara de jos (`.ax-bara-subsol`): **Pluginuri** (30 noiembrie 2026: toate pluginurile de vânzare, cu prețul și
+starea lor, și cererea unui plugin; doar administratorul general; [PLUGINURI.md](PLUGINURI.md), „Pagina Pluginuri”), apoi
+**Vezi site-ul** și adminul logat, cu „Ieșire”. „Pluginuri” nu e un grup al meniului și nu e în `meniu_admin`: e singura
+pagină unde clientul vede și pluginurile pe care nu le are (excepția hotărâtă de proprietar), deci stă separat de meniu, care
+arată doar ce are site-ul. În căutare apare doar titlul ei („Pluginuri”), pentru administratorul general.
 
 ## Inventarul de dinainte de WP-35 (cu meniul din WP-30)
 

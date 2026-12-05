@@ -47,6 +47,9 @@ $couponAppliesOnlySelectedProducts = ((int) (($summary['coupon']['applies_only_s
 $poateCupon = \App\Support\Plugins::permiteInceput('cupoane');
 // Pluginul campanii: oferta campaniei din sumar (CheckoutCalculator; doar cu o ofertă activă și produse ale ei în coș).
 $ofertaCampanie = is_array($summary['campanie_oferta'] ?? null) ? $summary['campanie_oferta'] : null;
+// Pluginul cadouri_checkout (CadouriCheckout::stare): doar cu cel puțin un cadou de arătat. Atunci cuponul trece în
+// „Sumar comandă”, iar în locul lui, sub produse, apar cadourile. Fără ele (null), pagina e cea de dinainte.
+$cadouri = is_array($stareCadouri ?? null) && ($stareCadouri['cadouri'] ?? []) !== [] ? $stareCadouri : null;
 $heartbeatSnapshot = [];
 foreach ($lines as $line) {
     if (!is_array($line)) {
@@ -129,6 +132,14 @@ foreach ($lines as $line) {
         .bv-cart-v2__points-slider::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:#2f915c;border:3px solid #ffffff;box-shadow:0 2px 8px rgba(16,45,29,.30);cursor:pointer;}
         .bv-cart-v2__points-live{margin:0;font-size:12px;line-height:1.35;color:#2b6d49;font-weight:700;}
         .bv-cart-v2__points-help{margin:0;color:#8aa093;font-size:12px;line-height:1.35;}
+<?php if ($cadouri !== null): ?>
+        .bv-cart-v2__coupon-area--fara-cupon{margin-top:0;padding-top:0;border-top:0;}
+        .bv-cart-v2__coupon-sumar{margin:0 0 12px;padding:12px 0 0;border-top:1px solid #edf2ed;}
+        .bv-cart-v2__coupon-sumar .inline input{min-width:0;}
+        .bv-cart-v2__coupon-sumar .inline button,.bv-cart-v2__coupon-sterge{min-height:42px;}
+        .bv-cart-v2__coupon-sterge{margin-top:8px;border:1px solid #d7e3d8;border-radius:10px;padding:10px 12px;background:#f0f5f1;color:#2f5f44;font:700 12px/1.2 "DM Sans",Arial,sans-serif;cursor:pointer;}
+        .bv-cart-v2__aside > .bv-cart-v2__coupon-note{margin:-4px 0 12px;}
+<?php endif; ?>
         @media (max-width:1080px){
             .bv-cart-v2__layout{grid-template-columns:1fr;}
             .bv-cart-v2__aside{position:static;}
@@ -283,8 +294,8 @@ $pachetePropuse = is_array($line['bundle_hints'] ?? null) ? $line['bundle_hints'
                         <?php endforeach; ?>
                     </div>
                 </form>
-                <div class="bv-cart-v2__coupon-area">
-<?php if ($poateCupon): ?>
+                <div class="bv-cart-v2__coupon-area<?= $cadouri !== null ? ' bv-cart-v2__coupon-area--fara-cupon' : '' ?>">
+<?php if ($poateCupon && $cadouri === null): ?>
                     <form method="post" action="/cos/cupon" class="bv-cart-v2__line-form">
                         <label>Cod cupon</label>
                         <div class="inline">
@@ -294,10 +305,12 @@ $pachetePropuse = is_array($line['bundle_hints'] ?? null) ? $line['bundle_hints'
                         </div>
                     </form>
 <?php endif; ?>
+<?php if ($cadouri === null): ?>
                     <?php if ($couponCode !== '' && $couponAppliesOnlySelectedProducts): ?>
                         <p class="bv-cart-v2__coupon-note">Cuponul este activ doar pentru produsele selectate; celelalte produse rămân la preț întreg.</p>
                     <?php endif; ?>
-<?php if ($ofertaCampanie !== null && !empty($ofertaCampanie['cupon_exclus'])): ?>
+<?php endif; ?>
+<?php if ($cadouri === null && $ofertaCampanie !== null && !empty($ofertaCampanie['cupon_exclus'])): ?>
                         <p class="bv-cart-v2__coupon-note" data-campanie-cupon>Cuponul nu se aplică produselor din oferta campaniei; se aplică doar celorlalte produse.</p>
 <?php endif; ?>
 
@@ -337,6 +350,9 @@ $pachetePropuse = is_array($line['bundle_hints'] ?? null) ? $line['bundle_hints'
                         <?php endif; ?>
                     <?php endif; ?>
                 </div>
+<?php if ($cadouri !== null): ?>
+<?= \App\Support\View::fragment('site/components/cadouri', ['stareCadouri' => $cadouri, 'modCadouri' => 'cos']) ?>
+<?php endif; ?>
             </article>
 
             <aside class="bv-cart-v2__aside">
@@ -349,6 +365,24 @@ $pachetePropuse = is_array($line['bundle_hints'] ?? null) ? $line['bundle_hints'
                     <?php endif; ?>
                     <div class="bv-cart-v2__progress"><span style="width:<?= htmlspecialchars(number_format($freeShippingProgress, 2, '.', ''), ENT_QUOTES) ?>%;"></span></div>
                 </div>
+<?php if ($cadouri !== null && $poateCupon): ?>
+                <form method="post" action="/cos/cupon" class="bv-cart-v2__line-form bv-cart-v2__coupon-sumar" id="cupon-sumar">
+                    <label for="cupon-sumar-cod">Cod cupon</label>
+                    <div class="inline">
+                        <input type="text" id="cupon-sumar-cod" name="coupon_code" placeholder="ex: BUNVENIT10" value="<?= htmlspecialchars($couponCode, ENT_QUOTES) ?>">
+                        <button type="submit">Aplică</button>
+                    </div>
+<?php if ($couponCode !== ''): ?>
+                    <button type="submit" class="bv-cart-v2__line-form--ghost bv-cart-v2__coupon-sterge" formaction="/cos/cupon/sterge" formmethod="post">Elimină cupon</button>
+<?php endif; ?>
+                </form>
+<?php endif; ?>
+<?php if ($cadouri !== null && $couponCode !== '' && $couponAppliesOnlySelectedProducts): ?>
+                <p class="bv-cart-v2__coupon-note">Cuponul este activ doar pentru produsele selectate; celelalte produse rămân la preț întreg.</p>
+<?php endif; ?>
+<?php if ($cadouri !== null && $ofertaCampanie !== null && !empty($ofertaCampanie['cupon_exclus'])): ?>
+                <p class="bv-cart-v2__coupon-note" data-campanie-cupon>Cuponul nu se aplică produselor din oferta campaniei; se aplică doar celorlalte produse.</p>
+<?php endif; ?>
                 <div class="bv-cart-v2__rows">
 <?php if ($ofertaCampanie !== null && (float) $ofertaCampanie['reducere'] > 0): ?>
                     <div class="bv-cart-v2__row bv-cart-v2__row--danger" data-campanie-sumar><span><?= htmlspecialchars((string) $ofertaCampanie['text'], ENT_QUOTES) ?> <small>(inclusă în prețuri)</small></span><strong>-<?= number_format((float) $ofertaCampanie['reducere'], 2) ?> lei</strong></div>

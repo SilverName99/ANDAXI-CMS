@@ -66,7 +66,16 @@
         "nucleu/0069_wp_harta": "93d576ad1276f3ffbc7b0e2254ad165b008ffba0d7ab2b6d21a345b0857752c0",
         "nucleu/0070_capturat": "6cebbd448084b5e6d2de60a3caa18ecd6bd8491fe3e757be71bdb085b493764c",
         "nucleu/0071_rapoarte_csp": "520e0cee8a6d656b529687773ff36ee5e3b58a1d1d5062b1b7d43f8eedb8301d",
-        "nucleu/0072_regiuni_capturate": "04eb905eab81cbe5e7f9be946f749c33242fe4b24cb40374247652f11123a43f"
+        "nucleu/0072_regiuni_capturate": "04eb905eab81cbe5e7f9be946f749c33242fe4b24cb40374247652f11123a43f",
+        "automatizari/0078_automatizari": "8df9003b7e4f6c178cb42ebff11740c96894b570ff9ae8bcc0e75629bbd07268",
+        "newsletter/0082_etichete_abonati": "ad1306313ac5592bb4aabd787648b9cf5a1b18378bb8f7dd26d5ade95de55e9c",
+        "nucleu/0083_limita_smtp": "eda23f8a7ef0897d249b8dff3c84e2334847811642d3f418faba28ddea02d86c",
+        "magazin/0084_incercari_cos_abandonat": "ffeb8324b7ddc171919e14213e57259e305b7c629471a84713746aa93e5e064e",
+        "automatizari/0085_automatizari_servicii": "1c7cde46652d453bdef554e06da025e0babc4fa6c35e1d65f6b5ec2d72c51c41",
+        "conturi_clienti/0086_ultima_logare": "a2d11c9d551111eb2de061062a80b44f5e1433c804a37716c74897b28733adba",
+        "cadouri_checkout/0087_cadouri": "03aeae12727e469ffc9e09d8232eecd441b0bea17e52b0f6390dcf1292719a48",
+        "pachete_produse/0088_stoc_din_componente": "4a1059e9de96578778b726169871e01ef9e87bc74c2ef3539c4951c728f84474",
+        "cadouri_checkout/0089_cadouri_variante": "e95c06a743351117f283a52bd96aada86f55fa41da9789b3e86d0aa1a34c843f"
     },
     "retrase": {}
 }

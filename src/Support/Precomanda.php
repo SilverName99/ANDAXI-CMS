@@ -114,6 +114,8 @@ final class Precomanda
                     AND o.preorder_status IS NOT NULL
                     AND o.deleted_at IS NULL
                     AND LOWER(o.status) NOT IN ("cancelled", "refunded", "failed", "returned")'
+                // un cadou se dă doar din stoc (plugin-ul cadouri_checkout): liniile lui nu sunt precomenzi
+                . CadouriCheckout::faraLiniiCadou($db)
             );
             $stmt->execute(['pid' => $productId]);
             return max(0, (int) $stmt->fetchColumn());
@@ -187,6 +189,7 @@ final class Precomanda
                    FROM order_items oi
                    JOIN products p ON p.id = oi.product_id
                   WHERE oi.order_id = :oid AND p.preorder_enabled = 1'
+                . CadouriCheckout::faraLiniiCadou($db)
             );
             $stmt->execute(['oid' => $orderId]);
             return (int) $stmt->fetchColumn() > 0;

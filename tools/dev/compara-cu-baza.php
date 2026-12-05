@@ -1259,6 +1259,42 @@ $deBioscem = [
         'motiv' => 'nucleul (81fc11c): blocul PHP, `if`-ul și `endif`-ul notei, indentate, își lasă spațiile în pagină (paragraful e scos mai sus).',
         'mod' => 'repo',
     ],
+    // Previzualizarea din Admin → Antet, subsol și meniu urmează ce se tastează (23 nov 2026, după previzualizarea cu stilurile
+    // site-ului, marcajele ds:): în Bioscem citea textarea-urile, pe care CodeMirror le scrie doar la salvare, deci arăta mereu
+    // ce era salvat. Doar în scriptul paginii; salvarea rămâne aceeași (tools/dev/lib/test-tema.php, T5).
+    [
+        'nume' => 'Antet, subsol și meniu: previzualizarea citește editoarele, nu textarea-urile',
+        'cale' => '/admin/design',
+        'nou' => "        // Ce e acum în editoare, nu în textarea (CodeMirror o scrie doar la salvare): previzualizarea urmează ce se tastează.\n"
+            . "        sections[section].html = getEditorValue('html');\n"
+            . "        sections[section].css = getEditorValue('css');\n"
+            . "        sections[section].js = getEditorValue('js');\n",
+        'vechi' => "        sections[section].html = htmlInput ? (htmlInput.value || '') : '';\n"
+            . "        sections[section].css = cssInput ? (cssInput.value || '') : '';\n"
+            . "        sections[section].js = jsInput ? (jsInput.value || '') : '';\n",
+        'motiv' => 'previzualizarea arată ce e în editor, nu ultima variantă salvată (CodeMirror scrie textarea doar la trimiterea '
+            . 'formularului, care rămâne neschimbată).',
+    ],
+    [
+        'nume' => 'Antet, subsol și meniu: previzualizarea refăcută la 300 ms după ultima tastă',
+        'cale' => '/admin/design',
+        'nou' => "    // La tastare previzualizarea se reface o dată, la 300 ms după ultima schimbare, nu la fiecare tastă: fiecare refacere\n"
+            . "    // reîncarcă documentul cadrului, cu foile de stil ale site-ului.\n"
+            . "    let temporizatorPrevizualizare = null;\n"
+            . "    const renderPreviewLaTastare = () => {\n"
+            . "        window.clearTimeout(temporizatorPrevizualizare);\n"
+            . "        temporizatorPrevizualizare = window.setTimeout(renderPreview, 300);\n"
+            . "    };\n"
+            . "    if (!menuEnabled) {\n"
+            . "        editors.html?.onChange?.(renderPreviewLaTastare);\n"
+            . "        editors.js?.onChange?.(renderPreviewLaTastare);\n"
+            . "        editors.css?.onChange?.(renderPreviewLaTastare);\n",
+        'vechi' => "    if (!menuEnabled) {\n"
+            . "        editors.html?.onChange?.(renderPreview);\n"
+            . "        editors.js?.onChange?.(renderPreview);\n"
+            . "        editors.css?.onChange?.(renderPreview);\n",
+        'motiv' => 'perechea rândului de mai sus: fiecare refacere reîncarcă cadrul cu foile site-ului, deci nu la fiecare tastă.',
+    ],
 ];
 /**
  * Tot în ambele moduri: paginile la care codul de stare diferă voit de cel al Bioscem (o
@@ -1831,6 +1867,16 @@ $marcajePort = [
     // încarcă emailul (App\Support\EmailContinut; tools/dev/test-emailuri-trimise.php). Rândurile tabelului rămân cele din bază.
     'em:istoric-vezi' => ['cale' => '/admin/emails/newsletters?tab=history', 'motiv' => '„Vezi” din Emailuri trimise (16 nov): '
         . 'butonul pe fiecare rând (pus de script) și sertarul cu emailul păstrat, izolat într-un iframe sandbox'],
+    // Previzualizarea din Admin → Antet, subsol și meniu cu stilurile site-ului (23 nov 2026, văzută pe grafoanaytis: antetul
+    // Bootstrap ieșea fără stiluri; nou, al nucleului, pe orice site: sursa „ds”). Doar în scriptul paginii: foile din <head>-ul
+    // paginilor publice (Tema::foiDeStil) puse în cadru între stilul de bază al previzualizării și CSS-ul din Design, fonturile
+    // site-ului trimise cadrului de pagina adminului și JavaScript-ul Bootstrap al temei (tools/dev/lib/test-tema.php, T2, T3, T5).
+    'ds:stiluri-site-js' => ['cale' => '/admin/design', 'motiv' => 'previzualizarea din Antet, subsol și meniu (23 nov): foile de stil '
+        . 'ale site-ului, fonturile trimise cadrului și JavaScript-ul Bootstrap al temei (datele și scriptul)'],
+    'ds:stiluri-site' => ['cale' => '/admin/design', 'motiv' => 'aceeași previzualizare: foile site-ului în <head>-ul cadrului, între '
+        . 'stilul ei de bază și CSS-ul din Design'],
+    'ds:script-site' => ['cale' => '/admin/design', 'motiv' => 'aceeași previzualizare: JavaScript-ul Bootstrap al temei, după scriptul '
+        . 'din Design'],
 ];
 // WP-26: intrările din meniul adminului ale pluginurilor pe care Bioscem nu le-a avut niciodată (nu sunt în licența ei de
 // dezvoltare, config/plugins.php → licente_dev): cu licența „toate” apar în meniul fiecărei pagini de admin (azi „Cereri de
@@ -4194,7 +4240,7 @@ if (!$fataDeCommit && $siteBaza === 'bioscem') {
                 if ((int) ($raspunsuri[4]['cod'] ?? 0) !== 409) {
                     $probleme[] = 'salvarea unui newsletter trimis: codul ' . (int) ($raspunsuri[4]['cod'] ?? 0) . ', aștept 409';
                 }
-                foreach ([[0, 'data-pas-panou'], [0, 'nlp-sablon'], [1, '"ok":true'], [2, 'Au rămas texte de exemplu din șablon'], [2, '"blocheaza":true'],
+                foreach ([[0, 'data-pas-panou'], [0, 'data-sablon="magazin:noutati"'], [1, '"ok":true'], [2, 'Au rămas texte de exemplu din șablon'], [2, '"blocheaza":true'],
                     [3, 'data-pas-panou']] as [$n, $text]) {
                     if (!$contine($raspunsuri[$n] ?? [], $text)) {
                         $probleme[] = 'cererea ' . ($n + 1) . ' nu conține „' . $text . '”';
@@ -4668,9 +4714,10 @@ if (!$fataDeCommit && $siteBaza === 'bioscem') {
                 foreach ($jaruriCaz as $jarCaz) {
                     @unlink($jarCaz);
                 }
-                // Un vizitator nou care a apăsat „Accept toate” în bannerul de cookie-uri (cookie-ul lui CookieConsent).
+                // Un vizitator nou care a apăsat „Accept toate” în bannerul de cookie-uri (cookie-ul lui CookieConsent): codul
+                // Bioscem citește valoarea veche („all”), codul comun doar formatul pe categorii (CookieConsent::valoareToate).
                 file_put_contents($jaruriCaz['viz-acord'], "127.0.0.1\tFALSE\t/\tFALSE\t0\t" . \App\Support\CookieConsent::nume() . "\t"
-                    . \App\Support\CookieConsent::TOATE . "\n");
+                    . ($server === 'baza' ? 'all' : \App\Support\CookieConsent::valoareToate()) . "\n");
                 $cerere($port, 'POST', '/admin/login', $jaruriCaz['adm'], ['email' => $adminEmail, 'password' => $parola]);
                 // O cerere e [metodă, cale, date, rol = 'adm' | 'viz', 'pauza' => secunde înainte] sau o
                 // funcție care o face din răspunsurile de până atunci (de exemplu tokenul formularului).

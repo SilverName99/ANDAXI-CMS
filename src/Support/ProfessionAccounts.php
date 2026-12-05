@@ -281,6 +281,7 @@ final class ProfessionAccounts
             'active_until_label' => '',
             'days_left' => 0,
             'can_pay' => false,
+            'renew_days' => 0,
             'review_note' => '',
             'can_reapply' => false,
         ];
@@ -336,8 +337,12 @@ final class ProfessionAccounts
             $settings
         );
 
+        // Plata înainte de expirare (setarea `account_activation_renew_days`, 0–60, implicit 0 = doar după expirare): un
+        // membru activ poate plăti perioada următoare cu cel mult atâtea zile înainte; extendActivation o pune de la expirare.
+        $renew = max(0, min(60, (int) ($settings['account_activation_renew_days'] ?? 0)));
+        $state['renew_days'] = $renew;
         $state['can_pay'] = $state['is_approved']
-            && !$state['is_active']
+            && (!$state['is_active'] || ($renew > 0 && $state['days_left'] <= $renew))
             && $state['duration_options'] !== [];
 
         $state['review_note'] = is_array($verification)

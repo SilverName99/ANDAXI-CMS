@@ -39,7 +39,11 @@ declare(strict_types=1);
  *    după JavaScript, textul vizibil (fără etichetele și explicațiile pluginurilor
  *    oprite; și în ferestrele comenzilor și ale produselor, în tab-urile setărilor
  *    și în contul clientului, cu un produs în coș), erorile JS noi față de „toate”
- *    și captura meniului adminului.
+ *    și captura meniului adminului. Regula „clientul nu vede nimic despre pluginurile pe
+ *    care nu le are” are o singură excepție, hotărâtă de proprietar: pagina „Pluginuri”
+ *    (/admin/pluginuri și /admin/pluginuri/{cheie}, doar administratorul general și doar cu
+ *    comutatorul ei pornit în CRM), cu toate pluginurile de vânzare. Ea nu e în meniu (linkul stă în bara de jos), deci
+ *    trecerea de aici n-o deschide; o verifică tools/dev/test-pluginuri-pagina.php (G-pluginuri).
  * D. Magazinul „se oprește”: checkout închis, coșul refuză produse noi, o comandă
  *    existentă se editează în admin, notificarea Stripe (semnată cu un secret de
  *    test) o marchează plătită și emailul ei pleacă; ERP-ul „se oprește” ține
@@ -620,7 +624,13 @@ try {
 
             if ($vizibil || $proprietar['mereu_deschis']) {
                 $rezumat[$vizibil ? 'la controller' : 'mereu deschise']++;
-                if ($garda !== null || $fatal || str_contains($r['corp'], 'Modulul nu este inclus în abonament')) {
+                // Linkul „Nu mai vreau aceste emailuri” (automatizari, 30 nov 2026; docs/PLUGINURI.md): unul nesemnat răspunde ca o
+                // adresă necunoscută a site-ului, oricare ar fi starea pluginului: GET pagina 404 prin garda paginilor (deci și cu
+                // antetul ei, ca înainte de rută; dar fără stratul SEO, ca orice cale mereu deschisă: capul 404 de dinainte de
+                // livrarea SEO, fără jurnalul 404), POST 404 al routerului. Cel semnat ajunge la controller (test-automatizari.php, D2).
+                $oprireNesemnata = $c['tipar'] === '/automatizari/oprire/{tip}/{amprenta}/{token}' && $r['cod'] === 404 && !$fatal
+                    && !str_contains($r['corp'], 'Modulul nu este inclus în abonament');
+                if (!$oprireNesemnata && ($garda !== null || $fatal || str_contains($r['corp'], 'Modulul nu este inclus în abonament'))) {
                     $greseli[] = $eticheta . ': trebuia să ajungă la controller, a răspuns ' . $r['cod'] . ($garda !== null ? ' (garda)' : '');
                 }
                 // Fără pluginul pe site, controllerul răspunde 404 unei cereri care nu e a
@@ -629,7 +639,7 @@ try {
                 // unui token care nu e semnat de site, și cu newsletterul pe site.
                 $dezabonareInvalida = $c['tipar'] === '/newsletter/unsubscribe/{token}' && $r['cod'] === 404 && $garda === null
                     && ($vizibil ? trim($r['corp']) === 'Link invalid' : true);
-                if ($proprietar['mereu_deschis'] && $c['metoda'] === 'POST' && !$dezabonareInvalida
+                if ($proprietar['mereu_deschis'] && $c['metoda'] === 'POST' && !$dezabonareInvalida && !$oprireNesemnata
                     && !in_array($r['cod'], array_merge([200, 302, 400, 401, 403], $vizibil ? [] : [404]), true)) {
                     $greseli[] = $eticheta . ': adresa de confirmare a răspuns ' . $r['cod'];
                 }
@@ -1202,7 +1212,8 @@ try {
                 }
                 $vizibil = $faraCod($r['corp']);
                 foreach ($semneVizibile as $plugin => $semne) {
-                    if (Plugins::vizibil($plugin)) {
+                    // Sertarul lateral e și al pluginului sertar_oferte (2 dec 2026): cu el pornit, sertarul apare și fără oferte_bbd.
+                    if (Plugins::vizibil($plugin) || ($plugin === 'oferte_bbd' && Plugins::vizibil('sertar_oferte'))) {
                         continue;
                     }
                     foreach ($semne as $semn) {
@@ -1274,7 +1285,9 @@ try {
                 'lungime ' . strlen($pagina) . ' → ' . strlen($filtrata));
         }
 
-        // Meniul adminului: fiecare pagină din el se deschide, fără linkuri spre pluginuri ascunse.
+        // Meniul adminului: fiecare pagină din el se deschide, fără linkuri spre pluginuri ascunse. Doar meniul (nav.ax-meniu):
+        // pagina „Pluginuri”, singura excepție de la regulă (toate pluginurile de vânzare), e în bara de jos și are poarta ei.
+        // Linkul ei, ca orice adresă a nucleului, e vizibil pe orice licență.
         $panou = $cerere('GET', '/admin', $jar);
         preg_match('#<nav class="ax-meniu"[^>]*>(.*?)</nav>#s', $panou['corp'], $nav);
         preg_match_all('#href="([^"]+)"#', $nav[1] ?? '', $hrefuriMeniu);

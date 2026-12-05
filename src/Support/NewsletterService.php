@@ -13,6 +13,42 @@ final class NewsletterService
     private const UNSUBSCRIBE_FOOTER_START = '<!-- newsletter-unsubscribe-footer:start -->';
     private const UNSUBSCRIBE_FOOTER_END = '<!-- newsletter-unsubscribe-footer:end -->';
 
+    /**
+     * Locul unui bloc „Produse” ales pentru fiecare abonat („Recomandate”, „Produsele din ultima comandă”, „Produsele din
+     * coș”): la trimitere, emailul se randează o dată, cu acest semn, iar produseAbonat() îl înlocuiește pentru fiecare
+     * destinatar. Semnul e un comentariu HTML cu setările blocului (base64url din JSON; într-o coloană și `_latime`, lățimea
+     * coloanei); nu ajunge niciodată într-un email trimis.
+     */
+    private const SEMN_PRODUSE_ABONAT = 'nl-produse-abonat:';
+
+    /**
+     * Locul unui bloc „Countdown” care numără până la expirarea codului unic al abonatului (modul `cod`, doar în emailurile
+     * automatizărilor): ca la produse, semnul cu blocul, înlocuit la trimitere de numaratoareAbonat() cu imaginea semnată pentru
+     * sfârșitul acelui abonat.
+     */
+    private const SEMN_NUMARATOARE_COD = 'nl-numaratoare-cod:';
+
+    /** Randarea de acum lasă semnul de mai sus în locul blocurilor „pe abonat” (doar trimiterea campaniei și testul ei). */
+    private static bool $cuSemnePeAbonat = false;
+
+    /**
+     * Lățimea (px) în care stă blocul randat acum: 680 (emailul) sau a coloanei unei secțiuni. Din ea iese lățimea scrisă
+     * în eticheta unei poze „outlook” (30 nov 2026: Outlook pe Windows nu înțelege lățimea în procente).
+     */
+    private static int $latimeCadru = 680;
+
+    /** Sfârșitul tabelului de 680 px pentru Outlook (emailurile cu blocuri „outlook”); subsolul automat intră înaintea lui. */
+    private const MSO_SFARSIT = '<!--[if mso]></td></tr></table><![endif]-->';
+
+    /** @var list<string> articolele de blog spre care emailul randat acum are deja un link (blocul „Articole blog” nu le repetă) */
+    private static array $articoleInEmail = [];
+
+    /** Blocul „Articole blog” alege doar dintre articolele publicate până la acest moment (începutul trimiterii campaniei); null = acum. */
+    private static ?string $articolePanaLa = null;
+
+    /** @var array<string, mixed>|null datele subsolului (setările firmei), citite o dată pe proces; uitaDateSubsol() le golește */
+    private static ?array $dateSubsol = null;
+
     /** De câte ori se încearcă, cel mult, o adresă care a fost respinsă. */
     public const MAX_INCERCARI = 3;
 
@@ -671,14 +707,39 @@ final class NewsletterService
         if (!$rezultat['ok']) {
             return $rezultat;
         }
-        $db->prepare(
+        // Cum arăta adresa înainte de clic: după UPDATE-ul și DELETE-ul de mai jos starea veche, o confirmare mai veche și
+        // lista „nu trimite” nu se mai văd. Le primesc agățările (automatizările: „Doar adresele abonate prima dată”).
+        $inainte = self::abonareInainteDeConfirmare($db, (int) $rezultat['id'], (string) $rezultat['email']);
+        $confirmare = $db->prepare(
             'UPDATE newsletter_subscribers
              SET status = "active", confirmed_at = NOW(), pending_at = NULL
              WHERE id = :id AND status IN ("pending", "unsubscribed") AND pending_at IS NOT NULL'
-        )->execute(['id' => $rezultat['id']]);
+        );
+        $confirmare->execute(['id' => $rezultat['id']]);
         $db->prepare('DELETE FROM newsletter_suprimate WHERE email_hash = :h')
             ->execute(['h' => self::amprentaAdresa($rezultat['email'])]);
+        // Abonarea tocmai a devenit activă: punctul pentru automatizări („Abonat nou confirmat”); fără agățări, nimic.
+        if ($confirmare->rowCount() === 1) {
+            Hooks::ruleaza('newsletter.abonare_confirmata', $db, (int) $rezultat['id'], (string) $rezultat['email'], $inainte);
+        }
         return $rezultat;
+    }
+
+    /**
+     * Rândul abonatului chiar înaintea confirmării: `status` („pending” la o adresă nouă, „unsubscribed” la cine s-a
+     * dezabonat), `confirmed_at` (o confirmare mai veche, altfel gol) și `suprimat` (adresa e pe lista „nu trimite”: un
+     * abonat șters).
+     *
+     * @return array{status: string, confirmed_at: string, suprimat: bool}
+     */
+    private static function abonareInainteDeConfirmare(PDO $db, int $id, string $email): array
+    {
+        $stmt = $db->prepare('SELECT status, confirmed_at FROM newsletter_subscribers WHERE id = :id LIMIT 1');
+        $stmt->execute(['id' => $id]);
+        $rand = $stmt->fetch(PDO::FETCH_ASSOC);
+        return ['status' => (string) (is_array($rand) ? ($rand['status'] ?? '') : ''),
+            'confirmed_at' => (string) (is_array($rand) ? ($rand['confirmed_at'] ?? '') : ''),
+            'suprimat' => self::esteSuprimat($db, $email)];
     }
 
     /**
@@ -707,17 +768,43 @@ final class NewsletterService
      *   comandă, expediere) nu sunt newsletter: nu primesc subsol de
      *   dezabonare. Fără el, subsolul ar afișa „Email de test", pentru că nu
      *   există un link de dezabonare real.
+     * @param string|null $articolePanaLa Blocul „Articole blog” alege doar dintre articolele publicate până atunci
+     *   (începutul trimiterii campaniei, newsletter_campaigns.sent_at): toate loturile unei campanii, și „Vezi” din Emailuri
+     *   trimise, arată aceleași articole. Null (builderul, previzualizarea, automatizările): cele publicate până acum.
      */
     public static function renderHtmlFromBlocks(
         array $blocks,
         string $subject,
-        bool $cuFooterDezabonare = true
+        bool $cuFooterDezabonare = true,
+        bool $semnePeAbonat = false,
+        ?string $articolePanaLa = null
     ): string {
         $normalized = self::normalizeBlocks($blocks);
         $parts = [];
-        foreach ($normalized as $block) {
-            $parts[] = self::wrapDeviceHide($block, self::renderBlock($block));
+        $inainte = self::$cuSemnePeAbonat;
+        $articoleInainte = self::$articoleInEmail;
+        $panaLaInainte = self::$articolePanaLa;
+        self::$cuSemnePeAbonat = $semnePeAbonat;
+        self::$articolePanaLa = $articolePanaLa;
+        // Blocul „Articole blog” nu repetă un articol spre care emailul are deja un link (de exemplu cel recomandat sus).
+        $cuArticole = self::areTip($normalized, 'articole');
+        self::$articoleInEmail = $cuArticole
+            ? ArticoleEmail::sluguriDinText((string) json_encode($normalized, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                (string) parse_url(self::appBaseUrl(), PHP_URL_HOST))
+            : [];
+        try {
+            foreach ($normalized as $block) {
+                $parts[] = self::wrapDeviceHide($block, self::renderBlock($block));
+            }
+        } finally {
+            self::$cuSemnePeAbonat = $inainte;
+            self::$articoleInEmail = $articoleInainte;
+            self::$articolePanaLa = $panaLaInainte;
         }
+        // Un email cu blocuri „outlook” (șabloanele și blocurile noi, din 30 nov 2026) stă în Outlook pe Windows într-un tabel
+        // de 680 px (Outlook nu înțelege max-width); un comentariu condiționat, deci ceilalți clienți nu-l văd. Emailurile
+        // de dinainte (fără niciun bloc „outlook”) ies octet cu octet ca înainte.
+        $outlook = self::areOutlook($normalized);
         $subjectSafe = self::esc($subject);
 
         // Mobile-first defaults (work even when the client strips <head> media queries,
@@ -736,15 +823,20 @@ final class NewsletterService
             . '.nl-text-mobile{display:block!important;}'
             . '}'
             . '@media only screen and (max-width:600px){.nl-hide-mobile{display:none!important;max-height:0!important;overflow:hidden!important;mso-hide:all;}}'
+            // Cardurile blocului „Articole blog” (2–3 pe rând, ArticoleEmail) pe telefon: cât ecranul, nu cât o coloană de 200–300 px.
+            // Doar în emailurile cu un astfel de bloc (din 30 nov 2026), deci celelalte ies octet cu octet ca înainte.
+            . ($cuArticole ? '@media only screen and (max-width:600px){.nl-art-col{max-width:100%!important;}.nl-art-col img{max-width:100%!important;}}' : '')
             . '@media only screen and (min-width:601px) and (max-width:900px){.nl-hide-tablet{display:none!important;max-height:0!important;overflow:hidden!important;}}'
             . '@media only screen and (min-width:901px){.nl-hide-desktop{display:none!important;max-height:0!important;overflow:hidden!important;}}'
             . '</style><title>'
             . $subjectSafe
             . '</title></head>'
             . '<body class="nl-body" style="margin:0;padding:0;Margin:0;background:#f4f6f8;font-family:Arial,sans-serif;color:#1f2937;">'
+            . ($outlook ? '<!--[if mso]><table role="presentation" align="center" width="680" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->' : '')
             . '<div class="nl-card" style="max-width:680px;margin:0 auto;background:#ffffff;">'
             . implode('', $parts)
             . '</div>'
+            . ($outlook ? self::MSO_SFARSIT : '')
             . '</body></html>';
 
         return $cuFooterDezabonare ? self::withNewsletterFooter($html) : $html;
@@ -781,10 +873,56 @@ final class NewsletterService
 
         $closingBodyPos = strripos($html, '</body>');
         if ($closingBodyPos !== false) {
+            // Un email cu tabelul pentru Outlook (blocuri „outlook”): subsolul stă în tabel, la aceeași lățime ca emailul.
+            if (str_ends_with(substr($html, 0, $closingBodyPos), self::MSO_SFARSIT)) {
+                $closingBodyPos -= strlen(self::MSO_SFARSIT);
+            }
             return substr($html, 0, $closingBodyPos) . $footer . substr($html, $closingBodyPos);
         }
 
         return $html . $footer;
+    }
+
+    /**
+     * Subsolul unui email de serviciu al automatizărilor (App\Support\Automatizari\Servicii: membri, donații, conturi; trimis
+     * și celor care nu sunt abonați la newsletter), cu aceleași marcaje și aceleași date ale firmei ca subsolul newsletterului:
+     * de ce primește omul emailul și butonul „Nu mai trimite” (linkul de oprire a acestui fel de email, nu dezabonarea). La
+     * test (sau fără link), textul de test. Metodă nouă: newsletterul nu o folosește.
+     */
+    public static function withServiceFooter(string $htmlContent, string $deCe, ?string $urlOprire, bool $isTest = false, string $eticheta = ''): string
+    {
+        $html = trim($htmlContent);
+        if ($html === '') {
+            return $html;
+        }
+        $pattern = '/' . preg_quote(self::UNSUBSCRIBE_FOOTER_START, '/') . '.*?' . preg_quote(self::UNSUBSCRIBE_FOOTER_END, '/') . '/si';
+        $html = preg_replace($pattern, '', $html) ?? $html;
+        $date = self::dateSubsol();
+        $firma = '<b style="color:#334155;">' . self::esc((string) $date['firma']) . '</b>';
+        foreach (['adresa', 'regcom', 'cui'] as $cheie) {
+            if ((string) $date[$cheie] !== '') {
+                $firma .= ' &middot; ' . self::esc(($cheie === 'regcom' ? 'Reg. Com. ' : ($cheie === 'cui' ? 'CUI ' : '')) . (string) $date[$cheie]);
+            }
+        }
+        $confidentialitate = (string) $date['confidentialitate'] !== ''
+            ? '<p style="margin:10px 0 0;"><a href="' . self::esc((string) $date['confidentialitate']) . '" style="color:#64748b;text-decoration:underline;">'
+                . 'Politica de confidențialitate</a></p>'
+            : '';
+        $subsol = self::UNSUBSCRIBE_FOOTER_START
+            . '<div style="max-width:680px;margin:16px auto 0;padding:14px 16px;text-align:center;color:#64748b;font-size:12px;line-height:1.55;">'
+            . '<p style="margin:0 0 6px;">' . $firma . '</p>'
+            . '<p style="margin:0 0 8px;">' . self::esc($deCe) . '</p>';
+        $url = trim((string) $urlOprire);
+        if ($isTest || $url === '' || $url === '#') {
+            $subsol .= '<p style="margin:0;">Email de test – linkul de oprire este inactiv.</p>';
+        } else {
+            $subsol .= '<p style="margin:0 0 8px;">' . self::esc('Nu mai vrei emailuri despre „' . $eticheta . '”?') . '</p>'
+                . '<a href="' . self::esc($url) . '" style="display:inline-block;padding:8px 14px;border:1px solid #cbd5e1;border-radius:999px;background:#ffffff;color:#334155;font-weight:600;text-decoration:none;">'
+                . self::esc('Nu mai trimite') . '</a>';
+        }
+        $subsol .= $confidentialitate . '</div>' . self::UNSUBSCRIBE_FOOTER_END;
+        $poz = strripos($html, '</body>');
+        return $poz !== false ? substr($html, 0, $poz) . $subsol . substr($html, $poz) : $html . $subsol;
     }
 
     /**
@@ -931,7 +1069,15 @@ final class NewsletterService
         if ($blocksJsonRaw !== '' && $blocksJsonRaw !== '[]') {
             $parsedBlocks = json_decode($blocksJsonRaw, true);
             if (is_array($parsedBlocks) && count($parsedBlocks) > 0) {
-                $campaign['html_content'] = self::renderHtmlFromBlocks($parsedBlocks, (string) ($campaign['subject'] ?? ''));
+                // Blocurile „Produse” alese pe abonat primesc, în test, produsele adresei de test (o adresă fără comenzi, la
+                // „Produsele din ultima comandă”, exemplul: cea mai nouă comandă a magazinului).
+                // Un „Countdown” până la codul unic n-are cod într-o campanie: nu apare (numaratoareAbonat cu null).
+                $campaign['html_content'] = self::numaratoareAbonat(self::produseAbonat(
+                    self::renderHtmlFromBlocks($parsedBlocks, (string) ($campaign['subject'] ?? ''), true, true),
+                    $to,
+                    null,
+                    true
+                ), null);
             }
         }
 
@@ -1065,15 +1211,24 @@ final class NewsletterService
                 ];
             }
 
+            // Limita zilnică a SMTP-ului atinsă (App\Support\LimitaSmtp): nimic de randat sau de ales azi; campania rămâne
+            // „în curs” și cronul o continuă a doua zi, de unde a rămas.
+            $limitaZilnica = LimitaSmtp::atinsa($db, $settings);
+
+            // Blocurile „Produse” automate se aleg acum, la trimitere (o dată pe lot); cele alese pe abonat rămân semne,
+            // înlocuite mai jos pentru fiecare destinatar (produseAbonat). Blocul „Articole blog” se alege tot la fiecare lot,
+            // dar doar dintre articolele publicate până la începutul trimiterii (sent_at, pus mai sus o singură dată): o
+            // campanie continuată a doua zi (limita zilnică) nu trimite celor de azi alte articole decât celor de ieri.
             $blocksJsonRaw = trim((string) ($campaign['blocks_json'] ?? ''));
-            if ($blocksJsonRaw !== '' && $blocksJsonRaw !== '[]') {
+            if (!$limitaZilnica && $blocksJsonRaw !== '' && $blocksJsonRaw !== '[]') {
                 $parsedBlocks = json_decode($blocksJsonRaw, true);
                 if (is_array($parsedBlocks) && count($parsedBlocks) > 0) {
-                    $campaign['html_content'] = self::renderHtmlFromBlocks($parsedBlocks, (string) ($campaign['subject'] ?? ''));
+                    $campaign['html_content'] = self::renderHtmlFromBlocks($parsedBlocks, (string) ($campaign['subject'] ?? ''), true, true,
+                        self::inceputTrimitere($db, $campaignId));
                 }
             }
 
-            $recipients = self::remainingRecipients($db, $campaignId, $listIds, $limit);
+            $recipients = $limitaZilnica ? [] : self::remainingRecipients($db, $campaignId, $listIds, $limit);
             $sent = 0;
             $failed = 0;
             $oprit = false;
@@ -1112,14 +1267,25 @@ final class NewsletterService
                 if ($subscriberId <= 0 || $email === '') {
                     continue;
                 }
+                // Locul în limita zilnică a SMTP-ului se ia înaintea revendicării: fără loc, lotul se oprește aici (adresa nu
+                // e atinsă, deci nu e nici „pending”, nici „eșuată”) și campania continuă a doua zi.
+                $ziLimita = LimitaSmtp::rezerva($db, $settings);
+                if ($ziLimita === false) {
+                    $limitaZilnica = true;
+                    break;
+                }
                 if (!self::revendicaDestinatar($db, $campaignId, $subscriberId, $email)) {
+                    LimitaSmtp::elibereaza($db, $ziLimita);
                     continue;
                 }
 
                 try {
                     $unsubscribeUrl = self::unsubscribeUrlForSubscriber($recipient);
                     $baseUrl = self::appBaseUrl();
-                    $emailHtml = self::withNewsletterFooter((string) ($campaign['html_content'] ?? '<p>Newsletter</p>'), $unsubscribeUrl);
+                    $emailHtml = self::withNewsletterFooter(
+                        self::numaratoareAbonat(self::produseAbonat((string) ($campaign['html_content'] ?? '<p>Newsletter</p>'), $email), null),
+                        $unsubscribeUrl
+                    );
                     if ($baseUrl !== '') {
                         $emailHtml = self::injectTrackingPixel($emailHtml, $campaignId, $subscriberId, $baseUrl);
                         $emailHtml = self::injectClickTracking($emailHtml, $campaignId, $subscriberId, $baseUrl);
@@ -1138,6 +1304,7 @@ final class NewsletterService
                             'trigger' => 'campaign_send_now',
                             'meta' => ['campaign_id' => $campaignId],
                             'headers' => self::anteteDezabonare($unsubscribeUrl),
+                            LimitaSmtp::REZERVAT => true,
                         ]
                     );
 
@@ -1227,12 +1394,14 @@ final class NewsletterService
             'total_sent' => $totalSent,
             'total_failed' => $totalFailed,
             'remaining' => $ramase,
-            'stopped_early' => $oprit || $motivPauza !== '' || $opritDeOm,
+            'stopped_early' => $oprit || $motivPauza !== '' || $opritDeOm || ($limitaZilnica && $ramase > 0),
             'finished' => $status === 'sent',
             'busy' => false,
             'nepornit' => false,
             'paused' => $status === 'paused',
             'error' => $motivPauza,
+            // Oprită azi de limita zilnică a SMTP-ului, cu destinatari rămași: continuă mâine, singură.
+            'limita_zilnica' => $limitaZilnica && $ramase > 0 && $status === 'sending',
         ];
     }
 
@@ -1638,6 +1807,22 @@ final class NewsletterService
         return $stmt->fetchAll();
     }
 
+    /**
+     * Începutul trimiterii unei campanii (newsletter_campaigns.sent_at, pus o dată, la prima pornire, și păstrat la „Reia
+     * trimiterea”): reperul blocului „Articole blog” la trimitere și în „Vezi” din Emailuri trimise. Null dacă lipsește.
+     */
+    public static function inceputTrimitere(PDO $db, int $campaignId): ?string
+    {
+        try {
+            $stmt = $db->prepare('SELECT sent_at FROM newsletter_campaigns WHERE id = :id LIMIT 1');
+            $stmt->execute(['id' => $campaignId]);
+            $valoare = $stmt->fetchColumn();
+        } catch (Throwable) {
+            return null;
+        }
+        return is_string($valoare) && $valoare !== '' ? substr($valoare, 0, 19) : null;
+    }
+
     private static function loadCampaign(PDO $db, int $campaignId): ?array
     {
         $stmt = $db->prepare(
@@ -1652,18 +1837,42 @@ final class NewsletterService
         return is_array($row) ? $row : null;
     }
 
+    /**
+     * Subsolul pus automat în fiecare newsletter (26 nov 2026): cine trimite (denumirea firmei, sediul, nr. de la Registrul
+     * Comerțului, CUI-ul), de ce primește omul emailul, butonul „Dezabonează-mă” (obligatoriu, nu se poate scoate) și, dacă
+     * există, linkul spre politica de confidențialitate. Linkul de dezabonare e cel de până acum (personal, semnat; în
+     * emailul de test și fără adresă, textul „Email de test – linkul de dezabonare este inactiv.”), între aceleași semne.
+     * Datele firmei vin din setări (dateSubsol()); un câmp gol nu apare, iar fără denumire apare numele magazinului.
+     */
     private static function buildUnsubscribeFooterHtml(?string $unsubscribeUrl = null, bool $isTest = false): string
     {
         $safeUrl = trim((string) $unsubscribeUrl);
         if ($safeUrl === '') {
             $safeUrl = '#';
         }
+        $date = self::dateSubsol();
+        $firma = '<b style="color:#334155;">' . self::esc((string) $date['firma']) . '</b>';
+        foreach (['adresa', 'regcom', 'cui'] as $cheie) {
+            if ((string) $date[$cheie] !== '') {
+                $firma .= ' &middot; ' . self::esc(($cheie === 'regcom' ? 'Reg. Com. ' : ($cheie === 'cui' ? 'CUI ' : '')) . (string) $date[$cheie]);
+            }
+        }
+        $deCe = 'Primești acest email pentru că adresa ta e abonată la newsletterul ' . (string) $date['marca']
+            . ((string) $date['site'] !== '' ? ' (' . (string) $date['site'] . ')' : '') . '.';
+        $confidentialitate = (string) $date['confidentialitate'] !== ''
+            ? '<p style="margin:10px 0 0;"><a href="' . self::esc((string) $date['confidentialitate']) . '" style="color:#64748b;text-decoration:underline;">'
+                . 'Politica de confidențialitate</a></p>'
+            : '';
+        $inceput = self::UNSUBSCRIBE_FOOTER_START
+            . '<div style="max-width:680px;margin:16px auto 0;padding:14px 16px;text-align:center;color:#64748b;font-size:12px;line-height:1.55;">'
+            . '<p style="margin:0 0 6px;">' . $firma . '</p>'
+            . '<p style="margin:0 0 8px;">' . self::esc($deCe) . '</p>';
 
         // For test emails or when the URL is non-functional, render plain-text notice
         if ($isTest || $safeUrl === '#') {
-            return self::UNSUBSCRIBE_FOOTER_START
-                . '<div style="max-width:680px;margin:16px auto 0;padding:14px 16px;text-align:center;color:#64748b;font-size:12px;line-height:1.55;">'
+            return $inceput
                 . '<p style="margin:0;">Email de test – linkul de dezabonare este inactiv.</p>'
+                . $confidentialitate
                 . '</div>'
                 . self::UNSUBSCRIBE_FOOTER_END;
         }
@@ -1672,14 +1881,210 @@ final class NewsletterService
         $safeButtonLabel = self::esc('Dezabonează-mă');
         $safeText = self::esc('Dacă nu mai vrei să primești email-uri de la noi, te poți dezabona aici ↓');
 
-        return self::UNSUBSCRIBE_FOOTER_START
-            . '<div style="max-width:680px;margin:16px auto 0;padding:14px 16px;text-align:center;color:#64748b;font-size:12px;line-height:1.55;">'
+        return $inceput
             . '<p style="margin:0 0 8px;">' . $safeText . '</p>'
             . '<a href="' . $safeUrl . '" style="display:inline-block;padding:8px 14px;border:1px solid #cbd5e1;border-radius:999px;background:#ffffff;color:#334155;font-weight:600;text-decoration:none;">'
             . $safeButtonLabel
             . '</a>'
+            . $confidentialitate
             . '</div>'
             . self::UNSUBSCRIBE_FOOTER_END;
+    }
+
+    /**
+     * Subsolul așa cum îl vede un abonat, pentru pânza builderului (linkul de dezabonare e un loc gol, „#dezabonare”).
+     */
+    public static function subsolPrevizualizare(): string
+    {
+        return self::buildUnsubscribeFooterHtml('#dezabonare');
+    }
+
+    /**
+     * Datele subsolului: denumirea firmei, sediul, nr. Reg. Com. și CUI-ul din setările firmei (Setări site → Date firmă;
+     * aceleași chei ca operatorul din acordurile GDPR: `gdpr_operator_nume`, `gdpr_operator_sediu`, `gdpr_operator_regcom`,
+     * `gdpr_operator_cui`), numele magazinului (BrandedEmail::brandName) și gazda site-ului, linkul politicii de
+     * confidențialitate (`account_gdpr_url`: o adresă https, ori o pagină publicată a site-ului; altfel fără link).
+     * `lipsa` = etichetele datelor firmei necompletate (avertismentul din builder). Citite o dată pe proces.
+     *
+     * @param array<string, mixed>|null $setari setările site-ului (null = din baza site-ului)
+     * @return array{firma: string, adresa: string, regcom: string, cui: string, marca: string, site: string, confidentialitate: string, lipsa: list<string>}
+     */
+    public static function dateSubsol(?array $setari = null, ?PDO $db = null): array
+    {
+        if ($setari === null && self::$dateSubsol !== null) {
+            return self::$dateSubsol;
+        }
+        $deMemorat = $setari === null;
+        if ($setari === null || $db === null) {
+            try {
+                $config = require __DIR__ . '/../../config/app.php';
+                $db = $db ?? Database::connection($config['db']);
+            } catch (Throwable) {
+                $db = null;
+            }
+        }
+        if ($setari === null) {
+            try {
+                $setari = $db instanceof PDO ? Settings::all($db) : Settings::all(null);
+            } catch (Throwable) {
+                $setari = Settings::all(null);
+            }
+        }
+        $val = static fn (string $cheie): string => trim((string) preg_replace('/\s+/u', ' ', (string) ($setari[$cheie] ?? '')));
+        $marca = BrandedEmail::brandName($setari);
+        $lipsa = [];
+        foreach (['gdpr_operator_nume' => 'denumirea firmei', 'gdpr_operator_sediu' => 'sediul (adresa)',
+            'gdpr_operator_regcom' => 'nr. Registrul Comerțului', 'gdpr_operator_cui' => 'CUI-ul'] as $cheie => $eticheta) {
+            if ($val($cheie) === '') {
+                $lipsa[] = $eticheta;
+            }
+        }
+        $date = [
+            'firma' => $val('gdpr_operator_nume') !== '' ? $val('gdpr_operator_nume') : $marca,
+            'adresa' => $val('gdpr_operator_sediu'),
+            'regcom' => $val('gdpr_operator_regcom'),
+            'cui' => $val('gdpr_operator_cui'),
+            'marca' => $marca,
+            'site' => Brand::gazda(),
+            'confidentialitate' => self::linkConfidentialitate($val('account_gdpr_url'), $db instanceof PDO ? $db : null),
+            'lipsa' => $lipsa,
+        ];
+        if ($deMemorat) {
+            self::$dateSubsol = $date;
+        }
+        return $date;
+    }
+
+    /** Pentru teste și după salvarea datelor firmei: subsolul citește din nou setările. */
+    public static function uitaDateSubsol(): void
+    {
+        self::$dateSubsol = null;
+        self::$setariSite = null;
+    }
+
+    /**
+     * Linkul politicii de confidențialitate din subsol: o adresă https (sau http) e luată ca atare; o cale din site
+     * („/politica-de-confidentialitate”) doar dacă pagina există și e publicată (altfel ar fi un link spre 404), completată cu
+     * adresa site-ului. Altceva sau nimic: fără link.
+     */
+    private static function linkConfidentialitate(string $adresa, ?PDO $db): string
+    {
+        if ($adresa === '') {
+            return '';
+        }
+        if (preg_match('#^https?://[^\s"<>]+$#i', $adresa) === 1) {
+            return $adresa;
+        }
+        if (preg_match('#^/(?!/)[^\s"<>?\#]*$#', $adresa) !== 1 || !$db instanceof PDO) {
+            return '';
+        }
+        try {
+            $stmt = $db->prepare('SELECT 1 FROM pages WHERE slug = :slug AND is_published = 1 AND deleted_at IS NULL LIMIT 1');
+            $stmt->execute(['slug' => trim($adresa, '/')]);
+            if ($stmt->fetchColumn() === false) {
+                return '';
+            }
+        } catch (Throwable) {
+            return '';
+        }
+        $baza = self::appBaseUrl();
+        return $baza !== '' ? $baza . $adresa : $adresa;
+    }
+
+    /**
+     * Înlocuiește semnele blocurilor „Produse” alese pe abonat (SEMN_PRODUSE_ABONAT) cu produsele lui: recomandările după
+     * ultima comandă a adresei `$email` (fără comenzi, cele mai vândute) sau produsele ultimei lui comenzi (`$comandaId` = comanda
+     * care a pornit rularea unei automatizări, altfel cea mai nouă a adresei; fără comandă blocul nu apare sau are cele mai
+     * vândute, după blocul lui) sau produsele coșului abandonat (`$cosId` = coșul rulării „Coș abandonat”; fără el, la fel:
+     * nimic sau cele mai vândute). `$test`: un email de test, unde o adresă fără comenzi (sau fără coș) primește exemplul. Un
+     * bloc dintr-o coloană se desenează cât coloana (`_latime` din semn). Fără semne, HTML-ul rămâne exact cum e.
+     */
+    public static function produseAbonat(string $html, string $email, ?int $comandaId = null, bool $test = false, int $cosId = 0): string
+    {
+        if (!str_contains($html, '<!--' . self::SEMN_PRODUSE_ABONAT)) {
+            return $html;
+        }
+        $db = null;
+        try {
+            $config = require __DIR__ . '/../../config/app.php';
+            $db = Database::connection($config['db']);
+        } catch (Throwable) {
+            $db = null;
+        }
+        return (string) preg_replace_callback(
+            '/<!--' . preg_quote(self::SEMN_PRODUSE_ABONAT, '/') . '([A-Za-z0-9_-]+)-->/',
+            static function (array $m) use ($db, $email, $comandaId, $test, $cosId): string {
+                $json = self::base64UrlDecode($m[1]);
+                $bloc = is_string($json) ? json_decode($json, true) : null;
+                if (!is_array($bloc)) {
+                    return '';
+                }
+                $cadruInainte = self::$latimeCadru;
+                self::$latimeCadru = max(120, min(680, (int) ($bloc['_latime'] ?? 680)));
+                try {
+                    return self::randeazaProduse($bloc, ProduseEmail::rezolva($db instanceof PDO ? $db : null, $bloc, $email, $comandaId, $test, $cosId));
+                } finally {
+                    self::$latimeCadru = $cadruInainte;
+                }
+            },
+            $html
+        );
+    }
+
+    /**
+     * Înlocuiește semnele blocurilor „Countdown” până la expirarea codului (SEMN_NUMARATOARE_COD) cu numărătoarea până la
+     * `$sfarsit` („Y-m-d H:i:s”, ora României: `cod_reducere.expira` al rulării). Fără sfârșit (niciun cod în rulare, o campanie)
+     * blocul nu apare deloc. Fără semne, HTML-ul rămâne exact cum e.
+     */
+    public static function numaratoareAbonat(string $html, ?string $sfarsit): string
+    {
+        if (!str_contains($html, '<!--' . self::SEMN_NUMARATOARE_COD)) {
+            return $html;
+        }
+        $moment = $sfarsit !== null ? NumaratoareEmail::sfarsit($sfarsit, date_default_timezone_get()) : null;
+        return (string) preg_replace_callback(
+            '/<!--' . preg_quote(self::SEMN_NUMARATOARE_COD, '/') . '([A-Za-z0-9_-]+)-->/',
+            static function (array $m) use ($moment): string {
+                $json = self::base64UrlDecode($m[1]);
+                $bloc = is_string($json) ? json_decode($json, true) : null;
+                return is_array($bloc) && $moment !== null ? self::randeazaNumaratoare($bloc, $moment) : '';
+            },
+            $html
+        );
+    }
+
+    /**
+     * Blocul „Countdown” (NumaratoareEmail): textul de deasupra și imaginea semnată (lățimea și înălțimea în etichetă, pentru
+     * Outlook; pe telefon se strânge cu max-width), opțional într-un link (care trece prin urmărirea clicurilor ca orice link).
+     */
+    private static function randeazaNumaratoare(array $block, int $sfarsit): string
+    {
+        $pl = max(0, (int) ($block['padding_left'] ?? 0));
+        $pr = max(0, (int) ($block['padding_right'] ?? 0));
+        $hPad = $pl || $pr ? 'padding-left:' . $pl . 'px;padding-right:' . $pr . 'px;' : '';
+        $vPad = 'padding-top:' . max(0, (int) ($block['padding_top'] ?? 0)) . 'px;padding-bottom:' . max(0, (int) ($block['padding_bottom'] ?? 0)) . 'px;';
+        $fontStack = self::fontStack((string) ($block['font_family'] ?? ''));
+        $latime = NumaratoareEmail::MARIMI[(string) ($block['marime'] ?? 'mare')] ?? 600;
+        $inaltime = NumaratoareEmail::inaltime($latime);
+        $text = trim((string) ($block['content'] ?? ''));
+        $img = '<img src="' . self::esc(NumaratoareEmail::url($block, $sfarsit)) . '" width="' . $latime . '" height="' . $inaltime . '" alt="'
+            . self::esc('Timp rămas până pe ' . NumaratoareEmail::textSfarsit($sfarsit)) . '" style="display:inline-block;width:' . $latime
+            . 'px;max-width:100%;height:auto;border:0;outline:none;text-decoration:none;vertical-align:top;">';
+        $link = self::normalizeLinkUrl((string) ($block['link_url'] ?? ''));
+        if ($link !== '') {
+            $img = '<a href="' . self::esc($link) . '" target="_blank" style="display:inline-block;max-width:100%;text-decoration:none;border:none;">' . $img . '</a>';
+        }
+        return '<div style="' . self::fundal($block) . $hPad . $vPad . ($fontStack !== '' ? 'font-family:' . $fontStack . ';' : '')
+            . 'text-align:' . self::esc(self::aliniere((string) ($block['align'] ?? 'center'))) . ';">'
+            . ($text !== '' ? '<div style="color:' . self::esc(self::culoareSigura((string) ($block['text_color'] ?? ''), '#1f2937'))
+                . ';font-size:16px;line-height:1.5;font-weight:600;margin-bottom:12px;">' . self::allowRichTags(self::newlineToBr(self::esc($text))) . '</div>' : '')
+            . $img . '</div>';
+    }
+
+    /** Sfârșitul de exemplu al unei numărători până la expirarea codului, unde nu e un abonat (builderul, previzualizările). */
+    private static function sfarsitExempluCod(): int
+    {
+        return (new \DateTimeImmutable('today 23:59:59', new \DateTimeZone('Europe/Bucharest')))->modify('+14 days')->getTimestamp();
     }
 
     public static function injectTrackingPixel(string $html, int $campaignId, int $subscriberId, string $baseUrl): string
@@ -2005,6 +2410,33 @@ final class NewsletterService
         return null;
     }
 
+    /**
+     * Semnătura unui link din emailurile automatizărilor (App\Support\Automatizari\Trimitere: pixelul și clicurile), cu
+     * aceeași cheie secretă ca linkurile newsletterului; mesajul are prefixul lui („automatizare|…”), deci nu se poate
+     * folosi ca semnătura unui link de campanie sau de dezabonare.
+     */
+    public static function semneaza(string $mesaj): string
+    {
+        return self::base64UrlEncode(hash_hmac('sha256', $mesaj, self::cheieSemnare(), true));
+    }
+
+    /** Semnătura e făcută de noi, cu o cheie nouă (cheia veche, ghicibilă, nu contează aici: n-a semnat niciodată un astfel de link). */
+    public static function semnaturaNoua(string $mesaj, string $token): bool
+    {
+        foreach (self::cheiNoi() as $cheie) {
+            if (hash_equals(self::base64UrlEncode(hash_hmac('sha256', $mesaj, $cheie, true)), $token)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Antetele dezabonării „cu un clic” (List-Unsubscribe, RFC 8058) pentru un email trimis unui abonat. */
+    public static function anteteListaDezabonare(string $unsubscribeUrl): array
+    {
+        return self::anteteDezabonare($unsubscribeUrl);
+    }
+
     /** Pragul pentru cheia veche, lângă cheie în settings (ascuns la fel). */
     public const LIMITA_SETARE = 'newsletter_cheie_limita';
 
@@ -2163,6 +2595,44 @@ final class NewsletterService
         return $decoded === false ? null : $decoded;
     }
 
+    /** Emailul are un bloc de tipul dat (și într-o coloană)? */
+    private static function areTip(array $blocuri, string $tip): bool
+    {
+        foreach ($blocuri as $bloc) {
+            if (!is_array($bloc)) {
+                continue;
+            }
+            if (($bloc['type'] ?? '') === $tip) {
+                return true;
+            }
+            foreach (is_array($bloc['columns'] ?? null) ? $bloc['columns'] : [] as $coloana) {
+                if (is_array($coloana) && self::areTip($coloana, $tip)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Emailul are o poză sau un buton „outlook” (cheia `outlook` = 1, pusă de șabloane și de blocurile noi)? */
+    private static function areOutlook(array $blocuri): bool
+    {
+        foreach ($blocuri as $bloc) {
+            if (!is_array($bloc)) {
+                continue;
+            }
+            if (!empty($bloc['outlook']) && in_array($bloc['type'] ?? '', ['image', 'button'], true)) {
+                return true;
+            }
+            foreach (is_array($bloc['columns'] ?? null) ? $bloc['columns'] : [] as $coloana) {
+                if (is_array($coloana) && self::areOutlook($coloana)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private static function wrapDeviceHide(array $block, string $html): string
     {
         $classes = [];
@@ -2229,7 +2699,9 @@ final class NewsletterService
             $imgWidth  = min(100, max(10, (int) ($block['width'] ?? 100)));
             $imgAlign  = self::esc((string) ($block['align'] ?? 'center'));
             $imgRadius = max(0, (int) ($block['border_radius'] ?? 0));
-            $imgTag = '<img src="' . self::esc($url) . '" alt="' . self::esc((string) ($block['alt'] ?? '')) . '" style="width:' . $imgWidth . '%;max-width:100%;height:auto;border-radius:' . $imgRadius . 'px;border:none;display:inline-block;vertical-align:top;">';
+            // O poză „outlook” are și lățimea în pixeli în etichetă (lățimea cadrului fără margini, cât arată procentul).
+            $latimeOutlook = !empty($block['outlook']) ? ' width="' . max(1, (int) floor(max(0, self::$latimeCadru - $pl - $pr) * $imgWidth / 100)) . '"' : '';
+            $imgTag = '<img src="' . self::esc($url) . '" alt="' . self::esc((string) ($block['alt'] ?? '')) . '"' . $latimeOutlook . ' style="width:' . $imgWidth . '%;max-width:100%;height:auto;border-radius:' . $imgRadius . 'px;border:none;display:inline-block;vertical-align:top;">';
             $imgLink = self::normalizeLinkUrl((string) ($block['link_url'] ?? ''));
             if ($imgLink !== '') {
                 $imgTag = '<a href="' . self::esc($imgLink) . '" target="_blank" style="text-decoration:none;border:none;">' . $imgTag . '</a>';
@@ -2240,6 +2712,20 @@ final class NewsletterService
             $fontSize = self::normalizeFontSize((int) ($block['font_size'] ?? 0), 16);
             $padV = min(40, max(2, (int) ($block['btn_pad_v'] ?? 11)));
             $padH = min(80, max(4, (int) ($block['btn_pad_h'] ?? 22)));
+            if (!empty($block['outlook'])) {
+                // Butonul „outlook” (30 nov 2026): același buton, într-un tabel; Outlook pe Windows nu pune spațiu în jurul unui
+                // link, deci culoarea și spațiul le dă celula (bgcolor, mso-padding-alt). Ceilalți clienți îl văd ca înainte.
+                $culoareButon = self::esc(self::culoareSigura((string) ($block['button_color'] ?? ''), '#2d7d5f'));
+                $raza = max(0, (int) ($block['border_radius'] ?? $block['radius'] ?? 6));
+                return '<div style="' . $vPad . $hPad . self::fundal($block) . $bgStyle . '">'
+                    . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="' . self::esc(self::aliniere((string) ($block['align'] ?? 'center'))) . '">'
+                    . '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr>'
+                    . '<td bgcolor="' . $culoareButon . '" style="background:' . $culoareButon . ';border-radius:' . $raza . 'px;mso-padding-alt:' . $padV . 'px ' . $padH . 'px;">'
+                    . '<a href="' . self::esc(self::linkButon((string) ($block['url'] ?? '#'))) . '" target="_blank" style="display:inline-block;background:' . $culoareButon . ';color:'
+                    . self::esc(self::culoareSigura((string) ($block['text_color'] ?? ''), '#ffffff')) . ';padding:' . $padV . 'px ' . $padH . 'px;border-radius:' . $raza
+                    . 'px;text-decoration:none;font-weight:700;font-size:' . $fontSize . 'px;' . $fontStyle . '">' . self::esc((string) ($block['label'] ?? 'Buton')) . '</a>'
+                    . '</td></tr></table></td></tr></table></div>';
+            }
             return '<div style="text-align:' . self::esc((string) ($block['align'] ?? 'center')) . ';' . $vPad . $hPad . self::fundal($block) . $bgStyle . '"><a href="' . self::esc(self::linkButon((string) ($block['url'] ?? '#'))) . '" style="display:inline-block;background:' . self::esc((string) ($block['button_color'] ?? '#2d7d5f')) . ';color:' . self::esc((string) ($block['text_color'] ?? '#ffffff')) . ';padding:' . $padV . 'px ' . $padH . 'px;border-radius:' . max(0, (int) ($block['border_radius'] ?? $block['radius'] ?? 6)) . 'px;text-decoration:none;font-weight:700;font-size:' . $fontSize . 'px;">' . self::esc((string) ($block['label'] ?? 'Buton')) . '</a></div>';
         }
         if ($type === 'divider') {
@@ -2340,6 +2826,116 @@ final class NewsletterService
             }
             return '<div style="background:' . $bg . ';' . $bgStyle . $hPad . $vPad . 'text-align:' . $align . ';">' . ($icons ?: '') . '</div>';
         }
+        if ($type === 'logo') {
+            // Logo-ul site-ului (tema, altfel setările emailurilor sau ale magazinului) pe fundalul blocului (alb implicit);
+            // fără nicio poză, numele magazinului scris mare. O poză aleasă în bloc are întâietate.
+            $siteLogo = self::logoSite();
+            $poza = trim((string) ($block['image_url'] ?? ''));
+            $poza = self::absoluteMediaUrl($poza !== '' ? $poza : (string) $siteLogo['url']);
+            $latime = min(600, max(40, (int) ($block['width'] ?? 160)));
+            $link = self::normalizeLinkUrl((string) ($block['link_url'] ?? '/'));
+            $alt = trim((string) ($block['alt'] ?? ''));
+            $alt = $alt !== '' ? $alt : (string) $siteLogo['alt'];
+            if ($poza !== '') {
+                $interior = '<img src="' . self::esc($poza) . '" alt="' . self::esc($alt) . '" width="' . $latime . '"'
+                    . ' style="width:' . $latime . 'px;max-width:100%;height:auto;border:none;display:inline-block;vertical-align:top;">';
+            } else {
+                $interior = '<span style="display:inline-block;' . $fontStyle . 'color:' . self::esc(self::culoareSigura((string) ($block['text_color'] ?? ''), '#1f2937'))
+                    . ';font-size:' . self::normalizeFontSize((int) ($block['font_size'] ?? 0), 24) . 'px;font-weight:700;letter-spacing:.06em;line-height:1.2;">'
+                    . self::esc((string) $siteLogo['alt']) . '</span>';
+            }
+            if ($link !== '') {
+                $interior = '<a href="' . self::esc($link) . '" target="_blank" style="text-decoration:none;border:none;">' . $interior . '</a>';
+            }
+            return '<div style="' . self::fundal($block) . $bgStyle . $hPad . $vPad . 'text-align:' . self::esc(self::aliniere((string) ($block['align'] ?? 'center'))) . ';">'
+                . $interior . '</div>';
+        }
+        if ($type === 'menu') {
+            // Meniul magazinului: categoriile (sau orice link) pe un rând, care se rupe singur pe telefon.
+            $culoare = self::esc(self::culoareSigura((string) ($block['text_color'] ?? ''), '#1f2937'));
+            $marime = self::normalizeFontSize((int) ($block['font_size'] ?? 0), 14);
+            $linkuri = '';
+            foreach (is_array($block['items'] ?? null) ? $block['items'] : [] as $item) {
+                $eticheta = trim((string) ($item['label'] ?? ''));
+                if ($eticheta === '') {
+                    continue;
+                }
+                $adresa = self::normalizeLinkUrl((string) ($item['url'] ?? ''));
+                $linkuri .= '<a href="' . self::esc($adresa !== '' ? $adresa : '#') . '" target="_blank" style="display:inline-block;padding:6px 12px;'
+                    . $fontStyle . 'color:' . $culoare . ';font-size:' . $marime . 'px;font-weight:600;line-height:1.4;text-decoration:none;">'
+                    . self::esc($eticheta) . '</a>';
+            }
+            if ($linkuri === '') {
+                return '';
+            }
+            return '<div style="' . self::fundal($block) . $bgStyle . $hPad . $vPad . 'text-align:' . self::esc(self::aliniere((string) ($block['align'] ?? 'center'))) . ';">'
+                . $linkuri . '</div>';
+        }
+        if ($type === 'coupon') {
+            $cod = trim((string) ($block['code'] ?? ''));
+            if ($cod === '') {
+                return '';
+            }
+            $culoareText = self::esc(self::culoareSigura((string) ($block['text_color'] ?? ''), '#1f2937'));
+            $text = trim((string) ($block['content'] ?? ''));
+            $nota = trim((string) ($block['note'] ?? ''));
+            return '<div style="' . self::fundal($block) . $bgStyle . $hPad . $vPad . $fontStyle . 'text-align:' . self::esc(self::aliniere((string) ($block['align'] ?? 'center'))) . ';">'
+                . ($text !== '' ? '<div style="color:' . $culoareText . ';font-size:15px;line-height:1.5;margin-bottom:10px;">' . self::allowRichTags(self::newlineToBr(self::esc($text))) . '</div>' : '')
+                . '<div style="display:inline-block;border:2px dashed ' . self::esc(self::culoareSigura((string) ($block['border_color'] ?? ''), '#2d7d5f')) . ';border-radius:8px;'
+                . 'padding:12px 22px;background:' . self::esc(self::culoareSigura((string) ($block['code_background'] ?? ''), '#f0fdf4')) . ';'
+                . 'color:' . self::esc(self::culoareSigura((string) ($block['code_color'] ?? ''), '#14532d')) . ';font-size:' . self::normalizeFontSize((int) ($block['font_size'] ?? 0), 24) . 'px;'
+                . "font-weight:700;letter-spacing:.12em;font-family:'Courier New',Courier,monospace;\">" . self::esc($cod) . '</div>'
+                . ($nota !== '' ? '<div style="color:' . $culoareText . ';font-size:13px;line-height:1.5;margin-top:10px;">' . self::esc($nota) . '</div>' : '')
+                . '</div>';
+        }
+        if ($type === 'numaratoare') {
+            // „Countdown” (3 dec 2026): până la o dată sau, într-o automatizare, până expiră codul unic al fiecărui abonat (la
+            // trimitere semnul, înlocuit de numaratoareAbonat; în builder și în previzualizări un cod de exemplu, peste 14 zile).
+            if (($block['mod'] ?? 'data') === 'cod') {
+                if (self::$cuSemnePeAbonat) {
+                    return '<!--' . self::SEMN_NUMARATOARE_COD . self::base64UrlEncode((string) json_encode($block, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) . '-->';
+                }
+                return self::randeazaNumaratoare($block, self::sfarsitExempluCod());
+            }
+            $sfarsit = NumaratoareEmail::sfarsit((string) ($block['sfarsit'] ?? ''));
+            return $sfarsit !== null ? self::randeazaNumaratoare($block, $sfarsit) : '';
+        }
+        if ($type === 'products') {
+            if (self::$cuSemnePeAbonat && ProduseEmail::ePeAbonat($block)) {
+                // Într-o coloană (din 3 dec 2026) semnul ține și lățimea ei: produseAbonat desenează cardurile cât coloana.
+                $semn = self::$latimeCadru < 600 ? $block + ['_latime' => self::$latimeCadru] : $block;
+                return '<!--' . self::SEMN_PRODUSE_ABONAT . self::base64UrlEncode((string) json_encode($semn, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) . '-->';
+            }
+            $db = null;
+            try {
+                $config = require __DIR__ . '/../../config/app.php';
+                $db = Database::connection($config['db']);
+            } catch (Throwable) {
+                $db = null;
+            }
+            return self::randeazaProduse($block, ProduseEmail::rezolva($db instanceof PDO ? $db : null, $block, null));
+        }
+        if ($type === 'articole') {
+            // Blocul „Articole blog” (30 nov 2026): ultimele articole publicate, alese acum (la fiecare lot al trimiterii), la o
+            // campanie doar dintre cele publicate până la începutul trimiterii (self::$articolePanaLa).
+            $db = null;
+            try {
+                $config = require __DIR__ . '/../../config/app.php';
+                $db = Database::connection($config['db']);
+            } catch (Throwable) {
+                $db = null;
+            }
+            $carduri = ArticoleEmail::html($block, ArticoleEmail::rezolva($db instanceof PDO ? $db : null, $block, self::$articoleInEmail, self::$articolePanaLa), self::appBaseUrl());
+            if ($carduri === '') {
+                return '';
+            }
+            $titlu = trim((string) ($block['title'] ?? ''));
+            return '<div style="' . self::fundal($block) . $bgStyle . $hPad . $vPad . 'text-align:center;">'
+                . ($titlu !== '' ? '<div style="' . ($fontStack !== '' ? 'font-family:' . $fontStack . ';' : '') . 'font-size:20px;font-weight:700;line-height:1.3;color:'
+                    . self::esc(self::culoareSigura((string) ($block['title_color'] ?? ''), '#1f2937')) . ';padding:4px 12px 10px;">' . self::esc($titlu) . '</div>' : '')
+                . '<div style="font-size:0;text-align:center;">' . $carduri . '</div>'
+                . '</div>';
+        }
         if (in_array($type, ['columns_2','columns_2_6040','columns_2_4060','columns_2_7030','columns_2_3070','columns_3'])) {
             // Prefer 'columns' (JS key, always updated) over 'columns_content' (normalized legacy)
             $colsRaw = $block['columns'] ?? null;
@@ -2360,12 +2956,19 @@ final class NewsletterService
             for ($index = 0; $index < $columns; $index++) {
                 $defaultText = 'Coloana ' . ($index + 1);
                 $columnBlocks = self::normalizeColumnBlocks($contents[$index] ?? null, $defaultText);
-                $childHtml = '';
-                foreach ($columnBlocks as $columnBlock) {
-                    $childHtml .= self::wrapDeviceHide($columnBlock, self::renderBlock($columnBlock));
-                }
                 $w = $widths2[$index];
                 $maxW = max(120, (int) round($reference * $w / 100));
+                $childHtml = '';
+                // Pozele „outlook” din coloană: lățimea coloanei fără cei 10 px de jur împrejur.
+                $cadruInainte = self::$latimeCadru;
+                self::$latimeCadru = $maxW - 20;
+                try {
+                    foreach ($columnBlocks as $columnBlock) {
+                        $childHtml .= self::wrapDeviceHide($columnBlock, self::renderBlock($columnBlock));
+                    }
+                } finally {
+                    self::$latimeCadru = $cadruInainte;
+                }
                 $inner = '<div style="' . $colBg . 'color:' . $colText . ';padding:10px;line-height:1.55;">'
                     . $childHtml
                     . '</div>';
@@ -2383,6 +2986,81 @@ final class NewsletterService
         }
 
         return '<div style="height:' . max(4, (int) ($block['height'] ?? 24)) . 'px;' . $hPad . self::fundal($block) . $bgStyle . '"></div>';
+    }
+
+    /**
+     * Blocul „Produse” cu produsele lui: fundalul, marginile, titlul (opțional) și cardurile (ProduseEmail::html, cât cadrul de
+     * acum: emailul sau coloana în care stă). Fără produse, nimic (blocul nu lasă un loc gol în email).
+     *
+     * @param list<array<string, mixed>> $produse
+     */
+    private static function randeazaProduse(array $block, array $produse): string
+    {
+        $carduri = ProduseEmail::html($block, $produse, self::appBaseUrl(), self::$latimeCadru);
+        if ($carduri === '') {
+            return '';
+        }
+        $pl = max(0, (int) ($block['padding_left'] ?? 0));
+        $pr = max(0, (int) ($block['padding_right'] ?? 0));
+        $hPad = $pl || $pr ? 'padding-left:' . $pl . 'px;padding-right:' . $pr . 'px;' : '';
+        $vPad = 'padding-top:' . max(0, (int) ($block['padding_top'] ?? 0)) . 'px;padding-bottom:' . max(0, (int) ($block['padding_bottom'] ?? 0)) . 'px;';
+        $fontStack = self::fontStack((string) ($block['font_family'] ?? ''));
+        $titlu = trim((string) ($block['title'] ?? ''));
+        return '<div style="' . self::fundal($block) . $hPad . $vPad . 'text-align:center;">'
+            . ($titlu !== '' ? '<div style="' . ($fontStack !== '' ? 'font-family:' . $fontStack . ';' : '') . 'font-size:18px;font-weight:700;line-height:1.3;color:'
+                . self::esc(self::culoareSigura((string) ($block['title_color'] ?? ''), '#1f2937')) . ';padding:4px 12px 6px;">' . self::esc($titlu) . '</div>' : '')
+            . '<div style="font-size:0;text-align:center;">' . $carduri . '</div>'
+            . '</div>';
+    }
+
+    /**
+     * Logo-ul site-ului pentru blocul „Logo”: din tema pachetului (`tema.json` → `newsletter.logo`, ca șabloanele
+     * magazinului), altfel `email_logo_url`, altfel `store_logo_url`; `alt` = textul temei, altfel numele magazinului.
+     *
+     * @return array{url: string, alt: string}
+     */
+    public static function logoSite(): array
+    {
+        $tema = Tema::newsletter();
+        $setari = self::setariSite();
+        $url = $tema['logo'] ?? null;
+        foreach (['email_logo_url', 'store_logo_url'] as $cheie) {
+            if (($url === null || $url === '') && trim((string) ($setari[$cheie] ?? '')) !== '') {
+                $url = trim((string) $setari[$cheie]);
+            }
+        }
+        $alt = trim((string) ($tema['logo_alt'] ?? ''));
+        return ['url' => (string) ($url ?? ''), 'alt' => $alt !== '' ? $alt : BrandedEmail::brandName($setari)];
+    }
+
+    /** @var array<string, mixed>|null */
+    private static ?array $setariSite = null;
+
+    /** Setările site-ului pentru blocurile care le citesc (logo-ul), o dată pe proces (uitaDateSubsol le golește). */
+    private static function setariSite(): array
+    {
+        if (self::$setariSite !== null) {
+            return self::$setariSite;
+        }
+        try {
+            $config = require __DIR__ . '/../../config/app.php';
+            $db = Database::connection($config['db']);
+            return self::$setariSite = Settings::all($db instanceof PDO ? $db : null);
+        } catch (Throwable) {
+            return self::$setariSite = Settings::all(null);
+        }
+    }
+
+    /** O culoare de pus în stil: `#rgb`…`#rrggbbaa`, altfel cea implicită (o valoare ciudată nu ajunge în emailul nou). */
+    private static function culoareSigura(string $valoare, string $implicit): string
+    {
+        $valoare = trim($valoare);
+        return preg_match('/^#[0-9a-fA-F]{3,8}$/', $valoare) === 1 ? $valoare : $implicit;
+    }
+
+    private static function aliniere(string $valoare): string
+    {
+        return in_array($valoare, ['left', 'center', 'right'], true) ? $valoare : 'center';
     }
 
     /**
@@ -2482,6 +3160,10 @@ final class NewsletterService
             $row['align']     = (string) ($block['align'] ?? 'center');
             $row['border_radius'] = max(0, (int) ($block['border_radius'] ?? 0));
             $row['link_url']  = (string) ($block['link_url'] ?? '');
+            // Doar când blocul o are (șabloanele și blocurile noi): blocurile de dinainte rămân aceleași.
+            if (array_key_exists('outlook', $block)) {
+                $row['outlook'] = !empty($block['outlook']) ? 1 : 0;
+            }
             return $row;
         }
         if ($type === 'video') {
@@ -2512,6 +3194,9 @@ final class NewsletterService
             $row['text_color'] = (string) ($block['text_color'] ?? '#ffffff');
             $row['btn_pad_v'] = min(40, max(2, (int) ($block['btn_pad_v'] ?? 11)));
             $row['btn_pad_h'] = min(80, max(4, (int) ($block['btn_pad_h'] ?? 22)));
+            if (array_key_exists('outlook', $block)) {
+                $row['outlook'] = !empty($block['outlook']) ? 1 : 0;
+            }
             return $row;
         }
         if ($type === 'divider') {
@@ -2542,6 +3227,110 @@ final class NewsletterService
             $row['text_color'] = (string) ($block['text_color'] ?? '#166534');
             $row['border_color'] = (string) ($block['border_color'] ?? '#2d7d5f');
             $row['font_size'] = self::normalizeFontSize((int) ($block['font_size'] ?? 0), 16);
+            return $row;
+        }
+        if ($type === 'logo') {
+            $row['image_url'] = (string) ($block['image_url'] ?? '');
+            $row['alt'] = mb_substr((string) ($block['alt'] ?? ''), 0, 190);
+            $row['width'] = min(600, max(40, (int) ($block['width'] ?? 160)));
+            $row['align'] = self::aliniere((string) ($block['align'] ?? 'center'));
+            $row['link_url'] = (string) ($block['link_url'] ?? '/');
+            $row['font_size'] = self::normalizeFontSize((int) ($block['font_size'] ?? 0), 24);
+            return $row;
+        }
+        if ($type === 'menu') {
+            $items = [];
+            foreach (is_array($block['items'] ?? null) ? $block['items'] : [] as $item) {
+                if (!is_array($item)) {
+                    continue;
+                }
+                $items[] = [
+                    'label' => mb_substr(trim((string) ($item['label'] ?? '')), 0, 60),
+                    'url' => mb_substr(trim((string) ($item['url'] ?? '')), 0, 500),
+                    'category_id' => max(0, (int) ($item['category_id'] ?? 0)),
+                ];
+            }
+            $row['items'] = array_slice($items, 0, 10);
+            $row['align'] = self::aliniere((string) ($block['align'] ?? 'center'));
+            $row['font_size'] = self::normalizeFontSize((int) ($block['font_size'] ?? 0), 14);
+            return $row;
+        }
+        if ($type === 'coupon') {
+            $row['code'] = mb_substr(trim((string) ($block['code'] ?? '')), 0, 60);
+            if (!empty($block['unic'])) {
+                // „Cod unic” (din 3 dec 2026): codul făcut de automatizare pentru fiecare abonat, mereu {{cod_reducere}}.
+                $row['unic'] = 1;
+                $row['code'] = '{{cod_reducere}}';
+            }
+            $row['content'] = mb_substr((string) ($block['content'] ?? ''), 0, 500);
+            $row['note'] = mb_substr((string) ($block['note'] ?? ''), 0, 300);
+            $row['align'] = self::aliniere((string) ($block['align'] ?? 'center'));
+            $row['font_size'] = self::normalizeFontSize((int) ($block['font_size'] ?? 0), 24);
+            $row['border_color'] = (string) ($block['border_color'] ?? '#2d7d5f');
+            $row['code_background'] = (string) ($block['code_background'] ?? '#f0fdf4');
+            $row['code_color'] = (string) ($block['code_color'] ?? '#14532d');
+            return $row;
+        }
+        if ($type === 'numaratoare') {
+            // „Countdown” (3 dec 2026; NumaratoareEmail): până la o dată (ora României, ca în câmpul builderului) sau, în emailurile
+            // automatizărilor, până expiră codul unic al abonatului (`cod`). Etichetele și textul de după sfârșit se desenează în
+            // imagine, cu literele fontului ei (NumaratoareEmail::setari).
+            $row['mod'] = ($block['mod'] ?? '') === 'cod' ? 'cod' : 'data';
+            $sfarsit = trim((string) ($block['sfarsit'] ?? ''));
+            $row['sfarsit'] = preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/', $sfarsit) === 1 && NumaratoareEmail::sfarsit($sfarsit) !== null ? $sfarsit : '';
+            $row['content'] = mb_substr((string) ($block['content'] ?? ''), 0, 300);
+            $row['text_final'] = mb_substr(trim((string) ($block['text_final'] ?? '')), 0, 40);
+            foreach (['eticheta_zile' => 'zile', 'eticheta_ore' => 'ore', 'eticheta_min' => 'min', 'eticheta_sec' => 'sec'] as $cheie => $implicit) {
+                $row[$cheie] = mb_substr(trim((string) ($block[$cheie] ?? $implicit)), 0, 12);
+            }
+            $row['marime'] = array_key_exists((string) ($block['marime'] ?? ''), NumaratoareEmail::MARIMI) ? (string) $block['marime'] : 'mare';
+            $row['align'] = self::aliniere((string) ($block['align'] ?? 'center'));
+            $row['box_color'] = (string) ($block['box_color'] ?? '#1f2937');
+            $row['digit_color'] = (string) ($block['digit_color'] ?? '#ffffff');
+            $row['label_color'] = (string) ($block['label_color'] ?? '#4b5563');
+            $row['link_url'] = mb_substr(trim((string) ($block['link_url'] ?? '')), 0, 500);
+            return $row;
+        }
+        if ($type === 'products') {
+            $s = ProduseEmail::setari($block);
+            $copie = [];
+            foreach (is_array($block['produse'] ?? null) ? $block['produse'] : [] as $p) {
+                if (!is_array($p) || (int) ($p['id'] ?? 0) <= 0) {
+                    continue;
+                }
+                $copie[] = [
+                    'id' => (int) $p['id'],
+                    'name' => mb_substr(trim((string) ($p['name'] ?? '')), 0, 190),
+                    'image_url' => mb_substr(trim((string) ($p['image_url'] ?? '')), 0, 500),
+                    'url' => mb_substr(trim((string) ($p['url'] ?? '')), 0, 500),
+                    'price' => round(max(0.0, (float) ($p['price'] ?? 0)), 2),
+                    'old_price' => isset($p['old_price']) && $p['old_price'] !== null && (float) $p['old_price'] > 0 ? round((float) $p['old_price'], 2) : null,
+                ];
+            }
+            $row += [
+                'mod' => $s['mod'], 'sursa' => $s['sursa'], 'zile' => $s['zile'], 'categorie_id' => $s['categorie_id'],
+                'numar' => $s['numar'], 'pe_rand' => $s['pe_rand'], 'fara_comanda' => $s['fara_comanda'], 'produse' => array_slice($copie, 0, 12),
+                'title' => mb_substr((string) ($block['title'] ?? ''), 0, 190),
+                'title_color' => (string) ($block['title_color'] ?? '#1f2937'),
+                'card_background' => (string) ($block['card_background'] ?? '#ffffff'),
+                'price_color' => (string) ($block['price_color'] ?? '#1f2937'),
+                'button_color' => (string) ($block['button_color'] ?? '#2d7d5f'),
+                'button_text_color' => (string) ($block['button_text_color'] ?? '#ffffff'),
+                'button_label' => mb_substr((string) ($block['button_label'] ?? 'Vezi produsul'), 0, 60),
+                'show_price' => (int) ($block['show_price'] ?? 1) === 1 ? 1 : 0,
+                'show_button' => (int) ($block['show_button'] ?? 1) === 1 ? 1 : 0,
+            ];
+            return $row;
+        }
+        if ($type === 'articole') {
+            $row += ArticoleEmail::setari($block) + [
+                'title' => mb_substr((string) ($block['title'] ?? ''), 0, 190),
+                'title_color' => (string) ($block['title_color'] ?? '#1f2937'),
+                'card_background' => (string) ($block['card_background'] ?? '#ffffff'),
+                'excerpt_color' => (string) ($block['excerpt_color'] ?? '#4b5563'),
+                'button_color' => (string) ($block['button_color'] ?? '#2d7d5f'),
+                'button_label' => mb_substr((string) ($block['button_label'] ?? 'Citește articolul'), 0, 60),
+            ];
             return $row;
         }
         $colTypes = ['columns_2','columns_2_6040','columns_2_4060','columns_2_7030','columns_2_3070','columns_3'];
@@ -2631,19 +3420,42 @@ final class NewsletterService
         return $items;
     }
 
+    /**
+     * Din textul scăpat (htmlspecialchars), doar etichetele de formatare ale editorului redevin etichete: b, i, u, s, strike,
+     * del, strong, em, `<a href="…">` și (din 26 nov 2026, culoarea din bara de pe pânză) `<span style="color:#…">`. Tot restul
+     * rămâne text. Adresa unui link: orice adresă fără schemă (o cale, „#”, un {{token}}) sau cu http(s), mailto, tel; una cu
+     * altă schemă (javascript:, data:…) devine „#”. Un link cu „&” în adresă (scris `&amp;` după scăpare) e recunoscut și el
+     * (înainte rămânea text: eticheta se vedea în email).
+     */
     private static function allowRichTags(string $escaped): string
     {
-        // Un-escape only safe formatting tags that the editor inserts
-        // Also allow <a href="..."> — unescape &lt;a href=&quot;...&quot;&gt; pattern
-        $escaped = preg_replace('/&lt;(\/?(b|i|u|s|strike|del|strong|em))&gt;/i', '<$1>', $escaped);
-        $escaped = preg_replace('/&lt;a\s+href=&quot;([^&]*)&quot;&gt;/i', '<a href="$1">', $escaped);
-        $escaped = preg_replace('/&lt;\/a&gt;/i', '</a>', $escaped);
+        $escaped = (string) preg_replace('/&lt;(\/?(b|i|u|s|strike|del|strong|em))&gt;/i', '<$1>', $escaped);
+        $escaped = (string) preg_replace_callback(
+            '/&lt;a\s+href=&quot;((?:[^&<>]|&amp;)*)&quot;&gt;/i',
+            static fn (array $m): string => '<a href="' . (self::adresaLinkSigura(htmlspecialchars_decode($m[1], ENT_QUOTES)) ? $m[1] : '#') . '">',
+            $escaped
+        );
+        $escaped = (string) preg_replace('/&lt;\/a&gt;/i', '</a>', $escaped);
+        $escaped = (string) preg_replace('/&lt;span style=&quot;color:\s*(#[0-9a-fA-F]{3,8})\s*;?&quot;&gt;/', '<span style="color:$1">', $escaped);
+        $escaped = (string) preg_replace('/&lt;\/span&gt;/i', '</span>', $escaped);
         return $escaped;
+    }
+
+    /** O adresă de link din text care nu poate rula cod: fără schemă, sau http(s), mailto, tel. */
+    private static function adresaLinkSigura(string $adresa): bool
+    {
+        $curata = strtolower((string) preg_replace('/[\x00-\x20\x7f]+/', '', $adresa));
+        if (preg_match('/^([a-z][a-z0-9+.\-]*):/', $curata, $m) !== 1) {
+            return true;
+        }
+        return in_array($m[1], ['http', 'https', 'mailto', 'tel'], true);
     }
 
     private static function renderTextWithLinks(string $value): string
     {
-        $pattern = '/\[([^\]]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+|tel:[^\s)]+)\)|((?:https?:\/\/|www\.)[^\s<]+)/iu';
+        // Un link pus deja de editor (`<a href="…">…</a>`, de exemplu din bara de pe pânză) trece ca atare (allowRichTags îl
+        // verifică); înainte, adresa din el era luată drept adresă de transformat în link și emailul ieșea stricat.
+        $pattern = '/(<a\s+href="[^"<>]*">.*?<\/a>)|\[([^\]]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+|tel:[^\s)]+)\)|((?:https?:\/\/|www\.)[^\s<]+)/ius';
         $matches = [];
         if (!preg_match_all($pattern, $value, $matches, PREG_OFFSET_CAPTURE)) {
             return self::allowRichTags(self::newlineToBr(self::esc($value)));
@@ -2659,9 +3471,14 @@ final class NewsletterService
                 $result .= self::esc(substr($value, $cursor, $offset - $cursor));
             }
 
-            $label = trim((string) ($matches[1][$index][0] ?? ''));
-            $markdownUrl = trim((string) ($matches[2][$index][0] ?? ''));
-            $autoUrl = trim((string) ($matches[3][$index][0] ?? ''));
+            if ((string) ($matches[1][$index][0] ?? '') !== '' && (int) ($matches[1][$index][1] ?? -1) >= 0) {
+                $result .= self::esc($full);
+                $cursor = $offset + strlen($full);
+                continue;
+            }
+            $label = trim((string) ($matches[2][$index][0] ?? ''));
+            $markdownUrl = trim((string) ($matches[3][$index][0] ?? ''));
+            $autoUrl = trim((string) ($matches[4][$index][0] ?? ''));
             $url = $markdownUrl !== '' ? $markdownUrl : $autoUrl;
             $labelText = $label !== '' ? $label : $autoUrl;
             $href = self::normalizeLinkUrl($url);

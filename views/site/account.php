@@ -143,7 +143,11 @@ $birthDate = is_array($customer) ? (string) ($customer['birth_date'] ?? '') : ''
                                 <?php foreach ($orders as $order): ?>
                                     <?php $paid = (string) ($order['payment_status'] ?? '') === 'paid'; ?>
                                     <tr>
-                                        <td><?= htmlspecialchars((string) ($order['order_number'] ?? ''), ENT_QUOTES) ?></td>
+                                        <td><?= htmlspecialchars((string) ($order['order_number'] ?? ''), ENT_QUOTES) ?>
+<?php if (trim((string) ($order['cadou_nume'] ?? '')) !== ''): ?>
+                                            <br><small class="muted" data-cadou-comanda>Cadou: <?= htmlspecialchars((string) $order['cadou_nume'], ENT_QUOTES) ?><?= ($order['cadou_linii'] ?? []) !== [] ? ' (' . htmlspecialchars(implode(', ', (array) $order['cadou_linii']), ENT_QUOTES) . ')' : '' ?></small>
+<?php endif; ?>
+</td>
                                         <td><?= htmlspecialchars((string) ($order['created_at'] ?? ''), ENT_QUOTES) ?></td>
                                         <td><span class="status-pill"><?= htmlspecialchars((string) ($order['status'] ?? ''), ENT_QUOTES) ?></span></td>
                                         <td><span class="status-pill <?= $paid ? 'ok' : 'off' ?>"><?= htmlspecialchars((string) ($order['payment_status'] ?? ''), ENT_QUOTES) ?></span></td>

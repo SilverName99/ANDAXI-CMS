@@ -11,9 +11,12 @@ use Throwable;
 final class BbdSidebarOffers
 {
     /**
+     * Ofertele sertarului lateral: produsele cu preț redus și loturile BBD. `$cuBbd` = false (pluginul sertar_oferte fără
+     * pluginul oferte_bbd): doar produsele cu preț redus, fără loturi.
+     *
      * @return array<int, array<string, mixed>>
      */
-    public static function load(?PDO $db, int $limit = 12): array
+    public static function load(?PDO $db, int $limit = 12, bool $cuBbd = true): array
     {
         if (!$db instanceof PDO) {
             return [];
@@ -30,6 +33,9 @@ final class BbdSidebarOffers
         foreach ($rows as $row) {
             if (!is_array($row)) {
                 continue;
+            }
+            if (!$cuBbd) {
+                $row['bbd_enabled'] = 0;
             }
             $item = self::normalizeRow($row, $now);
             if ($item === null) {

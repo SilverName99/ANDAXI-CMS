@@ -750,8 +750,10 @@ $aruncat = static function (callable $f): string {
 };
 Hooks::reseteaza();
 // Pluginul statistici (8 nov 2026) e agățat de layout.final_body (scriptul paginilor): aici oprit, ca punctul să fie al probelor.
-// La fel donatii și membri (portate din vertij 9 nov 2026; agățările lor din config/hooks.php): oprite pentru verificarea de mai jos.
-Plugins::folosesteStari(array_merge(Plugins::stari(), ['statistici' => Plugins::OPRIT, 'donatii' => Plugins::OPRIT, 'membri' => Plugins::OPRIT]));
+// La fel donatii și membri (portate din vertij 9 nov 2026; agățările lor din config/hooks.php) și automatizari (agățarea ștergerii
+// contului, 30 nov 2026): oprite pentru verificarea de mai jos.
+Plugins::folosesteStari(array_merge(Plugins::stari(), ['statistici' => Plugins::OPRIT, 'donatii' => Plugins::OPRIT, 'membri' => Plugins::OPRIT,
+    'automatizari' => Plugins::OPRIT]));
 $verifica('fără agățări pe aceste puncte (config/hooks.php are doar punctele paginii Acasă, WP-32, și ale pluginurilor oprite aici): html() gol, ruleaza() [], oricare() false, primul() null',
     Hooks::html('layout.final_body') === '' && Hooks::ruleaza('utilizator.sters', $db, [1], 'admin') === []
     && Hooks::oricare('continut.membru_activ', $db, []) === false && Hooks::primul('inregistrare.dupa_creare', $db, 1, []) === null);
