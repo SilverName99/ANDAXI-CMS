@@ -62,9 +62,10 @@ final class Divi4Taiere
      * `pagini_capturate.tip`): `produs` (pagina capturată a unui produs, `/product/<slug>/`, PlanCapturat::RE_PRODUS; pista G) și
      * șabloanele `sablon_articol`, `sablon_categorie`, `sablon_cautare` (un articol, o categorie, o căutare capturate, randate pentru
      * alte articole și categorii prin regiunile lor; pista B) și `sablon_comanda` (comanda primită, randată pentru orice comandă;
-     * pista L), din `privat/import-wordpress.json` → `sabloane` (PlanCapturat::dinCaptura).
+     * pista L), din `privat/import-wordpress.json` → `sabloane` (PlanCapturat::dinCaptura); `articol` (pagina capturată a unui articol
+     * importat în blog, cheia `articol:<id WordPress>`, regulile `articol:*`; pista B).
      */
-    public const TIPURI = ['pagina', '404', 'embed', 'arhiva', 'produs', 'sablon_articol', 'sablon_categorie', 'sablon_cautare', 'sablon_comanda'];
+    public const TIPURI = ['pagina', '404', 'embed', 'arhiva', 'produs', 'articol', 'sablon_articol', 'sablon_categorie', 'sablon_cautare', 'sablon_comanda'];
 
     /** Fragmentele, în ordinea din document. */
     public const FRAGMENTE = ['antet', 'subsol', 'banner'];
@@ -671,6 +672,8 @@ final class Divi4Taiere
             return $rez;
         };
         $prima = static fn (array $l): ?int => $l[0] ?? null;
+        // Un articol (pista B) n-are bucata conținutului: conținutul lui e regiunea `articol:continut` (un articol făcut cu
+        // constructorul Divi are `.et-l--post` chiar în ea, iar bucata ar tăia regiunea).
         if (in_array($tip, ['pagina', 'arhiva', '404', 'produs', 'sablon_articol', 'sablon_categorie', 'sablon_cautare', 'sablon_comanda'], true)) {
             $invelis = $prima($cauta(static fn (Token $t, array $c): bool => $t->nume === 'div' && in_array($tip === '404' ? 'et-l--body' : 'et-l--post', $c, true)));
             $zona = null;
@@ -964,8 +967,9 @@ final class Divi4Taiere
      */
     private static function seo(string $h, array $tk, array $s, ?array $seo, string $tip): array
     {
-        if ($tip !== 'pagina') {
-            return [[], 'inghetat', 'doar paginile au valori SEO de pus pe jetoane', []];
+        // Paginile și articolele importate (pista B: SEO-ul lor, `blog_post`, se editează în panou).
+        if ($tip !== 'pagina' && $tip !== 'articol') {
+            return [[], 'inghetat', 'doar paginile și articolele au valori SEO de pus pe jetoane', []];
         }
         if ($seo === null || trim((string) ($seo['titlu'] ?? '')) === '') {
             return [[], 'inghetat', 'pagina n-are titlul SEO importat (AIOSEO)', []];

@@ -52,6 +52,15 @@ WooCommerce, aceleași legături). Abaterile:
 | VC-MAG-19 | Datele structurate ale produsului (JSON-LD) | Prețul și disponibilitatea din ele rămân cele capturate până la regula lor (nu se poate încă alege scriptul fără clasă al WooCommerce); pagina, formularul și lista arată prețul de acum. | Se rezolvă la importul de pe server, cu regula decisă atunci. |
 | VC-MAG-20 | Adăugarea în coș fără JavaScript, refuzată (de exemplu peste stoc) | Duce la pagina coșului, unde se arată eroarea (WooCommerce o arăta pe pagina produsului). Cu JavaScript, eroarea apare în panoul coșului, ca azi. | Pagina produsului stă în cache și nu are mesajele coșului. |
 
+## Blogul: articolele (pista B)
+
+Articolele trec în blogul site-ului nou și se editează din panou; paginile lor arată ca azi. Abaterile:
+
+| ID | Unde | Ce se schimbă | De ce |
+|---|---|---|---|
+| VC-BLOG-01 | Articolele nepublicate (ciorne, private, programate) | Nu trec; le scrii din nou în panou dacă îți trebuie. | Nu au o pagină pe site-ul de azi, deci nici un aspect de păstrat. |
+| VC-BLOG-02 | Poza principală a unui articol schimbată în panou | Se arată la mărimea fișierului încărcat, fără variantele de mărimi pe care le făcea WordPress (pentru telefoane). Cât poza rămâne cea de azi, se arată exact ca azi. | Variantele le făcea WordPress la încărcare. |
+
 ## Newsletter: adresele vechi ale MailPoet, paginile abonamentului, formularele de abonare (pista E)
 
 Linkurile din emailurile trimise de MailPoet merg mai departe (dezabonarea, administrarea, confirmarea, urmărirea, „vezi în

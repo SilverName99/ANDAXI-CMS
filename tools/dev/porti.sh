@@ -120,6 +120,8 @@ poarta G-wc-import "importul magazinului unui site WooCommerce (pista D, ImportW
     "tools/dev/php.sh tools/dev/test-import-woocommerce.php" MAGAZIN-WC-D
 poarta G-wc-cos "magazinul în forma WooCommerce, partea 1 (pista G, MagazinWc; docs/MAGAZIN-WC.md, „G. Magazinul, partea 1”): pe date inventate, setările magazin_wc, prețul ca wc_price, coșul cu regulile și mesajele WooCommerce (stocul, cantitatea, eliminarea și „Anulezi?”), cupoanele (tipurile, limitele, „doar singur”), notificările, nonce-urile și jetonul, randatorii coșului, ai produsului și ai listei cu dovada lor, miniaturile, coșul plutitor; pe un server cu magazin_wc și o captură de probă importată: adăugarea fără JavaScript, coșul, cuponul, cantitățile, nonce-ul greșit, ?add-to-cart=, API-ul scripturilor (X-WC-Jeton, originea), sortarea listei, cererile de pe altă origine" \
     "tools/dev/php.sh tools/dev/test-magazin-wc.php" MAGAZIN-WC-G
+poarta G-blog "blogul unui site WordPress mutat pe cadrul capturat, partea 1 (pista B, BlogCapturat; docs/MAGAZIN-WC.md, „B. Blogul”): pe WordPress-ul de probă cu articole inventate și captura lor, planul (articolele publicate, categoriile, eticheta, poza, SEO-ul AIOSEO, conținutul din regiunea articol:continut, NU-urile), scrierea în blog_posts cu documentele articol:<id> și dovada regiunilor, reimportul fără dubluri și conflictul unui articol editat în panou; pe un server, pagina articolului cu titlul, conținutul, poza și SEO-ul din panou, 404 pentru un articol nepublicat sau în coș" \
+    "tools/dev/php.sh tools/dev/test-blog-capturat.php" MAGAZIN-WC-B
 
 # WP → porți, din „Acceptance” și „Bioscem identity” ale fiecărui WP (planul, §5). „Toate porțile”
 # = cele care există la acel WP. WP-14 mută G-cmp pe --site=bioscem (se schimbă aici, atunci).
@@ -319,14 +321,17 @@ declare -A PORTI=(
     # G-capturat), importul WordPress (G-wp), copia de verificare (G-verif) și cele care arată că pe orice alt site totul e ca înainte
     # (G-cmp, G-plug, G-smoke, G-seo, G-php).
     [MAGAZIN-WC-G]="G-rute G-wc-cos G-wc-import G-regiuni G-compat G-capturat G-wp G-verif G-plug G-cmp G-smoke G-seo G-php"
+    # Pista B, partea 1 (blogul: importul articolelor și paginile lor din panou): blogul (G-blog, nouă), regiunile (G-regiuni), tăierea și
+    # importul capturat (G-capturat, G-wp) și cele care arată că pe orice alt site totul e ca înainte (G-cmp, G-plug, G-smoke, G-seo, G-php).
+    [MAGAZIN-WC-B]="G-rute G-blog G-regiuni G-capturat G-wp G-plug G-cmp G-smoke G-seo G-php"
 )
 ORDINE_WP="WP-01 WP-02 WP-03 WP-04 WP-05 WP-06 WP-07 WP-08a WP-08 WP-09 WP-10 WP-11 WP-11b BV-pachet WP-12 WP-12b WP-13 WP-14
 WP-15 WP-16 WP-17 WP-18 WP-19 WP-20 WP-21 WP-22 WP-23 WP-24 WP-25 WP-26 WP-27 WP-28 WP-29 WP-30 WP-31 WP-32 WP-33
-WP-34 WP-35 WP-36 WP-37 WP-38 WP-39 WP-40 WP-41 WP-R E2-deploy ADOPTA-WP-2 ADOPTA-WP-3 ADOPTA-WP-4a ADOPTA-WP-5a ADOPTA-WP-8a ADOPTA-WP-6 ADOPTA-WP-10 ADOPTA-WP-9b MAGAZIN-WC-A AUT SMTP PLG CAD SRT DES MAGAZIN-WC-E MAGAZIN-WC-D MAGAZIN-WC-G"
+WP-34 WP-35 WP-36 WP-37 WP-38 WP-39 WP-40 WP-41 WP-R E2-deploy ADOPTA-WP-2 ADOPTA-WP-3 ADOPTA-WP-4a ADOPTA-WP-5a ADOPTA-WP-8a ADOPTA-WP-6 ADOPTA-WP-10 ADOPTA-WP-9b MAGAZIN-WC-A AUT SMTP PLG CAD SRT DES MAGAZIN-WC-E MAGAZIN-WC-D MAGAZIN-WC-G MAGAZIN-WC-B"
 
 if [ "$LISTA" = 1 ]; then
     echo "Porțile:"
-    for p in G-rute G-cmp G-cmp-istoric G-plug G-plug-fiecare G-smoke G-seo G-php G-runner G-baza G-mig G-nestrict G-inst G-vechi G-paths G-verif G-sonde G-calc G-vizual G-pachet G-lic G-admin G-tastatura G-deploy G-wp G-html5 G-html-capturat G-captura G-compat G-capturat G-formulare G-deploy-wp G-paritate G-regiuni G-automatizari G-limita-smtp G-pluginuri G-cadouri G-sertar G-designuri G-mp-import G-mailpoet-compat G-wc-import G-wc-cos; do
+    for p in G-rute G-cmp G-cmp-istoric G-plug G-plug-fiecare G-smoke G-seo G-php G-runner G-baza G-mig G-nestrict G-inst G-vechi G-paths G-verif G-sonde G-calc G-vizual G-pachet G-lic G-admin G-tastatura G-deploy G-wp G-html5 G-html-capturat G-captura G-compat G-capturat G-formulare G-deploy-wp G-paritate G-regiuni G-automatizari G-limita-smtp G-pluginuri G-cadouri G-sertar G-designuri G-mp-import G-mailpoet-compat G-wc-import G-wc-cos G-blog; do
         printf '  %-15s %s (din %s)\n' "$p" "${DESCRIERE[$p]}" "${ADUSA_DE[$p]}"
     done
     echo

@@ -25,6 +25,16 @@ final class Plan
     public array $pagini = [];
     /** @var list<array<string, mixed>> */
     public array $neimportate = [];
+    /**
+     * Articolele blogului (pista B, doar pe drumul capturat): ce intră în `blog_posts` (titlul, slug-ul, rezumatul, data, categoriile,
+     * etichetele, poza principală, SEO-ul) și documentul capturat al paginii lor (`articol:<wp_id>`), al cărui conținut (interiorul
+     * regiunii `articol:continut`) e conținutul articolului, editabil apoi în panou (ScriereBlog).
+     *
+     * @var list<array<string, mixed>>
+     */
+    public array $articole = [];
+    /** Importul acesta aduce blogul (pista B: drumul capturat, fără --fara-articole): articolele dispărute din WordPress se scot din publicare. */
+    public bool $blogImportat = false;
     /** @var list<array{din: string, spre: ?string, cod: int, nota: string, prefix: bool}> */
     public array $redirecturi = [];
     /** @var array<string, string> */
@@ -270,17 +280,66 @@ final class Plan
         $regulaArticole = is_array($ctx->reguli['articole'] ?? null) ? $ctx->reguli['articole'] : [];
         $publicate = array_filter($i->articole, static fn (array $a): bool => $a['stare'] === 'publish');
         $reale = array_filter($publicate, static fn (array $a): bool => !self::articolExemplu($a));
+        // Pista B: pe drumul capturat blogul se importă (articolele publicate, cu paginile lor capturate); pe celălalt drum, încă nu.
+        $importaBlog = $ctx->capturat() && !in_array('articole', $fara, true) && !isset($regulaArticole['spre']);
+        $this->blogImportat = $importaBlog;
+        $cuParola = 0;
         foreach ($publicate as $id => $a) {
             $exemplu = self::articolExemplu($a);
+            if ($importaBlog && !$exemplu && (bool) ($a['parola'] ?? false)) {
+                // Un articol cu parolă n-are o pagină capturată (captura le sare); nu se importă, ca paginile cu parolă.
+                $cuParola++;
+                $this->neimportate[] = ['wp_id' => $id, 'titlu' => $a['titlu'], 'cale' => $a['cale'], 'motiv' => 'articol cu parolă', 'spre' => null];
+                $this->redirecturi[] = ['din' => rtrim((string) $a['cale'], '/'), 'spre' => null, 'cod' => 410, 'nota' => 'WordPress: articolul cu parolă „'
+                    . $a['titlu'] . '”', 'prefix' => false];
+                continue;
+            }
+            if ($importaBlog && !$exemplu) {
+                $rand = $this->randArticol($i, (int) $id, $a);
+                $et = 'articolul „' . $a['titlu'] . '”';
+                $p = parse_url((string) $rand['cale']);
+                if (($col = \App\Support\RaspunsuriInghetate::coliziune(rtrim((string) ($p['path'] ?? '/'), '/') ?: '/', '')) !== null) {
+                    $this->probleme[] = $et . ': adresa lui (' . $rand['cale'] . ') e a unei rute a CMS-ului (' . $col . '), deci pagina lui n-ar fi servită';
+                }
+                foreach ([['titlul', mb_strlen((string) $rand['titlu']), 255], ['slug-ul', mb_strlen((string) $rand['slug']), 255],
+                    ['adresa pozei principale', mb_strlen((string) ($rand['poza'] ?? '')), 255]] as [$ce, $lung, $max]) {
+                    if ($lung > $max) {
+                        $this->probleme[] = $et . ': ' . $ce . ' are ' . $lung . ' de caractere (blogul ține cel mult ' . $max . ')';
+                    }
+                }
+                foreach (array_merge((array) $rand['categorii'], (array) $rand['etichete']) as $t) {
+                    if (mb_strlen((string) $t['nume']) > 120 || mb_strlen((string) $t['slug']) > 150) {
+                        $this->probleme[] = $et . ': categoria sau eticheta „' . mb_substr((string) $t['nume'], 0, 60) . '” e prea lungă pentru blog (numele cel mult 120 '
+                            . 'de caractere, slug-ul 150)';
+                    }
+                }
+                foreach ((array) $rand['sluguri_vechi'] as $vechi) {
+                    // WordPress trimitea adresa cu un slug vechi (`_wp_old_slug`) la articol; aici la fel, 301.
+                    $din = '/' . trim(rawurldecode((string) $vechi), '/');
+                    if (Adrese::cheie($din) !== Adrese::cheie((string) $rand['cale'])) {
+                        $this->redirecturi[] = ['din' => $din, 'spre' => (string) $rand['cale'], 'cod' => 301, 'nota' => 'WordPress: slug vechi al articolului „'
+                            . $a['titlu'] . '”', 'prefix' => false];
+                    }
+                }
+                $this->articole[] = $rand;
+                continue;
+            }
             $spre = is_string($regulaArticole['spre'] ?? null) ? (string) $regulaArticole['spre'] : null;
             $this->neimportate[] = ['wp_id' => $id, 'titlu' => $a['titlu'], 'cale' => $a['cale'],
                 'motiv' => $exemplu ? 'articolul de exemplu al WordPress' : 'articol (blogul nu se importă încă)', 'spre' => $exemplu ? null : $spre];
             $this->redirecturi[] = ['din' => rtrim((string) $a['cale'], '/'), 'spre' => $exemplu ? null : $spre, 'cod' => ($exemplu || $spre === null) ? 410 : 301,
                 'nota' => 'WordPress: ' . ($exemplu ? 'articolul de exemplu' : 'articolul') . ' „' . $a['titlu'] . '”', 'prefix' => false];
         }
-        if ($reale !== [] && !in_array('articole', $fara, true) && !isset($regulaArticole['spre'])) {
-            $this->probleme[] = count($reale) . ' articole publicate, iar importul blogului nu e făcut încă; fără ele adoptarea doar cu --fara-articole '
-                . '(adresele lor primesc 410) sau cu „articole.spre” în import-wordpress.json';
+        if ($reale !== [] && !$importaBlog && !in_array('articole', $fara, true) && !isset($regulaArticole['spre'])) {
+            $this->probleme[] = count($reale) . ' articole publicate, iar importul blogului se face doar pe drumul capturat; fără ele adoptarea doar '
+                . 'cu --fara-articole (adresele lor primesc 410) sau cu „articole.spre” în import-wordpress.json';
+        }
+        if ($importaBlog) {
+            $altele = count(array_filter($i->articole, static fn (array $a): bool => !in_array($a['stare'], ['publish', 'trash', 'auto-draft', 'inherit'], true)));
+            if ($altele + $cuParola > 0) {
+                $this->info[] = ($altele + $cuParola) . ' articole nepublicate sau cu parolă (ciorne, private, programate, protejate) nu se importă: n-au o pagină '
+                    . 'capturată';
+            }
         }
         if ($reale === [] || in_array('articole', $fara, true) || isset($regulaArticole['spre'])) {
             // Fără blog pe site: categoriile, etichetele și fluxurile articolelor dispar și ele.
@@ -288,6 +347,39 @@ final class Plan
                 $this->redirecturi[] = ['din' => $prefix, 'spre' => null, 'cod' => 410, 'nota' => 'WordPress: ' . $nota, 'prefix' => true];
             }
         }
+    }
+
+    /**
+     * Rândul planului pentru un articol publicat (pista B): datele lui din WordPress; conținutul și documentul le pune tăierea
+     * paginii lui capturate (convertestePagini).
+     *
+     * @param array<string, mixed> $a Inventar->articole[$id]
+     * @return array<string, mixed>
+     */
+    private function randArticol(Inventar $i, int $id, array $a): array
+    {
+        $termeni = static function (array $ids, array $toti): array {
+            $rez = [];
+            foreach ($ids as $tid) {
+                if (isset($toti[$tid])) {
+                    $rez[] = ['slug' => rawurldecode((string) $toti[$tid]['slug']), 'nume' => (string) $toti[$tid]['nume']];
+                }
+            }
+            return $rez;
+        };
+        $poza = null;
+        $at = (int) ($a['poza'] ?? 0) > 0 ? ($i->atasamente[(int) $a['poza']] ?? null) : null;
+        if (is_array($at) && (string) $at['fisier'] !== '') {
+            $poza = Adrese::media((string) $at['fisier']);
+        }
+        // Categoria principală e prima, fără „Uncategorized” lângă altele (ca la produsele WooCommerce, pista D): ea merge la sfârșit.
+        $categorii = $termeni($i->termeniArticole[$id]['categorii'] ?? [], $i->categorii);
+        usort($categorii, static fn (array $x, array $y): int => (int) ($x['slug'] === 'uncategorized') <=> (int) ($y['slug'] === 'uncategorized'));
+        return ['wp_id' => $id, 'titlu' => (string) $a['titlu'], 'slug' => rawurldecode((string) $a['slug']), 'cale' => (string) ($a['cale_wp'] ?? $a['cale']),
+            'rezumat' => (string) $a['rezumat'], 'data' => (string) $a['data'], 'modificat' => (string) $a['modificat'],
+            'categorii' => $categorii, 'etichete' => $termeni($i->termeniArticole[$id]['etichete'] ?? [], $i->etichete),
+            'poza' => $poza, 'continut' => null, 'document' => null, 'seo' => [],
+            'sluguri_vechi' => array_values(array_map('strval', (array) ($a['sluguri_vechi'] ?? [])))];
     }
 
     /** Un articol pus de WordPress la instalare („Hello world!” / „Salut lume!”), nu scris de om. */
@@ -439,6 +531,85 @@ final class Plan
                     $this->pagini[$k]['document'] = $cheie;
                 }
             }
+            // Pista B: paginile articolelor importate, tăiate ca documente `articol`; conținutul articolului e interiorul regiunii
+            // `articol:continut` (fără ea articolul n-ar putea fi editat, deci NU).
+            foreach ($this->articole as $k => $ar) {
+                $sursa = $i->articole[(int) $ar['wp_id']];
+                $et = 'articolul „' . $ar['titlu'] . '”';
+                $this->articole[$k]['seo'] = $this->seoPagina($i, $ctx, ['wp_id' => $ar['wp_id'], 'titlu' => $ar['titlu'], 'cale' => (string) $ar['cale'],
+                    'cale_veche' => (string) $ar['cale']]);
+                $cale = (string) $ar['cale'];
+                $cheie = 'articol:' . $ar['wp_id'];
+                if (isset($paginiCapturate[$cale])) {
+                    $this->probleme[] = $et . ': adresa lui (' . $cale . ') e și a unei pagini importate';
+                    continue;
+                }
+                $paginiCapturate[$cale] = $cheie;
+                $this->capturata->documenteVazute[] = $cale;
+                if ($convertorDialect === null) {
+                    continue;
+                }
+                try {
+                    $c = $convertorDialect->converteste($sursa, $ctx);
+                } catch (\Throwable $e) {
+                    $c = ['html' => '', 'probleme' => ['eroare neașteptată în dialect (' . get_class($e) . ': ' . mb_substr($e->getMessage(), 0, 200) . ')'], 'avertismente' => []];
+                }
+                foreach ($c['probleme'] as $pr) {
+                    $this->probleme[] = $et . ': ' . $pr;
+                }
+                foreach ($c['avertismente'] as $av) {
+                    $this->avertismente[] = $et . ': ' . $av;
+                }
+                $rd = $c['dialect'] ?? null;
+                if ($c['probleme'] !== [] || !$rd instanceof RezultatDialect) {
+                    if ($c['probleme'] === []) {
+                        $this->probleme[] = $et . ': convertorul n-a dat documentul transformat (T), deci nu se poate tăia';
+                    }
+                    continue;
+                }
+                $acceptat = true;
+                try {
+                    foreach (HtmlCapturat::verifica((string) $c['html'], $ctxPolitica, 'import') as $problema) {
+                        $this->probleme[] = $et . ' (HtmlCapturat): ' . $problema->linie();
+                        $acceptat = false;
+                    }
+                    $t = Divi4Taiere::taie($rd, PlanCapturat::contextArticol($i, $cale, $this->articole[$k]['seo'], $anCaptura, $ctx->reguli,
+                        $this->capturata->stareCaptura($dosar, $cale)));
+                    if ($t->probleme === []) {
+                        foreach (HtmlCapturat::verifica($t->html, $ctxPolitica, 'import') as $problema) {
+                            $this->probleme[] = $et . ' (HtmlCapturat, după pasul 5a): ' . $problema->linie();
+                            $acceptat = false;
+                        }
+                    }
+                } catch (\Throwable $e) {
+                    $t = Taiere::refuz(['eroare neașteptată la tăiere (' . get_class($e) . ': ' . mb_substr($e->getMessage(), 0, 200) . ')']);
+                }
+                if (!$acceptat) {
+                    continue;
+                }
+                $r = $dosar?->dupaCale($cale);
+                $this->capturata->adaugaDocument($cheie, 'articol', $t, ['titlu' => $et, 'wp_id' => (int) $ar['wp_id'], 'status' => 200, 'cale' => $cale,
+                    'sha_captura' => $r?->sha256() ?? '', 'antete' => $r !== null && $dosar !== null ? PlanCapturat::antete($r->antete, $dosar->url) : [],
+                    'valori_import' => ['cale' => $cale, 'wp_id' => (int) $ar['wp_id'], 'imagine' => (string) ($ar['poza'] ?? '')],
+                    'corpus' => PlanCapturat::corpus($sursa), 'wp_modificat' => PlanCapturat::dataWp((string) ($sursa['modificat'] ?? ''))]);
+                if ($t->probleme !== []) {
+                    continue;
+                }
+                $continut = null;
+                foreach ($t->regiuni as $rg) {
+                    if ($rg['regiune'] === 'articol:continut' && ($rg['mod'] ?? 'interior') === 'interior') {
+                        $continut = (string) $rg['octeti'];
+                    }
+                }
+                if ($continut === null) {
+                    $this->probleme[] = $et . ': pagina lui n-are regiunea articol:continut (regula „articol:*” din import-wordpress.json), deci '
+                        . 'conținutul lui nu s-ar putea edita';
+                    continue;
+                }
+                $this->articole[$k]['continut'] = $continut;
+                $this->articole[$k]['document'] = $cheie;
+            }
+            $this->capturata->articoleCapturate = $this->articole !== [];
             foreach ($this->capturata->probleme as $pr) {
                 $this->probleme[] = $pr;
             }

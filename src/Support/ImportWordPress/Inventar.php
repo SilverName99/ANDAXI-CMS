@@ -90,6 +90,10 @@ final class Inventar
     public array $seo = [];
     /** @var array<int, array<string, mixed>> categoriile articolelor */
     public array $categorii = [];
+    /** @var array<int, array<string, mixed>> etichetele articolelor (`post_tag`) */
+    public array $etichete = [];
+    /** @var array<int, array{categorii?: list<int>, etichete?: list<int>}> articolul → id-urile termenilor lui */
+    public array $termeniArticole = [];
     /** @var array<string, int> ce altceva are site-ul și nu se importă încă */
     public array $altele = [];
     /** @var array<string, mixed> setările unor pluginuri (analiză, verificări), pentru setările nucleului */
@@ -264,6 +268,17 @@ final class Inventar
             }
         }
         $this->categorii = $s->termeni('category');
+        // Pista B (blogul): etichetele și, pentru fiecare articol, categoriile și etichetele lui (term_relationships).
+        $this->etichete = $s->termeni('post_tag');
+        foreach (['categorii' => $this->categorii, 'etichete' => $this->etichete] as $fel => $termeni) {
+            foreach ($termeni as $tid => $t) {
+                foreach ($s->postariTermen((int) $t['tt_id']) as $pid) {
+                    if (isset($this->articole[$pid])) {
+                        $this->termeniArticole[$pid][$fel][] = (int) $tid;
+                    }
+                }
+            }
+        }
     }
 
     /** Constructorul de pagini al unei postări: divi, elementor, wpbakery, beaver, gutenberg sau clasic. */

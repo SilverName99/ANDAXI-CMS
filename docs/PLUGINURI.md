@@ -1493,6 +1493,9 @@ licență de dezvoltare; „toate” îl are. **Are nevoie de**: magazin. Fără
   autorul firma (`Organization`, numele magazinului; Google cere un autor). Nu există pagini de autor (linkul `{{blog_author_url}}`
   ducea la `/blog?autor=…`, adică la lista întreagă), deci nu e nimic de dat 404 sau de scos din sitemap; nu există flux RSS; blocul
   „Articole blog” din emailuri și articolele similare nu arătau autorul. Testul: `test-blog-avansat.php`, partea J.
+- **Pe un site WordPress mutat pe cadrul capturat** ([MAGAZIN-WC.md](MAGAZIN-WC.md), „B. Blogul”, pista B): importul aduce
+  articolele publicate în `blog_posts` (cu `wp_post_id`), categoriile, etichetele și SEO-ul lor; pagina fiecărui articol rămâne cea
+  capturată, la adresa lui WordPress, cu titlul, conținutul și poza principală din panou (regiunile `articol:*`), doar cât e publicat.
 - **Are nevoie de**: nimic. **Se oprește**: ca pornit. **Oprit**: nimic din blog
   pe site, în pagini, în meniu sau în harta site-ului; titlul pus chiar înaintea
   codului (`<h2>Din blog</h2>`) pleacă odată cu el; rolul „Administrator Blog” nu

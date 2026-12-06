@@ -294,6 +294,52 @@ G-deploy-wp G-plug G-cmp G-smoke G-seo G-php) și ce cer ca să ruleze (IG-06):
 4. Fișierele generate (`database/migrari/asteptat.json`, `migrari.lock`, `ultima.php`, `tools/dev/instantanee/*`) le reface
    integratorul după fiecare îmbinare, cu generatoarele lor.
 
+## B. Blogul (pista B)
+
+Proprietarul a ales (6 decembrie 2026): blogul rămâne viu, cu aspectul de azi (articolele se editează și se scriu în panou, paginile
+arată ca pe WordPress), fluxul RSS se păstrează din articole, iar căutarea găsește pagini, articole și produse. Pista e făcută pe
+bucăți: B1 (importul articolelor și paginile lor, mai jos), B2 (listele: `/blog/` și paginile lui, categoriile), B3 (RSS), B4
+(căutarea), B5 (articolele noi, scrise în panou, prin documentul-șablon al unui articol).
+
+**B1. Importul articolelor și paginile lor.** Pe drumul capturat, importul WordPress ia articolele publicate (fără articolul de exemplu
+al WordPress; ciornele, cele private, cele programate și cele cu parolă nu, n-au pagină capturată: o informație cu numărul lor; unul
+cu parolă primește 410) în blogul CMS-ului:
+
+| Din WordPress | În CMS | Cum |
+|---|---|---|
+| articolul publicat | `blog_posts` (după `wp_post_id`: un reimport nu dublează nimic) | titlul (decodat), slug-ul, rezumatul, data publicării (ora site-ului), publicat, poza principală (`/wp-content/uploads/…`), categoria principală (prima, fără „Uncategorized” lângă altele), minutele de citit; conținutul e interiorul regiunii `articol:continut` din pagina lui capturată (HTML-ul arătat de WordPress) |
+| categoriile, etichetele | `blog_categories`, `blog_tags`, `blog_post_categories`, `blog_post_tags` | după slug (un nume deja al altui slug primește slug-ul în paranteză) |
+| SEO-ul (AIOSEO) | `seo_pages` (`blog_post`) | ca la pagini: valorile exacte, canonicalul adresa absolută a articolului |
+| pagina capturată a articolului | documentul `articol:<id WordPress>` (`pagini_capturate`, tip `articol`) | tăiat ca o pagină, cu head-ul pe jetoanele SEO (cât valorile AIOSEO se potrivesc) și regiunile regulilor `articol:*` |
+
+Regulile `articol:*` (în pachet: clasele neutre ale șablonului Divi al articolelor): `articol:imagine` (poza principală,
+`div.et_pb_title_featured_container`), `articol:titlu` (`h1.entry-title`), `articol:continut` (`div.et_pb_post_content`); fără regula
+conținutului, un articol e NU (n-ar putea fi editat). Un articol n-are bucata conținutului a paginilor (conținutul lui e regiunea;
+unul făcut cu constructorul Divi are `.et-l--post` chiar în ea). Randatorul (`BlogCapturat\RandareArticol`, cache `pagina`) ia din
+articolul din panou titlul (cel capturat cât titlul din panou are aceeași formă simplă, `Articole::formaSimpla`, deci regulile rare ale
+wptexturize nu pot strica o pagină importată; unul schimbat, ca `get_the_title`, `Articole::titlu`), conținutul (întocmai) și poza
+(cea capturată cât e aceeași sau o variantă de mărime a ei, `-<L>x<Î>`, altfel poza nouă, fără mărimile WordPress); `articol:meta`
+dă octeții capturați. Pe drumul necapturat, articolele rămân NU (`--fara-articole` sau `articole.spre`). NU-uri în plan: o adresă a
+unui articol care e a unei rute a CMS-ului (de pildă permalinkurile sub `/blog/`, ruta blogului CMS-ului) sau și a unei pagini
+importate, un titlu, slug sau o adresă a pozei mai lungi de 255 de caractere, o categorie sau etichetă prea lungă; la scriere, un
+slug deja al unui articol care nu vine din același articol WordPress (scris în panou), înainte de orice scriere. Adresele cu un
+slug vechi al articolului (`_wp_old_slug`) primesc 301 spre el.
+
+Pagina articolului se servește la adresa lui WordPress (`/<slug>/`, documentul după cale), doar cu blogul pe site și cât articolul
+e publicat (publicat, nu în coș, cu data trecută; altfel 404, ca WordPress), cu SEO-ul lui din panou (`CadruCapturat::seoArticol`);
+un articol doar pentru membri, ca pe blogul CMS-ului (nota membrilor, 403, pentru cine nu e membru activ; pentru cine e, pagina fără
+cache). O salvare în panou golește cache-ul de pagini (orice POST reușit din admin). Reimportul nu scrie peste munca oamenilor: un
+articol editat după import (și categoriile sau etichetele lui, în amprentă), un SEO editat, un articol mutat în coș sau șters
+definitiv e un conflict (`Amprente`, felurile `articol` și `seo_articol`), refuzat fără `--suprascrie`. Un articol importat înainte
+care nu mai e publicat în WordPress (gunoi, ciornă, șters) e scos din publicare la reimport, cât n-a fost editat în panou.
+Ce rămâne pentru bucățile următoare: rutele blogului CMS-ului (`/blog`, `/blog/{slug}`, API-ul) pe acest fel de site, listele și
+categoriile (B2; până atunci paginile arhivelor și fluxul RSS capturate rămân cum erau la captură, deci arată și un articol scos între
+timp din publicare), RSS-ul (B3), căutarea (B4), adresele vechi ale unui articol al cărui slug se schimbă în panou și articolele noi
+(B5).
+
+**Poarta**: **G-blog** (`tools/dev/test-blog-capturat.php`, pe WordPress-ul de probă cu articole inventate; [DEZVOLTARE.md](DEZVOLTARE.md));
+grupul `tools/dev/porti.sh --wp=MAGAZIN-WC-B`.
+
 ## D. Datele magazinului (pista D)
 
 Importul WordPress ([DEPLOY.md](DEPLOY.md), „Adoptarea unui site WordPress”) are o parte nouă, `magazin`, pornită singură când

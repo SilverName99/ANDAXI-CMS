@@ -548,6 +548,22 @@ final class CadruCapturat
             'imagine' => $r['image_url']], static fn (mixed $v): bool => is_string($v) && $v !== '');
     }
 
+    /** SEO-ul scris pentru un articol al blogului (`seo_pages`, `blog_post`; pista B), în forma lui seoPagina. @return array<string, string> */
+    public static function seoArticol(\PDO $db, int $articol): array
+    {
+        if ($articol <= 0) {
+            return [];
+        }
+        $q = $db->prepare("SELECT title, description, canonical_url, robots, image_url FROM seo_pages WHERE page_type = 'blog_post' AND page_ref = ?");
+        $q->execute([(string) $articol]);
+        $r = $q->fetch(\PDO::FETCH_ASSOC);
+        if (!is_array($r)) {
+            return [];
+        }
+        return array_filter(['titlu' => $r['title'], 'descriere' => $r['description'], 'canonical' => $r['canonical_url'], 'robots' => $r['robots'],
+            'imagine' => $r['image_url']], static fn (mixed $v): bool => is_string($v) && $v !== '');
+    }
+
     /**
      * Rândul documentului capturat al unei pagini (`page_id`), al 404-ului (`404`) sau al unei căi (embed, arhive), ori null
      * (fără tabel, fără document).
@@ -565,8 +581,9 @@ final class CadruCapturat
                 $q->execute([$cheie]);
             } else {
                 // Și paginile de produs capturate (tip `produs`, pista A): pe un site cu magazin_wc le servește ruta /product/{slug}
-                // (pista G), pe oricare altul se servesc la adresa lor, ca arhivele de dinainte.
-                $q = $db->prepare('SELECT * FROM pagini_capturate WHERE cale_hash = ? AND tip IN (\'embed\', \'arhiva\', \'produs\')');
+                // (pista G), pe oricare altul se servesc la adresa lor, ca arhivele de dinainte. Paginile articolelor importate (tip
+                // `articol`, pista B): la adresa lor, cât articolul e publicat (SiteController).
+                $q = $db->prepare('SELECT * FROM pagini_capturate WHERE cale_hash = ? AND tip IN (\'embed\', \'arhiva\', \'produs\', \'articol\')');
                 $q->execute([hash('sha256', (string) $cale)]);
             }
             $r = $q->fetch(\PDO::FETCH_ASSOC);

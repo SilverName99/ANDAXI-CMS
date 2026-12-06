@@ -74,6 +74,7 @@ final class Regiuni
         'mailpoet:pagina' => ['cache' => 'sesiune', 'moduri' => ['interior'], 'pista' => 'E', 'clasa' => \App\Support\MailPoetCompat\RandarePagina::class],
         // Articolele, listele de articole și căutarea (pista B).
         'articol:titlu' => ['cache' => 'pagina', 'moduri' => ['interior'], 'pista' => 'B', 'clasa' => \App\Support\BlogCapturat\RandareArticol::class],
+        'articol:imagine' => ['cache' => 'pagina', 'moduri' => ['interior'], 'pista' => 'B', 'clasa' => \App\Support\BlogCapturat\RandareArticol::class],
         'articol:meta' => ['cache' => 'pagina', 'moduri' => ['interior'], 'pista' => 'B', 'clasa' => \App\Support\BlogCapturat\RandareArticol::class],
         'articol:continut' => ['cache' => 'pagina', 'moduri' => ['interior'], 'pista' => 'B', 'clasa' => \App\Support\BlogCapturat\RandareArticol::class],
         'blog:lista' => ['cache' => 'pagina', 'moduri' => ['interior'], 'pista' => 'B', 'clasa' => \App\Support\BlogCapturat\RandareLista::class],
@@ -183,7 +184,8 @@ final class Regiuni
      *    printre modurile lui, atributul (doar la `atribut`) printre atributele lui și în SchemaDivi4::REGIUNI_ATRIBUTE;
      *  - `{"document", "jeton": "clase_body"}`: clasele corpului; `{"document", "selector", "jeton": "titlu"}`: titlul (interiorul unui
      *    element doar cu text).
-     * `document`: calea unui document capturat („/…/”), „404”, „produs:*” (toate paginile de produs capturate) sau un șablon
+     * `document`: calea unui document capturat („/…/”), „404”, „produs:*” (toate paginile de produs capturate), „articol:*” (toate
+     * articolele importate, pista B) sau un șablon
      * (SABLOANE). `selector`: gramatica închisă SchemaDivi4::selectorSigur (taguri, #id, .clasă, spații și „>”). Aceeași regulă de
      * două ori e o greșeală.
      *
@@ -212,7 +214,7 @@ final class Regiuni
             }
             $doc = $r['document'] ?? null;
             if (!is_string($doc) || !self::documentValid($doc)) {
-                $p[] = $et . ': document = calea unui document („/…/”), „404”, „produs:*” sau ' . implode(', ', self::SABLOANE);
+                $p[] = $et . ': document = calea unui document („/…/”), „404”, „produs:*”, „articol:*” sau ' . implode(', ', self::SABLOANE);
             }
             $selector = $r['selector'] ?? null;
             if (array_key_exists('selector', $r) && (!is_string($selector) || !SchemaDivi4::selectorSigur($selector))) {
@@ -269,7 +271,7 @@ final class Regiuni
     /** O valoare `document` din gramatica regulilor. */
     public static function documentValid(string $doc): bool
     {
-        if ($doc === '404' || $doc === 'produs:*' || in_array($doc, self::SABLOANE, true)) {
+        if ($doc === '404' || $doc === 'produs:*' || $doc === 'articol:*' || in_array($doc, self::SABLOANE, true)) {
             return true;
         }
         return str_starts_with($doc, '/') && !str_starts_with($doc, '//') && strlen($doc) <= 300 && preg_match('/[\s\\\\\x00-\x1F]/', $doc) !== 1
@@ -277,8 +279,8 @@ final class Regiuni
     }
 
     /**
-     * Regulile care se aplică unui document: cele cu documentul lui (calea, comparată decodată), „404”, „produs:*” (tip `produs`) sau
-     * șablonul lui (tip `sablon_articol`, `sablon_categorie`, `sablon_cautare`, `sablon_comanda`).
+     * Regulile care se aplică unui document: cele cu documentul lui (calea, comparată decodată), „404”, „produs:*” (tip `produs`),
+     * „articol:*” (tip `articol`) sau șablonul lui (tip `sablon_articol`, `sablon_categorie`, `sablon_cautare`, `sablon_comanda`).
      *
      * @param list<array<string, mixed>> $reguli validate
      * @return list<array<string, mixed>>
@@ -291,8 +293,9 @@ final class Regiuni
             $da = match (true) {
                 $doc === '404' => $tip === '404',
                 $doc === 'produs:*' => $tip === 'produs',
+                $doc === 'articol:*' => $tip === 'articol',
                 str_starts_with($doc, 'sablon:') => $tip === 'sablon_' . substr($doc, strlen('sablon:')),
-                default => $cale !== null && in_array($tip, ['pagina', 'arhiva', 'produs'], true) && rawurldecode($doc) === rawurldecode($cale),
+                default => $cale !== null && in_array($tip, ['pagina', 'arhiva', 'produs', 'articol'], true) && rawurldecode($doc) === rawurldecode($cale),
             };
             if ($da) {
                 $rez[] = $r;

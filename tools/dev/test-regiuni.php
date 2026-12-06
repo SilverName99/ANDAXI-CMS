@@ -415,12 +415,12 @@ $verifica('documentele regulilor: calea (decodată), 404, „produs:*” doar pe
     && count(Regiuni::pentruDocument([['document' => 'produs:*']], 'produs', '/product/x/')) === 1 && Regiuni::pentruDocument([['document' => 'produs:*']], 'pagina', '/x/') === []
     && count(Regiuni::pentruDocument([['document' => 'sablon:articol']], 'sablon_articol', '/a/')) === 1
     && count(Regiuni::pentruDocument([['document' => '/c%C4%83/']], 'pagina', '/că/')) === 1);
-// Randatorii construiți de pistele care i-au livrat (pista G: produsul, lista magazinului, coșul; pista E: mailpoet:pagina), în
-// ordinea catalogului; ceilalți încă nu există.
+// Randatorii construiți de pistele care i-au livrat (pista G: produsul, lista magazinului, coșul; pista E: mailpoet:pagina; pista B:
+// pagina articolului), în ordinea catalogului; ceilalți încă nu există.
 $construite = ['wc:adauga_in_cos', 'wc:jsonld_produs', 'wc:magazin_lista', 'wc:cos_notificari', 'wc:cos_produse', 'wc:cos_totaluri', 'wc:cos_gol',
-    'mailpoet:pagina'];
+    'mailpoet:pagina', 'articol:titlu', 'articol:imagine', 'articol:meta', 'articol:continut'];
 $verifica('catalogul randatorilor: fiecare id din forma <familie>:<nume>, cu cache pagina|sesiune, moduri, pista și clasa lui (App\\Support\\…); '
-    . 'construiți doar cei ai pistelor livrate (cei 7 ai pistei G, mailpoet:pagina al pistei E), ceilalți încă nu',
+    . 'construiți doar cei ai pistelor livrate (cei 7 ai pistei G, mailpoet:pagina al pistei E, cei 4 ai articolului din pista B), ceilalți încă nu',
     array_filter(array_keys(Regiuni::CATALOG), static fn (string $id): bool => preg_match(Regiuni::RE_ID, $id) !== 1) === []
     && array_filter(Regiuni::CATALOG, static fn (array $d, string $id): bool => !in_array($d['cache'], ['pagina', 'sesiune'], true) || $d['moduri'] === []
         || !str_starts_with($d['clasa'], 'App\\Support\\') || class_exists($d['clasa']) !== in_array($id, $construite, true), ARRAY_FILTER_USE_BOTH) === []

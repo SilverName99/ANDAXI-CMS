@@ -962,6 +962,8 @@ pagini, la adresa lui, prin serverul web (200, aceiași octeți): un fișier car
   `dialect`, `scripturi_aruncate`, `captura`, `stiluri_comune` și `stiluri_dupa_model`: ale lor sunt la fișierele statice, mai sus;
   `legaturi`: a dialectului, mai jos; `regiuni` și `sabloane`: la „Regiunile dinamice”, mai jos, `sabloane` doar în
   `privat/import-wordpress.json`), verificate de `tools/dev/verifica-pachet.php` (fără literale de email);
+- articolele publicate intră în blogul CMS-ului doar pe drumul capturat, cu paginile lor capturate și conținutul editabil în panou
+  ([MAGAZIN-WC.md](MAGAZIN-WC.md), „B. Blogul”); pe celălalt drum sunt NU (`--fara-articole` sau `articole.spre`);
 - slug-ul fiecărei pagini e `post_name`-ul WordPress, păstrat exact: decodat în `pages.slug` (și Unicode), în forma
   percent-encoded a WordPress în adrese; căile păstrează „/” final cum îl pune structura permalinkurilor. Două slug-uri care
   diferă doar printr-un accent se bat cap în cap pe cheia UNIQUE a bazei (colația `utf8mb4_unicode_ci`), deși sunt distincte ca

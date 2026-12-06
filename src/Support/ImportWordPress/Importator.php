@@ -114,6 +114,10 @@ final class Importator
                     $rez['seo']++;
                 }
             }
+            if ($plan->blogImportat) {
+                // Blogul (pista B), înaintea documentelor capturate: dovada regiunilor `articol:*` citește articolele scrise aici.
+                $rez['blog'] = ScriereBlog::aplica($db, $plan->articole, true);
+            }
             if ($plan->magazin !== null) {
                 // Magazinul WooCommerce (pista D), înaintea newsletterului (listele MailPoet ale clienților WooCommerce) și a documentelor
                 // capturate (paginile de produs), în aceeași tranzacție.

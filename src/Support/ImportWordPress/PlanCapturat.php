@@ -179,6 +179,21 @@ final class PlanCapturat
             'seo' => $seo];
     }
 
+    /** Captura are paginile articolelor importate (pista B; o regulă `articol:*` fără document e atunci NU). */
+    public bool $articoleCapturate = false;
+
+    /**
+     * Contextul tăierii unui articol importat (pista B): documentul `articol`, cu SEO-ul lui (AIOSEO), anul subsolului, regulile
+     * `articol:*` și ale căii lui, starea capturii.
+     *
+     * @return array<string, mixed>
+     */
+    public static function contextArticol(Inventar $i, string $cale, ?array $seo, string $anCaptura, array $reguli = [], ?array $stare = null): array
+    {
+        return ['tip' => 'articol', 'cale' => $cale, 'seo' => $seo, 'an' => self::anDinamic($i, $anCaptura),
+            'regiuni' => self::regiuniDocument($reguli, 'articol', $cale), 'stare' => $stare];
+    }
+
     /** Un document tăiat, cu ce se scrie despre el. @param array<string, mixed> $meta */
     public function adaugaDocument(string $cheie, string $tip, Taiere $t, array $meta): void
     {
@@ -324,7 +339,7 @@ final class PlanCapturat
                     $text = 'import-wordpress.json → regiuni[' . $i . '] („' . $doc . '”): niciun document importat nu e al ei';
                     // `produs:*` cu pagini de produs în captură și `sablon:<fel>` cu șablonul lui în `sabloane`: tot NU (documentul
                     // există, dar n-a ieșit din import, deci ar rămâne înghețat sau fără regiuni); fără ele, doar o atenționare.
-                    $areDocumente = ($doc === 'produs:*' && $produseCapturate)
+                    $areDocumente = ($doc === 'produs:*' && $produseCapturate) || ($doc === 'articol:*' && $this->articoleCapturate)
                         || (str_starts_with($doc, 'sablon:') && isset($reguli['sabloane'][substr($doc, strlen('sablon:'))]));
                     if (str_starts_with($doc, '/') || $doc === '404' || $areDocumente) {
                         $this->probleme[] = $text . ' (regiunea ar rămâne înghețată în pagină)';

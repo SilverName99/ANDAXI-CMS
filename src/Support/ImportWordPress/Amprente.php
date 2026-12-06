@@ -37,6 +37,17 @@ final class Amprente
             (string) ($r['css_content'] ?? ''), (string) ($r['js_content'] ?? ''), (string) (int) ($r['is_published'] ?? 0)]);
     }
 
+    /**
+     * Hash-ul unui articol al blogului (pista B): rândul din `blog_posts` și categoriile și etichetele lui (ScriereBlog::rand: o categorie
+     * schimbată, ștearsă sau o etichetă scoasă în panou e tot o editare). @param array<string, mixed> $r
+     */
+    public static function hashArticol(array $r): string
+    {
+        return self::hash([(string) ($r['title'] ?? ''), (string) ($r['slug'] ?? ''), (string) ($r['excerpt'] ?? ''), (string) ($r['content'] ?? ''),
+            (string) ($r['published_at'] ?? ''), (string) (int) ($r['is_published'] ?? 0), (string) ($r['featured_image_url'] ?? ''),
+            (string) ($r['category'] ?? ''), (string) ($r['category_id'] ?? ''), (string) ($r['categorii'] ?? ''), (string) ($r['etichete'] ?? '')]);
+    }
+
     /** Coloanele din `seo_pages` pe care le acoperă amprenta (og_type și intro_html sunt editabile de om în panoul SEO). */
     public const COLOANE_SEO = ['title', 'description', 'canonical_url', 'image_url', 'robots', 'og_type', 'intro_html'];
 
@@ -143,6 +154,47 @@ final class Amprente
             } elseif (!is_array($randSeo) && $stiutSeo !== null) {
                 // Panoul SEO șterge rândul când omul îi golește toate câmpurile: golirea e tot o editare.
                 $rez[] = ['fel' => 'seo', 'cheie' => (string) $id, 'motiv' => 'SEO-ul paginii ' . $id . ' (/' . $rand['slug'] . ') a fost golit după import'];
+            }
+        }
+        // Pista B: articolele blogului din importul de dinainte (după wp_post_id), ca paginile: editate, mutate în coș sau cu SEO-ul
+        // editat în panou = conflict.
+        if ($plan->articole !== []) {
+            $articol = $db->prepare('SELECT id FROM blog_posts WHERE wp_post_id = ? ORDER BY id LIMIT 1' . $blocare);
+            $seoArticol = $db->prepare('SELECT ' . implode(', ', self::COLOANE_SEO) . " FROM seo_pages WHERE page_type = 'blog_post' AND page_ref = ?" . $blocare);
+            $stiutDupaWp = self::disponibil($db) ? $db->prepare("SELECT cheie FROM " . self::TABEL . " WHERE fel = 'articol' AND wp_id = ? LIMIT 1") : null;
+            foreach ($plan->articole as $ar) {
+                $articol->execute([(int) $ar['wp_id']]);
+                $id = (int) $articol->fetchColumn();
+                if ($id <= 0) {
+                    // Șters definitiv din panou după import (amprenta lui a rămas): tot o editare, ca la pagini.
+                    $stiutDupaWp?->execute([(int) $ar['wp_id']]);
+                    $cheieVeche = $stiutDupaWp?->fetchColumn();
+                    if (is_string($cheieVeche) && $cheieVeche !== '') {
+                        $rez[] = ['fel' => 'articol', 'cheie' => $cheieVeche, 'motiv' => 'articolul „' . $ar['titlu'] . '” (din importul de dinainte) a fost șters '
+                            . 'definitiv după import (--suprascrie îl face din nou)'];
+                    }
+                    continue;
+                }
+                $rand = ScriereBlog::rand($db, $id);
+                $stiut = $amprente['articol:' . $id] ?? null;
+                if ($rand['deleted_at'] !== null) {
+                    $rez[] = ['fel' => 'articol', 'cheie' => (string) $id, 'motiv' => 'articolul ' . $id . ' („' . $rand['title'] . '”) a fost mutat în coș după import '
+                        . '(--suprascrie îl restaurează, cu conținutul din WordPress)'];
+                    continue;
+                }
+                if ($stiut === null || $stiut !== self::hashArticol($rand)) {
+                    $rez[] = ['fel' => 'articol', 'cheie' => (string) $id, 'motiv' => 'articolul ' . $id . ' („' . $rand['title'] . '”) '
+                        . ($stiut === null ? 'nu are amprenta importului' : 'a fost editat după import')];
+                }
+                $seoArticol->execute([(string) $id]);
+                $randSeo = $seoArticol->fetch(PDO::FETCH_ASSOC);
+                $stiutSeo = $amprente['seo_articol:' . $id] ?? null;
+                if (is_array($randSeo) && ($stiutSeo === null || $stiutSeo !== self::hashSeo($randSeo))) {
+                    $rez[] = ['fel' => 'seo_articol', 'cheie' => (string) $id, 'motiv' => 'SEO-ul articolului ' . $id . ' '
+                        . ($stiutSeo === null ? 'scris de om (fără amprenta importului)' : 'editat după import')];
+                } elseif (!is_array($randSeo) && $stiutSeo !== null) {
+                    $rez[] = ['fel' => 'seo_articol', 'cheie' => (string) $id, 'motiv' => 'SEO-ul articolului ' . $id . ' a fost golit după import'];
+                }
             }
         }
         $setari = $plan->setari;

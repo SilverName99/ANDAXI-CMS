@@ -5259,10 +5259,31 @@ final class SiteController
         }
         $this->ensureOptionalPageSchema($db);
 
-        // Cadrul capturat (pasul 6): un card embed sau o arhivă capturată, după calea cererii (nu sunt pagini în `pages`).
-        if (\App\Support\Tema::cadru() === 'capturat'
-            && $this->documentCapturat($db, \App\Support\CadruCapturat::document($db, cale: (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?? '/')), 200)) {
-            return;
+        // Cadrul capturat (pasul 6): un card embed, o arhivă sau un articol capturat, după calea cererii (nu sunt pagini în `pages`).
+        if (\App\Support\Tema::cadru() === 'capturat') {
+            $docCale = \App\Support\CadruCapturat::document($db, cale: (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?? '/'));
+            $seoDoc = null;
+            $faraCache = false;
+            if (($docCale['tip'] ?? '') === 'articol') {
+                // Pista B: pagina unui articol importat, doar cu blogul pe site și cât articolul e publicat (altfel 404, ca WordPress),
+                // cu SEO-ul lui din panou; un articol doar pentru membri: ca pe blogul CMS-ului (nota pentru cine nu e membru activ,
+                // pagina fără cache pentru cine e).
+                $articol = \App\Support\Plugins::vizibil('blog') ? \App\Support\BlogCapturat\Articole::dinDocument($db, (string) $docCale['cheie']) : null;
+                if ($articol !== null && \App\Support\AccesMembri::restrictionat($articol)) {
+                    $acces = \App\Support\AccesMembri::decizie($db, $articol);
+                    if ($acces === \App\Support\AccesMembri::NOTA) {
+                        $this->notaMembri($db, (string) ($articol['title'] ?? ''));
+                        return;
+                    }
+                    $articol = $acces === \App\Support\AccesMembri::NEGASIT ? null : $articol;
+                    $faraCache = true;
+                }
+                $seoDoc = $articol !== null ? \App\Support\CadruCapturat::seoArticol($db, (int) $articol['id']) : null;
+                $docCale = $articol !== null ? $docCale : null;
+            }
+            if ($this->documentCapturat($db, $docCale, 200, 0, $seoDoc, $faraCache)) {
+                return;
+            }
         }
         $page = $this->findPublishedPageBySlug($slug);
         // Modul WordPress (wp-compat.json, App\Support\WpCompat): pagina găsită de colația bazei e cea cerută doar dacă
@@ -5817,17 +5838,20 @@ final class SiteController
      * Un document capturat ca răspuns (statusul lui: 200, ori 404 pentru pagina 404). false fără cadrul capturat sau fără document.
      *
      * @param array<string, mixed>|null $doc
+     * @param array<string, string>|null $seo SEO-ul documentului (un articol, pista B); null: al paginii `$pagina`
+     * @param bool $faraCache răspunsul nu intră în cache (un articol doar pentru membri, văzut de un membru)
      */
-    private function documentCapturat(?PDO $db, ?array $doc, int $status, int $pagina = 0): bool
+    private function documentCapturat(?PDO $db, ?array $doc, int $status, int $pagina = 0, ?array $seo = null, bool $faraCache = false): bool
     {
         if (!$db instanceof PDO || $doc === null || \App\Support\Tema::cadru() !== 'capturat') {
             return false;
         }
-        $seo = \App\Support\CadruCapturat::seoPagina($db, $pagina);
+        $seo ??= \App\Support\CadruCapturat::seoPagina($db, $pagina);
         // O adresă din care parse_url nu scoate o cale („/x:1/”: false, nu null) primește 404-ul capturat cu calea „/” (N6,
         // docs/SECURITATE.md): formularul subsolului trimite atunci la „/”, cu nonce-ul lui, nu la `action=""` cu nonce-ul căii goale.
         $cale = (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/');
-        \App\Support\CadruCapturat::raspunde($db, $doc, ['cale' => $cale, 'nonce' => \App\Support\CadruCapturat::nonceZi(), 'an' => date('Y'), 'seo' => $seo], $status);
+        \App\Support\CadruCapturat::raspunde($db, $doc, ['cale' => $cale, 'nonce' => \App\Support\CadruCapturat::nonceZi(), 'an' => date('Y'), 'seo' => $seo], $status,
+            null, $faraCache);
         return true;
     }
 
