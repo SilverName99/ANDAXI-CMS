@@ -191,6 +191,42 @@ try {
     $wp->exec("UPDATE wp_options SET option_value = 'no' WHERE option_name = 'woocommerce_calc_taxes'");
     $wp->prepare("UPDATE wp_options SET option_value = ? WHERE option_name = 'woocommerce_prices_include_tax'")->execute([$cuTvaInainte]);
 }
+// Afișarea magazinului (setarea `magazin_wc`, pista G): fără opțiunile ei în fixtură, cele implicite ale WooCommerce; cu ele (prețul,
+// miniaturile, paginile, redirecționarea, cupoanele), ale site-ului; ordinea din meniu a produselor (menu_order → sort_position).
+$idCamere = (int) $wp->query("SELECT ID FROM wp_posts WHERE post_type = 'page' AND post_name = 'camere'")->fetchColumn();
+$optiuniAfisare = ['woocommerce_price_num_decimals' => '0', 'woocommerce_price_thousand_sep' => '.', 'woocommerce_price_decimal_sep' => ',',
+    'woocommerce_currency_pos' => 'right_space', 'woocommerce_thumbnail_image_width' => '400', 'woocommerce_thumbnail_cropping' => 'custom',
+    'woocommerce_thumbnail_cropping_custom_width' => '4', 'woocommerce_thumbnail_cropping_custom_height' => '3', 'woocommerce_shop_page_id' => (string) $idCamere,
+    'woocommerce_cart_page_id' => '999999', 'woocommerce_cart_redirect_after_add' => 'yes', 'woocommerce_enable_coupons' => 'no'];
+$insOptiune = $wp->prepare('INSERT INTO wp_options (option_name, option_value) VALUES (?, ?)');
+foreach ($optiuniAfisare as $n => $v) {
+    $insOptiune->execute([$n, $v]);
+}
+$wp->exec('UPDATE wp_posts SET menu_order = 3 WHERE ID = 5001');
+try {
+    $plAfisare = PlanWooCommerce::fa($deschide());
+} finally {
+    $wp->exec("DELETE FROM wp_options WHERE option_name IN ('" . implode("', '", array_keys($optiuniAfisare)) . "')");
+    $wp->exec('UPDATE wp_posts SET menu_order = 0 WHERE ID = 5001');
+}
+$verifica('afișarea magazinului (magazin_wc): fără opțiuni, cele implicite ale WooCommerce; cu ele, prețul (0 zecimale, „.” la mii, simbolul la dreapta cu spațiu), '
+    . 'miniaturile (400, 4:3), pagina magazinului din id-ul ei (/camere/), coșul unei pagini inexistente la adresa implicită, redirecționarea, cupoanele oprite; '
+    . 'menu_order → sort_position',
+    $idCamere > 0 && $pl->afisare === \App\Support\MagazinWc\Setari::IMPLICITE && ($dupaWc($pl->produse, 5001)['sort_position'] ?? null) === 0
+    && $plAfisare->afisare === ['zecimale' => 0, 'sep_zecimale' => ',', 'sep_mii' => '.', 'pozitie' => 'right_space', 'simbol' => 'lei', 'miniatura_latime' => 400,
+        'miniatura_decupare' => 'custom', 'miniatura_raport' => [4, 3], 'pagina_magazin' => '/camere/', 'pagina_cos' => '/cos/', 'pagina_checkout' => '/checkout/',
+        'pagina_cont' => '/my-account/', 'redirect_dupa_adaugare' => true, 'cupoane' => false]
+    && ($dupaWc($plAfisare->produse, 5001)['sort_position'] ?? null) === 3,
+    json_encode([$idCamere, $pl->afisare, $plAfisare->afisare, $dupaWc($plAfisare->produse, 5001)['sort_position'] ?? null]));
+$insOptiune->execute(['woocommerce_cart_page_id', (string) $idCamere]);
+try {
+    $plCosAltundeva = PlanWooCommerce::fa($deschide());
+} finally {
+    $wp->exec("DELETE FROM wp_options WHERE option_name = 'woocommerce_cart_page_id'");
+}
+$verifica('pagina coșului WooCommerce la altă adresă decât /cos/ (rutele magazinului sunt fixe): NU la plan',
+    array_filter($plCosAltundeva->probleme, static fn (string $x): bool => str_contains($x, 'pagina coșului WooCommerce e la /camere/')) !== [],
+    implode(' | ', $plCosAltundeva->probleme));
 $t1 = $dupaWc($plTaxe->produse, 5001);
 $t2 = $dupaWc($plTaxe->produse, 5002);
 $t3 = $dupaWc($plTaxe->produse, 5003);
@@ -345,6 +381,8 @@ $verifica('produsele: categoria principală (id și nume), legăturile categorii
     && (int) $unu('SELECT COUNT(*) FROM product_category_links WHERE product_id = ?', [$idProdus(5002)]) === 1
     && (string) $unu('SELECT slug FROM products WHERE wc_id = 5002') === 'atelier-cu-prezenta'
     && (string) $unu('SELECT price FROM products WHERE wc_id = 5001') === '300.00' && $unu('SELECT sale_price FROM products WHERE wc_id = 5001') === null);
+$verifica('afișarea magazinului scrisă în setări (magazin_wc, JSON-ul planului), citită de MagazinWc\\Setari',
+    json_decode((string) $unu("SELECT `value` FROM settings WHERE `key` = 'magazin_wc'"), true) === $pl->afisare);
 $hash = (string) $unu('SELECT password_hash FROM users WHERE wp_user_id = 10');
 $verifica('conturile: parola WordPress se verifică la login (phpass și bcrypt WordPress 6.8), numele de utilizator, clientul Stripe, adresele',
     WordPressPassword::verify('parola-proba', $hash) && WordPressPassword::verify('parola-proba', (string) $unu('SELECT password_hash FROM users WHERE wp_user_id = 11'))

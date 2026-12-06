@@ -64,6 +64,8 @@ final class PlanWooCommerce
     public array $avertismente = [];
     /** @var list<string> */
     public array $info = [];
+    /** Afișarea magazinului (formatul prețului, paginile; setarea `magazin_wc`, MagazinWc\Setari). @var array<string, mixed> */
+    public array $afisare = [];
     /** @var list<array<string, mixed>> */
     public array $categorii = [];
     /** @var list<array<string, mixed>> */
@@ -119,6 +121,15 @@ final class PlanWooCommerce
         $optiuniWc = $w->setari();
         if (strtoupper($optiuniWc['moneda']) !== 'RON') {
             $p->probleme[] = 'moneda magazinului e ' . $optiuniWc['moneda'] . ': codul comun vinde doar în lei';
+        }
+        $p->afisare = \App\Support\MagazinWc\Setari::curata($w->afisare());
+        // Rutele magazinului (pista A) sunt fixe: coșul, checkout-ul și contul la adresele implicite ale unui WooCommerce românesc.
+        foreach (['pagina_cos' => ['/cos/', 'coșului'], 'pagina_checkout' => ['/checkout/', 'checkout-ului'], 'pagina_cont' => ['/my-account/', 'contului']]
+            as $k => [$asteptat, $nume]) {
+            if ($p->afisare[$k] !== $asteptat) {
+                $p->probleme[] = 'pagina ' . $nume . ' WooCommerce e la ' . $p->afisare[$k] . ', iar rutele magazinului o așteaptă la ' . $asteptat
+                    . ' (docs/MAGAZIN-WC.md, „G. Magazinul, partea 1”)';
+            }
         }
         $p->planificaProduse($w, $optiuniWc);
         $p->planificaConturi($w);
@@ -208,6 +219,7 @@ final class PlanWooCommerce
                 'is_active' => in_array($pr['stare'], ['publish'], true) ? 1 : 0,
                 'hidden_in_catalog' => in_array('exclude-from-catalog', $pr['vizibilitate'], true) ? 1 : 0,
                 'created_at' => $pr['creat_la'],
+                'sort_position' => $pr['ordine'],
                 'wc_tip' => $pr['tip'],
                 'wc_virtual' => (string) ($m['_virtual'] ?? 'no') === 'yes' ? 1 : 0,
                 'wc_descarcabil' => (string) ($m['_downloadable'] ?? 'no') === 'yes' ? 1 : 0,

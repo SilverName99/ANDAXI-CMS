@@ -39,7 +39,9 @@ final class SesiuneLaNevoie
         // Pagina linkului „Nu mai vreau aceste emailuri” al automatizărilor (30 nov 2026): doar o pagină cu un buton, fără
         // sesiune și fără cookie, deși adresa e „mereu deschisă” (pe care altfel ar porni-o). Pe un site fără pluginul
         // `automatizari`, o astfel de adresă nu pornea nici înainte sesiunea (era o pagină publică oarecare).
-        '/automatizari/oprire'];
+        '/automatizari/oprire',
+        // Coșul plutitor al magazinului în forma WooCommerce (pista G), cerut la fiecare pagină: fără sesiune, un coș gol.
+        '/api/wc/cos-plutitor'];
 
     /**
      * Fișierele „tehnice” cerute de roboți și de monitorizare: nu pornesc niciodată sesiunea (nici cu cookie-ul ei, nici cu

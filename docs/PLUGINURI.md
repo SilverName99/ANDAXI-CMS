@@ -848,7 +848,8 @@ dispar, iar linkurile spre el se scot din pagini.
     rândul de jos gol.
 - **Pe un site WooCommerce mutat** (`wp-compat.json` → `magazin_wc`; [MAGAZIN-WC.md](MAGAZIN-WC.md), pista A): pagina
   produsului la adresa WooCommerce, `GET /product/{slug}` (ruta cu condiția `magazin_wc`, pe celelalte site-uri nu există;
-  404 până la pista G). Migrarea `catalog/0073` (pista D): `products.wc_id`, `wc_tip`, `wc_virtual`, `wc_descarcabil`, scrise de
+  pista G: documentul capturat al produsului, cu formularul de adăugare în coș, JSON-LD-ul și lista magazinului randate din
+  produsele de acum, [MAGAZIN-WC.md](MAGAZIN-WC.md), „G. Magazinul, partea 1”; fără document, 404-ul site-ului). Migrarea `catalog/0073` (pista D): `products.wc_id`, `wc_tip`, `wc_virtual`, `wc_descarcabil`, scrise de
   importul WordPress din produsele WooCommerce ([MAGAZIN-WC.md](MAGAZIN-WC.md), „D. Datele magazinului”); pe orice alt site NULL sau 0.
 - **Designurile listelor de produse** (decembrie 2026, ales de proprietar din mostre; `App\Support\DesignuriProduse`,
   vederile `views/site/components/produse-design.php`, `shop-catalog-design.php` și `produs-buton.php`; testele:
@@ -962,7 +963,10 @@ dispar, iar linkurile spre el se scot din pagini.
 - **Pe un site WooCommerce mutat** (`wp-compat.json` → `magazin_wc`; [MAGAZIN-WC.md](MAGAZIN-WC.md), pista A): rutele
   WooCommerce `POST /product/{slug}`, `/cos`, `/checkout`, `/checkout/order-received/{comanda}`, `/checkout/order-pay/{comanda}`,
   `/api/wc/jeton`, `/api/wc/cos-plutitor`, `/api/wc/cos/{actiune}`, `/api/wc/checkout` (cu condiția `magazin_wc`: pe celelalte
-  site-uri nu există, iar `/cos` și `/checkout` rămân ale coșului de aici) și cheia `/?add-to-cart=`; 404 până la pistele G și L.
+  site-uri nu există, iar `/cos` și `/checkout` rămân ale coșului de aici) și cheia `/?add-to-cart=`. Pista G (făcută): adăugarea
+  în coș (formularul produsului, `?add-to-cart=`, API-ul), pagina coșului cu cupoanele WooCommerce, coșul plutitor, setările
+  `magazin_wc` scrise de import ([MAGAZIN-WC.md](MAGAZIN-WC.md), „G. Magazinul, partea 1”); checkout-ul și comanda: 404 până la
+  pista L.
   Migrarea `magazin/0074` (pista D, făcută): `orders.wc_id`, `wc_order_key`, `wc_status`, `wc_rambursat`, `order_items.wc_item_id` și
   tabelele `order_item_meta` (datele liniilor), `order_notes` (notele comenzii); le scrie importul WordPress din comenzile
   WooCommerce ([MAGAZIN-WC.md](MAGAZIN-WC.md), „D. Datele magazinului”). Pe orice alt site rămân goale.

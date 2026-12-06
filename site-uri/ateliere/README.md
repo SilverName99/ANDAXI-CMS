@@ -33,7 +33,8 @@ Forma lui `privat/import-wordpress.json`, cu valori inventate:
 ```json
 {
     "regiuni": [
-        {"document": "/magazin-exemplu/", "selector": "div.et_pb_shop > div.et_pb_module_inner", "regiune": "wc:magazin_lista"},
+        {"document": "/magazin-exemplu/", "selector": "div.et_pb_shop", "regiune": "wc:magazin_lista"},
+        {"document": "/product-category/exemplu/", "selector": "div#left-area", "regiune": "wc:magazin_lista"},
         {"document": "/calendar-exemplu/", "selector": "div.wcpc-calendar", "regiune": "wcpc:evenimente", "mod": "atribut", "atribut": "data-events"}
     ],
     "sabloane": {"articol": "/articol-exemplu/", "categorie": "/category/exemplu/", "cautare": "/?s=exemplu",

@@ -94,6 +94,54 @@ final class SursaWooCommerce
     }
 
     /**
+     * Afișarea magazinului (pista G, setarea `magazin_wc` a site-ului nou, MagazinWc\Setari): formatul prețului, miniaturile,
+     * adresele paginilor magazinului, coșului, checkout-ului și contului, redirecționarea după adăugare, cupoanele.
+     *
+     * @return array<string, mixed>
+     */
+    public function afisare(): array
+    {
+        $o = fn (string $n, mixed $i): mixed => $this->s->optiune($n, $i);
+        return [
+            'zecimale' => (int) $o('woocommerce_price_num_decimals', 2),
+            'sep_zecimale' => (string) $o('woocommerce_price_decimal_sep', '.'),
+            'sep_mii' => (string) $o('woocommerce_price_thousand_sep', ','),
+            'pozitie' => (string) $o('woocommerce_currency_pos', 'left'),
+            'simbol' => 'lei',
+            'miniatura_latime' => (int) $o('woocommerce_thumbnail_image_width', 300),
+            'miniatura_decupare' => (string) $o('woocommerce_thumbnail_cropping', '1:1'),
+            'miniatura_raport' => [(int) $o('woocommerce_thumbnail_cropping_custom_width', 4), (int) $o('woocommerce_thumbnail_cropping_custom_height', 3)],
+            'pagina_magazin' => $this->caleaPaginii((int) $o('woocommerce_shop_page_id', 0)) ?? '/',
+            'pagina_cos' => $this->caleaPaginii((int) $o('woocommerce_cart_page_id', 0)) ?? '/cos/',
+            'pagina_checkout' => $this->caleaPaginii((int) $o('woocommerce_checkout_page_id', 0)) ?? '/checkout/',
+            'pagina_cont' => $this->caleaPaginii((int) $o('woocommerce_myaccount_page_id', 0)) ?? '/my-account/',
+            'redirect_dupa_adaugare' => (string) $o('woocommerce_cart_redirect_after_add', 'no') === 'yes',
+            'cupoane' => (string) $o('woocommerce_enable_coupons', 'yes') === 'yes',
+        ];
+    }
+
+    /** Adresa unei pagini WordPress (`/parinte/copil/`; prima pagină: `/`), sau null pentru o pagină care nu există. */
+    private function caleaPaginii(int $id): ?string
+    {
+        if ($id <= 0) {
+            return null;
+        }
+        if ((string) $this->s->optiune('show_on_front', 'posts') === 'page' && (int) $this->s->optiune('page_on_front', 0) === $id) {
+            return '/';
+        }
+        $parti = [];
+        for ($i = 0; $i < 10 && $id > 0; $i++) {
+            $r = $this->s->randuri('SELECT post_name, post_parent FROM ' . $this->s->t('posts') . " WHERE ID = ? AND post_type = 'page'", [$id]);
+            if ($r === []) {
+                return null;
+            }
+            array_unshift($parti, rawurlencode(rawurldecode((string) $r[0]['post_name'])));
+            $id = (int) $r[0]['post_parent'];
+        }
+        return '/' . implode('/', $parti) . '/';
+    }
+
+    /**
      * Produsele (fără coș și ciorne automate), cu meta lor, tipul, categoriile, vizibilitatea, poza, galeria și fișierele.
      *
      * @return list<array<string, mixed>>
@@ -135,6 +183,7 @@ final class SursaWooCommerce
                 'descriere' => (string) $p['post_content'],
                 'descriere_scurta' => (string) $p['post_excerpt'],
                 'creat_la' => (string) $p['post_date'],
+                'ordine' => (int) ($p['menu_order'] ?? 0),
                 'tip' => array_column($tipuri[$id] ?? [], 'slug')[0] ?? 'simple',
                 'categorii' => $categorii[$id] ?? [],
                 'vizibilitate' => array_column($vizibilitate[$id] ?? [], 'slug'),

@@ -35,6 +35,23 @@ Produsele, conturile clienților (cu aceeași parolă), comenzile, cupoanele și
 | VC-MAG-10 | Cupoanele | Un cupon legat doar de produse sau categorii care nu mai există (sau nu trec) intră inactiv. | Altfel s-ar aplica tuturor produselor. |
 | VC-MAG-11 | Adresele din altă țară | În câmpul județului apar regiunea și țara (de exemplu „BY, DE”). | Site-ul nou n-are un câmp separat pentru țară. |
 
+## Magazinul: pagina produsului, coșul, coșul plutitor, lista (pista G)
+
+Produsul, adăugarea în coș, coșul cu cupoanele și coșul plutitor arată și se poartă ca azi (aceleași texte, aceleași mesaje
+WooCommerce, aceleași legături). Abaterile:
+
+| ID | Unde | Ce se schimbă | De ce |
+|---|---|---|---|
+| VC-MAG-12 | Coșul plutitor de pe paginile site-ului | Numărul de pe buton și conținutul panoului vin de la server imediat după încărcarea paginii (pagina are la început coșul gol, cum s-a capturat). Fără JavaScript, butonul nu arată numărul (formularele și pagina coșului merg). | Paginile produselor și listele stau în cache, ca să fie rapide; coșul unui vizitator nu poate fi în ele. |
+| VC-MAG-13 | Coșurile deschise în momentul mutării | Ce avea un vizitator în coș pe WordPress nu trece pe site-ul nou (coșul începe gol). | Coșul WordPress stă în sesiunea WooCommerce, care nu se mută; comenzile, conturile și cupoanele trec. |
+| VC-MAG-14 | Rândul unui cupon în totalurile coșului și în panou | „Cupon: <cod>”, reducerea cu „-” și „[Înlătură]”, în forma WooCommerce (pe site nu s-a putut captura un coș cu cupon). | Șablonul WooCommerce; se verifică la comutare cu un cupon de probă. |
+| VC-MAG-15 | „Continuă cumpărăturile” din mesajul adăugării | Duce înapoi la pagina de unde s-a adăugat produsul (ca WooCommerce, după pagina de proveniență), ca legătură pe același site. | Fără adresa completă a site-ului în pagină; altă proveniență decât site-ul duce la magazin. |
+| VC-MAG-16 | Legăturile „×” și formularul coșului deschise mult după | Codul de siguranță (nonce) ține cât sesiunea vizitatorului, nu 12–24 de ore; o legătură dintr-o altă sesiune (alt browser) nu mai schimbă nimic și arată „Sesiunea ta a expirat”. | Codul e legat de sesiune, nu de ceas. |
+| VC-MAG-17 | Erorile coșului plutitor | Mesajul de eroare al unei acțiuni din panou (de exemplu stocul) e textul mesajului WooCommerce, fără legături în el. | Scriptul pune doar text în pagină (politica de securitate). |
+| VC-MAG-18 | Pagina coșului vizitată prima dată | Pornește sesiunea vizitatorului (cookie-ul ei) chiar cu coșul gol (WooCommerce: doar după prima adăugare). | Pagina coșului nu stă niciodată în cache; cookie-ul e strict necesar (coșul), fără date în el. |
+| VC-MAG-19 | Datele structurate ale produsului (JSON-LD) | Prețul și disponibilitatea din ele rămân cele capturate până la regula lor (nu se poate încă alege scriptul fără clasă al WooCommerce); pagina, formularul și lista arată prețul de acum. | Se rezolvă la importul de pe server, cu regula decisă atunci. |
+| VC-MAG-20 | Adăugarea în coș fără JavaScript, refuzată (de exemplu peste stoc) | Duce la pagina coșului, unde se arată eroarea (WooCommerce o arăta pe pagina produsului). Cu JavaScript, eroarea apare în panoul coșului, ca azi. | Pagina produsului stă în cache și nu are mesajele coșului. |
+
 ## Newsletter: adresele vechi ale MailPoet, paginile abonamentului, formularele de abonare (pista E)
 
 Linkurile din emailurile trimise de MailPoet merg mai departe (dezabonarea, administrarea, confirmarea, urmărirea, „vezi în

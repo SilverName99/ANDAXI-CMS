@@ -415,10 +415,12 @@ $verifica('documentele regulilor: calea (decodată), 404, „produs:*” doar pe
     && count(Regiuni::pentruDocument([['document' => 'produs:*']], 'produs', '/product/x/')) === 1 && Regiuni::pentruDocument([['document' => 'produs:*']], 'pagina', '/x/') === []
     && count(Regiuni::pentruDocument([['document' => 'sablon:articol']], 'sablon_articol', '/a/')) === 1
     && count(Regiuni::pentruDocument([['document' => '/c%C4%83/']], 'pagina', '/că/')) === 1);
-// Randatorii construiți de pistele care i-au livrat (pista E: mailpoet:pagina); ceilalți încă nu există.
-$construite = ['mailpoet:pagina'];
+// Randatorii construiți de pistele care i-au livrat (pista G: produsul, lista magazinului, coșul; pista E: mailpoet:pagina), în
+// ordinea catalogului; ceilalți încă nu există.
+$construite = ['wc:adauga_in_cos', 'wc:jsonld_produs', 'wc:magazin_lista', 'wc:cos_notificari', 'wc:cos_produse', 'wc:cos_totaluri', 'wc:cos_gol',
+    'mailpoet:pagina'];
 $verifica('catalogul randatorilor: fiecare id din forma <familie>:<nume>, cu cache pagina|sesiune, moduri, pista și clasa lui (App\\Support\\…); '
-    . 'construiți doar cei ai pistelor livrate (mailpoet:pagina, pista E), ceilalți încă nu',
+    . 'construiți doar cei ai pistelor livrate (cei 7 ai pistei G, mailpoet:pagina al pistei E), ceilalți încă nu',
     array_filter(array_keys(Regiuni::CATALOG), static fn (string $id): bool => preg_match(Regiuni::RE_ID, $id) !== 1) === []
     && array_filter(Regiuni::CATALOG, static fn (array $d, string $id): bool => !in_array($d['cache'], ['pagina', 'sesiune'], true) || $d['moduri'] === []
         || !str_starts_with($d['clasa'], 'App\\Support\\') || class_exists($d['clasa']) !== in_array($id, $construite, true), ARRAY_FILTER_USE_BOTH) === []
@@ -593,8 +595,8 @@ $verifica('SEC-A5: Regiuni::jsonScript codează „<”, „>”, „&”, ghili
     . 'regiunea JSON-LD importată are octeții lui',
     !str_contains($jsonCapturat, '<') && !str_contains($jsonCapturat, '>') && !str_contains($jsonCapturat, '&') && str_contains($jsonCapturat, '\\u003C/script\\u003E')
     && json_decode($jsonCapturat, true) === RegiuneProbaJsonLd::PRODUS && ($taieri['/jsonld-proba/']->regiuni[0]['octeti'] ?? '') === $jsonCapturat, $jsonCapturat);
-$verifica('dovada unui randator neconstruit (wc:cos_produse, pista G) și a unuia necunoscut: NU, cu motivul',
-    str_contains((string) Regiuni::dovada('wc:cos_produse', 'x', $ctxD('wc:cos_produse', []), $norm), 'nu e încă construit (pista G)')
+$verifica('dovada unui randator neconstruit (wc:checkout_facturare, pista L) și a unuia necunoscut: NU, cu motivul',
+    str_contains((string) Regiuni::dovada('wc:checkout_facturare', 'x', $ctxD('wc:checkout_facturare', []), $norm), 'nu e încă construit (pista L)')
     && str_contains((string) Regiuni::dovada('wc:nimic', 'x', $ctxD('wc:nimic', []), $norm), 'lista închisă'));
 
 // Un singur octet schimbat în captură (12,50 → 12,51 în lista capturată): randatorul, cu starea capturii, nu mai dă aceiași octeți.
@@ -628,8 +630,8 @@ $refuz = static function (array $reguli, string $cale = '/lista/') use ($planifi
 };
 $verifica('un randator necunoscut în reguli: NU la import pe fiecare document cu reguli (regulile nu se ignoră în tăcere)',
     str_contains($refuz([['document' => '/lista/', 'selector' => 'div.proba-regiune-lista', 'regiune' => 'wc:inexistent']]), 'lista închisă'));
-$verifica('un randator al catalogului încă neconstruit (wc:cos_produse): NU la import, cu pista lui',
-    str_contains($refuz([['document' => '/lista/', 'selector' => 'div.proba-regiune-lista', 'regiune' => 'wc:cos_produse']]), 'n-are încă randatorul construit (pista G)'));
+$verifica('un randator al catalogului încă neconstruit (wc:checkout_facturare): NU la import, cu pista lui',
+    str_contains($refuz([['document' => '/lista/', 'selector' => 'div.proba-regiune-lista', 'regiune' => 'wc:checkout_facturare']]), 'n-are încă randatorul construit (pista L)'));
 $verifica('o formă de selector necunoscută în reguli: NU la import',
     str_contains($refuz([['document' => '/lista/', 'selector' => 'div[class]', 'regiune' => 'proba:lista']]), 'selector nepermis'));
 $verifica('un selector care nu găsește nimic: NU', str_contains($refuz([['document' => '/lista/', 'selector' => 'div.nu-exista', 'regiune' => 'proba:lista']]), 'nu găsește niciun element'));
@@ -994,6 +996,11 @@ $cacheJsonAsteptat = ($wpCompatPachet['antete_404'] ?? null) === 'wordpress' ? '
 $ruter = new Router();
 (require $radacina . '/src/Http/rute.php')($ruter);
 $noi = array_values(array_filter($ruter->rute(), static fn (array $r): bool => $r['conditie'] === 'magazin_wc'));
+// Pista G e construită: jetonul și coșul plutitor răspund mereu (JSON); produsul fără document, coșul fără pagina capturată și o
+// acțiune necunoscută a coșului rămân 404 (verificate mai jos, cu celelalte).
+$construiteG = ['/api/wc/jeton', '/api/wc/cos-plutitor'];
+$noiToate = $noi;
+$noi = array_values(array_filter($noi, static fn (array $r): bool => !in_array($r['tipar'], $construiteG, true)));
 // 404-ul capturat al unei adrese oarecare, cu adresa ei pusă în locul celei cerute (și în forma scăpată din JSON-LD, „\/”).
 $r404 = $cerere($port, '/nu-exista/');
 $ca404 = static fn (array $r404, string $cale): string => str_replace(['/nu-exista/', '\/nu-exista\/'], [$cale, str_replace('/', '\/', $cale)], $r404['corp']);
@@ -1013,8 +1020,19 @@ foreach ($noi as $ruta) {
         $rele[] = $ruta['metoda'] . ' ' . $c . ' → ' . $r['cod'] . ' ' . ($r['antete']['content-type'] ?? '-') . ' ' . ($r['antete']['cache-control'] ?? '-') . ' ' . substr($r['corp'], 0, 120);
     }
 }
-$verifica(count($noi) . ' rute noi (doar cu magazin_wc): fiecare 404 cât pista ei nu e construită (pagina 404 capturată; sub /api/ și la rambursarea din admin JSON-ul scurt, '
-    . 'cu Cache-Control exact „' . $cacheJsonAsteptat . '”), niciuna oprită de gardă', count($noi) === 21 && $rele === [], implode(', ', $rele));
+$verifica(count($noi) . ' rute noi (doar cu magazin_wc): fiecare 404 cât pista ei nu e construită sau n-are documentul ei (pagina 404 capturată; sub /api/ și la '
+    . 'rambursarea din admin JSON-ul scurt, cu Cache-Control exact „' . $cacheJsonAsteptat . '”), niciuna oprită de gardă', count($noi) === 19 && $rele === [], implode(', ', $rele));
+$rJeton = $cerere($port, '/api/wc/jeton/');
+$jJeton = json_decode($rJeton['corp'], true);
+$rPlutitor = $cerere($port, '/api/wc/cos-plutitor/');
+$jPlutitor = json_decode($rPlutitor['corp'], true);
+$verifica('pista G: GET /api/wc/jeton dă jetonul (200, JSON, no-store), GET /api/wc/cos-plutitor coșul gol al unui vizitator fără sesiune (fără cookie de sesiune)',
+    $rJeton['cod'] === 200 && ($jJeton['success'] ?? null) === true && preg_match('/^[a-f0-9]{64}$/', (string) ($jJeton['data']['jeton'] ?? '')) === 1
+    && str_starts_with($rJeton['antete']['content-type'] ?? '', 'application/json') && str_contains($rJeton['antete']['cache-control'] ?? '', 'no-store')
+    && !isset($rJeton['antete']['x-andaxi-garda'])
+    && $rPlutitor['cod'] === 200 && ($jPlutitor['success'] ?? null) === true && ($jPlutitor['data']['count'] ?? null) === 0
+    && ($jPlutitor['data']['panou']['randuri'] ?? null) === [] && !isset($rPlutitor['antete']['set-cookie']),
+    json_encode([$rJeton['cod'], substr($rJeton['corp'], 0, 80), $rPlutitor['cod'], substr($rPlutitor['corp'], 0, 120), $rPlutitor['antete']['set-cookie'] ?? null]));
 // SPEC-A-04: ruta abonării (condiția mailpoet) și Stripe.js-ul fals al testelor (doar cu APP_ENV=local, doar cu fișierul lui).
 $rAbonare = $cerere($port, '/_andaxi/abonare/1/', 'POST');
 $fisierStripeFals = $radacina . '/tools/dev/lib/stripe-js-fals.js';
@@ -1083,8 +1101,8 @@ $rAltceva = $cerere($port, '/?altceva=1');
 $rPeAltaCale = $cerere($port, '/lista/?add-to-cart=7');
 $rAdaugaAcasa = $cerere($port, '/?add-to-cart=7');
 $rAltaCheiePeCale = $cerere($port, '/lista/?wc-api=wc_stripe');
-$verifica('o cheie necunoscută trece mai departe (prima pagină); add-to-cart pe orice cale ajunge la proprietar, care, până la pista G, lasă pagina cerută '
-    . '(200, ca o adăugare refuzată pe live); celelalte chei, pe altă cale decât /, nu sunt ale dispecerului',
+$verifica('o cheie necunoscută trece mai departe (prima pagină); add-to-cart pe orice cale ajunge la proprietar, care, pentru un id fără produs (adăugarea '
+    . 'refuzată), lasă pagina cerută (200, ca pe live); celelalte chei, pe altă cale decât /, nu sunt ale dispecerului',
     $rAltceva['cod'] === 200 && $egale($rAltceva['corp'], $rAcasa['corp']) === null && $rPeAltaCale['cod'] === 200
     && str_contains($rPeAltaCale['corp'], 'proba-regiune-lista') && $rAdaugaAcasa['cod'] === 200 && $egale($rAdaugaAcasa['corp'], $rAcasa['corp']) === null
     && $rAltaCheiePeCale['cod'] === 200 && str_contains($rAltaCheiePeCale['corp'], 'proba-regiune-lista'),
@@ -1154,7 +1172,7 @@ $verifica('licența de dezvoltare „ateliere”: lista din plan (§4), fără l
     ($catalog['licente_dev']['ateliere'] ?? null) === ['catalog', 'magazin', 'plata_stripe', 'cupoane', 'conturi_clienti', 'blog', 'newsletter', 'statistici', 'descarcari',
         'automatizari', 'date_evenimente']);
 $proprietari = [];
-foreach (array_merge($noi, array_values(array_filter($ruter->rute(), static fn (array $r): bool => $r['conditie'] === 'mailpoet'))) as $ruta) {
+foreach (array_merge($noiToate, array_values(array_filter($ruter->rute(), static fn (array $r): bool => $r['conditie'] === 'mailpoet'))) as $ruta) {
     // Pe un site cu condiția rutei (declarațiile din rute_conditionate), ca la o cerere.
     $proprietari[$ruta['metoda'] . ' ' . $ruta['tipar']] = implode('|', Plugins::proprietarRuta($ruta['metoda'], $ruta['tipar'], [], [], [], [$ruta['conditie']])['chei']);
 }

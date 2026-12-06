@@ -148,7 +148,7 @@ răspund 404 (`add-to-cart`: pagina cerută, fără nimic adăugat).
 `add-to-cart` ca pe live (WooCommerce citește `?add-to-cart=<id>` pe orice pagină): proprietarul primește calea cererii
 (`adaugaDinAdresa(string $cale): bool`) și trimite antetele nocache ale WooCommerce; după o adăugare reușită răspunde el, 302 la
 `/cos/` (true); refuzată (stoc, dată, variantă), pune notificarea în coadă și întoarce false, iar cererea merge mai departe: pagina
-adresei cerute, 200, cu notificarea (o regiune `sesiune`, deci fără cache). Un id care nu e numeric nu e o cheie: WooCommerce nu
+adresei cerute, 200; notificarea o arată prima pagină cu notificările coșului (regiunea `wc:cos_notificari`, `sesiune`). Un id care nu e numeric nu e o cheie: WooCommerce nu
 adaugă nimic, deci nici dispecerul nu se amestecă.
 
 | Cheia | Grupul | Pluginul | Mereu deschisă | Proprietarul | Pista |
@@ -172,8 +172,8 @@ politicii e același; pe orice altă cale și pe orice alt site politica e cea d
 
 Manifestul `public/assets/compat/divi4/v1/sloturi.json` are `seturi`, grupuri de module adăugate la sfârșitul slotului `final`
 (înaintea scriptului unui plugin) doar pe site-urile a căror temă le cere (`tema.json` → `runtime_seturi`, [PACHETE.md](PACHETE.md));
-fără cheie, paginile, P1 și amprentele rămân aceleași. Fiecare modul e deocamdată un loc rezervat care nu face nimic; pista lui îl
-scrie, iar contractul lui e cel al runtime-ului ([DEPLOY.md](DEPLOY.md), „Runtime-ul compat”): nu face nimic când DOM-ul lui
+fără cheie, paginile, P1 și amprentele rămân aceleași. Un modul al unei piste neconstruite e un loc rezervat care nu face nimic
+(`wc/v1/cos-plutitor.js` și `wc/v1/cos.js` le-a scris pista G); pista lui îl scrie, iar contractul lui e cel al runtime-ului ([DEPLOY.md](DEPLOY.md), „Runtime-ul compat”): nu face nimic când DOM-ul lui
 lipsește, fără excepții, fără scripturi inline.
 
 | Setul | Modulele | Pista |
@@ -356,7 +356,99 @@ revenire) toate cheile `wc_*`. `parole_setare` e pentru L (un client importat f�
 
 ## G. Magazinul, partea 1: produsul, coșul, panoul plutitor
 
-Rezervat pistei G.
+Pagina produsului, adăugarea în coș, pagina coșului, coșul plutitor și lista produselor, în markupul WooCommerce al site-ului,
+din produsele și cupoanele importate de pista D. Codul e în `App\Support\MagazinWc` (fără niciun cod de furnizor; șabloanele
+WooCommerce sunt reproduse după octeții capturați) și în `MagazinWcController`. Checkout-ul, comanda și contul sunt ale pistei L,
+data aleasă a unui atelier (datele rândului din coș) a pistei K.
+
+**Setările** (`settings` → `magazin_wc`, JSON; `MagazinWc\Setari`): le scrie importul WordPress din opțiunile WooCommerce
+(`SursaWooCommerce::afisare`, la fiecare import, pe lângă produse); fără ele, valorile implicite ale WooCommerce. Un JSON scris de mână
+e adus în forma lui (`Setari::curata`: numere în limite, separatori fără HTML, adrese locale fără `..`).
+
+| Cheia | Din WooCommerce | Folosită la |
+|---|---|---|
+| `zecimale`, `sep_zecimale`, `sep_mii`, `pozitie`, `simbol` | `woocommerce_price_num_decimals`, `_decimal_sep`, `_thousand_sep`, `woocommerce_currency_pos`; simbolul leului, `lei` | prețul ca `wc_price` (`Pret::html`) |
+| `miniatura_latime`, `miniatura_decupare`, `miniatura_raport` | `woocommerce_thumbnail_image_width`, `_cropping`, `_cropping_custom_width` / `_height` (implicit 300, `1:1`, 4:3) | miniatura din coș, listă și panou: fișierul decupat al WordPress (`<nume>-<L>x<Î>.<ext>`) dacă există în docroot, altfel poza întreagă |
+| `pagina_magazin`, `pagina_cos`, `pagina_checkout`, `pagina_cont` | id-urile paginilor (`woocommerce_shop_page_id` …), ca adrese (`/parinte/copil/`; prima pagină `/`) | „Înapoi la magazin”, acțiunea formularului coșului, butoanele panoului, redirecționările |
+| `redirect_dupa_adaugare` | `woocommerce_cart_redirect_after_add` | după o adăugare fără JavaScript: 302 la coș și „Continuă cumpărăturile”, altfel înapoi la produs și „Vezi coșul” |
+| `cupoane` | `woocommerce_enable_coupons` | câmpul cuponului din coș; fără el, un cupon trimis e refuzat |
+
+Ordinea din meniu a produselor (`menu_order`) intră în `products.sort_position` (ordinea implicită a listei). Rutele fiind fixe, o
+pagină a coșului, a checkout-ului sau a contului WooCommerce la altă adresă decât `/cos/`, `/checkout/`, `/my-account/` e NU la import.
+
+**Coșul** (`MagazinWc\Cos`, în sesiune: `$_SESSION['wc_cos']`, separat de coșul CMS-ului, închis pe acest fel de site): rândurile
+după cheia WooCommerce (md5 din id-ul produsului și, cu date, din amprenta lor), cu id-ul WooCommerce, cantitatea și datele afișate
+sub nume; rândurile eliminate (pentru „Anulezi?” / „revii?”, cel mult 10); cupoanele aplicate; notificările de arătat o dată.
+Regulile și mesajele sunt ale WooCommerce, în română: un produs care nu se poate cumpăra (inactiv, șters), epuizat sau peste stocul
+gestionat (`stock` > 0; importul pune 0 la un stoc negestionat) e refuzat cu mesajul lui; aceeași cheie adună cantitatea; 0 elimină
+rândul. Prețul se ia la fiecare citire din produs (reducerea în perioada ei, ca în coșul CMS-ului); un rând al cărui produs nu se
+mai poate cumpăra iese din coș cu mesajul WooCommerce, iar un produs cu mai multe bucăți în coș decât stocul de acum (stocul a scăzut,
+„Anulezi?”) are mesajul stocului la fiecare citire (ca `check_cart_items`; checkout-ul, pista L, nu trece cu el).
+
+**Cupoanele** (`MagazinWc\Cupon`): regulile cupoanelor importate (coloanele `wc_*`) și ale celor făcute în panou pe același site:
+`percent` (din rândurile eligibile, cel mult `wc_limita_articole` bucăți, cele mai scumpe întâi, rotunjit în jos la zecimalele
+site-ului pe total, ca `WC_Discounts`),
+`fixed_product` (pe bucată), `fixed_cart` (o dată pe coș); perioada, limita totală (cu folosirile importate), limita pe client,
+clienții permiși, coșul minim și maxim, numărul de produse, produsele și categoriile, excluderile, „fără produsele reduse”,
+„doar singur”, fiecare cu mesajul WooCommerce. Un cupon care nu mai e valabil iese din coș la următoarea citire, cu mesajul lui.
+Același cupon se aplică o singură dată, oricum ar fi scris (colația bazei nu deosebește literele mari și accentele: „deja aplicat”).
+Adresele de email permise, clienții permiși ai unui cupon din panou și limita pe client a unui oaspete se verifică la checkout
+(pista L), unde se știu adresa și contul.
+
+**Regiunile** (randatorii catalogului, dovediți pe capturile reale în afara repo-ului: formularul, lista, coșul gol și plin cu
+clasele modulelor, notificarea adăugării, totalurile, panoul; toate identice după normalizările declarate):
+
+- `wc:adauga_in_cos` (`RandareProdus`, cache `pagina`): formularul `simple.php` al produsului paginii (din calea ei), cu `max` =
+  stocul gestionat și textul butonului capturat (al site-ului); epuizat: „Stoc epuizat”; un produs care nu se poate cumpăra: nimic.
+- `wc:jsonld_produs` (`RandareProdus`, `pagina`): JSON-LD-ul capturat cu oferta de acum (prețul plătit, disponibilitatea,
+  valabilitatea anul următor; la dovadă cea capturată). Regula lui așteaptă o formă de selector pentru scriptul fără clasă al
+  WooCommerce (gramatica `SchemaDivi4::selectorSigur` n-o are încă); până atunci JSON-LD-ul produsului rămâne cel capturat.
+- `wc:magazin_lista` (`RandareProdus`, `pagina`): numărul rezultatelor, sortarea (`?orderby=`: implicită, popularitatea din
+  liniile comenzilor, data, prețul crescător și descrescător; evaluarea ca implicita) și produsele active, vizibile, cu `wc_id`,
+  în bucla WooCommerce (clasele, reducerea cu `del`/`ins` și textul ascuns, miniatura, prima fără `loading="lazy"`); arhiva
+  `/product-category/<slug>/` doar cu produsele categoriei; restul modulului rămâne cel capturat.
+- `wc:cos_notificari`, `wc:cos_produse`, `wc:cos_totaluri`, `wc:cos_gol` (`RandareCos`, cache `sesiune`): notificările
+  (`wc_print_notices`), formularul `cart.php` (nonce-ul formularului, „×” cu `?remove_item=`, cantitatea, cuponul), `cart-totals.php`
+  (cu rândurile cupoanelor), mesajul coșului gol; în modul `atribut` clasa modulului Divi primește sau pierde `et_pb_wc_cart_empty`.
+  Vederea coșului o pregătește controllerul (o citire, notificările scoase o dată); la dovadă, starea capturii (`cos`: rândurile
+  cu `id`, `cant`, `date`; `cupoane`; `notificari`).
+
+**Adresele** (rutele pistei A):
+
+- `GET /product/{slug}`: documentul capturat al produsului (`produs:<sha16>`), doar pentru un produs activ; altfel 404-ul site-ului.
+- `POST /product/{slug}` (formularul `form.cart` fără JavaScript): adăugarea, cu notificarea; după succes 302 la coș
+  (`redirect_dupa_adaugare`; „Continuă cumpărăturile” duce înapoi la pagina de unde s-a adăugat, după Referer, doar de pe site, altfel
+  la magazin) sau înapoi la produs; refuzată, 302 la coș, unde se arată eroarea (pagina produsului stă în cache, fără notificări).
+- `GET /cos`: pagina coșului (documentul paginii de la `pagina_cos`), no-store; întâi legăturile WooCommerce `?remove_item=` și
+  `?undo_item=` (cu nonce-ul coșului) și `?remove_coupon=`, fiecare urmată de 302 la coș.
+- `POST /cos`: „Aplică cuponul” sau „Actualizează coșul” (cantitățile; 0 = scos), cu `woocommerce-cart-nonce`; „proceed” duce la
+  checkout; apoi 302 la coș. Un nonce greșit nu schimbă nimic („Sesiunea ta a expirat”).
+- `?add-to-cart=<id>` pe orice adresă (dispecerul cheilor, mai sus): după succes 302 la coș, cu antetele nocache ale WooCommerce;
+  refuzată, pagina cerută, iar eroarea se arată la următoarea pagină cu notificări (coșul).
+- `GET /api/wc/jeton`: jetonul scripturilor (pornește sesiunea). `GET /api/wc/cos-plutitor`: coșul plutitor ca date
+  (`MagazinWc\Plutitor`: `count`, `subtotal`, `total` și `panou`, cu rândurile, cupoanele, totalurile, adresele și textele
+  răspunsului `get_cart_floating` capturat; prețurile în părți, numărul și simbolul); un vizitator fără sesiune primește coșul
+  gol, fără cookie. `POST /api/wc/cos/{actiune}` (`adauga`, `cantitate`, `sterge`, `restaureaza`, `cupon`,
+  `cupon-sterge`), cu antetul `X-WC-Jeton` și originea site-ului: `{"success": true, "data": <coșul plutitor>}` (la ștergere și
+  `removed_item`), altfel `{"success": false, "data": {"message": …}}` cu mesajul ca text; fără jeton sau de pe altă origine, 403.
+
+Toate răspunsurile cu coș sunt `no-store, private`; paginile produselor și listele rămân în cache (regiunile lor sunt `pagina`, nu
+citesc sesiunea), iar coșul îl arată panoul plutitor, cerut de script. POST-urile de pe altă origine (`GardaOrigine`) primesc 404.
+Nonce-urile (`MagazinWc\Jeton`) sunt HMAC-uri cu `APP_KEY` peste un secret al sesiunii (10 hexa, ca `wp_create_nonce`), deci
+trec doar pe sesiunea lor; jetonul API e același HMAC, de 64 hexa ([SECURITATE.md](SECURITATE.md)).
+
+**Modulele runtime-ului** (setul `magazin_wc`): `wc/v1/cos-plutitor.js` face ce făcea pluginul coșului plutitor, pe `/api/wc/*`:
+la încărcare cere coșul (pagina din cache are panoul gol al capturii) și construiește panoul element cu element din datele lui
+(runtime-ul nu face HTML din text; panoul construit are aceleași elemente, clase, atribute și texte ca cel capturat), deschide și închide panoul (butonul, „×”, overlay-ul, Esc),
+schimbă cantitatea (când panoul are câmpul ei; în răspunsul capturat, al unui atelier, cutia cantității e goală, deci și a
+noastră), elimină cu „Ai eliminat din coș … revii?” (9 secunde), trimite formularul `form.cart` prin API și deschide
+panoul (`openOnAdd`), arată eroarea 3,5 secunde; trece `woocommerce-no-js` în `woocommerce-js`. Opțiunile lui (`fcwcData`) vin din
+`ax-date`. Fără JavaScript, formularele merg la server (adăugarea, coșul). `wc/v1/cos.js`: butonul „Actualizează coșul” oprit până
+se schimbă o cantitate, ca în WooCommerce.
+
+**Poarta**: **G-wc-cos** (`tools/dev/test-magazin-wc.php`, pe date inventate: în proces și pe un server cu o captură de probă
+importată; [DEZVOLTARE.md](DEZVOLTARE.md)); grupul `tools/dev/porti.sh --wp=MAGAZIN-WC-G`. Setările scrise de import le verifică
+G-wc-import, rutele și catalogul randatorilor G-regiuni.
 
 ## H. Plata Stripe
 

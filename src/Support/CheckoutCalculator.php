@@ -604,6 +604,17 @@ final class CheckoutCalculator
         }
     }
 
+    /**
+     * Prețul plătit acum al unui produs (prețul, reducerea și perioadele ei), ca în coș: pentru magazinul în forma WooCommerce
+     * (MagazinWc\Produse), aceeași regulă ca a coșului de aici.
+     *
+     * @param array<string, mixed> $product rândul din `products` (price, sale_price, sale_price_periods_json)
+     */
+    public static function pretEfectiv(array $product, int $nowTs): float
+    {
+        return self::effectiveProductPrice($product, $nowTs);
+    }
+
     private static function effectiveProductPrice(array $product, int $nowTs, mixed $bbdReducedPriceRaw = null): float
     {
         $basePrice = max(0.0, (float) ($product['price'] ?? 0.0));

@@ -38,6 +38,12 @@ final class ScriereWooCommerce
             'comenzi' => 0, 'comenzi_noi' => 0, 'linii' => 0, 'note' => 0, 'cupoane' => 0, 'permisiuni' => 0, 'permisiuni_sarite' => 0, 'descarcari' => 0,
             'carduri_sarite' => 0];
 
+        // ── Afișarea magazinului (pista G: formatul prețului, paginile), setarea `magazin_wc` ──
+        if ($p->afisare !== []) {
+            $db->prepare('INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)')
+                ->execute([\App\Support\MagazinWc\Setari::CHEIE, (string) json_encode($p->afisare, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
+        }
+
         // ── Categoriile (după slug) ──
         $categorie = [];
         $cauta = $db->prepare('SELECT id FROM product_categories WHERE slug = ? LIMIT 1');
@@ -61,7 +67,7 @@ final class ScriereWooCommerce
 
         // ── Produsele ──
         $coloane = ['name', 'slug', 'description', 'short_description', 'price', 'sale_price', 'sale_price_periods_json', 'sku', 'stock', 'out_of_stock', 'vat_percent',
-            'vat_included', 'weight_grams', 'image_url', 'gallery_images_json', 'is_active', 'hidden_in_catalog', 'wc_tip', 'wc_virtual', 'wc_descarcabil'];
+            'vat_included', 'weight_grams', 'image_url', 'gallery_images_json', 'is_active', 'hidden_in_catalog', 'sort_position', 'wc_tip', 'wc_virtual', 'wc_descarcabil'];
         $produs = self::cheie($db, 'products', 'wc_id');
         $numeCategorie = [];
         foreach ($p->categorii as $c) {

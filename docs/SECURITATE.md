@@ -221,6 +221,26 @@ abonare Divi primesc și ele cereri de la oricine:
 
 Testele: `tools/dev/test-mailpoet-compat.php` (G-mailpoet-compat), `tools/dev/test-import-mailpoet.php` (G-mp-import).
 
+Coșul magazinului WooCommerce mutat (pista G; [MAGAZIN-WC.md](MAGAZIN-WC.md), „G. Magazinul, partea 1”) primește și el cereri de
+la oricine:
+
+- **CSRF:** formularul coșului și legăturile „×” / „Anulezi?” poartă un nonce de 10 hexa (`MagazinWc\Jeton::wp`): HMAC cu `APP_KEY`
+  peste acțiune și un secret aleator al sesiunii, comparat cu `hash_equals`; fără sesiune sau fără cheie nu trece nimic. Scripturile
+  (coșul plutitor) trimit `X-WC-Jeton` (64 hexa, `GET /api/wc/jeton`, același fel de HMAC); un antet lipsă, greșit sau al altei
+  sesiuni = 403. Toate POST-urile (formularul produsului, al coșului, API-ul) cer în plus originea site-ului
+  (`GardaOrigine::aceeasiOrigine`, ca N2): de pe altă origine, 404 (API: 403).
+- **Ieșirea:** numele produselor, codurile cupoanelor și mesajele intră scăpate (titlul ca `get_the_title`, texturizat după
+  scăpare); mesajele API sunt text simplu (scriptul le pune cu `textContent`). Cheile rândurilor, cantitățile și id-urile din cerere
+  se validează (32 hexa, întregi plafonați), iar coșul citit din sesiune e curățat la fiecare citire. „Continuă cumpărăturile”
+  folosește Referer-ul doar de pe site, fără gazdă, fără caractere de control.
+- **Cache-ul:** răspunsurile cu coș sunt `no-store, private`; regiunile paginilor de produs și ale listelor (cache `pagina`) nu văd
+  sesiunea, deci coșul unui vizitator nu ajunge într-o pagină din cache. `GET /api/wc/cos-plutitor` nu pornește o sesiune.
+- **Limitele:** cel mult 100 de rânduri în coș (și la „Anulezi?”), 9999 de bucăți pe rând, 10 rânduri ținute pentru „Anulezi?”, 10
+  notificări (una identică nu se mai pune). Un cupon se aplică o singură dată, comparat după id-ul lui, nu după textul cerut:
+  colația bazei găsește același cupon și scris cu alte majuscule sau accente.
+
+Testul: `tools/dev/test-magazin-wc.php` (G-wc-cos).
+
 ## Adresele din care parse_url nu scoate o cale (N6, 24 noiembrie 2026)
 
 O revizuire de securitate a găsit o otrăvire a cache-ului de pagini prin forma adresei, pe ambele linii de cod
