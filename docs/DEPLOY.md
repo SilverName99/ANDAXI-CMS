@@ -965,7 +965,8 @@ pagini, la adresa lui, prin serverul web (200, aceiași octeți): un fișier car
 - articolele publicate intră în blogul CMS-ului doar pe drumul capturat, cu paginile lor capturate și conținutul editabil în panou
   ([MAGAZIN-WC.md](MAGAZIN-WC.md), „B. Blogul”); pe celălalt drum sunt NU (`--fara-articole` sau `articole.spre`); listele lor
   (pagina blogului, paginile următoare, categoriile) se randează din panou, cu setările `blog_capturat` (articole pe pagină,
-  lungimea rezumatului) deduse din listele capturate, iar autorii intră în `blog_authors`;
+  lungimea rezumatului) deduse din listele capturate, iar autorii intră în `blog_authors`; fluxul RSS (`/feed/`) se face din articole,
+  în forma fluxului capturat (setarea `blog_flux`, scrisă doar dacă fluxul refăcut e octet cu octet cel capturat);
 - slug-ul fiecărei pagini e `post_name`-ul WordPress, păstrat exact: decodat în `pages.slug` (și Unicode), în forma
   percent-encoded a WordPress în adrese; căile păstrează „/” final cum îl pune structura permalinkurilor. Două slug-uri care
   diferă doar printr-un accent se bat cap în cap pe cheia UNIQUE a bazei (colația `utf8mb4_unicode_ci`), deși sunt distincte ca

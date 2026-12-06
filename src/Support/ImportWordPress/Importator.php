@@ -116,7 +116,10 @@ final class Importator
             }
             if ($plan->blogImportat) {
                 // Blogul (pista B), înaintea documentelor capturate: dovada regiunilor `articol:*` citește articolele scrise aici.
-                $rez['blog'] = ScriereBlog::aplica($db, $plan->articole, true, $plan->blogListe);
+                $rez['blog'] = ScriereBlog::aplica($db, $plan->articole, true, $plan->blogListe, $plan->blogFlux);
+            } else {
+                // Fără blog importat, nici fluxul RSS al lui (fluxul capturat, dacă e, rămâne înghețat).
+                ScriereBlog::fara($db);
             }
             if ($plan->magazin !== null) {
                 // Magazinul WooCommerce (pista D), înaintea newsletterului (listele MailPoet ale clienților WooCommerce) și a documentelor
@@ -133,6 +136,14 @@ final class Importator
                 // randare diferită de T anulează tot), cu scripturile runtime-ului pe care le pune cadrul (pasul 6: tema.json → runtime).
                 $rez['capturat'] = ScriereCapturata::scrie($db, $plan->capturata, $paginiId,
                     \App\Support\CadruCapturat::runtimeSite());
+            }
+            // Fluxul RSS (pista B3), după documente (adresele și titlurile articolelor sunt ale lor): refăcut din ce s-a scris, trebuie
+            // să fie octet cu octet cel capturat, altfel nimic nu se scrie.
+            if ($plan->blogImportat && $plan->blogFlux !== null && $plan->blogFluxCapturat !== null) {
+                $dif = \App\Support\BlogCapturat\Flux::dovada($db, $plan->blogFlux, $plan->blogFluxCapturat);
+                if ($dif !== null) {
+                    throw new EroareImport('fluxul RSS refăcut din articolele scrise diferă de cel capturat ' . $dif . '; nimic scris');
+                }
             }
             $setari = $plan->setari;
             // Corectura 1.6: pe drumul capturat antetul, meniul și subsolul sunt fragmente capturate (nu setările design_*).

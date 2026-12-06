@@ -434,7 +434,9 @@ $wp->prepare("INSERT INTO wp_posts (post_author, post_date, post_date_gmt, post_
 $pBlog = (int) $wp->lastInsertId();
 $continuturi2 = $continuturi + [
     $p5 => "\n<p>Al cincilea articol vorbește despre visele de noapte și despre ce rămâne din ele dimineața.</p>\n",
-    $p6 => "\n<p>Al șaselea articol de probă are și el un text mai lung decât rezumatul din listă.</p>\n",
+    $p6 => "\n<p>Al șaselea articol de probă are și el un text mai lung decât rezumatul din listă.</p>\n<p>Mai are un paragraf, destul de lung cât "
+        . 'rezumatul din fluxul RSS să fie tăiat la cincizeci și cinci de cuvinte, ca în WordPress: unu doi trei patru cinci șase șapte opt nouă zece '
+        . 'unsprezece doisprezece treisprezece paisprezece cincisprezece șaisprezece șaptesprezece optsprezece nouăsprezece douăzeci de cuvinte în plus.</p>' . "\n",
     $p7 => "\n<p>Al șaptelea articol de probă încheie seria articolelor folosite de test.</p>\n",
 ];
 $titluriHtml = [$p1 => 'Primul articol de probă &#8211; gânduri &#038; vise', $p2 => 'Al doilea articol de probă &#8212; &#8220;citat&#8221;',
@@ -510,8 +512,39 @@ foreach ([2 => [$p5, $p2], 3 => [$p1]] as $n => $ids) {
         'inCorp' => $modulLista($listaWp($ids, '/blog/', $n, 3))];
 }
 $paginiProba2[] = ['cale' => '/category/ganduri-proba/', 'titlu' => 'Gânduri de probă', 'id' => 0, 'inCorp' => $modulLista($listaWp([$p5, $p2], '/category/ganduri-proba/', 1, 2))];
+// Fluxul RSS, cum îl dădea WordPress (pista B3): RSS 2.0 cu legăturile cu `utm_*` și paragraful AIOSEO după rezumat și conținut, datele
+// în GMT, categoriile și etichetele după nume, rezumatul scris de mână sau primele 55 de cuvinte.
+$localeArt = [$p1 => '2026-03-01 10:00:00', $p2 => '2026-03-05 18:30:00', $p5 => '2026-03-06 08:00:00', $p6 => '2026-03-07 08:00:00', $p7 => '2026-03-08 08:00:00'];
+$termeniArt = [$p1 => ['Gânduri de probă', 'Uncategorized', 'Etichetă de probă'], $p2 => ['Gânduri de probă'], $p5 => ['Gânduri de probă'], $p6 => [], $p7 => []];
+$dataRss = static fn (string $local): string => (new DateTimeImmutable($local, new DateTimeZone('Europe/Bucharest')))->setTimezone(new DateTimeZone('UTC'))
+    ->format('D, d M Y H:i:s') . ' +0000';
+$fluxWp = static function (array $ids) use ($u, $caleArt, $titluriHtml, $continuturi2, $localeArt, $termeniArt, $dataRss, $p1): string {
+    $itemi = [];
+    foreach ($ids as $id) {
+        $url = $u . $caleArt($id);
+        $slug = trim($caleArt($id), '/');
+        $subsol = '<p>The post <a href="' . $url . '">' . $titluriHtml[$id] . '</a> first appeared on <a href="' . $u . '">' . WP_PROBA_SITE . '</a>.</p>';
+        $cuv = preg_split('/[\n\r\t ]+/', trim(strip_tags($continuturi2[$id])), -1, PREG_SPLIT_NO_EMPTY);
+        $rez = $id === $p1 ? 'Rezumatul primului articol.' : implode(' ', array_slice($cuv, 0, 55)) . (count($cuv) > 55 ? ' [&#8230;]' : '');
+        $cat = '';
+        foreach ($termeniArt[$id] as $t) {
+            $cat .= "\t\t<category><![CDATA[" . $t . "]]></category>\n";
+        }
+        $itemi[] = "<item>\n\t\t<title>" . $titluriHtml[$id] . "</title>\n\t\t<link>" . $url . '?utm_source=rss&#038;utm_medium=rss&#038;utm_campaign=' . $slug
+            . "</link>\n\t\t\t\t\t<comments>" . $url . "#respond</comments>\n\t\t\n\t\t<dc:creator><![CDATA[Autorul probei]]></dc:creator>\n\t\t<pubDate>"
+            . $dataRss($localeArt[$id]) . "</pubDate>\n\t\t" . $cat . "\t\t<guid isPermaLink=\"false\">" . $u . '/?p=' . $id . "</guid>\n\n\t\t\t\t\t<description><![CDATA[<p>"
+            . $rez . "</p>\n" . $subsol . "]]></description>\n\t\t\t\t\t\t\t\t\t\t<content:encoded><![CDATA[" . trim($continuturi2[$id]) . $subsol
+            . "]]></content:encoded>\n\t\t\t\t\t\n\t\t\t\t\t<wfw:commentRss>" . $url . "feed/</wfw:commentRss>\n\t\t\t<slash:comments>0</slash:comments>\n\t\t\n\t\t\n\t\t\t</item>";
+    }
+    return "<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\"\n\txmlns:content=\"http://purl.org/rss/1.0/modules/content/\"\n"
+        . "\txmlns:wfw=\"http://wellformedweb.org/CommentAPI/\"\n\txmlns:dc=\"http://purl.org/dc/elements/1.1/\"\n\txmlns:atom=\"http://www.w3.org/2005/Atom\"\n\t>\n\n"
+        . "<channel>\n\t<title>" . WP_PROBA_SITE . "</title>\n\t<atom:link href=\"" . $u . "/feed/\" rel=\"self\" type=\"application/rss+xml\" />\n\t<link>" . $u
+        . "</link>\n\t<description></description>\n\t<lastBuildDate>" . $dataRss($localeArt[$ids[0]]) . "</lastBuildDate>\n\t<language>ro-RO</language>\n\t"
+        . implode("\n\t", $itemi) . "\n\t</channel>\n</rss>\n";
+};
 $dosarCaptura2 = $lucru . '/captura-liste';
-$facCaptura2 = static function (string $dosarC, ?callable $schimba = null) use ($paginiProba2, $optiuni, $pBlog): void {
+$facCaptura2 = static function (string $dosarC, ?callable $schimba = null, ?callable $schimbaFlux = null) use ($paginiProba2, $optiuni, $pBlog, $fluxWp, $p7, $p6,
+    $p5, $p2, $p1): void {
     capturaDiviProba($dosarC, $paginiProba2, $optiuni);
     // Clasele corpului paginilor următoare, ca WordPress (`paged`, `paged-<n>`, `page-paged-<n>`).
     foreach ([2, 3] as $n) {
@@ -520,6 +553,16 @@ $facCaptura2 = static function (string $dosarC, ?callable $schimba = null) use (
             . ' paged-' . $n . ' page-paged-' . $n . ' ', (string) file_get_contents($f));
         file_put_contents($f, $schimba !== null ? $schimba($n, $html) : $html);
     }
+    // Fluxul RSS, ca răspuns capturat.
+    $flux = $fluxWp([$p7, $p6, $p5, $p2, $p1]);
+    $url = WP_PROBA_URL . '/feed/';
+    $sha = hash('sha256', $url);
+    @mkdir($dosarC . '/brut/' . $sha, 0770, true);
+    file_put_contents($dosarC . '/brut/' . $sha . '/chrome-win-1.corp', $schimbaFlux !== null ? $schimbaFlux($flux) : $flux);
+    file_put_contents($dosarC . '/brut/' . $sha . '/chrome-win-1.antete', "content-type: application/rss+xml; charset=UTF-8\r\nx-robots-tag: noindex, follow\r\n");
+    $ix = json_decode((string) file_get_contents($dosarC . '/index.json'), true);
+    $ix['adrese'][] = ['fel' => 'raspuns', 'cale' => '/feed/', 'url' => $url, 'referinta' => 'brut/' . $sha . '/chrome-win-1.corp', 'status' => 200];
+    file_put_contents($dosarC . '/index.json', json_encode($ix, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
     sigileazaCapturaProba($dosarC, WP_PROBA_URL);
 };
 $facCaptura2($dosarCaptura2);
@@ -543,7 +586,7 @@ $docLista = $plan2->capturata->documente[$cheieLista] ?? null;
 $autorRedirect = array_values(array_filter($plan2->redirecturi, static fn (array $r): bool => $r['din'] === '/author/autorul-probei'));
 $verifica('planul: niciun NU; setările listelor din captură (2 articole pe pagină, rezumatul de 40 de caractere); documentul paginilor următoare ale blogului '
     . '(din pagina 2, cu numărul paginii pe jeton; pagina 3, același document, nu se scrie); arhiva categoriei; 301 de la arhiva autorului la blog',
-    $plan2->probleme === [] && $plan2->blogListe === ['pe_pagina' => 2, 'rezumat' => 40] && is_array($docLista) && $docLista['tip'] === 'arhiva'
+    $plan2->probleme === [] && $plan2->blogListe === ['pe_pagina' => 2, 'rezumat' => 40, 'id_baza' => $p7] && is_array($docLista) && $docLista['tip'] === 'arhiva'
     && ($docLista['cale'] ?? null) === null && ($docLista['valori_import']['pagina'] ?? null) === 2
     && str_contains($docLista['taiere']->cap . $docLista['taiere']->bodyAtribute, '{{ax:pagina}}')
     && !isset($plan2->capturata->documente[$cheieLista . ':3']) && array_filter($plan2->capturata->documente, static fn (array $d): bool
@@ -551,14 +594,22 @@ $verifica('planul: niciun NU; setările listelor din captură (2 articole pe pag
     && array_filter($plan2->capturata->documente, static fn (array $d): bool => ($d['cale'] ?? '') === '/category/ganduri-proba/' && $d['tip'] === 'arhiva') !== []
     && count($autorRedirect) === 1 && $autorRedirect[0]['spre'] === '/blog/' && $autorRedirect[0]['cod'] === 301,
     json_encode([array_slice($plan2->probleme, 0, 4), $plan2->blogListe, $docLista['valori_import'] ?? null, $autorRedirect], JSON_UNESCAPED_UNICODE));
-// Pagina 3 care diferă de pagina 2 și în afara numărului paginii: NU.
+$verifica('planul (B3): fluxul RSS capturat refăcut din articole, identic (forma lui în blogFlux: utm, paragraful AIOSEO, 10 articole); fluxul înghețat nu se mai scrie',
+    is_array($plan2->blogFlux) && ($plan2->blogFlux['utm'] ?? null) === true && ($plan2->blogFlux['pe_flux'] ?? null) === 10
+    && str_contains((string) ($plan2->blogFlux['subsol'] ?? ''), '%link%') && array_filter($plan2->capturata->raspunsuri, static fn (array $r): bool
+        => $r['cale'] === '/feed/') === [], json_encode([$plan2->blogFlux['subsol'] ?? null, array_column($plan2->capturata->raspunsuri, 'cale'),
+        array_slice($plan2->probleme, 0, 2)], JSON_UNESCAPED_UNICODE));
+// Pagina 3 care diferă de pagina 2 și în afara numărului paginii: NU; un flux capturat care nu se poate reface: NU.
 $dosarCaptura3 = $lucru . '/captura-liste-alta';
 $facCaptura2($dosarCaptura3, static fn (int $n, string $html): string => $n === 3
-    ? str_replace("<meta charset=\"UTF-8\" />\n", "<meta charset=\"UTF-8\" />\n<meta name=\"description\" content=\"Altă pagină\" />\n", $html) : $html);
+    ? str_replace("<meta charset=\"UTF-8\" />\n", "<meta charset=\"UTF-8\" />\n<meta name=\"description\" content=\"Altă pagină\" />\n", $html) : $html,
+    static fn (string $f): string => (string) preg_replace('/Autorul probei/', 'Alt autor', $f, 1));
 $plan3 = $planifica($reguli2, $dosarCaptura3)['plan'];
-$verifica('o pagină 3 capturată care diferă de pagina 2 și în afara numărului paginii și a listei: NU (paginile listei n-ar avea un singur document)',
-    array_filter($plan3->probleme, static fn (string $x): bool => str_contains($x, 'pagina 3 a listei /blog/ diferă de pagina 2')) !== [],
-    json_encode(array_slice($plan3->probleme, 0, 3), JSON_UNESCAPED_UNICODE));
+$verifica('o pagină 3 capturată care diferă de pagina 2 și în afara numărului paginii și a listei: NU (paginile listei n-ar avea un singur document); un flux '
+    . 'capturat care nu iese din articole: NU',
+    array_filter($plan3->probleme, static fn (string $x): bool => str_contains($x, 'pagina 3 a listei /blog/ diferă de pagina 2')) !== []
+    && array_filter($plan3->probleme, static fn (string $x): bool => str_contains($x, 'fluxul RSS refăcut din articolele importate diferă')) !== []
+    && $plan3->blogFlux === null, json_encode(array_slice($plan3->probleme, 0, 3), JSON_UNESCAPED_UNICODE));
 $plan3 = null;
 $faraBlog = $planifica($reguli2, $dosarCaptura2, ['articole'])['plan'];
 $verifica('cu --fara-articole și regulile listelor: NU pe fiecare listă (lista se face din articolele importate)',
@@ -591,7 +642,8 @@ $verifica('aplicarea: 5 articole, autorul lor (numele din WordPress) pe fiecare,
     . 'blogului, pe documentul paginilor următoare și pe arhiva categoriei',
     $codI2 === 0 && $eroareL === null && ($rezL['blog']['articole'] ?? 0) === 5 && ($rezL['blog']['autori'] ?? 0) === 1 && ($autor['name'] ?? '') === 'Autorul probei'
     && (int) $unu('SELECT COUNT(*) FROM blog_posts WHERE author_id = ?', [(int) ($autor['id'] ?? 0)]) === 5
-    && json_decode((string) $unu("SELECT `value` FROM settings WHERE `key` = 'blog_capturat'"), true) === ['pe_pagina' => 2, 'rezumat' => 40]
+    && json_decode((string) $unu("SELECT `value` FROM settings WHERE `key` = 'blog_capturat'"), true) === ['pe_pagina' => 2, 'rezumat' => 40, 'id_baza' => $p7]
+    && is_array(json_decode((string) $unu("SELECT `value` FROM settings WHERE `key` = 'blog_flux'"), true))
     && (int) $unu("SELECT COUNT(*) FROM regiuni_capturate WHERE regiune = 'blog:lista'") === 3
     && (int) $unu("SELECT COUNT(*) FROM regiuni_capturate WHERE regiune = 'blog:categorii'") === 3
     && str_contains((string) $unu('SELECT valori_import FROM pagini_capturate WHERE cheie = ?', [$cheieLista]), '"pagina":2'),
@@ -615,6 +667,15 @@ $verifica('GET /blog/ și paginile lui: articolele paginii (cele mai noi întâi
     && str_contains($l3['corp'], '<div class="alignleft"></div>') && str_contains($l3['corp'], '<p>Rezumatul primului articol.</p>'),
     json_encode([$l1['cod'], $l2['cod'], $l3['cod'], $titlu($l2['corp']), $titlu($l3['corp']), substr($l3['corp'], (int) strpos($l3['corp'], 'et_pb_ajax_pagination_container'), 900)],
         JSON_UNESCAPED_UNICODE));
+$f1 = $cerere($port, '/feed/');
+$f0 = $cerere($port, '/feed');
+$verifica('GET /feed/ (B3): fluxul din panou (tipul RSS, noindex), cu adresele site-ului nou, autorul, categoriile, rezumatul tăiat la 55 de cuvinte; /feed → 301',
+    $f1['cod'] === 200 && str_contains($f1['antete']['content-type'] ?? '', 'application/rss+xml') && str_contains($f1['antete']['x-robots-tag'] ?? '', 'noindex')
+    && str_contains($f1['corp'], '<link>http://127.0.0.1:' . $port . '/al-saptelea-articol/?utm_source=rss&#038;utm_medium=rss&#038;utm_campaign=al-saptelea-articol</link>')
+    && str_contains($f1['corp'], '<atom:link href="http://127.0.0.1:' . $port . '/feed/"') && substr_count($f1['corp'], '<item>') === 5
+    && str_contains($f1['corp'], '<category><![CDATA[Etichetă de probă]]></category>') && str_contains($f1['corp'], ' [&#8230;]</p>')
+    && str_contains($f1['corp'], '<dc:creator><![CDATA[Autorul probei]]></dc:creator>') && $f0['cod'] === 301 && ($f0['antete']['location'] ?? '') === '/feed/',
+    json_encode([$f1['cod'], $f1['antete']['content-type'] ?? null, $f0['cod'], $f0['antete']['location'] ?? null, substr($f1['corp'], 0, 700)], JSON_UNESCAPED_UNICODE));
 $l4 = $cerere($port, '/blog/page/4/');
 $l1b = $cerere($port, '/blog/page/1/');
 $l2b = $cerere($port, '/blog/page/2');
@@ -644,6 +705,13 @@ $lTitlu = $cerere($port, '/blog/page/2/?titlu=1');
 $api = $cerere($port, '/api/blog/posts');
 $catCms = $cerere($port, '/blog/categorie/ganduri-proba');
 $autorR = $cerere($port, '/author/autorul-probei/');
+$db->prepare('UPDATE blog_posts SET requires_active_account = 1 WHERE wp_post_id = ?')->execute([$p6]);
+$f2 = $cerere($port, '/feed/');
+$db->prepare('UPDATE blog_posts SET requires_active_account = 0 WHERE wp_post_id = ?')->execute([$p6]);
+$verifica('fluxul după panou: fără articolul scos din publicare și fără cel doar pentru membri; titlul schimbat, scăpat',
+    $f2['cod'] === 200 && !str_contains($f2['corp'], '/al-saptelea-articol/') && !str_contains($f2['corp'], '/al-saselea-articol/')
+    && str_contains($f2['corp'], '<title>Titlu &quot;nou&quot; &#038; &lt;x&gt;</title>') && substr_count($f2['corp'], '<item>') === 3,
+    json_encode([$f2['cod'], substr_count($f2['corp'], '<item>'), substr($f2['corp'], (int) strpos($f2['corp'], '<item>'), 300)], JSON_UNESCAPED_UNICODE));
 $verifica('din panou: un articol scos din publicare dispare din listă (paginile se mută), o categorie oprită = 404 (și dispare din legături); rutele blogului CMS-ului '
     . 'nu există (404); arhiva autorului → 301 la blog; un titlu schimbat cu ghilimele și „<”: scăpat în alt și în titlu',
     $l1c['cod'] === 200 && !str_contains($l1c['corp'], 'href="/al-saptelea-articol/"') && str_contains($l1c['corp'], 'href="/al-cincilea-articol/"')

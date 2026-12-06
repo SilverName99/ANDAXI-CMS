@@ -22,9 +22,10 @@ final class ScriereBlog
     /**
      * @param list<array<string, mixed>> $articole Plan->articole (doar cele cu documentul tăiat)
      * @param array<string, int> $liste Plan->blogListe (setările listelor; [] = neschimbate)
+     * @param array<string, mixed>|null $flux Plan->blogFlux (forma fluxului RSS; null = fără flux din panou)
      * @return array{articole: int, articole_noi: int, categorii: int, etichete: int, autori: int, seo: int, scoase_din_publicare: int}
      */
-    public static function aplica(PDO $db, array $articole, bool $blogImportat = true, array $liste = []): array
+    public static function aplica(PDO $db, array $articole, bool $blogImportat = true, array $liste = [], ?array $flux = null): array
     {
         // Dovada regiunilor de după (RandareArticol, RandareLista) citește articolele și setările de acum, nu pe cele ținute de o citire
         // de dinainte.
@@ -34,6 +35,13 @@ final class ScriereBlog
         if ($liste !== []) {
             $db->prepare('INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)')
                 ->execute([\App\Support\BlogCapturat\Liste::CHEIE, (string) json_encode($liste, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
+        }
+        // Forma fluxului RSS (dovedită de Importator după documente); fără ea, niciun flux din panou (cel capturat rămâne înghețat).
+        if ($flux !== null) {
+            $db->prepare('INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)')
+                ->execute([\App\Support\BlogCapturat\Flux::CHEIE, (string) json_encode($flux, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
+        } else {
+            self::fara($db);
         }
         // Un slug al planului deja al unui articol care nu vine din acest articol WordPress (scris în panou, sau din alt import): NU,
         // înainte de orice scriere (cheia unică a bazei, colația ei).
@@ -125,6 +133,12 @@ final class ScriereBlog
             }
         }
         return $rez;
+    }
+
+    /** Fără fluxul RSS din panou (un import fără blog sau fără flux dovedit): setarea lui se șterge. */
+    public static function fara(PDO $db): void
+    {
+        $db->prepare('DELETE FROM settings WHERE `key` = ?')->execute([\App\Support\BlogCapturat\Flux::CHEIE]);
     }
 
     /** Rândul unui articol, cu coloanele amprentei și slug-urile categoriilor și etichetelor lui (sortate). @return array<string, mixed> */

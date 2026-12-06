@@ -31,7 +31,7 @@ final class Liste
 
     private static ?array $setari = null;
 
-    /** @return array{pe_pagina: int, rezumat: int} */
+    /** @return array{pe_pagina: int, rezumat: int, id_baza?: int} */
     public static function setari(?PDO $db): array
     {
         if (self::$setari !== null) {
@@ -42,7 +42,7 @@ final class Liste
             try {
                 $j = json_decode((string) (Settings::all($db)[self::CHEIE] ?? ''), true);
                 if (is_array($j)) {
-                    foreach (['pe_pagina' => [1, 100], 'rezumat' => [1, 5000]] as $k => [$min, $max]) {
+                    foreach (['pe_pagina' => [1, 100], 'rezumat' => [1, 5000], 'id_baza' => [0, PHP_INT_MAX]] as $k => [$min, $max]) {
                         if (is_int($j[$k] ?? null) && $j[$k] >= $min && $j[$k] <= $max) {
                             $s[$k] = $j[$k];
                         }
@@ -135,8 +135,8 @@ final class Liste
 
     /**
      * Articolele paginii `$pagina` a listei, cele mai noi întâi, fiecare cu `autor` (numele și slug-ul, sau null), `categorii` și
-     * `etichete` (slug-urile, după nume, ca WordPress), `cale` (adresa paginii lui) și `titlu_capturat` (titlul din pagina lui
-     * capturată, sau null).
+     * `etichete` (slug-urile, după nume, ca WordPress; numele în `categorii_nume`, `etichete_nume`), `cale` (adresa paginii lui),
+     * `titlu_capturat` (titlul din pagina lui capturată, sau null) și `id_afisat` (id-ul din markup).
      *
      * @return list<array<string, mixed>>
      */
@@ -202,12 +202,15 @@ final class Liste
         $ids = array_map(static fn (array $r): int => (int) $r['id'], $randuri);
         $semne = implode(',', array_fill(0, count($ids), '?'));
         $termeni = ['categorii' => [], 'etichete' => []];
+        $nume = ['categorii' => [], 'etichete' => []];
         foreach (['categorii' => ['blog_post_categories', 'blog_categories', 'category_id'], 'etichete' => ['blog_post_tags', 'blog_tags', 'tag_id']] as $k => [$leg, $t, $col]) {
             try {
-                $q = $db->prepare('SELECT l.post_id, t.slug FROM ' . $leg . ' l JOIN ' . $t . ' t ON t.id = l.' . $col . ' WHERE l.post_id IN (' . $semne . ') ORDER BY t.name, t.id');
+                $q = $db->prepare('SELECT l.post_id, t.slug, t.name FROM ' . $leg . ' l JOIN ' . $t . ' t ON t.id = l.' . $col . ' WHERE l.post_id IN (' . $semne
+                    . ') ORDER BY t.name, t.id');
                 $q->execute($ids);
                 foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
                     $termeni[$k][(int) $r['post_id']][] = (string) $r['slug'];
+                    $nume[$k][(int) $r['post_id']][] = (string) $r['name'];
                 }
             } catch (Throwable) {
             }
@@ -249,12 +252,15 @@ final class Liste
             } catch (Throwable) {
             }
         }
-        // Id-ul din markup (`post-<id>`): al articolului WordPress; unul scris în panou primește unul după cele importate (nu se
-        // poate potrivi cu id-ul WordPress al altui articol din aceeași listă).
-        try {
-            $maxWp = (int) $db->query('SELECT COALESCE(MAX(wp_post_id), 0) FROM blog_posts')->fetchColumn();
-        } catch (Throwable) {
-            $maxWp = 0;
+        // Id-ul din markup (`post-<id>`, și `guid`-ul din flux): al articolului WordPress; unul scris în panou primește unul după cele
+        // importate (`id_baza`, scris de import: același cât timp nu se importă din nou), deci nu se poate potrivi cu al altuia.
+        $maxWp = self::setari($db)['id_baza'] ?? null;
+        if ($maxWp === null) {
+            try {
+                $maxWp = (int) $db->query('SELECT COALESCE(MAX(wp_post_id), 0) FROM blog_posts')->fetchColumn();
+            } catch (Throwable) {
+                $maxWp = 0;
+            }
         }
         $rez = [];
         foreach ($randuri as $r) {
@@ -264,6 +270,8 @@ final class Liste
             $r['autor'] = $autori[(int) ($r['author_id'] ?? 0)] ?? null;
             $r['categorii'] = $termeni['categorii'][$id] ?? [];
             $r['etichete'] = $termeni['etichete'][$id] ?? [];
+            $r['categorii_nume'] = $nume['categorii'][$id] ?? [];
+            $r['etichete_nume'] = $nume['etichete'][$id] ?? [];
             $r['cale'] = ($cai[$cheie] ?? '') !== '' ? $cai[$cheie] : '/' . rawurlencode((string) $r['slug']) . '/';
             $r['titlu_capturat'] = $titluri[$cheie] ?? null;
             $rez[] = $r;

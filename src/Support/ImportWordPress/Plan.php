@@ -41,6 +41,17 @@ final class Plan
      * @var array<string, int>
      */
     public array $blogListe = [];
+
+    /**
+     * Forma fluxului RSS al blogului (pista B3; BlogCapturat\Flux, setarea `blog_flux`), din fluxul capturat, dovedită; null fără flux
+     * capturat (setarea rămâne cum e).
+     *
+     * @var array<string, mixed>|null
+     */
+    public ?array $blogFlux = null;
+
+    /** Fluxul capturat (octeții lui), pentru dovada de la scriere (Importator); null fără flux dovedit. */
+    public ?string $blogFluxCapturat = null;
     /** Importul acesta aduce blogul (pista B: drumul capturat, fără --fara-articole): articolele dispărute din WordPress se scot din publicare. */
     public bool $blogImportat = false;
     /** @var list<array{din: string, spre: ?string, cod: int, nota: string, prefix: bool}> */
@@ -480,7 +491,9 @@ final class Plan
             $rotunde = array_values(array_filter($l, static fn (int $x): bool => $x % 10 === 0));
             $rezumat = in_array($rezumat, $l, true) ? $rezumat : ($rotunde[0] ?? $l[0]);
         }
-        $this->blogListe = ['pe_pagina' => $pePagina, 'rezumat' => $rezumat];
+        // `id_baza`: id-urile din markup ale articolelor scrise în panou vin după cel mai mare id WordPress importat.
+        $this->blogListe = ['pe_pagina' => $pePagina, 'rezumat' => $rezumat, 'id_baza' => max(array_map(static fn (array $a): int => (int) $a['wp_id'],
+            $this->articole) ?: [0])];
         $this->info[] = 'listele blogului: ' . $pePagina . ' articole pe pagină, rezumatul din text de ' . $rezumat . ' de caractere (din ' . count($liste)
             . ' liste capturate)';
         // Arhivele autorilor: la lista blogului (pagina ei capturată, nu o categorie și nu o pagină următoare).
@@ -503,6 +516,76 @@ final class Plan
         foreach (array_keys($autori) as $din) {
             $this->redirecturi[] = ['din' => (string) $din, 'spre' => $blog, 'cod' => 301, 'nota' => 'WordPress: arhiva autorului (lista blogului)', 'prefix' => false];
         }
+    }
+
+    /**
+     * Fluxul RSS al blogului (pista B3): forma lui din fluxul capturat (`/feed/`, BlogCapturat\Flux::dinCaptura) și dovada ei: fluxul
+     * refăcut din articolele importate (cele mai noi, cât are fluxul) trebuie să fie octet cu octet cel capturat, altfel NU. Dovedit,
+     * fluxul înghețat al capturii nu se mai scrie (îl dă Flux, viu). Fără flux capturat: o atenționare (/feed/ rămâne fără flux).
+     */
+    private function planificaFlux(string $site): void
+    {
+        $gasit = null;
+        foreach ($this->capturata->raspunsuri as $k => $r) {
+            if ($r['metoda'] === 'GET' && $r['cale'] === '/feed/' && $r['query'] === '' && (int) $r['status'] === 200) {
+                $gasit = $k;
+            }
+        }
+        if ($gasit === null) {
+            $this->avertismente[] = 'fluxul RSS (/feed/) nu e în captură: blogul nou n-are flux până nu e capturat';
+            return;
+        }
+        $corp = (string) $this->capturata->raspunsuri[$gasit]['corp'];
+        $articole = [];
+        foreach ($this->articole as $a) {
+            if (!is_string($a['continut'] ?? null) || ($a['document'] ?? null) === null) {
+                continue;
+            }
+            $titlu = null;
+            foreach ($this->capturata->documente[(string) $a['document']]['taiere']->regiuni ?? [] as $rg) {
+                if ($rg['regiune'] === 'articol:titlu' && (int) $rg['n'] === 0) {
+                    $titlu = (string) $rg['octeti'];
+                    break;
+                }
+            }
+            $dupaNume = static function (array $termeni): array {
+                $n = array_map(static fn (array $t): string => (string) $t['nume'], $termeni);
+                usort($n, static fn (string $x, string $y): int => [\App\Support\CautareCapturata::pliaza($x), $x] <=> [\App\Support\CautareCapturata::pliaza($y), $y]);
+                return $n;
+            };
+            $articole[] = ['url' => (string) $a['cale'], 'slug' => (string) $a['slug'],
+                'titlu' => \App\Support\BlogCapturat\Flux::titlu($titlu ?? \App\Support\BlogCapturat\Articole::titlu((string) $a['titlu'])),
+                'autor' => is_array($a['autor'] ?? null) ? (string) $a['autor']['nume'] : null, 'gmt' => \App\Support\BlogCapturat\Flux::gmt((string) $a['data']),
+                'termeni' => array_merge($dupaNume((array) $a['categorii']), $dupaNume((array) $a['etichete'])), 'id' => (int) $a['wp_id'],
+                'rezumat' => (string) $a['rezumat'], 'continut' => (string) $a['continut'], 'data' => (string) $a['data']];
+        }
+        usort($articole, static fn (array $x, array $y): int => [$y['data'], $y['id']] <=> [$x['data'], $x['id']]);
+        $f = \App\Support\BlogCapturat\Flux::dinCaptura($corp, (array) $this->capturata->raspunsuri[$gasit]['antete'], $site, count($articole));
+        foreach ($f['probleme'] as $p) {
+            $this->probleme[] = 'fluxul RSS: ' . $p;
+        }
+        if ($f['setari'] === null) {
+            return;
+        }
+        // `lastBuildDate` e data celei mai noi modificări din WordPress (nu e în panou): la dovadă, cea capturată.
+        $xml = \App\Support\BlogCapturat\Flux::xml($f['setari'], array_slice($articole, 0, (int) $f['setari']['pe_flux']), $site,
+            \App\Support\BlogCapturat\Flux::dataCladire($corp));
+        if ($xml !== $corp) {
+            $p = 0;
+            $n = min(strlen($xml), strlen($corp));
+            while ($p < $n && $xml[$p] === $corp[$p]) {
+                $p++;
+            }
+            $this->probleme[] = 'fluxul RSS refăcut din articolele importate diferă de cel capturat la octetul ' . $p . ' (capturat: „'
+                . mb_substr(substr($corp, max(0, $p - 40), 120), 0, 120) . '”; refăcut: „' . mb_substr(substr($xml, max(0, $p - 40), 120), 0, 120) . '”)';
+            return;
+        }
+        $this->blogFlux = $f['setari'];
+        $this->blogFluxCapturat = $corp;
+        unset($this->capturata->raspunsuri[$gasit]);
+        $this->capturata->raspunsuri = array_values($this->capturata->raspunsuri);
+        $this->info[] = 'fluxul RSS al blogului (/feed/): refăcut din articole, identic cu cel capturat (' . min(count($articole), (int) $f['setari']['pe_flux'])
+            . ' articole); de acum se face din panou';
     }
 
     /**
@@ -781,6 +864,9 @@ final class Plan
             }
             if ($this->blogImportat) {
                 $this->planificaListe();
+                if ($dosar !== null) {
+                    $this->planificaFlux((string) $dosar->url);
+                }
             } else {
                 // Listele de articole capturate (regiunea blog:lista) se fac din articolele importate: fără ele, NU.
                 foreach ($this->capturata->documente as $cheie => $d) {

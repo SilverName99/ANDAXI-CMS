@@ -251,6 +251,12 @@ if (\App\Support\CautareCapturata::intercepteaza($cacheDb instanceof PDO ? $cach
     (string) ($_SERVER['REQUEST_URI'] ?? '/'))) {
     return;
 }
+// Pista B3: fluxul RSS al blogului importat (/feed/), din articolele din panou, înaintea fluxului înghețat al capturii
+// (App\Support\BlogCapturat\Flux). Fără flux importat nu face nimic.
+if (\App\Support\BlogCapturat\Flux::intercepteaza($cacheDb instanceof PDO ? $cacheDb : null, (string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'),
+    (string) ($_SERVER['REQUEST_URI'] ?? '/'))) {
+    return;
+}
 // Pasul 9a: răspunsurile înghețate din captură (robots, sitemap-urile, XSL, feed-urile, oEmbed), înaintea stratului de adrese
 // WordPress, a ghicirii și a lui 404 (App\Support\RaspunsuriInghetate). Fără cadrul capturat nu face nimic.
 if (\App\Support\RaspunsuriInghetate::intercepteaza($cacheDb instanceof PDO ? $cacheDb : null, (string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'),

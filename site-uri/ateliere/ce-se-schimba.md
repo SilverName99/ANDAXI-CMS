@@ -65,6 +65,7 @@ Articolele trec în blogul site-ului nou și se editează din panou; paginile lo
 | VC-BLOG-05 | Pagina unui autor (/author/…/) | Duce la blog (/blog/). | Site-ul are un singur autor; pagina lui era chiar lista blogului și n-a fost în captură. |
 | VC-BLOG-06 | O categorie fără articole | Butonul ei rămâne; pagina ei arată mesajul temei „Niciun Rezultat”. | Ca pe site-ul de azi (scriptul arăta toate categoriile). |
 | VC-BLOG-07 | Textul paginii „Blog” schimbat în panou | Se vede pe prima pagină a blogului; paginile 2, 3… păstrează textul de azi (lista de articole e la zi pe toate). | Paginile următoare se fac din pagina 2 de azi. |
+| VC-BLOG-08 | Fluxul RSS (/feed/) | Se face din articolele din panou, în aceeași formă; un articol doar pentru membri nu apare în el. Fluxurile unei categorii, ale unui autor și comentariile unui articol (/…/feed/) nu mai există. | Captura nu le are (nu le folosea nimeni pe site); comentariile nu trec în site-ul nou. |
 
 ## Newsletter: adresele vechi ale MailPoet, paginile abonamentului, formularele de abonare (pista E)
 

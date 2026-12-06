@@ -333,8 +333,8 @@ cache). O salvare în panou golește cache-ul de pagini (orice POST reușit din 
 articol editat după import (și categoriile sau etichetele lui, în amprentă), un SEO editat, un articol mutat în coș sau șters
 definitiv e un conflict (`Amprente`, felurile `articol` și `seo_articol`), refuzat fără `--suprascrie`. Un articol importat înainte
 care nu mai e publicat în WordPress (gunoi, ciornă, șters) e scos din publicare la reimport, cât n-a fost editat în panou.
-Ce rămâne pentru bucățile următoare: RSS-ul (B3; până atunci fluxul capturat rămâne cum era la captură), căutarea (B4), adresele
-vechi ale unui articol al cărui slug se schimbă în panou și articolele noi (B5).
+Ce rămâne pentru bucățile următoare: căutarea (B4), adresele vechi ale unui articol al cărui slug se schimbă în panou și articolele
+noi (B5).
 
 **B2. Listele: blogul, paginile lui, categoriile.** Listele de articole se randează din blogul din panou, în markup-ul modulului de
 blog Divi (grila), octet cu octet ca WordPress: pagina blogului (pagina capturată, de pildă `/blog/`), paginile ei următoare
@@ -379,6 +379,24 @@ nu le are) primesc 301 spre lista blogului (redirecționările importului). Pe u
 fiecăreia (a unei subcategorii: `/category/<părinte>/<copil>/`); un articol scris în panou are în listă un id după cele importate.
 Jetonul `{{ax:pagina}}` se pune doar în head și în clasele corpului, doar în tiparele „Page n”, „Pagina/Pagină n”, `paged-n` și
 `/page/n` urmat de „/”, „\/”, „#” sau ghilimele; un `rel="prev"` în head e NU, numărul rămas în titlu o atenționare.
+
+**B3. Fluxul RSS.** `/feed/` (și `/feed/rss2/`; `/feed` → 301) se face din articolele din panou (`BlogCapturat\Flux`, înaintea
+răspunsurilor înghețate, în `public/index.php`), în forma fluxului WordPress capturat: capul canalului și finalul (cu adresa site-ului
+nou în locul celei vechi), separatorul articolelor, legăturile cu `utm_*` dacă le avea (MonsterInsights) și paragraful de după
+rezumat și conținut (AIOSEO, „The post … first appeared on …”), cu legătura articolului și a site-ului ca locuri; antetele capturate
+(tipul, `x-robots-tag`). Un articol: titlul (al listelor), legătura, `<comments>` și `wfw:commentRss` ca WordPress, autorul, data în
+GMT (din ora site-ului), categoriile și etichetele după nume, `guid` `/?p=<id>`, rezumatul (cel scris de mână, altfel primele 55 de
+cuvinte ale textului cu „ [&#8230;]”, ca `wp_trim_excerpt`) și conținutul (cu adresele proprii din nou absolute). Câte articole
+(`pe_flux`): cât are fluxul capturat când blogul are mai multe, altfel cel puțin 10. Articolele doar pentru membri nu intră (fluxul
+e public, cu tot textul). `guid` păstrează adresa site-ului capturat (cititoarele recunosc articolele după el; un articol scris în
+panou are id-ul după cele importate, `blog_capturat` → `id_baza`); `lastBuildDate` e cea mai nouă modificare a articolelor din flux.
+Titlurile au entitățile ca `ent2ncr` (numerice; una necunoscută scapă „&”), iar textele, fără caracterele interzise în XML; adresele
+proprii se fac absolute doar în taguri (atributele cu o adresă, `srcset`, `url(…)` din `style`), niciodată în text. Forma (setarea
+`blog_flux`) o scrie importul doar după două dovezi: la plan (`Plan::planificaFlux`, din articolele planului) și la scriere, după
+documente (`Flux::dovada`, din ce s-a scris în bază, cu data capturată): fluxul refăcut e octet cu octet cel capturat, altfel NU și
+nimic scris; atunci fluxul înghețat nu se mai scrie. Fără flux capturat sau fără blog importat, setarea se șterge (`/feed/` rămâne cel
+înghețat, dacă e). Răspunsul: fără sesiune și fără cookie, doar tipul XML și `x-robots-tag` capturate. Fluxul comentariilor capturat (`/comments/feed/`, gol) rămâne înghețat; fluxurile unui
+articol, ale unei categorii sau ale unui autor nu sunt în captură (404).
 
 **Poarta**: **G-blog** (`tools/dev/test-blog-capturat.php`, pe WordPress-ul de probă cu articole inventate; [DEZVOLTARE.md](DEZVOLTARE.md));
 grupul `tools/dev/porti.sh --wp=MAGAZIN-WC-B`.
