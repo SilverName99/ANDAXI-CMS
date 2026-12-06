@@ -212,14 +212,14 @@ pluginurilor existente sunt și ele în catalog (`order_item_meta`, `order_notes
 | Nr | Migrarea | Pista |
 |---|---|---|
 | 0072 | `nucleu/0072_regiuni_capturate` (făcută: tabelul `regiuni_capturate`, [MIGRARI.md](MIGRARI.md)) | A |
-| 0073 | `catalog/0073_produse_wc` | D |
-| 0074 | `magazin/0074_comenzi_wc` | D |
-| 0075 | `descarcari/0075_descarcari` | D (schema), I |
-| 0076 | `conturi_clienti/0076_conturi_wp` | D |
+| 0073 | `catalog/0073_produse_wc` (făcută, „D. Datele magazinului”) | D |
+| 0074 | `magazin/0074_comenzi_wc` (făcută) | D |
+| 0075 | `descarcari/0075_descarcari` (făcută: schema și datele importate; descărcarea însăși e a pistei I) | D (schema), I |
+| 0076 | `conturi_clienti/0076_conturi_wp` (făcută) | D |
 | 0077 | `newsletter/0077_mailpoet` | E |
 | 0078 | `automatizari/0078_automatizari` (făcută: pluginul general al automatizărilor, 26 nov 2026) | J (declanșatorii) |
 | 0079 | `date_evenimente/0079_date_produse` | K |
-| 0080 | `cupoane/0080_cupoane_wc` | D |
+| 0080 | `cupoane/0080_cupoane_wc` (făcută) | D |
 | 0081 | `plata_stripe/0081_stripe_oc` (de rezervă: retras în `migrari.lock` dacă pista H nu are nevoie de un tabel) | H |
 
 ### Ce dă pista E celorlalte piste (newsletter-ul MailPoet)
@@ -293,6 +293,66 @@ G-deploy-wp G-plug G-cmp G-smoke G-seo G-php) și ce cer ca să ruleze (IG-06):
 3. Nu schimbă înregistrările de mai sus; dacă îi lipsește ceva (o rută, un atribut, o clasă a corpului), o cere în fundație.
 4. Fișierele generate (`database/migrari/asteptat.json`, `migrari.lock`, `ultima.php`, `tools/dev/instantanee/*`) le reface
    integratorul după fiecare îmbinare, cu generatoarele lor.
+
+## D. Datele magazinului (pista D)
+
+Importul WordPress ([DEPLOY.md](DEPLOY.md), „Adoptarea unui site WordPress”) are o parte nouă, `magazin`, pornită singură când
+baza WordPress are WooCommerce (tabelele lui sau produse, comenzi, cupoane în postări); `--fara-magazin` o sare (cu un avertisment).
+Cere `wp-compat.json` → `magazin_wc` (NU fără el, ca MailPoet cu `mailpoet`): datele importate (regulile cupoanelor, cheile comenzilor,
+coloanele `wc_*`) le folosesc doar pistele magazinului WooCommerce, iar cu `magazin_wc` coșul și checkout-ul CMS-ului sunt închise (D5),
+deci un cupon importat nu se poate folosi fără regulile lui WooCommerce. Codul e în
+`App\Support\ImportWordPress\WooCommerce`: `SursaWooCommerce` citește (doar citire, în tranzacția `READ ONLY` a `SursaWordPress`),
+`PlanWooCommerce` face planul (rândurile deja în forma tabelelor CMS-ului, legăturile pe id-urile WooCommerce), `ScriereWooCommerce`
+scrie în tranzacția importului (`Importator`), înaintea newsletterului. Comenzile se citesc din tabelele HPOS (`wc_orders`,
+`wc_order_addresses`, `wc_order_operational_data`, `wc_orders_meta`) când WooCommerce le folosește (opțiunea
+`woocommerce_custom_orders_table_enabled` = `yes`), altfel din postările `shop_order` / `shop_order_refund` și meta lor: același
+plan. Datele GMT ale WooCommerce trec în ora site-ului (Europe/Bucharest).
+
+**Ce intră**
+
+| Din WooCommerce | În CMS | Cum |
+|---|---|---|
+| produsele simple (publicate, private, ciorne, în așteptare, programate) | `products` (+ `wc_id`, `wc_tip`, `wc_virtual`, `wc_descarcabil`), `product_categories`, `product_category_links` | prețul, reducerea (una programată doar în perioada ei: `sale_price_periods_json` în forma coșului, `start_date`, `end_date`, `sale_price`, un capăt lipsă = de oricând / pentru totdeauna, fără preț redus permanent), SKU-ul, stocul gestionat, „epuizat”, greutatea (în grame), poza și galeria (adresele din `/wp-content/uploads/`, servite de stratul WordPress), categoriile (potrivite după slug; prima, fără „Uncategorized” lângă altele, = categoria principală), „ascuns din catalog”; doar cele publicate sunt active. TVA-ul: magazin fără taxe → 0 cu prețul „cu TVA”; cu taxe → cota română a clasei produsului (`woocommerce_tax_rates`; o clasă fără cotă pentru România, ca „Zero rate”, 0%), prețul cu sau fără TVA după setarea WooCommerce; o ciornă cu slug-ul unui produs publicat primește slug-ul cu id-ul ei la coadă |
+| fișierele produselor descărcabile | `produse_fisiere` | numele, adresa sau calea, ordinea, id-ul WooCommerce al fișierului |
+| conturile clienților | `users` (+ `wp_user_id`, `wp_login`), `user_addresses` | numele, telefonul, data înregistrării, hash-ul parolei WordPress (phpass `$P$` sau bcrypt `$wp$` din 6.8: login-ul îl știe, `WordPressPassword`, și îl trece pe bcrypt la prima logare; un hash mai vechi, MD5, e numărat într-un avertisment: acei clienți își resetează parola), clientul Stripe, adresa de facturare (implicită) și cea de livrare (dacă e alta). Județul: în România numele lui după cod; în altă țară regiunea și țara („BY, DE”), codul comun n-având coloana țării. Conturile doar de personal (administrator, editor, manager…) sau fără rol, fără nicio comandă, nu devin clienți (o informație cu numărul lor) |
+| cardurile salvate (Stripe) | `metode_plata_salvate` | id-ul metodei de plată, marca, ultimele 4 cifre, expirarea, implicit; cel al altui procesator se sare (avertisment) |
+| comenzile (fără ciorna checkout-ului, coș și gunoi) | `orders` (+ `wc_id`, `wc_order_key`, `wc_status`, `wc_rambursat`), `order_items` (+ `wc_item_id`), `order_item_meta`, `order_notes` | numărul (al WooCommerce: `_order_number` al unui plugin de numerotare, altfel id-ul comenzii), starea (`STARI`: `wc-processing` → `processing`/`paid`, `wc-on-hold` → `pending`/`unpaid` …), plata (`stripe`, `bank_transfer`, `cod`; alta rămâne cu id-ul WooCommerce), data și suma plății (doar la cele plătite), intenția Stripe, adresele (livrarea „alta” doar când diferă de facturare), firma, nota clientului, transportul (metoda și costul, cu taxa lui), reducerea (cu taxa ei) și cuponul (primul), rambursările (suma lor în `wc_rambursat`); liniile înaintea cuponului (ca ale coșului de aici: subtotalul = suma liniilor, reducerea separat) cu produsul, cantitatea, prețul pe bucată și datele lor (opțiunile alese, fără cheile interne; o valoare serializată → JSON); notele (ale magazinului sau trimise clientului, autorul „sistem” pentru cele scrise de WooCommerce) |
+| cupoanele | `coupons` (+ coloanele `wc_*`), `cupoane_folosiri` | codul, tipul (`percent`; `fixed_cart` și `fixed_product` → `fixed`, tipul exact în `wc_tip`), valoarea, expirarea (`date_expires`, sau `expiry_date` la un cupon din WooCommerce 2.x), un cupon legat doar de produse sau categorii care nu se importă intră inactiv (s-ar aplica altfel întregului catalog), limita totală și pe client, produsele și categoriile (cu id-urile site-ului), excluderile, coșul minim și maxim, „doar singur”, adresele permise, transportul gratuit, de câte ori a fost folosit; folosirile: contul sau amprenta SHA-256 a adresei (niciodată adresa) |
+| permisiunile de descărcare și jurnalul lor | `permisiuni_descarcare`, `jurnal_descarcari` | produsul, fișierul, comanda, contul, descărcările rămase, perioada; jurnalul fără IP |
+
+**Reimportul** e o repetiție înainte de comutare, cât WooCommerce e încă magazinul adevărat: nu dublează nimic (fiecare rând se
+găsește după cheia lui WooCommerce, coloanele `wc_*` / `wp_user_id`, unice) și rescrie din WooCommerce prețurile, stocul, stările,
+datele conturilor. Rămân ale site-ului nou doar adresele unui cont care are deja adrese, parola unui cont care s-a logat (hash-ul
+trecut pe bcrypt) și folosirile cupoanelor de către comenzile site-ului nou. Ce a dispărut între timp din WooCommerce (gunoi, șters):
+produsele și cupoanele devin inactive, cardurile salvate și permisiunile de descărcare se șterg. După comutare nu se mai reimportă.
+
+**Datele și numerele**: coloanele `TIMESTAMP` (`created_at`, `updated_at` ale produselor, conturilor, comenzilor, liniilor,
+cupoanelor) primesc momentul WooCommerce prin `FROM_UNIXTIME`, același vara și iarna oricare ar fi fusul sesiunii; cele `DATETIME`
+(`paid_at`, notele, descărcările), ora site-ului. Contorul numerelor de comandă (`order_number_next`, `OrderNumber`) trece de cel mai
+mare număr importat, ca o comandă nouă să nu nimerească un număr WooCommerce. Categoriile se potrivesc după slug, apoi după nume
+(numele e unic pe site). Pe o bază fără migrările 0073–0080 planul o spune, iar aplicarea se oprește înainte de orice scriere.
+
+**NU** (importul nu pornește): un pachet fără `magazin_wc`; o monedă a magazinului alta decât leul; un produs care nu e simplu
+(variabil, grupat, extern) sau variante de produs; două produse publicate cu același slug, două categorii cu același nume, două
+conturi cu aceeași adresă, două comenzi cu același număr, două cupoane cu același cod (fără majuscule și diacritice, ca baza); o
+stare de comandă, un tip de comandă (și abonamentele, `shop_subscription`), o linie sau un tip de cupon necunoscute; o comandă în
+altă monedă. Cu baza site-ului (`verificaSite`, și în `--plan`): un slug de produs, o adresă de cont, un număr de comandă sau un cod
+de cupon deja ale unor rânduri care nu vin din acest WooCommerce. Avertismente: un cont sau o permisiune fără adresă validă, un cupon
+fără cod (nu se importă), un card al altui procesator (nu se importă), un cupon legat doar de produse neimportate (inactiv), o ciornă
+cu slug-ul altui produs, parolele în formă veche, taxele suplimentare ale unei comenzi (intră în total, fără o linie a lor).
+
+**Datele personale**: ieșirea (planul, aplicarea, `--plan`) are doar numere și id-uri, niciodată o adresă, un nume, un telefon, un
+jeton sau un hash. Importul cu datele reale rulează doar pe server, la mutare (datele clienților nu trec pe aici); pista e
+construită și testată doar pe date inventate.
+
+**Ce dă pista D celorlalte**: G și L citesc produsele și conturile din tabelele obișnuite (coloanele `wc_*` doar pentru legătura cu
+WooCommerce), H folosește `users.stripe_customer_id` și `metode_plata_salvate` (cardurile salvate), I `produse_fisiere`,
+`permisiuni_descarcare` și `jurnal_descarcari`, L `orders.wc_order_key` (adresa veche a comenzii unui oaspete, `?key=`),
+`order_item_meta` și `order_notes` (comanda în cont), J și cupoanele `cupoane_folosiri` (limita pe client), M (exportul de
+revenire) toate cheile `wc_*`. `parole_setare` e pentru L (un client importat fără parolă își pune una).
+
+**Poarta**: **G-wc-import** (`tools/dev/test-import-woocommerce.php`, pe fixtura inventată `tools/dev/fixturi-wp/woocommerce.sql`;
+[DEZVOLTARE.md](DEZVOLTARE.md)); grupul `tools/dev/porti.sh --wp=MAGAZIN-WC-D`.
 
 ## G. Magazinul, partea 1: produsul, coșul, panoul plutitor
 

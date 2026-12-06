@@ -121,7 +121,14 @@ return [
     // 31 (newsletter/0077, pista E, un site mutat de pe MailPoet): cozile și linkurile MailPoet, dezabonările (cu motivul scris la
     // sondaj), încercările greșite ale jetoanelor vechi și bugetul trimiterilor, doar structura; pe abonați, dovada consimțământului
     // (IP-urile) și amprentele jetoanelor MailPoet golite, prenumele și numele pseudonime, stările, sursa și datele păstrate.
-    'versiune' => 31,
+    // 32 (catalog/0073, magazin/0074, descarcari/0075, conturi_clienti/0076, cupoane/0080, pista D, un site mutat de pe
+    // WooCommerce): cardurile salvate (id-urile Stripe ale metodelor de plată), jetoanele de setare a parolei, folosirile
+    // cupoanelor (amprenta adresei), permisiunile de descărcare (adresa clientului) și jurnalul descărcărilor, doar structura;
+    // pe comenzi cheia comenzii WooCommerce (deschide comanda unui oaspete) devine o referință, pe conturi numele de utilizator
+    // WordPress golit, pe cupoane descrierea anonimizată și adresele permise golite; notele comenzilor și datele liniilor (pot
+    // numi participanți) anonimizate, cu cheile lor păstrate; id-urile WooCommerce, stările, regulile cupoanelor și fișierele
+    // produselor (ale magazinului) păstrate.
+    'versiune' => 32,
     'schema' => 'Nou-site-bioscem@c47f270 (tools/dev/migrari/vechi/bs.sql) + database/migrari/asteptat.json',
     // Pachetul de pluginuri pus pe copie (config/plugins.php → licente_dev) și pachetul site-ului (site-uri/<pachet>/).
     'licenta' => 'bioscem',
@@ -138,6 +145,8 @@ return [
             'promotional_products', 'loyalty_points_rules'],
         'catalog' => ['product_categories', 'products', 'product_category_links', 'product_extra_fields', 'product_extra_field_values',
             'product_templates', 'product_template_fields', 'product_warnings', 'product_brands', 'product_tags', 'product_tag_links',
+            // 32: fișierele produselor descărcabile (descarcari/0075).
+            'produse_fisiere',
             // 23: concurenții și prețurile lor (o celulă arată spre un produs, fără chei străine).
             'competition_partners', 'competition_prices'],
         // După catalog și conținut: o campanie arată spre o pagină și spre produse (id-uri, fără chei străine).
@@ -146,7 +155,7 @@ return [
         'cadouri' => ['cadouri', 'cadouri_continut'],
         'blog' => ['blog_authors', 'blog_categories', 'blog_posts', 'blog_post_categories', 'blog_templates', 'blog_tags', 'blog_post_tags'],
         'fan' => ['fan_localities', 'fan_localities_extra_km', 'fan_lockers', 'fan_nomenclator_sync', 'fan_streets'],
-        'comenzi' => ['coupons', 'users', 'user_addresses', 'orders', 'order_items', 'order_payment_links', 'bt_ipay_transactions',
+        'comenzi' => ['coupons', 'users', 'user_addresses', 'orders', 'order_items', 'order_item_meta', 'order_notes', 'order_payment_links', 'bt_ipay_transactions',
             'loyalty_points_transactions', 'order_promo_items', 'order_product_warnings'],
         'recenzii' => ['product_reviews', 'reviews'],
         'newsletter' => ['newsletter_lists', 'newsletter_subscribers', 'newsletter_list_subscribers', 'newsletter_templates',
@@ -218,6 +227,12 @@ return [
         'newsletter_dezabonari' => ['mod' => 'doar_structura', 'motiv' => 'dezabonările, cu motivul scris de abonat la sondaj'],
         'newsletter_mailpoet_nepotriviri' => ['mod' => 'doar_structura', 'motiv' => 'încercările greșite ale jetoanelor vechi MailPoet, pe abonat'],
         'buget_trimitere' => ['mod' => 'doar_structura', 'motiv' => 'bugetul trimiterilor (jetoanele), al site-ului live'],
+        // 32 (pista D, un site mutat de pe WooCommerce).
+        'metode_plata_salvate' => ['mod' => 'doar_structura', 'motiv' => 'cardurile salvate ale clienților: id-urile Stripe ale metodelor de plată, ultimele cifre'],
+        'parole_setare' => ['mod' => 'doar_structura', 'motiv' => 'jetoanele (hash) cu care un client importat își pune parola'],
+        'cupoane_folosiri' => ['mod' => 'doar_structura', 'motiv' => 'cine a folosit un cupon: contul sau amprenta adresei'],
+        'permisiuni_descarcare' => ['mod' => 'doar_structura', 'motiv' => 'dreptul de descărcare al fiecărui client: adresa lui, contul, comanda'],
+        'jurnal_descarcari' => ['mod' => 'doar_structura', 'motiv' => 'când a descărcat fiecare client'],
         // WP-38 (nucleu/0047): adresele negăsite ale site-ului live (fără IP, dar o cale poate avea orice a scris cineva).
         'seo_404_log' => ['mod' => 'doar_structura', 'motiv' => 'adresele cerute pe site-ul live care au dat 404 (texte scrise de vizitatori)'],
         // 22 (pluginul fisiere_cloud, fisiere_cloud/0059; din regulile Biovitality, aceleași): o copie nu le folosește.
@@ -327,12 +342,17 @@ return [
             'preorder_enabled', 'preorder_max_per_order', 'preorder_max_total', 'weight_grams', 'image_url', 'gallery_json', 'gallery_images_json',
             'similar_products_json', 'badge_popular', 'badge_best_seller', 'badge_seasonal', 'is_active', 'deleted_at', 'created_at', 'updated_at',
             'brand', 'tags_json', 'preview_token', 'sort_position', 'hidden_in_catalog', 'free_shipping', 'ean', 'bundle_items_json',
+            // 32 (catalog/0073): id-ul și tipul produsului în WooCommerce, virtual, descărcabil.
+            'wc_id', 'wc_tip', 'wc_virtual', 'wc_descarcabil',
             // 30 (pachete_produse/0088, campanii/0066): bifa pachetului și „arată și ascuns” al campaniei.
             'bundle_stock_from_components', 'campanie_arata_ascuns'],
             'motive' => ['name' => 'numele produsului',
             'preview_token' => 'cheia linkului de ciornă al unui produs inactiv (WP-19): a produsului, nu a unui client; copia e privată'],
             'emailuri_publice' => 'descrierile produselor pot avea adresa magazinului'],
         'product_category_links' => ['mod' => 'copiaza', 'pastreaza' => ['id', 'product_id', 'category_id']],
+        // 32 (descarcari/0075): fișierele produselor descărcabile (numele arătat și adresa fișierului, ale magazinului).
+        'produse_fisiere' => ['mod' => 'copiaza', 'pastreaza' => ['id', 'product_id', 'wc_download_id', 'nume', 'cale', 'ordine', 'created_at'],
+            'motive' => ['nume' => 'numele fișierului unui produs (de exemplu „Materialul atelierului”), dat de magazin']],
         'product_extra_fields' => ['mod' => 'copiaza', 'pastreaza' => ['id', 'name', 'field_key', 'field_type', 'placeholder', 'default_value',
             'is_required', 'sort_order', 'is_active', 'created_at', 'updated_at', 'template_only'], 'motive' => ['name' => 'numele unui câmp al produselor']],
         'product_extra_field_values' => ['mod' => 'copiaza', 'pastreaza' => ['id', 'product_id', 'field_id', 'value', 'created_at', 'updated_at'],
@@ -384,11 +404,17 @@ return [
         // ── Comenzile și clienții ──
         'coupons' => ['mod' => 'anonimizeaza', 'pastreaza' => ['id', 'type', 'value', 'product_ids_json', 'category_ids_json', 'min_items_count',
             'max_items_count', 'max_uses_total', 'allowed_user_ids_json', 'apply_only_selected_products', 'is_unique', 'used_at', 'import_batch',
-            'stacks_with_discounts', 'is_active', 'starts_at', 'ends_at', 'created_at'],
+            'stacks_with_discounts', 'is_active', 'starts_at', 'ends_at', 'created_at',
+            // 32 (cupoane/0080): regulile unui cupon WooCommerce (id-uri, sume, limite, fanioane).
+            'wc_id', 'wc_tip', 'wc_minim', 'wc_maxim', 'wc_individual', 'wc_exclude_produse_json', 'wc_exclude_categorii_json', 'wc_exclude_reduse',
+            'wc_limita_per_client', 'wc_limita_articole', 'wc_utilizari', 'wc_transport_gratuit'],
             'transforma' => [
                 // Un cod unic nefolosit e un voucher la purtător care ar merge pe site-ul adevărat.
                 'code' => ['cod_cupon'],
                 'name' => ['nume_cupon'],
+                // 32: descrierea (o scrie magazinul, poate numi clientul) și adresele permise (pe copie, cuponul nu mai e legat de adrese).
+                'wc_descriere' => ['text'],
+                'wc_emailuri_json' => ['nul'],
             ]],
         'users' => ['mod' => 'anonimizeaza', 'pastreaza' => ['id', 'loyalty_points', 'created_at',
             // WP-25 (conturi_clienti/0036): când a confirmat clientul adresa (o dată, nu adresa); de ea depind comenzile fără
@@ -397,7 +423,9 @@ return [
             // Revizuirea WP-25 (conturi_clienti/0038): un număr care crește la resetarea parolei, nu un identificator de sesiune.
             'session_version',
             // 25 (membri/0063): categoria, starea cererii și data până la care e activ contul de membru (stări, nu date personale).
-            'profession_id', 'account_status', 'account_active_until'],
+            'profession_id', 'account_status', 'account_active_until',
+            // 32 (conturi_clienti/0076): id-ul contului WordPress (un număr).
+            'wp_user_id'],
             'motive' => ['email_confirmed_at' => 'data confirmării adresei, nu adresa (regula comenzilor fără cont depinde de ea)',
                 'session_version' => 'un contor (0, 1, 2…) al sesiunilor închise de o resetare a parolei, nu un id de sesiune',
                 'profession_id' => 'categoria de membru (un id), nu o dată personală',
@@ -419,6 +447,8 @@ return [
                 'stripe_customer_id' => ['nul'],
                 // 29 (conturi_clienti/0086): momentul ultimei logări (activitatea unei persoane), golit pe copie.
                 'last_login_at' => ['nul'],
+                // 32 (conturi_clienti/0076): numele de utilizator WordPress (adesea numele persoanei).
+                'wp_login' => ['nul'],
             ]],
         'user_addresses' => ['mod' => 'anonimizeaza', 'pastreaza' => ['id', 'user_id', 'city', 'county', 'is_default', 'created_at'],
             'transforma' => [
@@ -443,6 +473,8 @@ return [
             'manual_discount_percent', 'terms_accepted_at', 'sursa', 'pickup_in_person', 'pickup_address', 'pickup_ready_notified_at',
             // campanii/0058: oferta campaniei pe comandă (id-ul campaniei, textul ofertei dat de magazin, reducerea).
             'campanie_id', 'campanie_oferta', 'campanie_reducere',
+            // 32 (magazin/0074): id-ul comenzii în WooCommerce, starea ei acolo, suma rambursată.
+            'wc_id', 'wc_status', 'wc_rambursat',
             // 30 (cadouri_checkout/0087, 0089): cadoul ales pe comandă (id-ul, numele și mărimea, ale magazinului).
             'cadou_id', 'cadou_nume', 'cadou_varianta'],
             'motive' => ['cadou_nume' => 'numele cadoului ales, dat de magazin, nu al clientului',
@@ -454,6 +486,8 @@ return [
             'transforma' => [
                 'stripe_session_id' => ['ref'],
                 'stripe_payment_intent_id' => ['ref'],
+                // 32 (magazin/0074): cheia comenzii WooCommerce deschide comanda unui oaspete.
+                'wc_order_key' => ['ref'],
                 'euplatesc_ep_id' => ['ref'],
                 'euplatesc_approval' => ['ref'],
                 'payment_error' => ['text'],
@@ -494,9 +528,23 @@ return [
         'order_items' => ['mod' => 'copiaza', 'pastreaza' => ['id', 'order_id', 'product_id', 'product_name', 'bbd_key', 'quantity', 'unit_price',
             'line_total', 'created_at', 'erp_discount_percent', 'erp_price_before', 'campanie_reducere', 'campanie_pret_initial',
             // 30 (cadouri_checkout/0087, pachete_produse/0088): linia cadoului și conținutul înghețat al unui pachet (produse, coduri ERP).
-            'cadou_id', 'cadou_cod_erp', 'bundle_components_json'],
+            'cadou_id', 'cadou_cod_erp', 'bundle_components_json',
+            // 32 (magazin/0074): id-ul liniei în WooCommerce.
+            'wc_item_id'],
             'motive' => ['product_name' => 'numele produsului cumpărat',
                 'bundle_components_json' => 'conținutul pachetului cumpărat (produsele lui și codurile ERP), fără nicio dată a clientului']],
+        // 32 (magazin/0074): datele unei linii WooCommerce (opțiunile alese: „Data atelierului”, „Participanți”); cheia e eticheta
+        // magazinului, valoarea poate numi persoane.
+        'order_item_meta' => ['mod' => 'anonimizeaza', 'pastreaza' => ['id', 'order_item_id', 'cheie'],
+            'transforma' => [
+                'valoare' => ['text'],
+            ]],
+        // 32 (magazin/0074): notele comenzilor WooCommerce (ale magazinului sau trimise clientului): textul și autorul pot numi persoane.
+        'order_notes' => ['mod' => 'anonimizeaza', 'pastreaza' => ['id', 'order_id', 'pentru_client', 'created_at', 'wc_comment_id'],
+            'transforma' => [
+                'nota' => ['text'],
+                'autor' => ['text'],
+            ]],
         'order_payment_links' => ['mod' => 'anonimizeaza', 'pastreaza' => ['id', 'order_id', 'referinta', 'amount', 'status', 'procesator',
             'created_at', 'expires_at', 'paid_at'],
             'transforma' => [

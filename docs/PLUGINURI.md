@@ -848,7 +848,8 @@ dispar, iar linkurile spre el se scot din pagini.
     rândul de jos gol.
 - **Pe un site WooCommerce mutat** (`wp-compat.json` → `magazin_wc`; [MAGAZIN-WC.md](MAGAZIN-WC.md), pista A): pagina
   produsului la adresa WooCommerce, `GET /product/{slug}` (ruta cu condiția `magazin_wc`, pe celelalte site-uri nu există;
-  404 până la pista G).
+  404 până la pista G). Migrarea `catalog/0073` (pista D): `products.wc_id`, `wc_tip`, `wc_virtual`, `wc_descarcabil`, scrise de
+  importul WordPress din produsele WooCommerce ([MAGAZIN-WC.md](MAGAZIN-WC.md), „D. Datele magazinului”); pe orice alt site NULL sau 0.
 - **Designurile listelor de produse** (decembrie 2026, ales de proprietar din mostre; `App\Support\DesignuriProduse`,
   vederile `views/site/components/produse-design.php`, `shop-catalog-design.php` și `produs-buton.php`; testele:
   `tools/dev/test-designuri.php`, poarta G-designuri). **Fără `design=` și fără codul nou, paginile ies octet cu octet ca
@@ -962,7 +963,9 @@ dispar, iar linkurile spre el se scot din pagini.
   WooCommerce `POST /product/{slug}`, `/cos`, `/checkout`, `/checkout/order-received/{comanda}`, `/checkout/order-pay/{comanda}`,
   `/api/wc/jeton`, `/api/wc/cos-plutitor`, `/api/wc/cos/{actiune}`, `/api/wc/checkout` (cu condiția `magazin_wc`: pe celelalte
   site-uri nu există, iar `/cos` și `/checkout` rămân ale coșului de aici) și cheia `/?add-to-cart=`; 404 până la pistele G și L.
-  Tabelele migrării rezervate `magazin/0074`: `order_item_meta`, `order_notes`.
+  Migrarea `magazin/0074` (pista D, făcută): `orders.wc_id`, `wc_order_key`, `wc_status`, `wc_rambursat`, `order_items.wc_item_id` și
+  tabelele `order_item_meta` (datele liniilor), `order_notes` (notele comenzii); le scrie importul WordPress din comenzile
+  WooCommerce ([MAGAZIN-WC.md](MAGAZIN-WC.md), „D. Datele magazinului”). Pe orice alt site rămân goale.
 - **Are nevoie de**: catalog.
 - **Se oprește**: checkout-ul și coșul arată „Momentan nu se mai pot plasa comenzi
   online.”; „Adaugă în coș” dispare de pe produse (cu același mesaj) și e refuzat
@@ -1213,6 +1216,11 @@ dispar, iar linkurile spre el se scot din pagini.
   reducerea.
 - **Oprit**: la fel, plus meniul, reducerea cu cupon din comandă și coloana
   „Cupon” din exportul comenzilor; previzualizările din editorul de pagini fără cupon.
+- **Pe un site WooCommerce mutat** (pista D, migrarea `cupoane/0080`): cupoanele WooCommerce importate păstrează regulile pe care
+  cuponul de aici nu le are (`coupons.wc_*`: tipul exact, coșul minim și maxim, „doar singur”, excluderile, adresele permise,
+  limita pe client și de articole, transportul gratuit) și cine le-a folosit (`cupoane_folosiri`: contul sau amprenta adresei).
+  Le aplică checkout-ul magazinului WooCommerce (pista L); coșul de aici nu le citește, deci pe orice alt site nimic nu se schimbă, iar
+  importul cere `magazin_wc`, cu care coșul de aici e închis ([MAGAZIN-WC.md](MAGAZIN-WC.md), „D. Datele magazinului”).
 
 ### Puncte de fidelitate (`fidelitate`)
 
@@ -1404,7 +1412,10 @@ licență de dezvoltare; „toate” îl are. **Are nevoie de**: magazin. Fără
   pasul `site/biovitality/0001_confirmare_email` păstrează bifa BV oprită (`customer_email_confirmation_enabled` = 0).
 - **Pe un site WooCommerce mutat** (`wp-compat.json` → `magazin_wc`; [MAGAZIN-WC.md](MAGAZIN-WC.md), pista A): contul la
   adresele WooCommerce, `GET`/`POST /my-account` și `/my-account/{endpoint*}` (cu condiția `magazin_wc`; 404 până la pista L).
-  Tabelele migrării rezervate `conturi_clienti/0076`: `metode_plata_salvate`, `parole_setare`.
+  Migrarea `conturi_clienti/0076` (pista D, făcută): `users.wp_user_id`, `wp_login` și tabelele `metode_plata_salvate` (cardurile
+  salvate la Stripe, importate din WooCommerce), `parole_setare` (pista L). Importul WordPress aduce conturile clienților cu
+  hash-ul parolei WordPress (login-ul îl știe și îl trece pe bcrypt la prima logare) și adresele lor ([MAGAZIN-WC.md](MAGAZIN-WC.md),
+  „D. Datele magazinului”). Pe orice alt site rămân goale.
 - **Ziua ultimei logări** (30 nov 2026, migrarea `conturi_clienti/0086`, pentru automatizarea „Fără logare de X zile”):
   `users.last_login_at` (`DATETIME NULL`) se scrie la fiecare intrare în cont, oricare ar fi calea (parola, înregistrarea,
   Google, linkul de confirmare, linkul unei cereri de membru: toate trec prin `CustomerAuth::login`), pe orice site cu conturi,
@@ -3213,8 +3224,10 @@ donații lunare, evenimentele Stripe noi, rambursările, ștergerea contului, me
 - **Conține** (mutarea unui site WooCommerce, [MAGAZIN-WC.md](MAGAZIN-WC.md)): fișierele produselor descărcabile, păstrate în afara
   docroot-ului și date după plată, cu limite și expirare, în contul clientului și în emailuri; cheia `/?download_file=` a
   adreselor WooCommerce vechi (`DescarcariController::descarca`, pe un site cu `wp-compat.json` → `magazin_wc`). Tabelele
-  migrării rezervate `descarcari/0075`: `produse_fisiere`, `permisiuni_descarcare`, `jurnal_descarcari`. Deocamdată doar
-  înregistrarea (pista A): nicio rută, niciun meniu, niciun cron; cheia răspunde 404 până la pista I, care scrie aici restul. Neportat
+  migrării `descarcari/0075` (schema, făcută de pista D): `produse_fisiere`, `permisiuni_descarcare`, `jurnal_descarcari`; importul
+  WordPress le umple din WooCommerce (fișierele produselor, permisiunile comenzilor, jurnalul fără IP; [MAGAZIN-WC.md](MAGAZIN-WC.md),
+  „D. Datele magazinului”). În rest doar înregistrarea (pista A): nicio rută, niciun meniu, niciun cron; cheia răspunde 404 până la
+  pista I, care scrie aici restul. Neportat
   (`'portat' => false`) până atunci: nu apare pe pagina „Pluginuri” (are deja categoria „Produse și vânzare” și textele ei).
 - **Are nevoie de**: `magazin`.
 - **Oprit pe orice site** până îl pune CRM-ul în licență; în licența de dezvoltare `ateliere`.

@@ -40,9 +40,10 @@ final class WordPressDumpReader
 
     /**
      * WooCommerce ține județul ca abreviere (`AG`, `B`), site-ul îl ține scris.
-     * Fără harta asta, adresele importate ar arăta „Jud. AG".
+     * Fără harta asta, adresele importate ar arăta „Jud. AG". Publică: o folosește și importul WooCommerce
+     * (ImportWordPress\WooCommerce\PlanWooCommerce).
      */
-    private const JUDETE = [
+    public const JUDETE = [
         'AB' => 'Alba', 'AR' => 'Arad', 'AG' => 'Argeș', 'BC' => 'Bacău',
         'BH' => 'Bihor', 'BN' => 'Bistrița-Năsăud', 'BT' => 'Botoșani',
         'BV' => 'Brașov', 'BR' => 'Brăila', 'B' => 'București',

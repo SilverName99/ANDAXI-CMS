@@ -54,6 +54,8 @@ final class Plan
     public ?PlanCapturat $capturata = null;
     /** Partea `newsletter` a unui site cu MailPoet (pista E: MailPoet\PlanMailPoet), sau null (fără MailPoet sau cu --fara-newsletter). */
     public ?MailPoet\PlanMailPoet $newsletter = null;
+    /** Partea `magazin` a unui site cu WooCommerce (pista D: WooCommerce\PlanWooCommerce), sau null (fără WooCommerce sau cu --fara-magazin). */
+    public ?WooCommerce\PlanWooCommerce $magazin = null;
     /**
      * Rândurile editate de om de la importul de dinainte (corectura 1.9, Amprente::conflicte): la --aplica refuzate fără
      * --suprascrie. Le pune scripts/importa-wordpress.php, din baza site-ului.
@@ -150,7 +152,7 @@ final class Plan
         ];
         foreach ($parti as $parte => $chei) {
             if (in_array($parte, $planificate, true)) {
-                continue; // planificată de altcineva (newsletter-ul unui site cu MailPoet: MailPoet\PlanMailPoet), cu NU-urile ei
+                continue; // planificată de altcineva (MailPoet\PlanMailPoet, WooCommerce\PlanWooCommerce), cu NU-urile ei
             }
             $ce = [];
             foreach ($chei as $k => $nume) {
@@ -164,8 +166,8 @@ final class Plan
             if (in_array($parte, $fara, true)) {
                 $this->avertismente[] = 'NU se importă (ai ales --fara-' . $parte . '): ' . implode(', ', $ce);
             } else {
-                $this->probleme[] = 'site-ul are ' . implode(', ', $ce) . ', iar importul lor (' . $parte . ') nu e făcut încă (docs/DEPLOY.md, „Ce rămâne pentru '
-                    . 'un magazin WordPress”); fără ele adoptarea doar cu --fara-' . $parte;
+                $this->probleme[] = 'site-ul are ' . implode(', ', $ce) . ', iar importul lor (' . $parte . ') nu e făcut încă pentru acest fel de site (docs/MAGAZIN-WC.md); '
+                    . 'fără ele adoptarea doar cu --fara-' . $parte;
             }
         }
         foreach ($i->altele as $k => $n) {
@@ -686,6 +688,6 @@ final class Plan
             'meniu' => $this->meniu, 'design' => array_map(static fn (string $v): string => strlen($v) . ' octeți', $this->design),
             'media' => ['fisiere' => count($this->media['fisiere']), 'octeti' => $this->media['octeti'], 'lipsa' => $this->media['lipsa'], 'sarite' => $this->media['sarite']],
             'probleme' => $this->probleme, 'avertismente' => $this->avertismente, 'info' => $this->info, 'capturat' => $this->capturata?->raport(),
-            'newsletter' => $this->newsletter?->raport()];
+            'newsletter' => $this->newsletter?->raport(), 'magazin' => $this->magazin?->raport()];
     }
 }

@@ -17,6 +17,24 @@ markupul de azi. Fiecare abatere e scrisă aici, cu motivul, în commit-ul piste
 | Paginile coșului, ale checkout-ului și ale contului | Nu se țin niciodată în cache (`Cache-Control: no-store, private`); celelalte pagini da, fără nicio dată a vizitatorului în ele. | Datele unui vizitator nu ajung niciodată la altul. |
 | Comparația capturilor (doar la verificare, nu în paginile servite) | În afara celor patru valori aleatoare ale oricărui site WordPress (secretul cardului de încorporare, literele ascunse ale unui email, ID-urile taburilor cardului, ora generării sitemap-ului, și în traducerea română a AIOSEO), încă două se compară fără ele: codul aleator al câmpului „Cantitate” de pe paginile de produs (`quantity_…`, nou la fiecare cerere) și codurile containerelor de eroare din formularul de administrare al abonamentului MailPoet (`mailpoet_error_…`). Paginile servite le păstrează pe cele capturate. | Altfel două cereri la rând pe site-ul de azi ar părea diferite; fiecare regulă e ancorată pe construcția ei exactă (valoarea întreagă, cu perechea ei) și testată (G-captura). |
 
+## Datele magazinului: produsele, clienții, comenzile, cupoanele (pista D)
+
+Produsele, conturile clienților (cu aceeași parolă), comenzile, cupoanele și descărcările trec de pe WooCommerce. Abaterile:
+
+| ID | Unde | Ce se schimbă | De ce |
+|---|---|---|---|
+| VC-MAG-01 | Conturile din administrare | Conturile doar de personal (administrator, editor, manager de magazin…) fără nicio comandă nu devin conturi de client; adminii site-ului nou se fac în panoul lui. Un cont de personal cu comenzi devine client. | Panoul site-ului nou are adminii lui, separați de clienți. |
+| VC-MAG-02 | Comenzile | Ciornele checkout-ului (coșuri neterminate) și comenzile din coșul de gunoi nu trec. | Nu sunt comenzi. |
+| VC-MAG-03 | Starea comenzilor în administrare | Stările WooCommerce devin stările site-ului nou: „În așteptare” (on-hold) → în așteptare, „În procesare” → în procesare și plătită, „Finalizată” → finalizată și plătită, „Anulată”, „Rambursată”, „Eșuată” la fel; starea WooCommerce rămâne și ea pe comandă. Suma rambursată (și parțial) rămâne pe comandă. | Codul comun are stările lui; nimic nu se pierde. |
+| VC-MAG-04 | Notele comenzilor | Notele scrise de WooCommerce însuși (semnate „WooCommerce”) au autorul „sistem”. | Le scrie programul, nu o persoană. |
+| VC-MAG-05 | Comenzile cu taxe suplimentare | O taxă suplimentară a unei comenzi (fee) intră în total, fără un rând al ei (importul o semnalează). | Comanda site-ului nou n-are rânduri de taxe. |
+| VC-MAG-06 | Jurnalul descărcărilor | Adresa IP a celui care a descărcat nu trece. | Nu e nevoie de ea. |
+| VC-MAG-07 | Cine a folosit un cupon | Se ține contul sau amprenta adresei (nu adresa) unui client fără cont. | Ajunge pentru limita pe client, fără adresa în clar. |
+| VC-MAG-08 | Numerele comenzilor noi | Comenzile noi continuă după cel mai mare număr de comandă din WooCommerce (de exemplu 7004 după 7003). | O comandă nouă nu poate lua numărul uneia vechi. |
+| VC-MAG-09 | Cardurile salvate | Trec doar cardurile salvate la Stripe; cele ale altui procesator de plăți nu (importul le numără). | Site-ul nou plătește doar prin Stripe. |
+| VC-MAG-10 | Cupoanele | Un cupon legat doar de produse sau categorii care nu mai există (sau nu trec) intră inactiv. | Altfel s-ar aplica tuturor produselor. |
+| VC-MAG-11 | Adresele din altă țară | În câmpul județului apar regiunea și țara (de exemplu „BY, DE”). | Site-ul nou n-are un câmp separat pentru țară. |
+
 ## Newsletter: adresele vechi ale MailPoet, paginile abonamentului, formularele de abonare (pista E)
 
 Linkurile din emailurile trimise de MailPoet merg mai departe (dezabonarea, administrarea, confirmarea, urmărirea, „vezi în

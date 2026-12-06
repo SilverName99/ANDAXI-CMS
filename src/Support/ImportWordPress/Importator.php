@@ -48,6 +48,10 @@ final class Importator
                 throw new EroareImport($lipsa);
             }
         }
+        // Pista D: coloanele și tabelele magazinului WooCommerce (migrările 0073–0080), înaintea oricărei scrieri.
+        if ($plan->magazin !== null && ($lipsaMagazin = WooCommerce\ScriereWooCommerce::lipsa($db)) !== null) {
+            throw new EroareImport($lipsaMagazin);
+        }
         $harta = self::harta();
         // Paginile cu același slug, care nu sunt ale importului (și cele din coș): oprire înainte de orice scriere.
         $conflicte = self::conflicteAdrese($db, $plan, $harta);
@@ -109,6 +113,11 @@ final class Importator
                 if (self::scrieSeo($db, $id, (array) ($pg['seo'] ?? []), (int) $pg['wp_id'])) {
                     $rez['seo']++;
                 }
+            }
+            if ($plan->magazin !== null) {
+                // Magazinul WooCommerce (pista D), înaintea newsletterului (listele MailPoet ale clienților WooCommerce) și a documentelor
+                // capturate (paginile de produs), în aceeași tranzacție.
+                $rez['magazin'] = WooCommerce\ScriereWooCommerce::aplica($db, $plan->magazin);
             }
             if ($plan->newsletter !== null) {
                 // Newsletter-ul MailPoet (pista E), înaintea documentelor capturate: dovada regiunii mailpoet:pagina (cadrul R) citește

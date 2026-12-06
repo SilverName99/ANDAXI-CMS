@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 return [
     'ord' => 89,
-    'amprenta' => '3c45de156f4dba5711e264d47e3f52978106381982e2f51abb1b7788868b4382',
+    'amprenta' => 'b51e71f72d1a7045e2399f54c1bc61fe947fff259e23474cd5a19d6d1e3e91c8',
     'migrari' => [
         'nucleu/0001_baza_nucleu',
         'catalog/0002_baza_catalog',
@@ -78,8 +78,13 @@ return [
         'nucleu/0070_capturat',
         'nucleu/0071_rapoarte_csp',
         'nucleu/0072_regiuni_capturate',
+        'catalog/0073_produse_wc',
+        'magazin/0074_comenzi_wc',
+        'descarcari/0075_descarcari',
+        'conturi_clienti/0076_conturi_wp',
         'newsletter/0077_mailpoet',
         'automatizari/0078_automatizari',
+        'cupoane/0080_cupoane_wc',
         'newsletter/0082_etichete_abonati',
         'nucleu/0083_limita_smtp',
         'magazin/0084_incercari_cos_abandonat',

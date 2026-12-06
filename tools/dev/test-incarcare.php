@@ -221,7 +221,9 @@ $verifica('tabelele cu date personale fără rânduri: acordurile GDPR, jurnalel
 //   sunt (clasificate la nivel de tabel: o coloană nouă a lor o oprește scanerul până la regula ei).
 $oracolPastrate = [
     // Id-urile produselor, ale categoriilor și ale clienților unui cupon; eticheta unui lot de coduri unice (o scrie magazinul).
-    'coupons' => ['product_ids_json', 'category_ids_json', 'allowed_user_ids_json', 'import_batch', 'used_at', 'starts_at', 'ends_at', 'created_at'],
+    'coupons' => ['product_ids_json', 'category_ids_json', 'allowed_user_ids_json', 'import_batch', 'used_at', 'starts_at', 'ends_at', 'created_at',
+        // Regulile Bioscem 32 (cupoane/0080): tipul cuponului WooCommerce și id-urile produselor și categoriilor excluse.
+        'wc_tip', 'wc_exclude_produse_json', 'wc_exclude_categorii_json'],
     // Data confirmării adresei (WP-25), nu adresa.
     // Regulile Bioscem 25 (pluginul membri, membri/0063): starea cererii și data până la care e activ contul (stări, nu date personale).
     'users' => ['created_at', 'email_confirmed_at', 'account_status', 'account_active_until'],
@@ -238,7 +240,12 @@ $oracolPastrate = [
         // Regulile Bioscem 21 (campanii/0058): textul ofertei campaniei pe comandă (al magazinului), copiat cum e.
         'campanie_oferta',
         // Regulile Bioscem 30 (cadouri_checkout/0087, 0089): numele și mărimea cadoului ales (ale magazinului).
-        'cadou_nume', 'cadou_varianta'],
+        'cadou_nume', 'cadou_varianta',
+        // Regulile Bioscem 32 (magazin/0074): starea comenzii în WooCommerce.
+        'wc_status'],
+    // Regulile Bioscem 32 (magazin/0074): datele liniilor WooCommerce (eticheta magazinului) și notele comenzilor (data).
+    'order_item_meta' => ['cheie'],
+    'order_notes' => ['created_at'],
     'order_payment_links' => ['referinta', 'status', 'procesator', 'created_at', 'expires_at', 'paid_at'],
     // Felul, modul, numărul comenzii la bancă, starea, descrierea codului de răspuns al băncii, operația în curs (sume și cine a
     // pornit-o: admin, erp…), datele.
@@ -248,7 +255,7 @@ $oracolPastrate = [
     // Motivul spamului (WP-21): unul din textele fixe ale App\Support\ReviewGuard, niciodată text al clientului.
     'product_reviews' => ['source', 'spam_reason', 'created_at'],
     'reviews' => ['created_at'],
-    // Regulile Bioscem 27 (newsletter/0077, un site mutat de pe MailPoet): sursa abonării și datele implicării, fără IP-uri și jetoane.
+    // Regulile Bioscem 31 (newsletter/0077, un site mutat de pe MailPoet): sursa abonării și datele implicării, fără IP-uri și jetoane.
     'newsletter_subscribers' => ['status', 'created_at', 'updated_at', 'pending_at', 'confirmed_at', 'last_subscribed_at', 'source', 'last_engagement_at',
         'last_sending_at'],
     'newsletter_campaign_sends' => ['status', 'sent_at', 'created_at', 'opened_at', 'clicked_at'],
@@ -303,7 +310,10 @@ $oracolFaraRanduri = ['admin_activity_log', 'bt_ipay_log', 'checkout_submit_logs
     'automatizari_opriri',
     // Regulile Bioscem 31 (newsletter/0077): arhiva MailPoet a unui site mutat (cozile, linkurile, dezabonările, încercările greșite
     // ale jetoanelor vechi) și bugetul trimiterilor.
-    'newsletter_mailpoet_cozi', 'newsletter_mailpoet_linkuri', 'newsletter_dezabonari', 'newsletter_mailpoet_nepotriviri', 'buget_trimitere'];
+    'newsletter_mailpoet_cozi', 'newsletter_mailpoet_linkuri', 'newsletter_dezabonari', 'newsletter_mailpoet_nepotriviri', 'buget_trimitere',
+    // Regulile Bioscem 32 (pista D): cardurile salvate, jetoanele de setare a parolei, folosirile cupoanelor, permisiunile și jurnalul
+    // descărcărilor.
+    'metode_plata_salvate', 'parole_setare', 'cupoane_folosiri', 'permisiuni_descarcare', 'jurnal_descarcari'];
 $oracolPublice = ['_platforma_migrari', '_platforma_stare', 'pages', 'seo_pages', 'gallery_folders', 'gallery_images', 'mannequin_points',
     'mannequin_point_products', 'promotional_products', 'loyalty_points_rules', 'product_categories', 'products', 'product_category_links', 'product_extra_fields',
     'product_extra_field_values', 'product_templates', 'product_template_fields', 'product_warnings', 'blog_authors', 'blog_categories', 'blog_posts',
@@ -322,6 +332,8 @@ $oracolPublice = ['_platforma_migrari', '_platforma_stare', 'pages', 'seo_pages'
     'competition_partners', 'competition_prices',
     // Regulile Bioscem 30 (cadouri_checkout/0087): cadourile din coș și conținutul lor (ale magazinului).
     'cadouri', 'cadouri_continut',
+    // Regulile Bioscem 32 (descarcari/0075): fișierele produselor descărcabile (ale magazinului).
+    'produse_fisiere',
     'order_promo_items', 'order_product_warnings', 'newsletter_lists', 'newsletter_list_subscribers', 'newsletter_templates', 'newsletter_optin_forms',
     'newsletter_campaigns'];
 $tipuriText = ['char', 'varchar', 'tinytext', 'text', 'mediumtext', 'longtext', 'json', 'binary', 'varbinary', 'tinyblob', 'blob', 'mediumblob', 'longblob', 'set'];

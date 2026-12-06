@@ -445,7 +445,8 @@ return [
                     'activ' => ['/admin/coupons']],
                 // WP-35 (IA-06): „Cupoane unice” e tab-ul „Coduri unice” al paginii Cupoane (adresa rămâne), fără intrare proprie.
             ],
-            'tabele' => ['coupons'],
+            // Cupoanele unui magazin mutat de pe WooCommerce (cupoane/0080, docs/MAGAZIN-WC.md): cine a folosit un cupon (limita pe client).
+            'tabele' => ['coupons', 'cupoane_folosiri'],
         ],
 
         'fidelitate' => [

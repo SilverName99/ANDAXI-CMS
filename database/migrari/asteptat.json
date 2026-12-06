@@ -3246,6 +3246,90 @@
                     "implicit": "0.00",
                     "null": false,
                     "tip": "decimal(10,2)"
+                },
+                "wc_descriere": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "text"
+                },
+                "wc_emailuri_json": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "longtext"
+                },
+                "wc_exclude_categorii_json": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "longtext"
+                },
+                "wc_exclude_produse_json": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "longtext"
+                },
+                "wc_exclude_reduse": {
+                    "extra": "",
+                    "implicit": "0",
+                    "null": false,
+                    "tip": "tinyint(1)"
+                },
+                "wc_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "bigint unsigned"
+                },
+                "wc_individual": {
+                    "extra": "",
+                    "implicit": "0",
+                    "null": false,
+                    "tip": "tinyint(1)"
+                },
+                "wc_limita_articole": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "int unsigned"
+                },
+                "wc_limita_per_client": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "int unsigned"
+                },
+                "wc_maxim": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "decimal(10,2)"
+                },
+                "wc_minim": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "decimal(10,2)"
+                },
+                "wc_tip": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "varchar(20)"
+                },
+                "wc_transport_gratuit": {
+                    "extra": "",
+                    "implicit": "0",
+                    "null": false,
+                    "tip": "tinyint(1)"
+                },
+                "wc_utilizari": {
+                    "extra": "",
+                    "implicit": "0",
+                    "null": false,
+                    "tip": "int unsigned"
                 }
             },
             "fk": [],
@@ -3261,6 +3345,69 @@
                         "code"
                     ],
                     "unic": true
+                },
+                "uniq_coupons_wc_id": {
+                    "coloane": [
+                        "wc_id"
+                    ],
+                    "unic": true
+                }
+            },
+            "motor": "InnoDB"
+        },
+        "cupoane_folosiri": {
+            "colatie": "utf8mb4_unicode_ci",
+            "coloane": {
+                "coupon_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "int unsigned"
+                },
+                "created_at": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "datetime"
+                },
+                "email_hash": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "char(64)"
+                },
+                "id": {
+                    "extra": "auto_increment",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "int unsigned"
+                },
+                "order_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "int unsigned"
+                },
+                "user_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "int unsigned"
+                }
+            },
+            "fk": [],
+            "indecsi": {
+                "PRIMARY": {
+                    "coloane": [
+                        "id"
+                    ],
+                    "unic": true
+                },
+                "idx_cupoane_folosiri_cupon": {
+                    "coloane": [
+                        "coupon_id"
+                    ],
+                    "unic": false
                 }
             },
             "motor": "InnoDB"
@@ -5200,6 +5347,63 @@
             },
             "motor": "InnoDB"
         },
+        "jurnal_descarcari": {
+            "colatie": "utf8mb4_unicode_ci",
+            "coloane": {
+                "created_at": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "datetime"
+                },
+                "id": {
+                    "extra": "auto_increment",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "int unsigned"
+                },
+                "permisiune_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "int unsigned"
+                },
+                "user_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "int unsigned"
+                },
+                "wc_log_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "bigint unsigned"
+                }
+            },
+            "fk": [],
+            "indecsi": {
+                "PRIMARY": {
+                    "coloane": [
+                        "id"
+                    ],
+                    "unic": true
+                },
+                "idx_jurnal_permisiune": {
+                    "coloane": [
+                        "permisiune_id"
+                    ],
+                    "unic": false
+                },
+                "uniq_jurnal_wc": {
+                    "coloane": [
+                        "wc_log_id"
+                    ],
+                    "unic": true
+                }
+            },
+            "motor": "InnoDB"
+        },
         "loyalty_points_rules": {
             "colatie": "utf8mb4_unicode_ci",
             "coloane": {
@@ -5380,6 +5584,105 @@
                         "user_id",
                         "order_id",
                         "tx_type"
+                    ],
+                    "unic": true
+                }
+            },
+            "motor": "InnoDB"
+        },
+        "metode_plata_salvate": {
+            "colatie": "utf8mb4_unicode_ci",
+            "coloane": {
+                "created_at": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "datetime"
+                },
+                "expira_an": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "smallint unsigned"
+                },
+                "expira_luna": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "tinyint unsigned"
+                },
+                "id": {
+                    "extra": "auto_increment",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "int unsigned"
+                },
+                "implicita": {
+                    "extra": "",
+                    "implicit": "0",
+                    "null": false,
+                    "tip": "tinyint(1)"
+                },
+                "marca": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "varchar(30)"
+                },
+                "procesator": {
+                    "extra": "",
+                    "implicit": "'stripe'",
+                    "null": false,
+                    "tip": "varchar(30)"
+                },
+                "tip": {
+                    "extra": "",
+                    "implicit": "'card'",
+                    "null": false,
+                    "tip": "varchar(20)"
+                },
+                "token": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "varchar(255)"
+                },
+                "ultimele4": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "char(4)"
+                },
+                "user_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "int unsigned"
+                },
+                "wc_token_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "bigint unsigned"
+                }
+            },
+            "fk": [],
+            "indecsi": {
+                "PRIMARY": {
+                    "coloane": [
+                        "id"
+                    ],
+                    "unic": true
+                },
+                "idx_metode_cont": {
+                    "coloane": [
+                        "user_id"
+                    ],
+                    "unic": false
+                },
+                "uniq_metode_wc": {
+                    "coloane": [
+                        "wc_token_id"
                     ],
                     "unic": true
                 }
@@ -6645,6 +6948,51 @@
             },
             "motor": "InnoDB"
         },
+        "order_item_meta": {
+            "colatie": "utf8mb4_unicode_ci",
+            "coloane": {
+                "cheie": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "varchar(255)"
+                },
+                "id": {
+                    "extra": "auto_increment",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "int unsigned"
+                },
+                "order_item_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "int unsigned"
+                },
+                "valoare": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "longtext"
+                }
+            },
+            "fk": [],
+            "indecsi": {
+                "PRIMARY": {
+                    "coloane": [
+                        "id"
+                    ],
+                    "unic": true
+                },
+                "idx_order_item_meta_linie": {
+                    "coloane": [
+                        "order_item_id"
+                    ],
+                    "unic": false
+                }
+            },
+            "motor": "InnoDB"
+        },
         "order_items": {
             "colatie": "utf8mb4_unicode_ci",
             "coloane": {
@@ -6743,6 +7091,12 @@
                     "implicit": "0.00",
                     "null": false,
                     "tip": "decimal(10,2)"
+                },
+                "wc_item_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "bigint unsigned"
                 }
             },
             "fk": {
@@ -6787,6 +7141,82 @@
                         "product_id"
                     ],
                     "unic": false
+                },
+                "uniq_order_items_wc_item_id": {
+                    "coloane": [
+                        "wc_item_id"
+                    ],
+                    "unic": true
+                }
+            },
+            "motor": "InnoDB"
+        },
+        "order_notes": {
+            "colatie": "utf8mb4_unicode_ci",
+            "coloane": {
+                "autor": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "varchar(190)"
+                },
+                "created_at": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "datetime"
+                },
+                "id": {
+                    "extra": "auto_increment",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "int unsigned"
+                },
+                "nota": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "text"
+                },
+                "order_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "int unsigned"
+                },
+                "pentru_client": {
+                    "extra": "",
+                    "implicit": "0",
+                    "null": false,
+                    "tip": "tinyint(1)"
+                },
+                "wc_comment_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "bigint unsigned"
+                }
+            },
+            "fk": [],
+            "indecsi": {
+                "PRIMARY": {
+                    "coloane": [
+                        "id"
+                    ],
+                    "unic": true
+                },
+                "idx_order_notes_comanda": {
+                    "coloane": [
+                        "order_id",
+                        "created_at"
+                    ],
+                    "unic": false
+                },
+                "uniq_order_notes_wc_comment_id": {
+                    "coloane": [
+                        "wc_comment_id"
+                    ],
+                    "unic": true
                 }
             },
             "motor": "InnoDB"
@@ -7655,6 +8085,30 @@
                     "implicit": null,
                     "null": true,
                     "tip": "int unsigned"
+                },
+                "wc_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "bigint unsigned"
+                },
+                "wc_order_key": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "varchar(64)"
+                },
+                "wc_rambursat": {
+                    "extra": "",
+                    "implicit": "0.00",
+                    "null": false,
+                    "tip": "decimal(10,2)"
+                },
+                "wc_status": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "varchar(30)"
                 }
             },
             "fk": {
@@ -7709,9 +8163,21 @@
                     ],
                     "unic": false
                 },
+                "idx_orders_wc_order_key": {
+                    "coloane": [
+                        "wc_order_key"
+                    ],
+                    "unic": false
+                },
                 "order_number": {
                     "coloane": [
                         "order_number"
+                    ],
+                    "unic": true
+                },
+                "uniq_orders_wc_id": {
+                    "coloane": [
+                        "wc_id"
                     ],
                     "unic": true
                 }
@@ -8036,6 +8502,168 @@
                 "uniq_pagini_capturate_page": {
                     "coloane": [
                         "page_id"
+                    ],
+                    "unic": true
+                }
+            },
+            "motor": "InnoDB"
+        },
+        "parole_setare": {
+            "colatie": "utf8mb4_unicode_ci",
+            "coloane": {
+                "created_at": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "datetime"
+                },
+                "expira_la": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "datetime"
+                },
+                "folosit_la": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "datetime"
+                },
+                "id": {
+                    "extra": "auto_increment",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "int unsigned"
+                },
+                "jeton_hash": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "char(64)"
+                },
+                "user_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "int unsigned"
+                }
+            },
+            "fk": [],
+            "indecsi": {
+                "PRIMARY": {
+                    "coloane": [
+                        "id"
+                    ],
+                    "unic": true
+                },
+                "idx_parole_setare_cont": {
+                    "coloane": [
+                        "user_id"
+                    ],
+                    "unic": false
+                },
+                "uniq_parole_setare_jeton": {
+                    "coloane": [
+                        "jeton_hash"
+                    ],
+                    "unic": true
+                }
+            },
+            "motor": "InnoDB"
+        },
+        "permisiuni_descarcare": {
+            "colatie": "utf8mb4_unicode_ci",
+            "coloane": {
+                "acces_de_la": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "datetime"
+                },
+                "acces_pana": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "datetime"
+                },
+                "descarcari_facute": {
+                    "extra": "",
+                    "implicit": "0",
+                    "null": false,
+                    "tip": "int unsigned"
+                },
+                "descarcari_ramase": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "int"
+                },
+                "email": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "varchar(190)"
+                },
+                "id": {
+                    "extra": "auto_increment",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "int unsigned"
+                },
+                "order_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "int unsigned"
+                },
+                "product_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "int unsigned"
+                },
+                "user_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "int unsigned"
+                },
+                "wc_download_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "varchar(64)"
+                },
+                "wc_permission_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "bigint unsigned"
+                }
+            },
+            "fk": [],
+            "indecsi": {
+                "PRIMARY": {
+                    "coloane": [
+                        "id"
+                    ],
+                    "unic": true
+                },
+                "idx_permisiuni_comanda": {
+                    "coloane": [
+                        "order_id"
+                    ],
+                    "unic": false
+                },
+                "idx_permisiuni_cont": {
+                    "coloane": [
+                        "user_id"
+                    ],
+                    "unic": false
+                },
+                "uniq_permisiuni_wc": {
+                    "coloane": [
+                        "wc_permission_id"
                     ],
                     "unic": true
                 }
@@ -8970,6 +9598,30 @@
                     "null": false,
                     "tip": "decimal(5,2)"
                 },
+                "wc_descarcabil": {
+                    "extra": "",
+                    "implicit": "0",
+                    "null": false,
+                    "tip": "tinyint(1)"
+                },
+                "wc_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "bigint unsigned"
+                },
+                "wc_tip": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "varchar(20)"
+                },
+                "wc_virtual": {
+                    "extra": "",
+                    "implicit": "0",
+                    "null": false,
+                    "tip": "tinyint(1)"
+                },
                 "weight_grams": {
                     "extra": "",
                     "implicit": null,
@@ -9001,6 +9653,76 @@
                 "slug": {
                     "coloane": [
                         "slug"
+                    ],
+                    "unic": true
+                },
+                "uniq_products_wc_id": {
+                    "coloane": [
+                        "wc_id"
+                    ],
+                    "unic": true
+                }
+            },
+            "motor": "InnoDB"
+        },
+        "produse_fisiere": {
+            "colatie": "utf8mb4_unicode_ci",
+            "coloane": {
+                "cale": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "varchar(1000)"
+                },
+                "created_at": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "datetime"
+                },
+                "id": {
+                    "extra": "auto_increment",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "int unsigned"
+                },
+                "nume": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "varchar(255)"
+                },
+                "ordine": {
+                    "extra": "",
+                    "implicit": "0",
+                    "null": false,
+                    "tip": "smallint unsigned"
+                },
+                "product_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "int unsigned"
+                },
+                "wc_download_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "varchar(64)"
+                }
+            },
+            "fk": [],
+            "indecsi": {
+                "PRIMARY": {
+                    "coloane": [
+                        "id"
+                    ],
+                    "unic": true
+                },
+                "uniq_produse_fisiere_wc": {
+                    "coloane": [
+                        "product_id",
+                        "wc_download_id"
                     ],
                     "unic": true
                 }
@@ -10963,6 +11685,18 @@
                     "implicit": null,
                     "null": true,
                     "tip": "varchar(255)"
+                },
+                "wp_login": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "varchar(60)"
+                },
+                "wp_user_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "bigint unsigned"
                 }
             },
             "fk": [],
@@ -10979,6 +11713,12 @@
                     ],
                     "unic": true
                 },
+                "idx_users_wp_login": {
+                    "coloane": [
+                        "wp_login"
+                    ],
+                    "unic": false
+                },
                 "uniq_users_google_id": {
                     "coloane": [
                         "google_id"
@@ -10988,6 +11728,12 @@
                 "uniq_users_member_code": {
                     "coloane": [
                         "member_code"
+                    ],
+                    "unic": true
+                },
+                "uniq_users_wp_user_id": {
+                    "coloane": [
+                        "wp_user_id"
                     ],
                     "unic": true
                 }

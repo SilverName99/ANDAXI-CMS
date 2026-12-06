@@ -116,6 +116,8 @@ poarta G-mp-import "importul MailPoet al unui site WordPress (pista E, ImportWor
     "tools/dev/php.sh tools/dev/test-import-mailpoet.php" MAGAZIN-WC-E
 poarta G-mailpoet-compat "adresele vechi ale MailPoet și formularele de abonare Divi (pista E, MailPoetCompat, AbonareCapturata): jetoanele, paginile, dovada regiunii mailpoet:pagina, bugetul, listele automate, bifa din checkout; pe un server cu wp-compat → mailpoet, cu pluginul newsletter pornit și oprit: routerul și antetele lui, dezabonarea și un-clic, administrarea, confirmarea, sondajul, clicul, deschiderea, „vezi în browser”, limita, abonarea" \
     "tools/dev/php.sh tools/dev/test-mailpoet-compat.php" MAGAZIN-WC-E
+poarta G-wc-import "importul magazinului unui site WooCommerce (pista D, ImportWordPress\\WooCommerce; docs/MAGAZIN-WC.md, „D. Datele magazinului”): pe fixtura inventată tools/dev/fixturi-wp/woocommerce.sql, planul din tabelele HPOS și din postări (același), produsele cu reducerile, stocul, TVA-ul și fișierele, conturile cu parolele WordPress (phpass și bcrypt 6.8) care se verifică la login, cardurile salvate, comenzile cu stările, plata, liniile, notele și rambursările, cupoanele cu regulile și folosirile, descărcările; a doua aplicare fără dubluri (prețul nou ajunge, parola și adresele schimbate pe site rămân), NU-urile și coliziunile cu site-ul, scriptul cap-coadă; nicio adresă, niciun nume, jeton sau hash în ieșire, baza WordPress neatinsă" \
+    "tools/dev/php.sh tools/dev/test-import-woocommerce.php" MAGAZIN-WC-D
 
 # WP → porți, din „Acceptance” și „Bioscem identity” ale fiecărui WP (planul, §5). „Toate porțile”
 # = cele care există la acel WP. WP-14 mută G-cmp pe --site=bioscem (se schimbă aici, atunci).
@@ -305,14 +307,19 @@ declare -A PORTI=(
     # compat (G-compat), regiunea mailpoet:pagina (G-regiuni), importul WordPress în care intră (G-wp) și cele care arată că pe orice alt
     # site totul e ca înainte (G-cmp, G-plug, G-smoke, G-seo, G-rute, G-formulare, G-capturat, G-html-capturat).
     [MAGAZIN-WC-E]="G-rute G-mp-import G-mailpoet-compat G-regiuni G-compat G-capturat G-formulare G-html-capturat G-wp G-plug G-cmp G-smoke G-seo"
+    # Pista D (datele magazinului WooCommerce): importul (G-wc-import, nouă), importul WordPress în care intră și cel MailPoet lângă el
+    # (G-wp, G-mp-import), migrările 0073, 0074, 0075, 0076 și 0080 (G-mig, G-baza prin G-mig) cu regulile copiei de verificare
+    # (G-verif), regiunile și rutele magazinului (G-regiuni, G-rute) și cele care arată că pe orice alt site totul e ca înainte
+    # (G-cmp, G-plug, G-smoke, G-seo, G-php).
+    [MAGAZIN-WC-D]="G-rute G-wc-import G-mp-import G-wp G-mig G-verif G-regiuni G-plug G-cmp G-smoke G-seo G-php"
 )
 ORDINE_WP="WP-01 WP-02 WP-03 WP-04 WP-05 WP-06 WP-07 WP-08a WP-08 WP-09 WP-10 WP-11 WP-11b BV-pachet WP-12 WP-12b WP-13 WP-14
 WP-15 WP-16 WP-17 WP-18 WP-19 WP-20 WP-21 WP-22 WP-23 WP-24 WP-25 WP-26 WP-27 WP-28 WP-29 WP-30 WP-31 WP-32 WP-33
-WP-34 WP-35 WP-36 WP-37 WP-38 WP-39 WP-40 WP-41 WP-R E2-deploy ADOPTA-WP-2 ADOPTA-WP-3 ADOPTA-WP-4a ADOPTA-WP-5a ADOPTA-WP-8a ADOPTA-WP-6 ADOPTA-WP-10 ADOPTA-WP-9b MAGAZIN-WC-A AUT SMTP PLG CAD SRT DES MAGAZIN-WC-E"
+WP-34 WP-35 WP-36 WP-37 WP-38 WP-39 WP-40 WP-41 WP-R E2-deploy ADOPTA-WP-2 ADOPTA-WP-3 ADOPTA-WP-4a ADOPTA-WP-5a ADOPTA-WP-8a ADOPTA-WP-6 ADOPTA-WP-10 ADOPTA-WP-9b MAGAZIN-WC-A AUT SMTP PLG CAD SRT DES MAGAZIN-WC-E MAGAZIN-WC-D"
 
 if [ "$LISTA" = 1 ]; then
     echo "Porțile:"
-    for p in G-rute G-cmp G-cmp-istoric G-plug G-plug-fiecare G-smoke G-seo G-php G-runner G-baza G-mig G-nestrict G-inst G-vechi G-paths G-verif G-sonde G-calc G-vizual G-pachet G-lic G-admin G-tastatura G-deploy G-wp G-html5 G-html-capturat G-captura G-compat G-capturat G-formulare G-deploy-wp G-paritate G-regiuni G-automatizari G-limita-smtp G-pluginuri G-cadouri G-sertar G-designuri G-mp-import G-mailpoet-compat; do
+    for p in G-rute G-cmp G-cmp-istoric G-plug G-plug-fiecare G-smoke G-seo G-php G-runner G-baza G-mig G-nestrict G-inst G-vechi G-paths G-verif G-sonde G-calc G-vizual G-pachet G-lic G-admin G-tastatura G-deploy G-wp G-html5 G-html-capturat G-captura G-compat G-capturat G-formulare G-deploy-wp G-paritate G-regiuni G-automatizari G-limita-smtp G-pluginuri G-cadouri G-sertar G-designuri G-mp-import G-mailpoet-compat G-wc-import; do
         printf '  %-15s %s (din %s)\n' "$p" "${DESCRIERE[$p]}" "${ADUSA_DE[$p]}"
     done
     echo

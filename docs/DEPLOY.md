@@ -1389,6 +1389,20 @@ planul (cu baza site-ului) și aplicarea îi raportează doar după id. Invers, 
 schimbat pe site-ul nou (exportul de revenire e al pistei M). Ieșirea are doar numere și id-uri. Poarta:
 **G-mp-import** (`tools/dev/test-import-mailpoet.php`, pe fixtura `tools/dev/fixturi-wp/mailpoet.sql`).
 
+**Magazinul WooCommerce la import** (pista D; `ImportWordPress\WooCommerce`, [MAGAZIN-WC.md](MAGAZIN-WC.md), „D. Datele
+magazinului”): un site WordPress cu WooCommerce are partea `magazin` planificată de `PlanWooCommerce` (în locul NU-ului generic),
+doar cu `wp-compat.json` → `magazin_wc` (altfel NU, ieșirea fiind `--fara-magazin`):
+produsele simple cu categoriile și fișierele lor, conturile clienților (cu hash-ul parolei WordPress, adresele, clientul Stripe și
+cardurile salvate), comenzile (din tabelele HPOS sau din postări, același plan) cu liniile, notele și rambursările, cupoanele cu
+regulile și folosirile lor, permisiunile de descărcare. Scrierea merge în tranzacția importului, înaintea newsletterului, după
+cheile WooCommerce ale fiecărui rând (`wc_id`, `wp_user_id`…): a doua aplicare (o repetiție înainte de comutare) nu dublează nimic și
+rescrie din WooCommerce, iar adresele și parola schimbate deja pe site-ul nou rămân; ce a dispărut din WooCommerce devine inactiv sau
+se șterge. Contorul numerelor de comandă trece de cel mai mare număr importat. Pe o bază fără migrările 0073–0080, planul o spune și
+aplicarea nu pornește. `--plan` verifică și coliziunile cu site-ul (un slug, o adresă, un număr de comandă sau un cod deja ale
+altor rânduri: NU). NU-urile, avertismentele și ce primesc celelalte piste: în [MAGAZIN-WC.md](MAGAZIN-WC.md). `--fara-magazin`
+sare partea. Ieșirea are doar numere și id-uri. Importul cu datele reale rulează pe server, la mutare. Poarta: **G-wc-import**
+(`tools/dev/test-import-woocommerce.php`, pe fixtura `tools/dev/fixturi-wp/woocommerce.sql`).
+
 **Căutarea** (pasul 9b; `App\Support\CautareCapturata`, `wp-compat.json` → `cautare_wp`; VC-CAUT-001): `GET /?s=<termeni>` (lupa din
 antet) primește o pagină de rezultate în cadrul site-ului: documentul 404 capturat (antetul, subsolul, bannerul, foile), cu
 conținutul înlocuit de lista paginilor găsite (titlul și legătura, escapate) sau de „Nu am găsit niciun rezultat”, statusul 200,

@@ -357,7 +357,14 @@ final class ImportWordPress
         // Newsletter-ul unui site cu MailPoet (pista E): îl planifică MailPoet\PlanMailPoet (abonații, listele, arhiva, setările), cu NU-urile lui;
         // fără tabelele MailPoet, partea rămâne cum era (NU cât site-ul are abonați, afară de --fara-newsletter).
         $mailpoet = MailPoet\SursaMailPoet::exista($sursa);
-        $plan = Plan::fa($inventar, $context, $optiuni + ['planificate' => $mailpoet ? ['newsletter'] : []]);
+        // Magazinul unui site cu WooCommerce (pista D): îl planifică WooCommerce\PlanWooCommerce (produsele, conturile, comenzile,
+        // cupoanele, descărcările), cu NU-urile lui.
+        $woocommerce = WooCommerce\SursaWooCommerce::exista($sursa);
+        $planificate = array_merge($mailpoet ? ['newsletter'] : [], $woocommerce ? ['magazin'] : []);
+        $plan = Plan::fa($inventar, $context, $optiuni + ['planificate' => $planificate]);
+        if ($woocommerce) {
+            WooCommerce\PlanWooCommerce::adauga($plan, new WooCommerce\SursaWooCommerce($sursa), (array) ($optiuni['fara'] ?? []));
+        }
         if ($mailpoet) {
             $export = isset($optiuni['export_mailpoet']) && is_string($optiuni['export_mailpoet']) ? $optiuni['export_mailpoet'] : null;
             MailPoet\PlanMailPoet::adauga($plan, new MailPoet\SursaMailPoet($sursa, $export), (array) ($optiuni['fara'] ?? []));

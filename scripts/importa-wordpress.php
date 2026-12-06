@@ -19,6 +19,10 @@ declare(strict_types=1);
  * să nu le importe), --export-mailpoet=<fișier.json> (exportul MailPoet al exportatorului, PLAN §7.1: randările emailurilor fără corp
  * păstrat și emailul de confirmare; implicit privat/mailpoet-export.json din dosarul site-ului, dacă există).
  *
+ * Un site cu WooCommerce (pista D): partea `magazin` o planifică și o scrie ImportWordPress\WooCommerce (produsele simple, conturile
+ * cu parola WordPress și adresele, cardurile salvate, comenzile cu liniile, notele și rambursările, cupoanele, permisiunile de
+ * descărcare), prima, în aceeași tranzacție; ieșirea are doar numere.
+ *
  * Un site cu MailPoet (pista E): partea `newsletter` o planifică și o scrie ImportWordPress\MailPoet (abonații cu starea și dovada
  * consimțământului, listele, arhiva campaniilor, cozile și linkurile lor, dezabonările, setările), înaintea documentelor capturate, în
  * aceeași tranzacție; ieșirea are doar numere.
@@ -160,6 +164,15 @@ try {
     if ($db !== null && $plan->capturat && Amprente::disponibil($db) && ($lipsaCapturat = ScriereCapturata::lipsa($db)) !== null) {
         $plan->avertismente[] = $lipsaCapturat . ' (importul nu pornește până atunci)';
     }
+    // Pista D: un slug de produs, o adresă de cont, un număr de comandă sau un cod de cupon deja ale altor rânduri ale site-ului.
+    // Pe o bază fără migrările pistei (0073–0080): spus în plan, cu comanda; aplicarea se oprește la ea (Importator).
+    if ($db !== null && $plan->magazin instanceof \App\Support\ImportWordPress\WooCommerce\PlanWooCommerce) {
+        if (($lipsaMagazin = \App\Support\ImportWordPress\WooCommerce\ScriereWooCommerce::lipsa($db)) !== null) {
+            $plan->avertismente[] = 'magazin (WooCommerce): ' . $lipsaMagazin . ' (importul nu pornește până atunci)';
+        } else {
+            \App\Support\ImportWordPress\WooCommerce\PlanWooCommerce::verificaSite($plan, $db);
+        }
+    }
     // Pista E: verificările newsletterului MailPoet care cer baza site-ului (expeditorul, adresele deja ale altui abonat, abonații
     // păstrați la reaplicare), doar citite; o bază încă neinstalată nu are ce verifica.
     if ($db !== null && $plan->newsletter instanceof \App\Support\ImportWordPress\MailPoet\PlanMailPoet) {
@@ -255,6 +268,25 @@ try {
         $c = $facut['capturat'];
         $scrie('  OK', 'captura: ' . $c['documente'] . ' documente, ' . $c['fragmente'] . ' fragmente, ' . $c['raspunsuri'] . ' răspunsuri înghețate, ' . $c['formulare']
             . ' formulare, ' . $c['galerii'] . ' galerii' . ($c['sterse'] > 0 ? ', ' . $c['sterse'] . ' rânduri vechi șterse' : '') . '; P1 la import: fiecare document randat din bază = T');
+    }
+    if (is_array($facut['magazin'] ?? null)) {
+        $m = $facut['magazin'];
+        $scrie('  OK', 'magazin (WooCommerce): ' . $m['produse'] . ' produse (' . $m['produse_noi'] . ' noi, ' . $m['categorii'] . ' categorii noi, ' . $m['fisiere']
+            . ' fișiere), ' . $m['conturi'] . ' conturi (' . $m['conturi_noi'] . ' noi, ' . $m['adrese'] . ' adrese, ' . $m['carduri'] . ' carduri), ' . $m['comenzi']
+            . ' comenzi (' . $m['comenzi_noi'] . ' noi, ' . $m['linii'] . ' linii, ' . $m['note'] . ' note), ' . $m['cupoane'] . ' cupoane, ' . $m['permisiuni']
+            . ' permisiuni de descărcare (' . $m['descarcari'] . ' descărcări)');
+        if (($m['produse_inactive'] ?? 0) + ($m['cupoane_inactive'] ?? 0) + ($m['carduri_sterse'] ?? 0) + ($m['permisiuni_sterse'] ?? 0) > 0) {
+            $scrie('  ATENȚIE', 'magazin (WooCommerce): ce nu mai e în WooCommerce de la importul de dinainte: ' . ($m['produse_inactive'] ?? 0) . ' produse și '
+                . ($m['cupoane_inactive'] ?? 0) . ' cupoane trecute inactive, ' . ($m['carduri_sterse'] ?? 0) . ' carduri salvate și ' . ($m['permisiuni_sterse'] ?? 0)
+                . ' permisiuni de descărcare șterse');
+        }
+        if (isset($m['numar_urmator'])) {
+            $scrie('  OK', 'magazin (WooCommerce): numerotarea comenzilor noi continuă de la ' . $m['numar_urmator']);
+        }
+        if ($m['permisiuni_sarite'] > 0 || $m['carduri_sarite'] > 0) {
+            $scrie('  ATENȚIE', 'magazin (WooCommerce): ' . $m['permisiuni_sarite'] . ' permisiuni de descărcare fără produsul sau comanda lor, ' . $m['carduri_sarite']
+                . ' carduri fără contul lor: nescrise');
+        }
     }
     if (is_array($facut['newsletter'] ?? null)) {
         $n = $facut['newsletter'];

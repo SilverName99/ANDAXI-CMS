@@ -50,7 +50,8 @@ final class Inventar
         'hostinger-easy-onboarding' => ['ce' => 'pluginul Hostinger', 'cum' => 'nu trece'],
         // Ce cere importul unui magazin, al unui blog și al unui newsletter: încă neimportate, deci
         // planul spune NU cât site-ul are date în ele (Inventar::$altele), afară de --fara-<parte>.
-        'woocommerce' => ['ce' => 'magazinul (produse, comenzi, clienți)', 'cum' => 'NEIMPORTAT încă (pluginul magazin)', 'parte' => 'magazin'],
+        'woocommerce' => ['ce' => 'magazinul (produse, comenzi, clienți)', 'cum' => 'importat de ImportWordPress\\WooCommerce (pista D, pluginul magazin; '
+            . 'paginile magazinului: pistele G, H, L)', 'parte' => 'magazin'],
         'woocommerce-gateway-stripe' => ['ce' => 'plăți Stripe', 'cum' => 'setările plăților se fac în admin (pluginul plata_stripe)', 'parte' => 'magazin'],
         // MailPoet (pista E): abonații, listele, arhiva campaniilor și setările, în pluginul newsletter (ImportWordPress\MailPoet); automatizările:
         // pista J (până atunci NU, afară de --fara-automatizari).
