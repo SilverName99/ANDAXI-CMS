@@ -200,6 +200,8 @@ final class ScriereCapturata
             $valoriImport = array_filter(['cale' => $t->valori['cale'] ?? ($doc['valori_import']['cale'] ?? null), 'an' => $t->valori['an'] ?? null,
                 // Numărul paginii capturate a unei liste (`{{ax:pagina}}`, pista B).
                 'pagina' => isset($t->valori['pagina']) ? (int) $t->valori['pagina'] : null,
+                // Termenul căutării capturate a șablonului ei (`{{ax:cautare}}`, pista B4) și data WordPress a unei pagini (ordinea căutării).
+                'cautare' => $t->valori['cautare'] ?? null, 'data_wp' => $doc['valori_import']['data_wp'] ?? null,
                 // Jetoanele documentului din regulile regiunilor (pista A): clasele corpului și titlul, cum le arată captura.
                 'clase_body' => $t->valori['clase_body'] ?? null, 'titlu' => $t->valori['titlu'] ?? null,
                 'seo' => array_filter(['titlu' => $t->valori['seo.titlu'] ?? null, 'descriere' => $t->valori['seo.descriere'] ?? null,

@@ -22,6 +22,10 @@ use Throwable;
  * titlul cu toată fraza, titlul cu toți termenii, titlul cu un termen, rezumatul, conținutul, apoi cele mai noi întâi (id-ul
  * WordPress în locul datei). O pagină editată în admin după import se caută în textul ei de acum. Doar paginile publicate;
  * cel mult MAX_REZULTATE, pe o singură pagină (fără paginare). Termenul se arată doar escapat.
+ *
+ * Cu șablonul căutării capturat (pista B4, `sablon:cautare`; docs/MAGAZIN-WC.md, „B4. Căutarea”) răspunsul e altul: pagina de
+ * rezultate a temei (cuSablon: BlogCapturat\Cautare și RandareCautare), cu paginile, articolele și produsele, rezumatele lor și
+ * paginarea (`/page/<n>/?s=`); o cerere goală (`/?s=`) e atunci prima pagină, ca la WordPress.
  */
 final class CautareCapturata
 {
@@ -38,7 +42,7 @@ final class CautareCapturata
             return false;
         }
         $parti = explode('?', explode('#', $uri, 2)[0], 2);
-        if ($parti[0] !== '/' || !isset($parti[1])) {
+        if (!isset($parti[1])) {
             return false;
         }
         parse_str($parti[1], $q);
@@ -46,6 +50,19 @@ final class CautareCapturata
             return false;
         }
         $termen = self::curata(is_string($q['s']) ? $q['s'] : '');
+        // Pista B4: cu șablonul căutării capturat, pagina de rezultate a temei (articolele, paginile, produsele), cu paginare.
+        try {
+            $sablon = \App\Support\BlogCapturat\Cautare::sablon($db);
+        } catch (Throwable) {
+            $sablon = null;
+        }
+        if ($sablon !== null) {
+            // O căutare goală (`/?s=`) nu e o căutare pentru WordPress (is_search): prima pagină, ca orice altă cerere.
+            return trim($termen) !== '' && self::cuSablon($db, $metoda, $parti[0], $parti[1], $termen, $sablon);
+        }
+        if ($parti[0] !== '/') {
+            return false;
+        }
         try {
             $doc = CadruCapturat::document($db, cheie: '404');
             if ($doc === null) {
@@ -84,6 +101,49 @@ final class CautareCapturata
         return true;
     }
 
+    /**
+     * Căutarea cu șablonul ei capturat (pista B4; BlogCapturat\Cautare, RandareCautare): `/?s=` și `/page/<n>/?s=` (`/page/1/` → 301
+     * la `/?s=`, o pagină peste ultima → 404-ul site-ului), documentul-șablon cu termenul cererii în head și rezultatele în regiunea
+     * lui, niciodată în cache.
+     *
+     * @param array<string, mixed> $sablon
+     */
+    private static function cuSablon(PDO $db, string $metoda, string $cale, string $query, string $termen, array $sablon): bool
+    {
+        if ($cale === '/page/1/') {
+            header('Location: /?' . $query, true, 301);
+            header('Cache-Control: no-store, private');
+            return true;
+        }
+        $n = 1;
+        if ($cale !== '/') {
+            if (preg_match('#^/page/([1-9][0-9]{0,5})/$#D', $cale, $m) !== 1) {
+                return false;
+            }
+            $n = (int) $m[1];
+        }
+        try {
+            $toate = \App\Support\BlogCapturat\Cautare::rezultate($db, $termen);
+        } catch (Throwable $e) {
+            error_log('ANDAXI-CMS: căutarea: ' . get_class($e) . ': ' . $e->getMessage());
+            return false;
+        }
+        $pe = (int) (\App\Support\BlogCapturat\Liste::setari($db)['cautare_pe_pagina'] ?? 10);
+        if ($n > 1 && $n > (int) ceil(count($toate) / $pe)) {
+            $doc404 = CadruCapturat::document($db, cheie: '404');
+            if ($doc404 === null) {
+                return false;
+            }
+            CadruCapturat::raspunde($db, $doc404, ['cale' => $cale, 'nonce' => CadruCapturat::nonceZi(), 'an' => date('Y')], 404, null, true);
+            return true;
+        }
+        if (strtoupper($metoda) === 'GET') {
+            Statistici::cautare($termen, count($toate), $db);
+        }
+        CadruCapturat::raspunde($db, $sablon, ['cale' => $cale, 'nonce' => CadruCapturat::nonceZi(), 'an' => date('Y'), 'cautare' => $termen], 200, null, true);
+        return true;
+    }
+
     /** Termenul cererii: text UTF-8, fără caractere de control, cel mult LUNGIME caractere. */
     public static function curata(string $s): string
     {
@@ -103,21 +163,33 @@ final class CautareCapturata
         if ($s === '') {
             return [];
         }
-        preg_match_all('/".*?("|$)|((?<=[\t ",+])|^)[^\t ",+]+/u', $s, $m);
-        $toti = [];
-        foreach ($m[0] as $t) {
-            $t = trim($t, "\"' \t\n\r\0\x0B");
-            if ($t !== '') {
-                $toti[] = $t;
+        // WP_Query::parse_search_terms: ghilimelele scoase, literele singure și cuvintele de legătură sărite; niciun termen rămas sau
+        // peste 9: toată cererea ca o frază.
+        $buni = [];
+        if (preg_match_all(self::RE_TERMENI, $s, $m) > 0) {
+            foreach ($m[0] as $t) {
+                $t = preg_match('/^".+"$/su', $t) === 1 ? trim($t, "\"'") : trim($t, "\"' ");
+                if ($t === '' || $t === '0' || (strlen($t) === 1 && preg_match('/^[a-z\-]$/i', $t) === 1)) {
+                    continue;
+                }
+                if (in_array(mb_strtolower($t), self::STOP, true)) {
+                    continue;
+                }
+                $buni[] = $t;
             }
         }
-        if (count($toti) > 9) {
-            return [$s];
-        }
-        $buni = array_values(array_filter($toti, static fn (string $t): bool => !(strlen($t) === 1 && preg_match('/^[a-z\-]$/i', $t) === 1)
-            && !in_array(mb_strtolower(ltrim($t, '-')), self::STOP, true)));
-        return $buni !== [] ? $buni : $toti;
+        return $buni === [] || count($buni) > 9 ? [$s] : $buni;
     }
+
+    /** Câte bucăți are cererea înainte de scoaterea termenilor (`search_terms_count`: ordinea după potrivire doar peste 1). */
+    public static function numarBrut(string $s): int
+    {
+        $s = trim($s);
+        return $s === '' ? 0 : (int) preg_match_all(self::RE_TERMENI, $s);
+    }
+
+    /** Bucățile cererii, ca WP_Query::parse_search: o frază între ghilimele sau o secvență fără spațiu, ghilimele, „,” și „+”. */
+    private const RE_TERMENI = '/".*?("|$)|((?<=[\t ",+])|^)[^\t ",+]+/u';
 
     /**
      * Paginile găsite, în ordinea WordPress. @return list<array{titlu: string, adresa: string}>

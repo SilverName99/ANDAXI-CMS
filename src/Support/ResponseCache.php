@@ -315,6 +315,8 @@ final class ResponseCache
     {
         // Adresele sitemap-urilor (Sitemap::grupuri) urmează conținutul la fel ca paginile.
         Sitemap::golesteCache();
+        // La fel textele căutării site-ului capturat (BlogCapturat\Cautare, pista B4).
+        \App\Support\BlogCapturat\Cautare::golesteCache();
         $dir = self::cacheDirectory();
         if (!is_dir($dir)) {
             return 0;

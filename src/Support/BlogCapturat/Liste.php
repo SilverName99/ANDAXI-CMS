@@ -31,7 +31,7 @@ final class Liste
 
     private static ?array $setari = null;
 
-    /** @return array{pe_pagina: int, rezumat: int, id_baza?: int} */
+    /** @return array{pe_pagina: int, rezumat: int, id_baza?: int, cautare_pe_pagina?: int, cautare_rezumat?: int, cautare_mai_mult?: string} */
     public static function setari(?PDO $db): array
     {
         if (self::$setari !== null) {
@@ -42,10 +42,15 @@ final class Liste
             try {
                 $j = json_decode((string) (Settings::all($db)[self::CHEIE] ?? ''), true);
                 if (is_array($j)) {
-                    foreach (['pe_pagina' => [1, 100], 'rezumat' => [1, 5000], 'id_baza' => [0, PHP_INT_MAX]] as $k => [$min, $max]) {
+                    foreach (['pe_pagina' => [1, 100], 'rezumat' => [1, 5000], 'id_baza' => [0, PHP_INT_MAX], 'cautare_pe_pagina' => [1, 100],
+                        'cautare_rezumat' => [1, 5000]] as $k => [$min, $max]) {
                         if (is_int($j[$k] ?? null) && $j[$k] >= $min && $j[$k] <= $max) {
                             $s[$k] = $j[$k];
                         }
+                    }
+                    // Textul legăturii „citește mai mult” a căutării (pista B4), din captură.
+                    if (is_string($j['cautare_mai_mult'] ?? null) && $j['cautare_mai_mult'] !== '' && mb_strlen($j['cautare_mai_mult']) <= 100) {
+                        $s['cautare_mai_mult'] = $j['cautare_mai_mult'];
                     }
                 }
             } catch (Throwable) {

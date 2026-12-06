@@ -298,7 +298,7 @@ succes; același formular la `/x:1/` dă 404, nimic scris), în poarta G-formula
 `/x:1/`, `/x:1/?q=1`, `/x:1/?lista=1`, `/x:1/?add-to-cart=7`, `/lista:1/?lista=1`, `//cos?lista=1` dau 404-ul capturat cu
 `no-store` și nicio intrare, prima pagină din cache rămâne octet cu octet a ei, iar 404-ul are formularul subsolului spre „/”, cu
 nonce-ul primei pagini; `CadruCapturat::cerereCitita`, în proces). Căutarea WordPress (`/?s=`) nu ajungea în cache nici înainte: îi
-răspunde `CautareCapturata` doar pe „/” scris întocmai, fără cache.
+răspunde `CautareCapturata` doar pe „/” scris întocmai (cu șablonul căutării, pista B4, și pe `/page/<n>/`), fără cache.
 
 ### A doua trecere: „#”, query-ul serverului și query-ul stricat (SEC-1–SEC-3, 25 noiembrie 2026)
 

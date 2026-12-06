@@ -493,7 +493,7 @@ final class Plan
         }
         // `id_baza`: id-urile din markup ale articolelor scrise în panou vin după cel mai mare id WordPress importat.
         $this->blogListe = ['pe_pagina' => $pePagina, 'rezumat' => $rezumat, 'id_baza' => max(array_map(static fn (array $a): int => (int) $a['wp_id'],
-            $this->articole) ?: [0])];
+            $this->articole) ?: [0])] + $this->blogListe;
         $this->info[] = 'listele blogului: ' . $pePagina . ' articole pe pagină, rezumatul din text de ' . $rezumat . ' de caractere (din ' . count($liste)
             . ' liste capturate)';
         // Arhivele autorilor: la lista blogului (pagina ei capturată, nu o categorie și nu o pagină următoare).
@@ -516,6 +516,72 @@ final class Plan
         foreach (array_keys($autori) as $din) {
             $this->redirecturi[] = ['din' => (string) $din, 'spre' => $blog, 'cod' => 301, 'nota' => 'WordPress: arhiva autorului (lista blogului)', 'prefix' => false];
         }
+    }
+
+    /**
+     * Căutarea (pista B4): din șablonul ei capturat (documentul `sablon:cautare`, regiunea `cautare:rezultate`), setările ei
+     * (`blog_capturat` → `cautare_pe_pagina`, `cautare_rezumat`, `cautare_mai_mult`): câte rezultate are o pagină (cu legătura spre
+     * pagina următoare, exact câte are; altfel cel puțin, implicit 10), lungimea rezumatului din textul articolelor găsite (ca la liste)
+     * și textul legăturii „citește mai mult”. Șablonul trebuie să fie o căutare cu rezultate (altfel NU: forma unui rezultat lipsește).
+     */
+    private function planificaCautare(): void
+    {
+        $doc = $this->capturata?->documente['sablon:cautare'] ?? null;
+        if ($doc === null) {
+            return;
+        }
+        $o = null;
+        foreach ($doc['taiere']->regiuni as $r) {
+            if ($r['regiune'] === 'cautare:rezultate' && ($r['mod'] ?? 'interior') === 'interior') {
+                $o = (string) $r['octeti'];
+            }
+        }
+        if ($o === null) {
+            return;
+        }
+        $n = (int) preg_match_all('/<article id="post-\d+"/', $o);
+        if ($n === 0) {
+            $this->probleme[] = 'captura: șablonul căutării (sabloane.cautare) e o căutare fără rezultate: alege un termen care găsește ceva';
+            return;
+        }
+        $pe = preg_match('/<div class="alignleft"><a\b/', $o) === 1 ? $n : max(10, $n);
+        if (preg_match('/<div class="alignleft"><a\b/', $o) !== 1) {
+            $this->info[] = 'căutarea: șablonul are o singură pagină de rezultate (' . $n . '), deci câte rezultate are o pagină e ghicit: ' . $pe
+                . ' (alege o căutare cu mai multe pagini ca să fie sigur)';
+        }
+        $dupaWp = [];
+        foreach ($this->articole as $a) {
+            if (is_string($a['continut'] ?? null)) {
+                $dupaWp[(int) $a['wp_id']] = $a;
+            }
+        }
+        $posibile = null;
+        preg_match_all('#<article id="post-(\d+)" class="[^"]*\btype-post\b.*?<div class="post-content-inner[^"]*">(.*?)</div>(?:<a [^>]*class="more-link">[^<]*</a>)?</div>#s',
+            $o, $mm, PREG_SET_ORDER);
+        foreach ($mm as $x) {
+            $a = $dupaWp[(int) $x[1]] ?? null;
+            if ($a === null || trim((string) $a['rezumat']) !== '') {
+                continue;
+            }
+            $set = self::lungimiRezumat((string) $a['continut'], $x[2]);
+            $posibile = $posibile === null ? $set : array_intersect_key($posibile, $set);
+        }
+        $rezumat = \App\Support\BlogCapturat\Liste::IMPLICITE['rezumat'];
+        if ($posibile === []) {
+            $this->probleme[] = 'captura: rezumatele articolelor din șablonul căutării nu se pot reface din textul lor cu aceeași lungime';
+        } elseif ($posibile !== null) {
+            $l = array_keys($posibile);
+            sort($l);
+            $rotunde = array_values(array_filter($l, static fn (int $x): bool => $x % 10 === 0));
+            $rezumat = in_array($rezumat, $l, true) ? $rezumat : ($rotunde[0] ?? $l[0]);
+        }
+        $this->blogListe += ['pe_pagina' => \App\Support\BlogCapturat\Liste::IMPLICITE['pe_pagina'], 'rezumat' => \App\Support\BlogCapturat\Liste::IMPLICITE['rezumat']];
+        $this->blogListe['cautare_pe_pagina'] = $pe;
+        $this->blogListe['cautare_rezumat'] = $rezumat;
+        if (preg_match('#class="more-link">([^<]{1,100})</a>#', $o, $m) === 1) {
+            $this->blogListe['cautare_mai_mult'] = html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        }
+        $this->info[] = 'căutarea: ' . $pe . ' rezultate pe pagină, rezumatul din text de ' . $rezumat . ' de caractere';
     }
 
     /**
@@ -753,7 +819,8 @@ final class Plan
                 $r = $dosar?->dupaCale($cale);
                 $this->capturata->adaugaDocument($cheie, 'pagina', $t, ['titlu' => 'pagina „' . $pg['titlu'] . '”', 'wp_id' => (int) $pg['wp_id'], 'status' => 200,
                     'sha_captura' => $r?->sha256() ?? '', 'antete' => $r !== null && $dosar !== null ? PlanCapturat::antete($r->antete, $dosar->url) : [],
-                    'valori_import' => ['cale' => $cale], 'corpus' => PlanCapturat::corpus($sursa), 'wp_modificat' => PlanCapturat::dataWp((string) ($sursa['modificat'] ?? ''))]);
+                    'valori_import' => ['cale' => $cale, 'data_wp' => PlanCapturat::dataWp((string) ($sursa['data'] ?? ''))], 'corpus' => PlanCapturat::corpus($sursa),
+                    'wp_modificat' => PlanCapturat::dataWp((string) ($sursa['modificat'] ?? ''))]);
                 if ($t->probleme === [] && $acceptat) {
                     $this->pagini[$k]['html'] = $t->continut;
                     $this->pagini[$k]['document'] = $cheie;
@@ -862,6 +929,8 @@ final class Plan
                     $this->info[] = $x;
                 }
             }
+            // Căutarea (B4) și fără blog: găsește și paginile și produsele.
+            $this->planificaCautare();
             if ($this->blogImportat) {
                 $this->planificaListe();
                 if ($dosar !== null) {

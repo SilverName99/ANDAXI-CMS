@@ -1499,7 +1499,8 @@ licență de dezvoltare; „toate” îl are. **Are nevoie de**: magazin. Fără
   Listele (pagina blogului, paginile ei următoare, arhivele categoriilor) se randează din articolele din panou în markup-ul modulului
   Divi (regiunile `blog:lista`, `blog:categorii`); rutele blogului CMS-ului (`/blog`, `/blog/{slug}`, `/blog/categorie/…`,
   `/blog/eticheta/…`, `/api/blog/posts…`) nu există pe un site `magazin_wc` (condiția `fara_magazin_wc`). Fluxul RSS (`/feed/`) se
-  face din articolele din panou, în forma fluxului capturat (`BlogCapturat\Flux`).
+  face din articolele din panou, în forma fluxului capturat (`BlogCapturat\Flux`). Căutarea (`/?s=`, cu șablonul ei capturat) găsește
+  paginile, articolele publicate și produsele, în pagina de rezultate a temei (`BlogCapturat\Cautare`, regiunea `cautare:rezultate`).
 - **Are nevoie de**: nimic. **Se oprește**: ca pornit. **Oprit**: nimic din blog
   pe site, în pagini, în meniu sau în harta site-ului; titlul pus chiar înaintea
   codului (`<h2>Din blog</h2>`) pleacă odată cu el; rolul „Administrator Blog” nu

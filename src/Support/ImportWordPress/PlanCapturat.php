@@ -372,7 +372,17 @@ final class PlanCapturat
                 $this->probleme[] = $caleSablon . ': captura conține deja textul „{{ax:” la octetul ' . $j . ' (forma jetoanelor noastre)';
                 continue;
             }
-            $this->documentDinCaptura($d, $divi4, $reguli, $an, $caleSablon, $r, self::antete($r->antete, $d->url), 'sablon_' . $fel, 'sablon:' . $fel, null);
+            // Șablonul căutării: termenul ei (din adresă, `?s=`) devine jetonul `{{ax:cautare}}` al head-ului (pista B4).
+            $extra = [];
+            if ($fel === 'cautare') {
+                parse_str((string) (parse_url($caleSablon, PHP_URL_QUERY) ?? ''), $qs);
+                if (!is_string($qs['s'] ?? null) || trim((string) $qs['s']) === '') {
+                    $this->probleme[] = 'import-wordpress.json → sabloane.cautare: adresa „' . $caleSablon . '” n-are un termen de căutare (`?s=`)';
+                    continue;
+                }
+                $extra = ['cautare' => (string) $qs['s']];
+            }
+            $this->documentDinCaptura($d, $divi4, $reguli, $an, $caleSablon, $r, self::antete($r->antete, $d->url), 'sablon_' . $fel, 'sablon:' . $fel, null, $extra);
         }
         // Regiunile dinamice (pista A): o regulă pe calea unui document care nu e în import e NU (fail-closed: pagina ar ieși înghețată,
         // cu starea capturii în ea, și ar putea intra în cache); una pe produse sau pe un șablon fără documente e doar o atenționare.
@@ -449,7 +459,7 @@ final class PlanCapturat
         }
         $t = Divi4Taiere::taie($dialect, ['tip' => $tip, 'cale' => $cale, 'an' => $an,
             'regiuni' => self::regiuniDocument($reguli, $tip, $tip === '404' ? null : $cale), 'stare' => $this->stareCaptura($d, $cale)]
-            + (isset($lista['pagina']) ? ['pagina' => (int) $lista['pagina']] : []));
+            + (isset($lista['pagina']) ? ['pagina' => (int) $lista['pagina']] : []) + (isset($lista['cautare']) ? ['cautare' => (string) $lista['cautare']] : []));
         if ($t->probleme === []) {
             foreach (HtmlCapturat::verifica($t->html, $this->politica, 'import') as $problema) {
                 $this->probleme[] = $cale . ' (HtmlCapturat, după pasul 5a): ' . $problema->linie();

@@ -52,7 +52,7 @@ final class Divi4Taiere
 
     /** Felurile jetoanelor (trecerea 2). */
     public const JETOANE = ['runtime-cap', 'runtime-final', 'date', 'meniu', 'formular-index', 'cale', 'an', 'seo', 'fragment', 'regiune', 'clase_body',
-        'titlu', 'pagina'];
+        'titlu', 'pagina', 'cautare'];
 
     /** Valorile lui `data-ax-slot`. */
     public const SLOTURI = ['text', 'titlu', 'buton', 'imagine', 'video', 'meniu', 'lista', 'camp'];
@@ -560,6 +560,105 @@ final class Divi4Taiere
                 $avertismente[] = 'pagina ' . $nr . ' a listei: numărul paginii nu apare în document (toate paginile listei vor avea același cap)';
             }
             $valori['pagina'] = $nr;
+        }
+        // Termenul căutării (pista B4): pe documentul-șablon al căutării, locurile termenului capturat din head devin `{{ax:cautare}}`
+        // (textul, scăpat după loc) și, într-o adresă (după `/search/`, `?s=`, `&s=`), `{{ax:cautare.url}}` (codat ca get_search_link):
+        // același document servește orice căutare. Doar în valori: textul din `<title>`, valorile șirurilor din JSON-LD (nu cheile) și
+        // valorile atributelor `content`, `href` (doar forma de adresă) și `title` (doar textul) ale lui `<link>` și `<meta>`; doar ca
+        // cuvânt întreg. Un `rel="prev"`/`rel="next"` în head (paginile căutării capturate) ar rămâne același pe orice pagină: NU; termenul
+        // rămas în corp în afara regiunilor: atenționare (ar fi același la orice căutare).
+        $cautareCtx = $ctx['cautare'] ?? null;
+        if ($tip === 'sablon_cautare' && is_string($cautareCtx) && $cautareCtx !== '') {
+            $capC = substr($T, $s2['headStart'], $s2['capEnd'] - $s2['headStart']);
+            if (preg_match('#<link\b[^>]*\brel=["\']?(?:prev|next)\b#i', $capC) === 1) {
+                return Taiere::refuz(['șablonul căutării: legătura rel="prev"/"next" din head ar rămâne a paginii capturate (alege o căutare cu o singură pagină de rezultate)'], $T);
+            }
+            $ocupat = array_map(static fn (array $x): array => [$x[0], $x[1]], $j);
+            $urlTermen = str_replace('%2F', '/', urlencode($cautareCtx));
+            // Zonele: [start, end, escaparea, forma de adresă?, textul?]
+            $zone = [];
+            foreach ($tk2 as $k => $t) {
+                if ($t->start < $s2['headStart'] || $t->end > $s2['capEnd']) {
+                    continue;
+                }
+                if ($t->tip === Token::TEXT && $t->brut === 'title') {
+                    $zone[] = [$t->start, $t->end, 'html', false, true];
+                } elseif ($t->tip === Token::TEXT && $t->brut === 'script' && $k > 0
+                    && strtolower((string) $tk2[$k - 1]->valoare($T, 'type')) === 'application/ld+json') {
+                    foreach (self::siruriJson(substr($T, $t->start, $t->end - $t->start)) as [$a, $b]) {
+                        $zone[] = [$t->start + $a, $t->start + $b, 'json', true, true];
+                    }
+                } elseif ($t->tip === Token::DESCHIDERE && in_array($t->nume, ['link', 'meta'], true)) {
+                    foreach ($t->atribute as $at) {
+                        $numeAt = strtolower($at->nume);
+                        if ($at->areValoare() && !$at->duplicat && in_array($numeAt, ['content', 'href', 'title'], true)) {
+                            $zone[] = [$at->valoareStart, $at->valoareEnd, 'attr', $numeAt !== 'title', $numeAt !== 'href'];
+                        }
+                    }
+                }
+            }
+            $gasiteC = 0;
+            $puse = [];
+            foreach ($zone as [$za, $zb, $loc, $cuAdresa, $cuText]) {
+                $bucata = substr($T, $za, $zb - $za);
+                $forme = [];
+                if ($cuAdresa) {
+                    $forme[] = ['cautare.url', Jetoane::scapa($urlTermen, $loc), $loc === 'json' ? ['\/search\/', '?s=', '&s=', '\u0026s='] : ['/search/', '?s=', '&s=', '&amp;s=', '&#038;s=']];
+                }
+                if ($cuText) {
+                    $forme[] = ['cautare', Jetoane::scapa($cautareCtx, $loc), null];
+                }
+                foreach ($forme as [$nume, $forma, $inainte]) {
+                    $o = 0;
+                    while ($forma !== '' && ($p = strpos($bucata, $forma, $o)) !== false) {
+                        $o = $p + 1;
+                        $a = $za + $p;
+                        $b = $a + strlen($forma);
+                        $stanga = $p > 0 ? $bucata[$p - 1] : '';
+                        $dreapta = $p + strlen($forma) < strlen($bucata) ? $bucata[$p + strlen($forma)] : '';
+                        if (($stanga !== '' && ctype_alnum($stanga)) || ($dreapta !== '' && ctype_alnum($dreapta))
+                            || ($inainte !== null && array_filter($inainte, static fn (string $x): bool => substr($bucata, max(0, $p - strlen($x)), strlen($x)) === $x) === [])) {
+                            continue;
+                        }
+                        foreach (array_merge($ocupat, $puse) as [$oa, $ob]) {
+                            if ($a < $ob && $oa < $b) {
+                                continue 2;
+                            }
+                        }
+                        $puse[] = [$a, $b];
+                        $j[] = [$a, $b, Jetoane::jeton($nume, $loc), 'cautare'];
+                        $gasiteC++;
+                    }
+                }
+            }
+            if ($gasiteC === 0) {
+                $avertismente[] = 'șablonul căutării: termenul capturat („' . mb_substr($cautareCtx, 0, 40) . '”) nu apare în head (titlul rămâne al căutării capturate)';
+            }
+            // Termenul în corp, în afara regiunilor (un text al temei „Rezultate pentru …”): ar rămâne cel capturat.
+            $inCorp = Jetoane::scapa($cautareCtx, 'html');
+            $o = $s2['bodyStart'];
+            while (($p = strpos($T, $inCorp, $o)) !== false && $p < $s2['corpEnd']) {
+                $o = $p + 1;
+                $st = $p > 0 ? $T[$p - 1] : '';
+                $dr = $T[$p + strlen($inCorp)] ?? '';
+                if (($st !== '' && ctype_alnum($st)) || ($dr !== '' && ctype_alnum($dr))) {
+                    continue;
+                }
+                $inJeton = false;
+                foreach ($j as $x) {
+                    if ($p >= $x[0] && $p < $x[1]) {
+                        $inJeton = true;
+                        break;
+                    }
+                }
+                if (!$inJeton) {
+                    $avertismente[] = 'șablonul căutării: termenul capturat apare în corp în afara regiunilor (octetul ' . $p . '): acolo rămâne „'
+                        . mb_substr($cautareCtx, 0, 40) . '” la orice căutare';
+                    break;
+                }
+            }
+            $valori['cautare'] = $cautareCtx;
+            $valori['cautare.url'] = $urlTermen;
         }
         // Intervalele jetoanelor nu se suprapun și nu trec peste marginile bucăților sau ale fragmentelor.
         usort($j, static fn (array $a, array $b): int => [$a[0], $a[1]] <=> [$b[0], $b[1]]);
@@ -1126,6 +1225,38 @@ final class Divi4Taiere
             $valori[$n] = $v[$n];
         }
         return [$j, 'jetoane', null, $valori];
+    }
+
+    /**
+     * Intervalele valorilor-șir dintr-un text JSON (interiorul ghilimelelor, fără cheile obiectelor), în octeți.
+     *
+     * @return list<array{0: int, 1: int}>
+     */
+    private static function siruriJson(string $text): array
+    {
+        $rez = [];
+        $n = strlen($text);
+        for ($i = 0; $i < $n; $i++) {
+            if ($text[$i] !== '"') {
+                continue;
+            }
+            $k = $i + 1;
+            while ($k < $n && $text[$k] !== '"') {
+                $k += $text[$k] === '\\' ? 2 : 1;
+            }
+            if ($k >= $n) {
+                break;
+            }
+            $u = $k + 1;
+            while ($u < $n && in_array($text[$u], [' ', "\t", "\n", "\r"], true)) {
+                $u++;
+            }
+            if (($text[$u] ?? '') !== ':') {
+                $rez[] = [$i + 1, $k];
+            }
+            $i = $k;
+        }
+        return $rez;
     }
 
     /** @param list<string>|null $nume @param list<string> $avertismente @return list<string> */

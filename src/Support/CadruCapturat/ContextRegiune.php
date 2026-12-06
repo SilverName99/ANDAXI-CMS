@@ -18,7 +18,8 @@ use PDO;
  *  - `stare()`: starea arătată de captură (de exemplu „coșul cu produsul P, cantitatea 1”), doar la dovadă; null la o cerere;
  *  - `capturat()`: octeții capturați ai regiunii (din `regiuni_capturate` la o cerere, din tăiere la dovadă), de exemplu lista
  *    claselor Divi a unui modul al coșului, la care randatorul adaugă sau scoate `et_pb_wc_cart_empty`;
- *  - `adaugaClasaBody()`, `scoateClasaBody()`: clasele corpului, doar din lista închisă SchemaDivi4::CLASE_BODY;
+ *  - `adaugaClasaBody()`, `adaugaClasaBodyLa()`, `scoateClasaBody()`: clasele corpului, doar din lista închisă SchemaDivi4::CLASE_BODY
+ *    (și numărul paginii, `paged-<n>`, `search-paged-<n>`); una adăugată fără loc ia locul primei scoase;
  *  - `titlu()`: titlul paginii (endpointurile contului), text simplu (scăpat aici, cu `{` ca `&#123;`: un `{{ax:` din date rămâne
  *    text, ca la Jetoane::scapa).
  *
@@ -134,7 +135,19 @@ final class ContextRegiune
     public function adaugaClasaBody(string $clasa): void
     {
         self::clasaPermisa($clasa);
-        $this->comun->adauga[$clasa] = true;
+        $this->comun->adauga[$clasa] = ['dupa' => null, 'inainte' => null];
+        unset($this->comun->scoate[$clasa]);
+    }
+
+    /**
+     * O clasă a corpului pusă pe locul ei din `body_class()` al WordPress (lista închisă, plus `paged-<n>` și `search-paged-<n>`):
+     * după clasa `$dupa`, dacă o are corpul, altfel înaintea primei clase care începe cu `$inainte` (de pildă `wp-theme-`), altfel la
+     * sfârșit.
+     */
+    public function adaugaClasaBodyLa(string $clasa, ?string $dupa, ?string $inainte = null): void
+    {
+        self::clasaPermisa($clasa);
+        $this->comun->adauga[$clasa] = ['dupa' => $dupa, 'inainte' => $inainte];
         unset($this->comun->scoate[$clasa]);
     }
 
@@ -174,13 +187,49 @@ final class ContextRegiune
             return $capturate;
         }
         $clase = array_values(array_filter(preg_split('/[\t\n\f\r ]+/', $capturate) ?: [], static fn (string $c): bool => $c !== ''));
-        $clase = array_values(array_filter($clase, fn (string $c): bool => !isset($this->comun->scoate[$c])));
-        foreach (array_keys($this->comun->adauga) as $c) {
-            if (!in_array((string) $c, $clase, true)) {
-                $clase[] = (string) $c;
+        // O clasă scoasă lasă locul ei primei clase adăugate fără loc anume (`search-no-results` în locul lui `search-results`).
+        $loc = null;
+        foreach ($clase as $i => $c) {
+            if (isset($this->comun->scoate[$c]) && $loc === null) {
+                $loc = $i;
             }
         }
-        return implode(' ', $clase);
+        $pastrate = [];
+        foreach ($clase as $i => $c) {
+            if ($i === $loc) {
+                $pastrate[] = "\0loc";
+            }
+            if (!isset($this->comun->scoate[$c])) {
+                $pastrate[] = $c;
+            }
+        }
+        $clase = $pastrate;
+        foreach ($this->comun->adauga as $c => $unde) {
+            $c = (string) $c;
+            if (in_array($c, $clase, true)) {
+                continue;
+            }
+            $poz = null;
+            if (is_string($unde['dupa'] ?? null) && ($k = array_search($unde['dupa'], $clase, true)) !== false) {
+                $poz = (int) $k + 1;
+            } elseif (is_string($unde['inainte'] ?? null)) {
+                foreach ($clase as $k => $x) {
+                    if (str_starts_with($x, (string) $unde['inainte'])) {
+                        $poz = $k;
+                        break;
+                    }
+                }
+            } elseif ($unde['dupa'] === null && ($k = array_search("\0loc", $clase, true)) !== false) {
+                $clase[$k] = $c;
+                continue;
+            }
+            if ($poz === null) {
+                $clase[] = $c;
+            } else {
+                array_splice($clase, $poz, 0, [$c]);
+            }
+        }
+        return implode(' ', array_values(array_filter($clase, static fn (string $c): bool => $c !== "\0loc")));
     }
 
     /** Valoarea lui `{{ax:titlu}}`: titlul cerut de o regiune (scăpat), altfel octeții capturați. */
@@ -191,7 +240,7 @@ final class ContextRegiune
 
     private static function clasaPermisa(string $clasa): void
     {
-        if (!in_array($clasa, SchemaDivi4::CLASE_BODY, true)) {
+        if (!in_array($clasa, SchemaDivi4::CLASE_BODY, true) && preg_match('/^(?:search-)?paged-[1-9][0-9]{0,5}$/D', $clasa) !== 1) {
             throw new \InvalidArgumentException('clasa corpului „' . mb_substr($clasa, 0, 60) . '” nu e în lista închisă (SchemaDivi4::CLASE_BODY)');
         }
     }

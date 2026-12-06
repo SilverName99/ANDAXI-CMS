@@ -33,6 +33,7 @@
         {"document": "sablon:categorie", "selector": "div.et_pb_blog_grid > div.et_pb_ajax_pagination_container", "regiune": "blog:lista"},
         {"document": "sablon:categorie", "selector": "div#post-categories", "regiune": "blog:categorii"},
         {"document": "sablon:cautare", "selector": "div.et_pb_blog_grid > div.et_pb_ajax_pagination_container", "regiune": "cautare:rezultate"},
+        {"document": "sablon:cautare", "jeton": "clase_body"},
         {"document": "sablon:comanda", "selector": "div.woocommerce-order", "regiune": "wc:comanda_primita"}
     ]
 }

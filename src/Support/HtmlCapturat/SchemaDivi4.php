@@ -88,7 +88,7 @@ final class SchemaDivi4
      * Clasele corpului pe care le pot adăuga sau scoate regiunile, după starea paginii (`{{ax:clase_body}}`, ContextRegiune): cele pe
      * care WooCommerce le pune pe `<body>` la contul clientului, la endpointurile lui, la coș și la checkout. Lista e închisă.
      */
-    public const CLASE_BODY = ['logged-in', 'woocommerce-account', 'woocommerce-cart', 'woocommerce-checkout', 'woocommerce-order-received',
+    public const CLASE_BODY = ['search-results', 'search-no-results', 'paged', 'logged-in', 'woocommerce-account', 'woocommerce-cart', 'woocommerce-checkout', 'woocommerce-order-received',
         'woocommerce-order-pay', 'woocommerce-orders', 'woocommerce-view-order', 'woocommerce-downloads', 'woocommerce-edit-account',
         'woocommerce-edit-address', 'woocommerce-payment-methods', 'woocommerce-add-payment-method', 'woocommerce-delete-payment-method',
         'woocommerce-set-default-payment-method', 'woocommerce-lost-password', 'woocommerce-customer-logout'];

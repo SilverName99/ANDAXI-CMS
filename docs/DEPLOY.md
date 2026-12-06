@@ -1415,11 +1415,13 @@ conținutul înlocuit de lista paginilor găsite (titlul și legătura, escapate
 titlul „Rezultatele căutării pentru „…” – <site>”, `noindex, follow` (meta robots și `X-Robots-Tag`), fără canonical, niciodată în
 cache. Lista și titlul intră după randare, în locul unui semn aleator, escapate și cu `{` scăpat: termenul cererii și titlurile
 paginilor nu trec niciodată prin `Jetoane::rezolva`, deci un `{{ax:…}}` în ele rămâne text. Potrivirea e a WordPress-ului (`WP_Query::parse_search`): frazele între ghilimele, cuvintele de legătură en_US și literele
-singure scoase, peste 9 termeni toată fraza, `-termen` exclus; fiecare termen în titlu, rezumat sau conținutul brut din WordPress
+singure scoase, niciun termen rămas sau peste 9: toată fraza, `-termen` exclus; fiecare termen în titlu, rezumat sau conținutul brut din WordPress
 (`pagini_capturate.corpus_cautare`, scris de import; o pagină editată după import se caută în textul ei de acum), fără deosebire de
 litere mari și de diacritice; ordinea WordPress (titlul cu fraza, cu toți termenii, cu unul, rezumatul, conținutul), apoi cele mai
 noi (id-ul WordPress). Doar paginile publicate, cel mult 50, fără paginare și fără rezumate; termenul cel mult 200 de caractere.
-Fluxul RSS al căutării nu există. Poarta: G-formulare.
+Fluxul RSS al căutării nu există. Poarta: G-formulare. Cu șablonul căutării capturat (`sabloane.cautare`, pista B4,
+[MAGAZIN-WC.md](MAGAZIN-WC.md), „B4. Căutarea”), căutarea e pagina de rezultate a temei: paginile, articolele și produsele, cu
+rezumate și paginare (`/page/<n>/?s=`), în documentul-șablon. Poarta: G-blog.
 
 **Adresele greșite** (VC-URL-024): pe cadrul capturat nu se ghicește nimic (`ghicire` din wp-compat.json e ignorat): o adresă
 greșită, oricare ar fi prefixul (`/au…/`, `/h…/`), primește 404-ul capturat, fără redirecționare. Fluxurile: doar cele înghețate

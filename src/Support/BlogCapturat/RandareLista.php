@@ -77,16 +77,28 @@ final class RandareLista implements Randator
      */
     public static function lista(PDO $db, array $articole, array $o): string
     {
-        if ($articole === []) {
-            return self::GOALA;
-        }
         $bucati = [];
         foreach (array_values($articole) as $i => $a) {
             $bucati[] = self::articol($db, $a, (int) $o['modul'], $i, (bool) $o['lenes'], (int) $o['rezumat']);
         }
-        $n = (int) $o['pagina'];
-        $mai = $n < (int) $o['pagini'] ? '<a href="' . self::h(($o['adresa'])($n + 1)) . '" >&laquo; Intrări Mai Vechi</a>' : '';
-        $noi = $n > 1 ? '<a href="' . self::h(($o['adresa'])($n - 1)) . '" >Următoarele Intrări &raquo;</a>' : '';
+        return self::cadru($bucati, (int) $o['pagina'], (int) $o['pagini'], $o['adresa']);
+    }
+
+    /**
+     * Conținutul containerului grilei din articolele gata randate (element()): ele, apoi paginarea; nimic: mesajul temei.
+     * `$adresa(n)` dă adresa paginii n (scăpată aici ca `esc_url`: „&” ca `&#038;`).
+     *
+     * @param list<string> $bucati
+     * @param callable(int): string $adresa
+     */
+    public static function cadru(array $bucati, int $n, int $pagini, callable $adresa): string
+    {
+        if ($bucati === []) {
+            return self::GOALA;
+        }
+        $url = static fn (string $u): string => str_replace('&amp;', '&#038;', self::h($u));
+        $mai = $n < $pagini ? '<a href="' . $url($adresa($n + 1)) . '" >&laquo; Intrări Mai Vechi</a>' : '';
+        $noi = $n > 1 ? '<a href="' . $url($adresa($n - 1)) . '" >Următoarele Intrări &raquo;</a>' : '';
         return self::INCEPUT . implode(self::INTRE, $bucati) . "\n\t\t\t\t</div><div><div class=\"pagination clearfix\">\n\t<div class=\"alignleft\">" . $mai
             . "</div>\n\t<div class=\"alignright\">" . $noi . "</div>\n</div></div>";
     }
@@ -94,26 +106,14 @@ final class RandareLista implements Randator
     /** @param array<string, mixed> $a */
     private static function articol(PDO $db, array $a, int $modul, int $i, bool $lenes, int $lungime): string
     {
-        $id = (int) $a['id_afisat'];
-        $url = self::h((string) $a['cale']);
-        $titlu = Liste::titlu($a);
         $poza = self::poza((string) ($a['featured_image_url'] ?? ''));
-        $clase = 'et_pb_post clearfix et_pb_blog_item_' . $modul . '_' . $i . ' post-' . $id . ' post type-post status-publish format-standard'
-            . ($poza !== null ? ' has-post-thumbnail' : '') . ' hentry';
+        $clase = 'post type-post status-publish format-standard' . ($poza !== null ? ' has-post-thumbnail' : '') . ' hentry';
         foreach ((array) $a['categorii'] as $s) {
             $clase .= ' ' . self::clasa('category-', (string) $s);
         }
         foreach ((array) $a['etichete'] as $s) {
             $clase .= ' ' . self::clasa('tag-', (string) $s);
         }
-        $h = '<article id="post-' . $id . '" class="' . self::h(trim((string) preg_replace('/ +/', ' ', $clase))) . "\">\n\n\t\t\t\t";
-        if ($poza !== null) {
-            $incarcare = $i === 0 ? 'fetchpriority="high" ' : ($lenes ? 'loading="lazy" ' : '');
-            $h .= '<div class="et_pb_image_container"><a href="' . $url . '" class="entry-featured-image-url"><img ' . $incarcare . 'decoding="async" src="'
-                . self::h($poza[1]) . '" alt="' . htmlspecialchars($titlu, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', false) . '" class="" srcset="' . self::h($poza[0]) . ' 479w, ' . self::h($poza[1]) . ' 480w " sizes="(max-width:479px)'
-                . ' 479px, 100vw "  width="400" height="250" /></a></div>';
-        }
-        $h .= "\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t<h2 class=\"entry-title\">\n\t\t\t\t\t\t\t\t\t\t\t\t\t<a href=\"" . $url . '">' . $titlu . "</a>\n\t\t\t\t\t\t\t\t\t\t\t</h2>\n\t\t\t\t\n\t\t\t\t\t";
         $meta = '';
         if (is_array($a['autor'] ?? null)) {
             $nume = (string) $a['autor']['nume'];
@@ -121,8 +121,33 @@ final class RandareLista implements Randator
                 . self::h($nume) . '" rel="author">' . htmlspecialchars($nume, ENT_NOQUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</a></span> | ';
         }
         $meta .= '<span class="published">' . self::data((string) $a['published_at']) . '</span>';
-        return $h . '<p class="post-meta">' . $meta . '</p><div class="post-content"><div class="post-content-inner et_multi_view_hidden">'
-            . self::rezumat($a, $lungime) . "</div></div>\t\t\t\n\t\t\t</article>";
+        return self::element(['id' => (int) $a['id_afisat'], 'url' => (string) $a['cale'], 'titlu' => Liste::titlu($a), 'poza' => $poza, 'clase' => $clase,
+            'meta' => $meta, 'rezumat' => self::rezumat($a, $lungime)], $modul, $i, $lenes, null);
+    }
+
+    /**
+     * Un articol al grilei modulului de blog Divi (`et_pb_post`), pentru orice fel de rezultat (articol, pagină, produs): id-ul,
+     * adresa, titlul (HTML-ul lui), poza (`[original, 400×250]` sau null: atunci `et_pb_no_thumb`), clasele felului (`post type-post …`),
+     * rândul de meta (HTML), rezumatul (`<p>…</p>\n`) și, în căutare, legătura „citește mai mult” (`$maiMult`, textul ei).
+     *
+     * @param array{id: int, url: string, titlu: string, poza: ?array{0: string, 1: string}, clase: string, meta: string, rezumat: string} $x
+     */
+    public static function element(array $x, int $modul, int $i, bool $lenes, ?string $maiMult): string
+    {
+        $url = self::h($x['url']);
+        $poza = $x['poza'];
+        $clase = 'et_pb_post clearfix' . ($poza === null ? ' et_pb_no_thumb' : '') . ' et_pb_blog_item_' . $modul . '_' . $i . ' post-' . (int) $x['id'] . ' ' . $x['clase'];
+        $h = '<article id="post-' . (int) $x['id'] . '" class="' . self::h(trim((string) preg_replace('/ +/', ' ', $clase))) . "\">\n\n\t\t\t\t";
+        if ($poza !== null) {
+            $incarcare = $i === 0 ? 'fetchpriority="high" ' : ($lenes ? 'loading="lazy" ' : '');
+            $h .= '<div class="et_pb_image_container"><a href="' . $url . '" class="entry-featured-image-url"><img ' . $incarcare . 'decoding="async" src="'
+                . self::h($poza[1]) . '" alt="' . htmlspecialchars($x['titlu'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', false) . '" class="" srcset="' . self::h($poza[0])
+                . ' 479w, ' . self::h($poza[1]) . ' 480w " sizes="(max-width:479px) 479px, 100vw "  width="400" height="250" /></a></div>';
+        }
+        $h .= "\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t<h2 class=\"entry-title\">\n\t\t\t\t\t\t\t\t\t\t\t\t\t<a href=\"" . $url . '">' . $x['titlu'] . "</a>\n\t\t\t\t\t\t\t\t\t\t\t</h2>\n\t\t\t\t\n\t\t\t\t\t";
+        return $h . '<p class="post-meta">' . $x['meta'] . '</p><div class="post-content"><div class="post-content-inner et_multi_view_hidden">' . $x['rezumat'] . '</div>'
+            . ($maiMult !== null ? '<a href="' . $url . '" class="more-link">' . htmlspecialchars($maiMult, ENT_NOQUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</a>' : '')
+            . "</div>\t\t\t\n\t\t\t</article>";
     }
 
     /**
@@ -190,7 +215,7 @@ final class RandareLista implements Randator
      *
      * @return array{0: string, 1: string}|null
      */
-    private static function poza(string $url): ?array
+    public static function poza(string $url): ?array
     {
         if ($url === '') {
             return null;
@@ -216,14 +241,7 @@ final class RandareLista implements Randator
         } catch (\Throwable) {
             return '';
         }
-        $cai = [];
-        foreach ($arhive as $c) {
-            $c = (string) $c;
-            if (\App\Support\CadruCapturat\Regiuni::caleCategorie($c) && \App\Support\CadruCapturat\Regiuni::paginaListei($c) === null) {
-                $parti = explode('/', trim(rawurldecode($c), '/'));
-                $cai[(string) end($parti)] ??= $c;
-            }
-        }
+        $cai = self::caiCategorii($arhive);
         $h = '';
         foreach ($randuri as $r) {
             if (mb_strtolower((string) $r['name'], 'UTF-8') === 'uncategorized') {
@@ -233,6 +251,31 @@ final class RandareLista implements Randator
             $h .= '<a href="' . self::h($cale) . '">' . htmlspecialchars((string) $r['name'], ENT_NOQUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</a>';
         }
         return $h;
+    }
+
+    /**
+     * Adresa arhivei capturate a fiecărei categorii, după slug (ultimul segment). @param list<mixed>|null $arhive căile, sau null (din bază)
+     * @return array<string, string>
+     */
+    public static function caiCategorii(?array $arhive = null, ?PDO $db = null): array
+    {
+        if ($arhive === null) {
+            try {
+                $arhive = $db instanceof PDO ? $db->query("SELECT cale FROM pagini_capturate WHERE tip = 'arhiva' AND cale LIKE '/category/%' ORDER BY cale")
+                    ->fetchAll(PDO::FETCH_COLUMN) : [];
+            } catch (\Throwable) {
+                $arhive = [];
+            }
+        }
+        $cai = [];
+        foreach ($arhive as $c) {
+            $c = (string) $c;
+            if (\App\Support\CadruCapturat\Regiuni::caleCategorie($c) && \App\Support\CadruCapturat\Regiuni::paginaListei($c) === null) {
+                $parti = explode('/', trim(rawurldecode($c), '/'));
+                $cai[(string) end($parti)] ??= $c;
+            }
+        }
+        return $cai;
     }
 
     /** Numărul modulului din octeții capturați (`et_pb_blog_item_<m>_`), implicit 0. */
@@ -248,13 +291,13 @@ final class RandareLista implements Randator
     }
 
     /** O clasă a unui termen, ca `sanitize_html_class` (fără caracterele din afara lui `A-Za-z0-9_-`, cu octeții codați scoși). */
-    private static function clasa(string $prefix, string $slug): string
+    public static function clasa(string $prefix, string $slug): string
     {
         $c = (string) preg_replace('/[^A-Za-z0-9_-]/', '', (string) preg_replace('/%[a-fA-F0-9]{2}/', '', $prefix . $slug));
         return $c === rtrim($prefix, '-') . '-' ? '' : $c;
     }
 
-    private static function h(string $s): string
+    public static function h(string $s): string
     {
         return htmlspecialchars($s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }

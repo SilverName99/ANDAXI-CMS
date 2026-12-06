@@ -465,7 +465,7 @@ $urlPoza400 = (string) preg_replace('/(\.[a-z0-9]+)$/i', '-400x250$1', $urlPoza)
 touch($lucru . '/public' . $urlPoza400);
 $articolWp = static function (int $id, int $i) use ($u, $caleArt, $titluriHtml, $trunchiaza, $luni, $dateArt, $catArt, $continuturi2, $p1, $urlPoza, $urlPoza400): string {
     $url = $u . $caleArt($id);
-    $clase = 'et_pb_post clearfix et_pb_blog_item_0_' . $i . ' post-' . $id . ' post type-post status-publish format-standard' . ($id === $p1 ? ' has-post-thumbnail' : '')
+    $clase = 'et_pb_post clearfix' . ($id === $p1 ? '' : ' et_pb_no_thumb') . ' et_pb_blog_item_0_' . $i . ' post-' . $id . ' post type-post status-publish format-standard' . ($id === $p1 ? ' has-post-thumbnail' : '')
         . ' hentry' . implode('', array_map(static fn (string $c): string => ' category-' . $c, $catArt[$id])) . ($id === $p1 ? ' tag-eticheta-proba' : '');
     $img = $id === $p1 ? '<div class="et_pb_image_container"><a href="' . $url . '" class="entry-featured-image-url"><img ' . ($i === 0 ? 'fetchpriority="high" ' : '')
         . 'decoding="async" src="' . $u . $urlPoza400 . '" alt="' . $titluriHtml[$id] . '" class="" srcset="' . $u . $urlPoza . ' 479w, ' . $u . $urlPoza400 . ' 480w " '
@@ -542,9 +542,34 @@ $fluxWp = static function (array $ids) use ($u, $caleArt, $titluriHtml, $continu
         . "</link>\n\t<description></description>\n\t<lastBuildDate>" . $dataRss($localeArt[$ids[0]]) . "</lastBuildDate>\n\t<language>ro-RO</language>\n\t"
         . implode("\n\t", $itemi) . "\n\t</channel>\n</rss>\n";
 };
+// Căutarea (pista B4), cum o arăta WordPress: modulul de căutare al temei (4 pe pagină, rezumatul de 60 de caractere, categoriile în
+// meta, „citește mai mult”), rezultatele pentru „articol”: cele 5 articole (în titlu), apoi pagina „Blog” (în conținut).
+$elementCautare = static function (int $id, int $i) use ($u, $caleArt, $titluriHtml, $trunchiaza, $continuturi2, $catArt): string {
+    $url = $u . $caleArt($id);
+    $nume = ['ganduri-proba' => 'Gânduri de probă', 'uncategorized' => 'Uncategorized'];
+    $meta = implode(', ', array_map(static fn (string $c): string => '<a href="' . $u . '/category/' . $c . '/" rel="tag">' . $nume[$c] . '</a>', $catArt[$id]));
+    return '<article id="post-' . $id . '" class="et_pb_post clearfix et_pb_no_thumb et_pb_blog_item_0_' . $i . ' post-' . $id . ' post type-post status-publish '
+        . 'format-standard hentry' . implode('', array_map(static fn (string $c): string => ' category-' . $c, $catArt[$id])) . "\">\n\n\t\t\t\t\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t"
+        . "<h2 class=\"entry-title\">\n\t\t\t\t\t\t\t\t\t\t\t\t\t<a href=\"" . $url . '">' . $titluriHtml[$id] . "</a>\n\t\t\t\t\t\t\t\t\t\t\t</h2>\n\t\t\t\t\n\t\t\t\t\t"
+        . '<p class="post-meta">' . $meta . '</p><div class="post-content"><div class="post-content-inner et_multi_view_hidden"><p>' . $trunchiaza($continuturi2[$id], 60)
+        . "</p>\n</div><a href=\"" . $url . "\" class=\"more-link\">citește mai mult</a></div>\t\t\t\n\t\t\t</article>";
+};
+$paginaCautare = static function (string $termen = 'articol') use ($u, $elementCautare, $optiuni, $p7, $p6, $p5, $p2): string {
+    $art = [];
+    foreach ([$p7, $p6, $p5, $p2] as $i => $id) {
+        $art[] = $elementCautare($id, $i);
+    }
+    $interior = "\n\t\t\t\t\t\t<div class=\"et_pb_salvattore_content\" data-columns>\n\t\t\t" . implode("\n\t\t\t\t\n\t\t\t", $art)
+        . "\n\t\t\t\t</div><div><div class=\"pagination clearfix\">\n\t<div class=\"alignleft\"><a href=\"" . $u . "/page/2/?s=" . $termen . "&#038;et_blog\" >&laquo; "
+        . "Intrări Mai Vechi</a></div>\n\t<div class=\"alignright\"></div>\n</div></div>";
+    $modul = '<div class="et_pb_with_border et_pb_module et_pb_blog_0_tb_body et_pb_blog_grid_wrapper et_pb_bg_layout_light"><div class="et_pb_blog_grid clearfix ">'
+        . '<div class="et_pb_ajax_pagination_container">' . $interior . "</div>\n</div></div>\n";
+    $html = paginaDiviProba(['cale' => '/?s=' . $termen, 'titlu' => 'Căutare', 'id' => 0, 'seoTitlu' => $termen . ' – ' . WP_PROBA_SITE, 'inCorp' => $modul], $optiuni);
+    return str_replace('<body class="page-template-default page page-id-0 ', '<body class="search search-results ', $html);
+};
 $dosarCaptura2 = $lucru . '/captura-liste';
-$facCaptura2 = static function (string $dosarC, ?callable $schimba = null, ?callable $schimbaFlux = null) use ($paginiProba2, $optiuni, $pBlog, $fluxWp, $p7, $p6,
-    $p5, $p2, $p1): void {
+$facCaptura2 = static function (string $dosarC, ?callable $schimba = null, ?callable $schimbaFlux = null, string $termen = 'articol') use ($paginiProba2, $optiuni, $pBlog, $fluxWp, $p7, $p6,
+    $p5, $p2, $p1, $paginaCautare): void {
     capturaDiviProba($dosarC, $paginiProba2, $optiuni);
     // Clasele corpului paginilor următoare, ca WordPress (`paged`, `paged-<n>`, `page-paged-<n>`).
     foreach ([2, 3] as $n) {
@@ -562,6 +587,13 @@ $facCaptura2 = static function (string $dosarC, ?callable $schimba = null, ?call
     file_put_contents($dosarC . '/brut/' . $sha . '/chrome-win-1.antete', "content-type: application/rss+xml; charset=UTF-8\r\nx-robots-tag: noindex, follow\r\n");
     $ix = json_decode((string) file_get_contents($dosarC . '/index.json'), true);
     $ix['adrese'][] = ['fel' => 'raspuns', 'cale' => '/feed/', 'url' => $url, 'referinta' => 'brut/' . $sha . '/chrome-win-1.corp', 'status' => 200];
+    // Căutarea, ca pagină capturată (felul `cautare`).
+    $urlC = WP_PROBA_URL . '/?s=' . $termen;
+    $shaC = hash('sha256', $urlC);
+    @mkdir($dosarC . '/brut/' . $shaC, 0770, true);
+    file_put_contents($dosarC . '/brut/' . $shaC . '/chrome-win-1.corp', $paginaCautare($termen));
+    file_put_contents($dosarC . '/brut/' . $shaC . '/chrome-win-1.antete', "content-type: text/html; charset=UTF-8\r\n");
+    $ix['adrese'][] = ['fel' => 'cautare', 'cale' => '/?s=' . $termen, 'url' => $urlC, 'referinta' => 'brut/' . $shaC . '/chrome-win-1.corp', 'status' => 200];
     file_put_contents($dosarC . '/index.json', json_encode($ix, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
     sigileazaCapturaProba($dosarC, WP_PROBA_URL);
 };
@@ -579,14 +611,18 @@ $reguliListe = [['document' => '/blog/', 'selector' => 'div.et_pb_blog_grid > di
     ['document' => '/blog/', 'selector' => 'div#post-categories', 'regiune' => 'blog:categorii'],
     ['document' => 'categorie:*', 'selector' => 'div.et_pb_blog_grid > div.et_pb_ajax_pagination_container', 'regiune' => 'blog:lista'],
     ['document' => 'categorie:*', 'selector' => 'div#post-categories', 'regiune' => 'blog:categorii']];
-$reguli2 = ['continut' => 'capturat', 'dialect' => 'divi4', 'scripturi_aruncate' => array_values($aruncate), 'regiuni' => array_merge($reguliArticol, $reguliListe)];
+$reguliCautare = [['document' => 'sablon:cautare', 'selector' => 'div.et_pb_blog_grid > div.et_pb_ajax_pagination_container', 'regiune' => 'cautare:rezultate'],
+    ['document' => 'sablon:cautare', 'jeton' => 'clase_body']];
+$reguli2 = ['continut' => 'capturat', 'dialect' => 'divi4', 'scripturi_aruncate' => array_values($aruncate), 'regiuni' => array_merge($reguliArticol, $reguliListe,
+    $reguliCautare), 'sabloane' => ['cautare' => '/?s=articol']];
 $plan2 = $planifica($reguli2, $dosarCaptura2)['plan'];
 $cheieLista = 'lista:' . substr(hash('sha256', '/blog/'), 0, 16);
+$setariAsteptate = ['pe_pagina' => 2, 'rezumat' => 40, 'id_baza' => $p7, 'cautare_pe_pagina' => 4, 'cautare_rezumat' => 60, 'cautare_mai_mult' => 'citește mai mult'];
 $docLista = $plan2->capturata->documente[$cheieLista] ?? null;
 $autorRedirect = array_values(array_filter($plan2->redirecturi, static fn (array $r): bool => $r['din'] === '/author/autorul-probei'));
 $verifica('planul: niciun NU; setările listelor din captură (2 articole pe pagină, rezumatul de 40 de caractere); documentul paginilor următoare ale blogului '
     . '(din pagina 2, cu numărul paginii pe jeton; pagina 3, același document, nu se scrie); arhiva categoriei; 301 de la arhiva autorului la blog',
-    $plan2->probleme === [] && $plan2->blogListe === ['pe_pagina' => 2, 'rezumat' => 40, 'id_baza' => $p7] && is_array($docLista) && $docLista['tip'] === 'arhiva'
+    $plan2->probleme === [] && $plan2->blogListe === $setariAsteptate && is_array($docLista) && $docLista['tip'] === 'arhiva'
     && ($docLista['cale'] ?? null) === null && ($docLista['valori_import']['pagina'] ?? null) === 2
     && str_contains($docLista['taiere']->cap . $docLista['taiere']->bodyAtribute, '{{ax:pagina}}')
     && !isset($plan2->capturata->documente[$cheieLista . ':3']) && array_filter($plan2->capturata->documente, static fn (array $d): bool
@@ -594,17 +630,27 @@ $verifica('planul: niciun NU; setările listelor din captură (2 articole pe pag
     && array_filter($plan2->capturata->documente, static fn (array $d): bool => ($d['cale'] ?? '') === '/category/ganduri-proba/' && $d['tip'] === 'arhiva') !== []
     && count($autorRedirect) === 1 && $autorRedirect[0]['spre'] === '/blog/' && $autorRedirect[0]['cod'] === 301,
     json_encode([array_slice($plan2->probleme, 0, 4), $plan2->blogListe, $docLista['valori_import'] ?? null, $autorRedirect], JSON_UNESCAPED_UNICODE));
+$docCautare = $plan2->capturata->documente['sablon:cautare'] ?? null;
+$verifica('planul (B4): șablonul căutării (sablon:cautare) cu termenul capturat pe jetoane în head (titlul, JSON-LD-ul, legăturile) și regiunea rezultatelor',
+    is_array($docCautare) && substr_count($docCautare['taiere']->cap, '{{ax:cautare') >= 3 && ($docCautare['valori_import']['cautare'] ?? null) === 'articol'
+    && in_array('cautare:rezultate', array_column($docCautare['taiere']->regiuni, 'regiune'), true),
+    json_encode([is_array($docCautare), $docCautare['valori_import'] ?? null, substr((string) ($docCautare['taiere']->cap ?? ''), 0, 600)], JSON_UNESCAPED_UNICODE));
 $verifica('planul (B3): fluxul RSS capturat refăcut din articole, identic (forma lui în blogFlux: utm, paragraful AIOSEO, 10 articole); fluxul înghețat nu se mai scrie',
     is_array($plan2->blogFlux) && ($plan2->blogFlux['utm'] ?? null) === true && ($plan2->blogFlux['pe_flux'] ?? null) === 10
     && str_contains((string) ($plan2->blogFlux['subsol'] ?? ''), '%link%') && array_filter($plan2->capturata->raspunsuri, static fn (array $r): bool
         => $r['cale'] === '/feed/') === [], json_encode([$plan2->blogFlux['subsol'] ?? null, array_column($plan2->capturata->raspunsuri, 'cale'),
         array_slice($plan2->probleme, 0, 2)], JSON_UNESCAPED_UNICODE));
-// Pagina 3 care diferă de pagina 2 și în afara numărului paginii: NU; un flux capturat care nu se poate reface: NU.
+// Pagina 3 care diferă de pagina 2 și în afara numărului paginii: NU; un flux capturat care nu se poate reface: NU. Căutarea capturată
+// aici e „media” (și numele unui atribut din head: `media='all'`): termenul se pune doar în valori, niciodată în locul unui atribut.
 $dosarCaptura3 = $lucru . '/captura-liste-alta';
 $facCaptura2($dosarCaptura3, static fn (int $n, string $html): string => $n === 3
     ? str_replace("<meta charset=\"UTF-8\" />\n", "<meta charset=\"UTF-8\" />\n<meta name=\"description\" content=\"Altă pagină\" />\n", $html) : $html,
-    static fn (string $f): string => (string) preg_replace('/Autorul probei/', 'Alt autor', $f, 1));
-$plan3 = $planifica($reguli2, $dosarCaptura3)['plan'];
+    static fn (string $f): string => (string) preg_replace('/Autorul probei/', 'Alt autor', $f, 1), 'media');
+$plan3 = $planifica(['sabloane' => ['cautare' => '/?s=media']] + $reguli2, $dosarCaptura3)['plan'];
+$capMedia = (string) (($plan3->capturata->documente['sablon:cautare'] ?? null)['taiere']->cap ?? '');
+$verifica('șablonul căutării „media” (B4): termenul pe jeton doar în valori (titlul), niciodată în locul atributului `media` al foilor de stil',
+    str_contains($capMedia, '<title>{{ax:cautare|html}} – ') && !preg_match('/\{\{ax:cautare[^}]*\}\}\s*=/', $capMedia) && str_contains($capMedia, "media='all'"),
+    substr($capMedia, 0, 900));
 $verifica('o pagină 3 capturată care diferă de pagina 2 și în afara numărului paginii și a listei: NU (paginile listei n-ar avea un singur document); un flux '
     . 'capturat care nu iese din articole: NU',
     array_filter($plan3->probleme, static fn (string $x): bool => str_contains($x, 'pagina 3 a listei /blog/ diferă de pagina 2')) !== []
@@ -642,14 +688,16 @@ $verifica('aplicarea: 5 articole, autorul lor (numele din WordPress) pe fiecare,
     . 'blogului, pe documentul paginilor următoare și pe arhiva categoriei',
     $codI2 === 0 && $eroareL === null && ($rezL['blog']['articole'] ?? 0) === 5 && ($rezL['blog']['autori'] ?? 0) === 1 && ($autor['name'] ?? '') === 'Autorul probei'
     && (int) $unu('SELECT COUNT(*) FROM blog_posts WHERE author_id = ?', [(int) ($autor['id'] ?? 0)]) === 5
-    && json_decode((string) $unu("SELECT `value` FROM settings WHERE `key` = 'blog_capturat'"), true) === ['pe_pagina' => 2, 'rezumat' => 40, 'id_baza' => $p7]
+    && json_decode((string) $unu("SELECT `value` FROM settings WHERE `key` = 'blog_capturat'"), true) === $setariAsteptate
+    && (string) $unu("SELECT tip FROM pagini_capturate WHERE cheie = 'sablon:cautare'") === 'sablon_cautare'
+    && (int) $unu("SELECT COUNT(*) FROM regiuni_capturate WHERE document = 'sablon:cautare' AND regiune = 'cautare:rezultate'") === 1
     && is_array(json_decode((string) $unu("SELECT `value` FROM settings WHERE `key` = 'blog_flux'"), true))
     && (int) $unu("SELECT COUNT(*) FROM regiuni_capturate WHERE regiune = 'blog:lista'") === 3
     && (int) $unu("SELECT COUNT(*) FROM regiuni_capturate WHERE regiune = 'blog:categorii'") === 3
     && str_contains((string) $unu('SELECT valori_import FROM pagini_capturate WHERE cheie = ?', [$cheieLista]), '"pagina":2'),
     (string) $eroareL . ' ' . json_encode($rezL['blog'] ?? null) . ' ' . implode(' ', array_slice($outI2, -3)));
 
-file_put_contents($lucru . '/pachet/wp-compat.json', '{"slash_final": true, "majuscule": "200", "antete_404": "wordpress", "magazin_wc": true}');
+file_put_contents($lucru . '/pachet/wp-compat.json', '{"slash_final": true, "majuscule": "200", "antete_404": "wordpress", "magazin_wc": true, "cautare_wp": true}');
 $l1 = $cerere($port, '/blog/');
 $l2 = $cerere($port, '/blog/page/2/');
 $l3 = $cerere($port, '/blog/page/3/');
@@ -676,6 +724,43 @@ $verifica('GET /feed/ (B3): fluxul din panou (tipul RSS, noindex), cu adresele s
     && str_contains($f1['corp'], '<category><![CDATA[Etichetă de probă]]></category>') && str_contains($f1['corp'], ' [&#8230;]</p>')
     && str_contains($f1['corp'], '<dc:creator><![CDATA[Autorul probei]]></dc:creator>') && $f0['cod'] === 301 && ($f0['antete']['location'] ?? '') === '/feed/',
     json_encode([$f1['cod'], $f1['antete']['content-type'] ?? null, $f0['cod'], $f0['antete']['location'] ?? null, substr($f1['corp'], 0, 700)], JSON_UNESCAPED_UNICODE));
+$s1 = $cerere($port, '/?s=articol');
+$s2 = $cerere($port, '/page/2/?s=articol');
+$s3 = $cerere($port, '/page/3/?s=articol');
+$s0 = $cerere($port, '/page/1/?s=articol');
+$sGol = $cerere($port, '/?s=zzzinexistent');
+$sXss = $cerere($port, '/?s=' . rawurlencode('<b>x"'));
+$verifica('căutarea (B4): șablonul capturat cu rezultatele din panou (articolele în titlu, apoi pagina), 4 pe pagină, cu paginarea căutării; termenul în titlu; '
+    . 'page/1 = 301, peste ultima = 404, fără rezultate: mesajul temei și search-no-results; termenul scăpat; fără cache',
+    $s1['cod'] === 200 && str_contains($s1['corp'], '<title>articol – ' . WP_PROBA_SITE . '</title>') && str_contains($s1['corp'], 'href="/al-saptelea-articol/" class="more-link">')
+    && strpos($s1['corp'], '/al-saptelea-articol/') < strpos($s1['corp'], '/al-saselea-articol/') && str_contains($s1['corp'], 'href="/page/2/?s=articol&#038;et_blog"')
+    && str_contains($s1['corp'], 'citește mai mult') && str_contains($s1['antete']['cache-control'] ?? '', 'no-store')
+    && $s2['cod'] === 200 && str_contains($s2['corp'], 'href="/primul-articol-proba/"') && str_contains($s2['corp'], ' page type-page status-publish hentry')
+    && str_contains($s2['corp'], 'href="/?s=articol&#038;et_blog" >Următoarele') && $s3['cod'] === 404 && $s0['cod'] === 301
+    && ($s0['antete']['location'] ?? '') === '/?s=articol' && $sGol['cod'] === 200 && str_contains($sGol['corp'], 'Niciun Rezultat')
+    && str_contains($sGol['corp'], 'search-no-results') && !preg_match('/<body[^>]*\bsearch-results\b/', $sGol['corp'])
+    && str_contains($sXss['corp'], '<title>&lt;b&gt;x&quot; – ') && !str_contains($sXss['corp'], '<b>x"'),
+    json_encode([$s1['cod'], $s2['cod'], $s3['cod'], $s0['cod'], $s0['antete']['location'] ?? null, $sGol['cod'], substr($s1['corp'], (int) strpos($s1['corp'], '<title'), 200),
+        substr($s2['corp'], (int) strpos($s2['corp'], 'et_pb_ajax_pagination_container'), 900)], JSON_UNESCAPED_UNICODE));
+// Pagina 2: clasele corpului ca body_class() (`paged` după `search-results`, `paged-2 search-paged-2`); fără rezultate: `search-no-results`
+// pe locul lui `search-results`. O pagină doar pentru membri: căutată de un vizitator, nu apare (membri oprit) sau apare fără rezumat.
+$db->exec("UPDATE pages SET requires_active_account = 1 WHERE slug = 'blog'");
+foreach (glob($lucru . '/site/storage/cache/cautare/*.json') ?: [] as $f) {
+    unlink($f);
+}
+$sM = $cerere($port, '/page/2/?s=articol&membri=1');
+$db->exec("UPDATE pages SET requires_active_account = 0 WHERE slug = 'blog'");
+foreach (glob($lucru . '/site/storage/cache/cautare/*.json') ?: [] as $f) {
+    unlink($f);
+}
+$verifica('căutarea (B4): pagina 2 cu clasele corpului ale WordPress (paged, paged-2, search-paged-2), fără rezultate search-no-results în locul lui '
+    . 'search-results; o pagină doar pentru membri nu se arată unui vizitator (sau se arată fără rezumat)',
+    preg_match('/<body[^>]*class="search search-results paged [^"]*\bpaged-2 search-paged-2\b/', $s2['corp']) === 1
+    && preg_match('/<body[^>]*class="search search-no-results /', $sGol['corp']) === 1
+    && ($sM['cod'] === 404 || ($sM['cod'] === 200 && !str_contains(substr($sM['corp'], (int) strpos($sM['corp'], 'et_pb_ajax_pagination_container')), ' page type-page status-publish hentry'))
+        || ($sM['cod'] === 200 && preg_match('#class="et_pb_post clearfix et_pb_no_thumb et_pb_blog_item_0_\d+ post-\d+ page type-page status-publish hentry">.*?<div class="post-content-inner[^"]*"></div>#s', $sM['corp']) === 1)),
+    json_encode([$sM['cod'], substr($sM['corp'], (int) strpos($sM['corp'], 'et_pb_ajax_pagination_container'), 1200), substr($sGol['corp'], (int) strpos($sGol['corp'], '<body'), 200)],
+        JSON_UNESCAPED_UNICODE));
 $l4 = $cerere($port, '/blog/page/4/');
 $l1b = $cerere($port, '/blog/page/1/');
 $l2b = $cerere($port, '/blog/page/2');

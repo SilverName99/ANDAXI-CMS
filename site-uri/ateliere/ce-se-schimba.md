@@ -66,6 +66,7 @@ Articolele trec în blogul site-ului nou și se editează din panou; paginile lo
 | VC-BLOG-06 | O categorie fără articole | Butonul ei rămâne; pagina ei arată mesajul temei „Niciun Rezultat”. | Ca pe site-ul de azi (scriptul arăta toate categoriile). |
 | VC-BLOG-07 | Textul paginii „Blog” schimbat în panou | Se vede pe prima pagină a blogului; paginile 2, 3… păstrează textul de azi (lista de articole e la zi pe toate). | Paginile următoare se fac din pagina 2 de azi. |
 | VC-BLOG-08 | Fluxul RSS (/feed/) | Se face din articolele din panou, în aceeași formă; un articol doar pentru membri nu apare în el. Fluxurile unei categorii, ale unui autor și comentariile unui articol (/…/feed/) nu mai există. | Captura nu le are (nu le folosea nimeni pe site); comentariile nu trec în site-ul nou. |
+| VC-BLOG-09 | Căutarea (lupa) | Arată ca azi: aceleași rezultate (pagini, articole, produse), în aceeași ordine, cu paginile 2, 3…; un articol sau un produs nou sau schimbat în panou se găsește după textul lui de acum. Un articol doar pentru membri se găsește doar după titlu și rezumat, pentru cine nu e membru. Pe paginile 2, 3… titlul din bara browserului e cel al primei pagini. | Căutarea se face acum din panou, nu din WordPress. |
 
 ## Newsletter: adresele vechi ale MailPoet, paginile abonamentului, formularele de abonare (pista E)
 

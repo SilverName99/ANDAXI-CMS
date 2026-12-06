@@ -135,10 +135,20 @@ final class ScriereBlog
         return $rez;
     }
 
-    /** Fără fluxul RSS din panou (un import fără blog sau fără flux dovedit): setarea lui se șterge. */
-    public static function fara(PDO $db): void
+    /**
+     * Un import fără blog: fără fluxul RSS din panou (setarea lui se șterge); setările căutării (pista B4, `$liste`: doar ele, fără
+     * blog), dacă șablonul ei e în import.
+     *
+     * @param array<string, int|string> $liste
+     */
+    public static function fara(PDO $db, array $liste = []): void
     {
         $db->prepare('DELETE FROM settings WHERE `key` = ?')->execute([\App\Support\BlogCapturat\Flux::CHEIE]);
+        if ($liste !== []) {
+            \App\Support\BlogCapturat\Liste::reseteaza();
+            $db->prepare('INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)')
+                ->execute([\App\Support\BlogCapturat\Liste::CHEIE, (string) json_encode($liste, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
+        }
     }
 
     /** Rândul unui articol, cu coloanele amprentei și slug-urile categoriilor și etichetelor lui (sortate). @return array<string, mixed> */

@@ -82,6 +82,14 @@ final class CadruCapturat
             if ($nume === 'an') {
                 return (string) $cerere['an'];
             }
+            // Termenul căutării (pista B4): cel cerut (CautareCapturata), altfel cel capturat (P1, dovada); `.url` în forma adresei.
+            if ($nume === 'cautare' || $nume === 'cautare.url') {
+                $v = $cerere['cautare'] ?? (self::lista($doc['valori_import'] ?? [])['cautare'] ?? null);
+                if (!is_string($v)) {
+                    return null;
+                }
+                return $nume === 'cautare' ? $v : str_replace('%2F', '/', urlencode($v));
+            }
             // Numărul paginii unei liste (pista B): cel cerut (BlogCapturatController), altfel cel capturat (P1, dovada).
             if ($nume === 'pagina') {
                 $v = $cerere['pagina'] ?? (self::lista($doc['valori_import'] ?? [])['pagina'] ?? null);

@@ -333,8 +333,7 @@ cache). O salvare în panou golește cache-ul de pagini (orice POST reușit din 
 articol editat după import (și categoriile sau etichetele lui, în amprentă), un SEO editat, un articol mutat în coș sau șters
 definitiv e un conflict (`Amprente`, felurile `articol` și `seo_articol`), refuzat fără `--suprascrie`. Un articol importat înainte
 care nu mai e publicat în WordPress (gunoi, ciornă, șters) e scos din publicare la reimport, cât n-a fost editat în panou.
-Ce rămâne pentru bucățile următoare: căutarea (B4), adresele vechi ale unui articol al cărui slug se schimbă în panou și articolele
-noi (B5).
+Ce rămâne pentru B5: adresele vechi ale unui articol al cărui slug se schimbă în panou și articolele noi.
 
 **B2. Listele: blogul, paginile lui, categoriile.** Listele de articole se randează din blogul din panou, în markup-ul modulului de
 blog Divi (grila), octet cu octet ca WordPress: pagina blogului (pagina capturată, de pildă `/blog/`), paginile ei următoare
@@ -397,6 +396,32 @@ documente (`Flux::dovada`, din ce s-a scris în bază, cu data capturată): flux
 nimic scris; atunci fluxul înghețat nu se mai scrie. Fără flux capturat sau fără blog importat, setarea se șterge (`/feed/` rămâne cel
 înghețat, dacă e). Răspunsul: fără sesiune și fără cookie, doar tipul XML și `x-robots-tag` capturate. Fluxul comentariilor capturat (`/comments/feed/`, gol) rămâne înghețat; fluxurile unui
 articol, ale unei categorii sau ale unui autor nu sunt în captură (404).
+
+**B4. Căutarea.** Cu șablonul căutării capturat (regula privată `sabloane.cautare`: adresa unei căutări **cu rezultate**, de pildă
+`/?s=<un cuvânt din articole>`; documentul `sablon:cautare`, tip `sablon_cautare`; regula `cautare:rezultate` pe interiorul grilei
+modulului, `div.et_pb_ajax_pagination_container`, și jetonul `clase_body`, în pachet), `/?s=<termeni>` și `/page/<n>/?s=<termeni>`
+primesc pagina de rezultate a temei (`CautareCapturata` → `BlogCapturat\Cautare`, `RandareCautare`), în locul listei de pagini din
+documentul 404 (pasul 9b, [DEPLOY.md](DEPLOY.md), „Căutarea”, care rămâne fără șablon):
+
+| Ce | Cum |
+|---|---|
+| capul | cel capturat, cu termenul cererii pe jetonul nou `{{ax:cautare}}` doar în valori: textul din `<title>`, valorile șirurilor din JSON-LD (nu cheile) și valorile atributelor `content` și `title` ale lui `<link>`/`<meta>`; forma de adresă (`{{ax:cautare.url}}`, `urlencode`) doar după `/search/`, `?s=`, `&s=`, în `href`, `content` și JSON-LD; ca cuvânt întreg (un termen care e și numele unui atribut, ca `media`, nu se pune în locul lui). Un `rel="prev"`/`rel="next"` în head e NU (alege o căutare cu o singură pagină de rezultate); termenul rămas în corp în afara regiunilor, o atenționare |
+| clasele corpului | ca `body_class()`: `search-results`, fără rezultate `search-no-results` pe locul lui; de la pagina 2, `paged` după el și `paged-<n> search-paged-<n>` înaintea clasei temei (`wp-theme-…`) |
+| ce se găsește | paginile capturate publicate (nu ale unui plugin oprit), articolele publicate cu data trecută, produsele active și vizibile în catalog (doar cu `magazin_wc`, adresa lor fiind `/product/<slug>/`); fiecare termen în titlu, rezumat sau conținut, ca la pasul 9b (`WP_Query::parse_search`: frazele, cuvintele de legătură și literele singure scoase, niciunul rămas sau peste 9: toată cererea ca o frază, `-termen` exclus, fără deosebire de litere mari și diacritice), în textul WordPress cât pagina sau articolul n-a fost schimbat în panou, altfel în textul de acum. O pagină sau un articol doar pentru membri: cu pluginul `membri` oprit nu apare; pentru cine nu e membru activ se găsește doar după titlu (articolul și după rezumatul scris), fără rezumat din text. `/?s=` gol nu e o căutare: prima pagină, ca WordPress |
+| ordinea | a WordPress (`parse_search_order`): cu mai multe bucăți în cerere (numărate înainte de scoaterea cuvintelor de legătură), titlul cu toată fraza, titlul cu toți termenii (sub 7), cu unul (2–6), rezumatul cu fraza, conținutul cu fraza, restul (fraza nu contează când cererea are un `-termen`); cu una singură, cele cu termenul în titlu întâi; apoi cele mai noi (data WordPress a articolului, a paginii, a produsului), apoi id-ul |
+| un rezultat | markup-ul modulului Divi al căutării: `<article id="post-<id WordPress>">` (un produs scris în panou: după cel mai mare id WooCommerce importat) cu clasele felului (articolul ca în liste; pagina `page type-page`; produsul cu clasele WooCommerce: categoriile, `first`/`last` la 4 pe rând, stocul, `sale`, `downloadable`, `virtual`, `purchasable`, tipul), `et_pb_no_thumb` fără poză, rândul de meta cu categoriile (ale articolului `/category/…`, ale produsului `/product-category/…`, despărțite de „, ”; nimic la o pagină), rezumatul (al produsului: descrierea scurtă, dacă o are; altfel `truncate_post` de `cautare_rezumat` caractere pe text, fără blocurile `caption`, `audio`, `embed`, `et_pb_post_nav`, `et_pb_code` și fără shortcoduri, ca `et_strip_shortcodes`; gol: nimic) și legătura „citește mai mult” (textul capturat) |
+| paginarea | `cautare_pe_pagina` pe pagină, „« Intrări Mai Vechi” (`/page/<n+1>/?s=<termen>&#038;et_blog`) și „Următoarele Intrări »”; `/page/1/?s=` → 301 la `/?s=`, o pagină peste ultima → 404-ul capturat; titlul paginilor 2+ e al primei (captura n-are forma lui) |
+| fără rezultate | mesajul temei („Niciun Rezultat”) |
+| răspunsul | niciodată în cache (`no-store`), cu `noindex` din capul capturat; căutarea se notează în statistici ca la pasul 9b. Textele în care se caută (pliate) stau 15 minute în `storage/cache/cautare/`, golite odată cu cache-ul de pagini (orice salvare din panou) |
+
+Setările (`blog_capturat` → `cautare_pe_pagina`, `cautare_rezumat`, `cautare_mai_mult`) le deduce importul din căutarea capturată
+(`Plan::planificaCautare`, ca listele): câte rezultate are pagina (exact atâtea cu „Intrări Mai Vechi”, altfel cel puțin 10), lungimea
+rezumatului din articolele găsite fără rezumat scris de mână, textul legăturii; și fără blog importat (căutarea găsește și paginile și
+produsele). Un șablon fără rezultate e NU (alege un termen care găsește ceva). Vizibilitatea WooCommerce „doar în magazin” sau „doar în
+căutare” nu trece (importul ține doar „ascuns din catalog”): un astfel de produs apare, respectiv nu apare, în căutare. Dovada importului reface regiunea pentru termenul capturat, doar din paginile, articolele și produsele venite din
+WordPress: octet cu octet cea capturată, altfel NU. Pe capturile reale (în afara repo-ului) o căutare cu articole, o pagină și un
+produs iese identic; rezumatul unei pagini sau al unui produs făcut din conținutul cu shortcoduri (și cel din descrierea scurtă a unui
+produs) e verificat doar pe captura de probă, deci dovada importului pe server e cea care îl confirmă.
 
 **Poarta**: **G-blog** (`tools/dev/test-blog-capturat.php`, pe WordPress-ul de probă cu articole inventate; [DEZVOLTARE.md](DEZVOLTARE.md));
 grupul `tools/dev/porti.sh --wp=MAGAZIN-WC-B`.

@@ -119,7 +119,7 @@ final class Importator
                 $rez['blog'] = ScriereBlog::aplica($db, $plan->articole, true, $plan->blogListe, $plan->blogFlux);
             } else {
                 // Fără blog importat, nici fluxul RSS al lui (fluxul capturat, dacă e, rămâne înghețat).
-                ScriereBlog::fara($db);
+                ScriereBlog::fara($db, $plan->blogListe);
             }
             if ($plan->magazin !== null) {
                 // Magazinul WooCommerce (pista D), înaintea newsletterului (listele MailPoet ale clienților WooCommerce) și a documentelor
