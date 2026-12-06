@@ -80,6 +80,8 @@ final class Regiuni
         'blog:lista' => ['cache' => 'pagina', 'moduri' => ['interior'], 'pista' => 'B', 'clasa' => \App\Support\BlogCapturat\RandareLista::class],
         // Legăturile categoriilor de deasupra listelor (un script al temei le cerea din /wp-json/, care nu mai există).
         'blog:categorii' => ['cache' => 'pagina', 'moduri' => ['interior'], 'pista' => 'B', 'clasa' => \App\Support\BlogCapturat\RandareLista::class],
+        // Numele categoriei pe arhiva ei (un modul de text al temei; regula e privată, după tema site-ului).
+        'categorie:nume' => ['cache' => 'pagina', 'moduri' => ['interior'], 'pista' => 'B', 'clasa' => \App\Support\BlogCapturat\RandareLista::class],
         // Rezultatele căutării: pe cerere, niciodată în cache (ca CautareCapturata).
         'cautare:rezultate' => ['cache' => 'sesiune', 'moduri' => ['interior'], 'pista' => 'B', 'clasa' => \App\Support\BlogCapturat\RandareCautare::class],
     ];

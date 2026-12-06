@@ -1502,7 +1502,9 @@ licență de dezvoltare; „toate” îl are. **Are nevoie de**: magazin. Fără
   face din articolele din panou, în forma fluxului capturat (`BlogCapturat\Flux`). Căutarea (`/?s=`, cu șablonul ei capturat) găsește
   paginile, articolele publicate și produsele, în pagina de rezultate a temei (`BlogCapturat\Cautare`, regiunea `cautare:rezultate`).
   Un articol scris în panou are pagina la `/<slug>/`, în documentul-șablon al articolelor (pagina unui articol importat, cu capul
-  pe jetoane: SEO, date, autor, JSON-LD; `BlogCapturat\ArticoleNoi`); un slug schimbat mută adresa, cu 301 de la cea veche.
+  pe jetoane: SEO, date, autor, JSON-LD; `BlogCapturat\ArticoleNoi`); un slug schimbat mută adresa, cu 301 de la cea veche. O
+  categorie fără arhivă capturată (nouă din panou) are arhiva în documentul-șablon al categoriilor (`BlogCapturat\CategoriiNoi`), iar
+  sitemap-urile articolelor și categoriilor (AIOSEO) se fac din panou, în forma celor capturate (`BlogCapturat\Harta`).
 - **Are nevoie de**: nimic. **Se oprește**: ca pornit. **Oprit**: nimic din blog
   pe site, în pagini, în meniu sau în harta site-ului; titlul pus chiar înaintea
   codului (`<h2>Din blog</h2>`) pleacă odată cu el; rolul „Administrator Blog” nu

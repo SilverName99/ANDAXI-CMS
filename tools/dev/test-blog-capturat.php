@@ -555,7 +555,21 @@ foreach ([2 => [$p5, $p2], 3 => [$p1]] as $n => $ids) {
     $paginiProba2[] = ['cale' => '/blog/page/' . $n . '/', 'titlu' => 'Blog', 'id' => $pBlog, 'seoTitlu' => 'Blog – ' . WP_PROBA_SITE . ' – Page ' . $n,
         'inCorp' => $modulLista($listaWp($ids, '/blog/', $n, 3))];
 }
-$paginiProba2[] = ['cale' => '/category/ganduri-proba/', 'titlu' => 'Gânduri de probă', 'id' => 0, 'inCorp' => $modulLista($listaWp([$p5, $p2], '/category/ganduri-proba/', 1, 2))];
+$urlCat = $u . '/category/ganduri-proba/';
+$numeCatSeo = 'Gânduri de probă – ' . WP_PROBA_SITE;
+$jsonCat = (string) json_encode(['@context' => 'https://schema.org', '@graph' => [
+    ['@type' => 'BreadcrumbList', '@id' => $urlCat . '#breadcrumblist', 'itemListElement' => [
+        ['@type' => 'ListItem', '@id' => $u . '/#listItem', 'position' => 1, 'name' => 'Home', 'item' => $u . '/',
+            'nextItem' => ['@type' => 'ListItem', '@id' => $urlCat . '#listItem', 'name' => 'Gânduri de probă']],
+        ['@type' => 'ListItem', '@id' => $urlCat . '#listItem', 'position' => 2, 'name' => 'Gânduri de probă',
+            'previousItem' => ['@type' => 'ListItem', '@id' => $u . '/#listItem', 'name' => 'Home']]]],
+    ['@type' => 'CollectionPage', '@id' => $urlCat . '#collectionpage', 'url' => $urlCat, 'name' => $numeCatSeo, 'inLanguage' => 'ro-RO',
+        'isPartOf' => ['@id' => $u . '/#website'], 'breadcrumb' => ['@id' => $urlCat . '#breadcrumblist']],
+    ['@type' => 'WebSite', '@id' => $u . '/#website', 'url' => $u . '/', 'name' => WP_PROBA_SITE]]]);
+$paginiProba2[] = ['cale' => '/category/ganduri-proba/', 'titlu' => 'Gânduri de probă', 'id' => 0, 'inCorp' => $modulLista($listaWp([$p5, $p2], '/category/ganduri-proba/', 1, 2)),
+    'jsonld' => $jsonCat, 'capExtra' => '<link rel="next" href="' . $urlCat . "page/2/\" />\n"
+        . '<link rel="alternate" type="application/rss+xml" title="' . WP_PROBA_SITE . ' &raquo; Flux categorie Gânduri de probă" href="' . $urlCat . "feed/\" />\n",
+    'claseBody' => 'archive category category-ganduri-proba category-' . $tGanduri . ' et-tb-has-template et-tb-has-header et-tb-has-footer et_pb_gutter windows et_divi_theme'];
 // Fluxul RSS, cum îl dădea WordPress (pista B3): RSS 2.0 cu legăturile cu `utm_*` și paragraful AIOSEO după rezumat și conținut, datele
 // în GMT, categoriile și etichetele după nume, rezumatul scris de mână sau primele 55 de cuvinte.
 $localeArt = [$p1 => '2026-03-01 10:00:00', $p2 => '2026-03-05 18:30:00', $p5 => '2026-03-06 08:00:00', $p6 => '2026-03-07 08:00:00', $p7 => '2026-03-08 08:00:00'];
@@ -612,7 +626,8 @@ $paginaCautare = static function (string $termen = 'articol') use ($u, $elementC
     return str_replace('<body class="page-template-default page page-id-0 ', '<body class="search search-results ', $html);
 };
 $dosarCaptura2 = $lucru . '/captura-liste';
-$facCaptura2 = static function (string $dosarC, ?callable $schimba = null, ?callable $schimbaFlux = null, string $termen = 'articol') use ($paginiProba2, $optiuni, $pBlog, $fluxWp, $p7, $p6,
+$caleArtS = $caleArt;
+$facCaptura2 = static function (string $dosarC, ?callable $schimba = null, ?callable $schimbaFlux = null, string $termen = 'articol') use ($caleArtS, $paginiProba2, $optiuni, $pBlog, $fluxWp, $p7, $p6,
     $p5, $p2, $p1, $paginaCautare): void {
     capturaDiviProba($dosarC, $paginiProba2, $optiuni);
     // Clasele corpului paginilor următoare, ca WordPress (`paged`, `paged-<n>`, `page-paged-<n>`).
@@ -631,6 +646,27 @@ $facCaptura2 = static function (string $dosarC, ?callable $schimba = null, ?call
     file_put_contents($dosarC . '/brut/' . $sha . '/chrome-win-1.antete', "content-type: application/rss+xml; charset=UTF-8\r\nx-robots-tag: noindex, follow\r\n");
     $ix = json_decode((string) file_get_contents($dosarC . '/index.json'), true);
     $ix['adrese'][] = ['fel' => 'raspuns', 'cale' => '/feed/', 'url' => $url, 'referinta' => 'brut/' . $sha . '/chrome-win-1.corp', 'status' => 200];
+    // Sitemap-urile AIOSEO ale articolelor și categoriilor (pista B5), cea mai nouă modificare întâi, cu poza principală la primul.
+    $antetSitemap = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- This sitemap was dynamically generated on March 9, 2026 at 10:00 am by All in One SEO "
+        . "v4.9.9 - the original SEO plugin for WordPress. -->\n\n<?xml-stylesheet type=\"text/xsl\" href=\"" . WP_PROBA_URL . "/default-sitemap.xsl?ver=4.9.9\"?>\n"
+        . "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\" xmlns:image=\"http://www.google.com/schemas/sitemap-image/1.1\">\n";
+    $adresaSitemap = static fn (string $loc, string $lastmod, string $poza = ''): string => "\t<url>\n\t\t<loc><![CDATA[" . $loc . "]]></loc>\n\t\t<lastmod><![CDATA["
+        . $lastmod . "]]></lastmod>\n" . ($poza !== '' ? "\t\t<image:image>\n\t\t\t<image:loc><![CDATA[" . $poza . "]]></image:loc>\n\t\t</image:image>\n" : '') . "\t</url>\n";
+    $sitemapArticole = $antetSitemap;
+    foreach ([$p7 => '2026-03-08T06:00:00+00:00', $p6 => '2026-03-07T06:00:00+00:00', $p5 => '2026-03-06T06:00:00+00:00', $p2 => '2026-03-05T08:00:00+00:00',
+        $p1 => '2026-03-01T08:00:00+00:00'] as $id => $data) {
+        $sitemapArticole .= $adresaSitemap(WP_PROBA_URL . $caleArtS($id), $data, $id === $p1 ? WP_PROBA_URL . '/wp-content/uploads/2024/05/camera-dubla.jpg' : '');
+    }
+    $sitemapArticole .= "</urlset>\n";
+    $sitemapCategorii = $antetSitemap . $adresaSitemap(WP_PROBA_URL . '/category/ganduri-proba/', '2026-03-06T06:00:00+00:00')
+        . $adresaSitemap(WP_PROBA_URL . '/category/uncategorized/', '2026-03-01T08:00:00+00:00') . "</urlset>\n";
+    foreach (['/post-sitemap.xml' => $sitemapArticole, '/category-sitemap.xml' => $sitemapCategorii] as $caleS => $corpS) {
+        $shaS = hash('sha256', WP_PROBA_URL . $caleS);
+        @mkdir($dosarC . '/brut/' . $shaS, 0770, true);
+        file_put_contents($dosarC . '/brut/' . $shaS . '/chrome-win-1.corp', $corpS);
+        file_put_contents($dosarC . '/brut/' . $shaS . '/chrome-win-1.antete', "content-type: text/xml; charset=UTF-8\r\nx-robots-tag: noindex, follow\r\n");
+        $ix['adrese'][] = ['fel' => 'raspuns', 'cale' => $caleS, 'url' => WP_PROBA_URL . $caleS, 'referinta' => 'brut/' . $shaS . '/chrome-win-1.corp', 'status' => 200];
+    }
     // Căutarea, ca pagină capturată (felul `cautare`).
     $urlC = WP_PROBA_URL . '/?s=' . $termen;
     $shaC = hash('sha256', $urlC);
@@ -660,17 +696,27 @@ $reguliCautare = [['document' => 'sablon:cautare', 'selector' => 'div.et_pb_blog
 $reguli2 = ['continut' => 'capturat', 'dialect' => 'divi4', 'scripturi_aruncate' => array_values($aruncate), 'regiuni' => array_merge($reguliArticol, $reguliListe,
     $reguliCautare, [['document' => 'sablon:articol', 'selector' => 'div.et_pb_title_featured_container', 'regiune' => 'articol:imagine'],
     ['document' => 'sablon:articol', 'selector' => 'h1.entry-title', 'regiune' => 'articol:titlu'],
-    ['document' => 'sablon:articol', 'selector' => 'div.et_pb_post_content', 'regiune' => 'articol:continut']]),
-    'sabloane' => ['cautare' => '/?s=articol', 'articol' => $caleArt($p5)]];
+    ['document' => 'sablon:articol', 'selector' => 'div.et_pb_post_content', 'regiune' => 'articol:continut'],
+    ['document' => 'sablon:categorie', 'selector' => 'div.et_pb_blog_grid > div.et_pb_ajax_pagination_container', 'regiune' => 'blog:lista'],
+    ['document' => 'sablon:categorie', 'selector' => 'div#post-categories', 'regiune' => 'blog:categorii'],
+    ['document' => 'sablon:categorie', 'selector' => 'div.et_pb_text_inner > h1', 'regiune' => 'categorie:nume'],
+    ['document' => 'categorie:*', 'selector' => 'div.et_pb_text_inner > h1', 'regiune' => 'categorie:nume']]),
+    'sabloane' => ['cautare' => '/?s=articol', 'articol' => $caleArt($p5), 'categorie' => '/category/ganduri-proba/']];
 $plan2 = $planifica($reguli2, $dosarCaptura2)['plan'];
 $cheieLista = 'lista:' . substr(hash('sha256', '/blog/'), 0, 16);
+$catWp = array_map('intval', $wp->query("SELECT t.slug, t.term_id FROM wp_terms t JOIN wp_term_taxonomy tt ON tt.term_id = t.term_id AND tt.taxonomy = 'category'")
+    ->fetchAll(PDO::FETCH_KEY_PAIR));
+ksort($catWp);
 $setariAsteptate = ['pe_pagina' => 2, 'rezumat' => 40, 'id_baza' => $p7, 'cautare_pe_pagina' => 4, 'cautare_rezumat' => 60, 'cautare_mai_mult' => 'citește mai mult',
-    'cale_blog' => '/blog/'];
+    'cale_blog' => '/blog/', 'id_baza_categorii' => max($catWp)];
+$catPlan = (array) ($plan2->blogListe['categorii_wp'] ?? []);
+ksort($catPlan);
 $docLista = $plan2->capturata->documente[$cheieLista] ?? null;
 $autorRedirect = array_values(array_filter($plan2->redirecturi, static fn (array $r): bool => $r['din'] === '/author/autorul-probei'));
 $verifica('planul: niciun NU; setările listelor din captură (2 articole pe pagină, rezumatul de 40 de caractere); documentul paginilor următoare ale blogului '
     . '(din pagina 2, cu numărul paginii pe jeton; pagina 3, același document, nu se scrie); arhiva categoriei; 301 de la arhiva autorului la blog',
-    $plan2->probleme === [] && $plan2->blogListe === $setariAsteptate && is_array($docLista) && $docLista['tip'] === 'arhiva'
+    $plan2->probleme === [] && array_diff_key($plan2->blogListe, ['categorii_wp' => 1]) === $setariAsteptate && $catPlan === $catWp
+    && is_array($docLista) && $docLista['tip'] === 'arhiva'
     && ($docLista['cale'] ?? null) === null && ($docLista['valori_import']['pagina'] ?? null) === 2
     && str_contains($docLista['taiere']->cap . $docLista['taiere']->bodyAtribute, '{{ax:pagina}}')
     && !isset($plan2->capturata->documente[$cheieLista . ':3']) && array_filter($plan2->capturata->documente, static fn (array $d): bool
@@ -703,6 +749,25 @@ $verifica('planul (B5): șablonul articolelor (sablon:articol, pagina celui de-a
     // Pagina de probă are titlul și într-un modul de text (în afara regiunilor): atenționarea o spune.
     && array_filter($plan2->avertismente, static fn (string $x): bool => str_contains($x, 'titlul articolului-șablon apare în corp')) !== [],
     json_encode([is_array($docSablonA), $vaA === null ? null : array_diff_key($vaA, ['jsonld' => 1, 'sters' => 1]), substr($capA, 0, 1500)], JSON_UNESCAPED_UNICODE));
+$docSablonC = $plan2->capturata->documente['sablon:categorie'] ?? null;
+$vcC = is_array($docSablonC) ? ($docSablonC['taiere']->valori['categorie'] ?? null) : null;
+$capC = is_array($docSablonC) ? (string) $docSablonC['taiere']->cap : '';
+$verifica('planul (B5): șablonul categoriilor (arhiva capturată a categoriei de probă) cu capul pe jetoane: numele din titlu, adresa, legătura spre pagina '
+    . 'următoare, JSON-LD-ul (dovedit), clasele corpului (slug-ul, id-ul WordPress), fluxul categoriei scos; regiunile listei și a numelui',
+    is_array($docSablonC) && $docSablonC['tip'] === 'sablon_categorie' && is_array($vcC) && ($vcC['jsonld_dovedit'] ?? null) === true
+    && ($vcC['id'] ?? null) === (string) $tGanduri && ($vcC['sufix_titlu'] ?? '') === ' – ' . WP_PROBA_SITE
+    && str_contains($capC, '<title>{{ax:categorie.nume|html}} – ') && str_contains($capC, '{{ax:categorie.url|attr}}') && str_contains($capC, '{{ax:categorie.urmator}}')
+    && str_contains($capC, '{{ax:categorie.jsonld}}') && str_contains($capC, '{{ax:categorie.sters.0}}')
+    && str_contains((string) $docSablonC['taiere']->bodyAtribute, 'category-{{ax:categorie.slug|attr}} category-{{ax:categorie.id|attr}}')
+    && in_array('blog:lista', array_column($docSablonC['taiere']->regiuni, 'regiune'), true)
+    && in_array('categorie:nume', array_column($docSablonC['taiere']->regiuni, 'regiune'), true),
+    json_encode([is_array($docSablonC), $vcC === null ? null : array_diff_key($vcC, ['jsonld' => 1, 'sters' => 1, 'urmator' => 1]), substr($capC, 0, 1200),
+        is_array($docSablonC) ? $docSablonC['taiere']->bodyAtribute : null], JSON_UNESCAPED_UNICODE));
+$verifica('planul (B5): sitemap-urile articolelor și categoriilor capturate, refăcute identic din import (forma lor în blogHarta); cele înghețate nu se mai scriu',
+    is_array($plan2->blogHarta) && isset($plan2->blogHarta['articole'], $plan2->blogHarta['categorii'])
+    && count($plan2->blogHarta['articole']['adrese']) === 5 && ($plan2->blogHarta['articole']['ordine'] ?? '') === 'noi'
+    && array_filter($plan2->capturata->raspunsuri, static fn (array $r): bool => in_array($r['cale'], ['/post-sitemap.xml', '/category-sitemap.xml'], true)) === [],
+    json_encode([is_array($plan2->blogHarta) ? array_keys($plan2->blogHarta) : null, array_slice($plan2->avertismente, 0, 6)], JSON_UNESCAPED_UNICODE));
 // Pagina 3 care diferă de pagina 2 și în afara numărului paginii: NU; un flux capturat care nu se poate reface: NU. Căutarea capturată
 // aici e „media” (și numele unui atribut din head: `media='all'`): termenul se pune doar în valori, niciodată în locul unui atribut.
 $dosarCaptura3 = $lucru . '/captura-liste-alta';
@@ -748,15 +813,15 @@ try {
 }
 $autor = $db->query("SELECT id, name FROM blog_authors WHERE slug = 'autorul-probei'")->fetch() ?: [];
 $verifica('aplicarea: 5 articole, autorul lor (numele din WordPress) pe fiecare, setările listelor; dovada regiunilor blog:lista și blog:categorii trecută pe pagina '
-    . 'blogului, pe documentul paginilor următoare și pe arhiva categoriei',
+    . 'blogului, pe documentul paginilor următoare, pe arhiva categoriei și pe șablonul categoriilor',
     $codI2 === 0 && $eroareL === null && ($rezL['blog']['articole'] ?? 0) === 5 && ($rezL['blog']['autori'] ?? 0) === 1 && ($autor['name'] ?? '') === 'Autorul probei'
     && (int) $unu('SELECT COUNT(*) FROM blog_posts WHERE author_id = ?', [(int) ($autor['id'] ?? 0)]) === 5
-    && json_decode((string) $unu("SELECT `value` FROM settings WHERE `key` = 'blog_capturat'"), true) === $setariAsteptate
+    && array_diff_key((array) json_decode((string) $unu("SELECT `value` FROM settings WHERE `key` = 'blog_capturat'"), true), ['categorii_wp' => 1]) === $setariAsteptate
     && (string) $unu("SELECT tip FROM pagini_capturate WHERE cheie = 'sablon:cautare'") === 'sablon_cautare'
     && (int) $unu("SELECT COUNT(*) FROM regiuni_capturate WHERE document = 'sablon:cautare' AND regiune = 'cautare:rezultate'") === 1
     && is_array(json_decode((string) $unu("SELECT `value` FROM settings WHERE `key` = 'blog_flux'"), true))
-    && (int) $unu("SELECT COUNT(*) FROM regiuni_capturate WHERE regiune = 'blog:lista'") === 3
-    && (int) $unu("SELECT COUNT(*) FROM regiuni_capturate WHERE regiune = 'blog:categorii'") === 3
+    && (int) $unu("SELECT COUNT(*) FROM regiuni_capturate WHERE regiune = 'blog:lista'") === 4
+    && (int) $unu("SELECT COUNT(*) FROM regiuni_capturate WHERE regiune = 'blog:categorii'") === 4
     && str_contains((string) $unu('SELECT valori_import FROM pagini_capturate WHERE cheie = ?', [$cheieLista]), '"pagina":2'),
     (string) $eroareL . ' ' . json_encode($rezL['blog'] ?? null) . ' ' . implode(' ', array_slice($outI2, -3)));
 
@@ -932,6 +997,51 @@ $verifica('B5: slug-ul schimbat în panou: adresa nouă (articolul nou și unul 
     && in_array($rnM['cod'], [403, 404], true) && !str_contains($rnM['corp'], 'Textul articolului scris în panou') && $rnN['cod'] === 404,
     json_encode([$mesajNou, $mesajP6, $rn1['cod'], $rn0['cod'], $rn0['antete']['location'] ?? null, $r61['cod'], $r60['cod'], $r60['antete']['location'] ?? null,
         $autorNou['cod'], $autorNou['antete']['location'] ?? null, $rnM['cod'], $rnN['cod']], JSON_UNESCAPED_UNICODE));
+// Categoriile fără arhivă capturată (pista B5): una nouă din panou și una importată necapturată (Uncategorized), prin șablonul
+// categoriilor: numele, adresa, lista, clasele, JSON-LD-ul; fără pagina următoare (o singură pagină) și fără fluxul categoriei.
+$db->prepare("INSERT INTO blog_categories (name, slug, is_active) VALUES (?, 'categorie-noua', 1)")->execute(['Categorie nouă & <x>']);
+$idCatNoua = (int) $db->lastInsertId();
+$db->prepare('INSERT INTO blog_post_categories (post_id, category_id) VALUES (?, ?)')->execute([$idP6, $idCatNoua]);
+$cn1 = $cerere($port, '/category/categorie-noua/');
+$cn2 = $cerere($port, '/category/categorie-noua/page/2/');
+$cnU = $cerere($port, '/category/uncategorized/');
+$cnX = $cerere($port, '/category/nu-exista/');
+// Doar adresa exactă: o altă formă a slug-ului (litere mari) sau sub altă categorie: 404; o categorie cu „{{ax:” în nume: pagina, nu 500.
+$cnM = $cerere($port, '/category/Categorie-Noua/');
+$cnP = $cerere($port, '/category/ganduri-proba/categorie-noua/');
+$db->prepare("INSERT INTO blog_categories (name, slug, is_active) VALUES ('Nume {{ax:titlu}} ciudat', 'nume-ciudat', 1)")->execute();
+$db->prepare('INSERT INTO blog_post_categories (post_id, category_id) VALUES (?, ?)')->execute([$idP6, (int) $db->lastInsertId()]);
+$cnJ = $cerere($port, '/category/nume-ciudat/');
+$verifica('B5: arhiva unei categorii noi din panou (și a uneia importate fără arhivă capturată) în șablonul categoriilor: titlul, canonicalul, numele în corp, '
+    . 'lista ei, clasele corpului (id-ul după cele WordPress; al celei importate, cel WordPress), JSON-LD-ul ei; fără rel="next" și fără fluxul categoriei-șablon; '
+    . 'pagina 2 inexistentă și o categorie necunoscută: 404',
+    $cn1['cod'] === 200 && str_contains($cn1['corp'], '<title>Categorie nouă &amp; &lt;x&gt; – ' . WP_PROBA_SITE . '</title>')
+    && str_contains($cn1['corp'], '<link rel="canonical" href="' . WP_PROBA_URL . '/category/categorie-noua/"')
+    && str_contains($cn1['corp'], '<h1>Categorie nouă &#038; &lt;x&gt;</h1>') && str_contains($cn1['corp'], 'href="/al-saselea-redenumit/"')
+    && !str_contains($cn1['corp'], 'href="/al-cincilea-articol/"') && !str_contains($cn1['corp'], 'rel="next"') && !str_contains($cn1['corp'], 'Flux categorie')
+    && preg_match('/<body[^>]*\bcategory-categorie-noua category-' . (max($catWp) + $idCatNoua) . '\b/', $cn1['corp']) === 1
+    && str_contains($cn1['corp'], '\/category\/categorie-noua\/#collectionpage') && str_contains($cn1['corp'], '"name":"Categorie nou\\u0103 & \\u003Cx>"')
+    && $cnU['cod'] === 200 && preg_match('/<body[^>]*\bcategory-uncategorized category-' . (int) ($catWp['uncategorized'] ?? 0) . '\b/', $cnU['corp']) === 1
+    && str_contains($cnU['corp'], '<h1>Uncategorized</h1>') && $cn2['cod'] === 404 && $cnX['cod'] === 404
+    && $cnM['cod'] === 404 && $cnP['cod'] === 404 && $cnJ['cod'] === 200 && str_contains($cnJ['corp'], '<title>Nume &#123;&#123;ax:titlu}} ciudat'),
+    json_encode([$cn1['cod'], $cn2['cod'], $cnU['cod'], $cnX['cod'], $cnM['cod'], $cnP['cod'], $cnJ['cod'], substr($cn1['corp'], 0, 2500)], JSON_UNESCAPED_UNICODE));
+// Sitemap-urile vii (pista B5): articolul importat neschimbat întocmai (cu poza lui), cel cu slug-ul schimbat la adresa nouă (modelul),
+// fără cel nepublicat; categoria nouă (cu un articol) după model, cele capturate întocmai.
+$db->prepare('UPDATE blog_posts SET is_published = 1 WHERE id = ?')->execute([$idNou]);
+$hs1 = $cerere($port, '/post-sitemap.xml');
+$hs2 = $cerere($port, '/category-sitemap.xml');
+$db->prepare('UPDATE blog_posts SET is_published = 0 WHERE id = ?')->execute([$idNou]);
+$verifica('B5: /post-sitemap.xml și /category-sitemap.xml din panou, în forma capturată: articolul importat neschimbat întocmai, cel schimbat în panou după model (fără poza capturată), cel redenumit la '
+    . 'adresa nouă, articolul scris în panou; categoria nouă; tipul XML și noindex capturate',
+    $hs1['cod'] === 200 && str_contains($hs1['antete']['content-type'] ?? '', 'text/xml') && str_contains($hs1['antete']['x-robots-tag'] ?? '', 'noindex')
+    && str_contains($hs1['corp'], '<loc><![CDATA[' . WP_PROBA_URL . $caleArt($p5) . ']]></loc>' . "\n\t\t<lastmod><![CDATA[2026-03-06T06:00:00+00:00]]></lastmod>")
+    && !str_contains($hs1['corp'], '<lastmod><![CDATA[2026-03-01T08:00:00+00:00]]></lastmod>') && !str_contains($hs1['corp'], 'camera-dubla.jpg')
+    && str_contains($hs1['corp'], '<loc><![CDATA[' . WP_PROBA_URL . '/al-saselea-redenumit/]]></loc>') && !str_contains($hs1['corp'], '/al-saselea-articol/')
+    && str_contains($hs1['corp'], '<loc><![CDATA[' . WP_PROBA_URL . '/articol-nou-redenumit/]]></loc>') && str_starts_with($hs1['corp'], '<?xml version="1.0"')
+    && str_ends_with($hs1['corp'], "</urlset>\n")
+    && $hs2['cod'] === 200 && str_contains($hs2['corp'], '<loc><![CDATA[' . WP_PROBA_URL . '/category/categorie-noua/]]></loc>')
+    && str_contains($hs2['corp'], '<loc><![CDATA[' . WP_PROBA_URL . '/category/ganduri-proba/]]></loc>'),
+    json_encode([$hs1['cod'], $hs1['antete']['content-type'] ?? null, substr($hs1['corp'], 0, 1500), $hs2['cod'], substr($hs2['corp'], 0, 900)], JSON_UNESCAPED_UNICODE));
 \App\Support\BlogCapturat\Liste::reseteaza();
 $plan2 = $inv2 = null;
 Articole::reseteaza();

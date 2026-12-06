@@ -459,6 +459,44 @@ Pe capturile reale (în afara repo-ului): capul șablonului, cu valorile oricăr
 (28 din 28, afară de foile CSS proprii fiecărui articol, `et-cache/<id>/`, care rămân ale șablonului), iar JSON-LD-ul refăcut din
 șablon pentru fiecare dintre ele e cel capturat (784 de perechi).
 
+**B5. Categoriile noi.** Arhiva unei categorii fără arhivă capturată (una adăugată în panou, ori una importată pe care captura n-o
+are) se face din documentul-șablon al categoriilor: arhiva capturată a unei categorii, din regula privată `sabloane.categorie`
+(`BlogCapturat\CategoriiNoi`), la `/category/<slug>/` și paginile ei (`BlogCapturatController`), cât categoria e activă: doar la
+adresa ei exactă (slug-ul scris întocmai; nu o altă formă pe care colația bazei o socotește la fel, nici sub altă categorie: 404) și
+doar fără o arhivă capturată a ei (una sub părinte, `/category/<părinte>/<slug>/`, rămâne a ei). Importul o
+taie ca `sablon_categorie` cu categoria ei (slug-ul din adresă, id-ul WordPress din clasele corpului, numele din JSON-LD-ul AIOSEO;
+fără nume, o atenționare și nicio arhivă nouă), cu regulile `sablon:categorie` (lista, legăturile categoriilor; numele din corp:
+regiunea nouă `categorie:nume`, dintr-o regulă privată, după tema site-ului, pusă și pe `categorie:*`, ca numele schimbat în panou
+să se vadă pe orice arhivă: octeții capturați cât numele are aceeași formă simplă, altfel ca `single_cat_title`, cu wptexturize; la
+dovadă, cei capturați) și cu jetoanele `categorie.*` (fără numele din titlu și adresa pe jetoane, nicio arhivă nouă: atenționare;
+la fel pentru numele categoriei-șablon rămas în head sau în corp):
+
+| În capul șablonului | La o categorie fără arhivă capturată |
+|---|---|
+| numele de la începutul `<title>` (`categorie.nume`) | numele ei (restul titlului, „ \| <site>”, rămâne) |
+| canonicalul, `og:url` (`categorie.url`) | adresa ei |
+| `<link rel="next">` (`categorie.urmator`, cu rândul lui) | aceeași legătură spre pagina de după cea cerută (`<adresa ei>page/<n+1>/`), cât mai are pagini; fără `rel="prev"` (ca arhivele capturate, VC-BLOG-04); o arhivă-șablon fără ea (o singură pagină) n-o poate da: atenționare la import |
+| JSON-LD-ul AIOSEO (`categorie.jsonld`) | `BlogCapturat\JsonLdCategorie`: firul de navigare (Acasă → categoria) și `CollectionPage` (adresa, titlul) cu valorile ei; dovedit ca la articole |
+| fluxul categoriei (`categorie.sters.<k>`) | nimic (nu există) |
+| `category-<slug> category-<id>` în clasele corpului (`categorie.slug`, `categorie.id`) | slug-ul ei; id-ul WordPress al unei categorii importate (`blog_capturat` → `categorii_wp`), al unei noi după cel mai mare id WordPress (`id_baza_categorii`) |
+
+Numele categoriei-șablon rămas în corp în afara regiunilor e o atenționare la import. Pe capturile reale (în afara repo-ului): capul
+arhivei-șablon cu valorile altei categorii e capul ei (13 din 16 perechi; cele 3 rămase: arhiva-șablon cu o singură pagină, fără
+`rel="next"`, pentru categoriile cu mai multe), iar JSON-LD-ul refăcut e cel capturat (16 perechi).
+
+**B5. Sitemap-urile blogului.** `/post-sitemap.xml` și `/category-sitemap.xml` (AIOSEO) se fac din panou (`BlogCapturat\Harta`,
+înaintea răspunsurilor înghețate), în forma celor capturate: începutul și finalul, fiecare adresă capturată întocmai (cu pozele ei și
+data WordPress) cât articolul importat n-a fost schimbat în panou și e la aceeași adresă, iar un articol schimbat, redenumit sau scris
+în panou (cu pagină) după modelul primei adrese capturate (fără poze), cu data ultimei modificări în GMT; fără cele nepublicate sau
+doar pentru membri sau `noindex` în SEO-ul lor. Categoriile (active, cu cel puțin un astfel de articol și cu pagină): cele capturate
+întocmai cât n-au articole mai noi decât data lor capturată, celelalte după model, cu data celui mai nou articol. Ordinea: cea mai
+nouă modificare întâi, dacă așa era captura, altfel a capturii. Importul le face vii doar după o verificare (`Plan::planificaHarta`):
+adresele capturate sunt exact ale articolelor importate (fără cele `noindex`), respectiv ale categoriilor lor care vor avea pagină, iar
+bucățile (începutul, adresele, finalul) refac sitemap-ul capturat octet cu octet; atunci cel înghețat nu se mai scrie (setarea
+`blog_harta`). Altfel rămâne cel înghețat, cu o atenționare (articolele noi nu apar în el). Verificarea e a formei și a listei de
+adrese, nu a sitemap-ului viu din baza scrisă (un articol importat doar pentru membri, de pildă, lipsește din cel viu). Indexul (`/sitemap.xml`) rămâne cel capturat. Captura de probă are sitemap-urile; capturile reale de
+acum nu le au (captura finală le descoperă din `/sitemap.xml`), deci dovada pe server e cea care le face vii.
+
 **Poarta**: **G-blog** (`tools/dev/test-blog-capturat.php`, pe WordPress-ul de probă cu articole inventate; [DEZVOLTARE.md](DEZVOLTARE.md));
 grupul `tools/dev/porti.sh --wp=MAGAZIN-WC-B`.
 

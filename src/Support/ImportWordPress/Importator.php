@@ -116,7 +116,7 @@ final class Importator
             }
             if ($plan->blogImportat) {
                 // Blogul (pista B), înaintea documentelor capturate: dovada regiunilor `articol:*` citește articolele scrise aici.
-                $rez['blog'] = ScriereBlog::aplica($db, $plan->articole, true, $plan->blogListe, $plan->blogFlux);
+                $rez['blog'] = ScriereBlog::aplica($db, $plan->articole, true, $plan->blogListe, $plan->blogFlux, $plan->blogHarta);
             } else {
                 // Fără blog importat, nici fluxul RSS al lui (fluxul capturat, dacă e, rămâne înghețat).
                 ScriereBlog::fara($db, $plan->blogListe);

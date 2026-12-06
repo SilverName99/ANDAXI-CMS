@@ -82,12 +82,23 @@ final class BlogCapturatController
             return;
         }
         $seo = [];
+        $extra = [];
         if (Regiuni::caleCategorie($baza)) {
             $docBaza = CadruCapturat::document($db, cale: $baza);
             $lista = Liste::dinCale($db, $baza);
-            if (($docBaza['tip'] ?? '') !== 'arhiva' || $lista['categorie'] === null) {
+            if ($lista['categorie'] === null) {
                 $this->paginaNeconstruita();
                 return;
+            }
+            // Pista B5: o categorie fără arhivă capturată, în documentul-șablon al categoriilor.
+            if (($docBaza['tip'] ?? '') !== 'arhiva') {
+                $categoriaNoua = \App\Support\BlogCapturat\CategoriiNoi::categoria($db, $lista);
+                $docBaza = $categoriaNoua !== null ? \App\Support\BlogCapturat\CategoriiNoi::sablon($db) : null;
+                if ($docBaza === null || $categoriaNoua === null) {
+                    $this->paginaNeconstruita();
+                    return;
+                }
+                $extra = \App\Support\BlogCapturat\CategoriiNoi::cerere($db, $docBaza, $categoriaNoua, $n);
             }
             $categorie = (int) $lista['categorie']['id'];
         } else {
@@ -111,7 +122,7 @@ final class BlogCapturatController
         } else {
             $seo = [];
         }
-        CadruCapturat::raspunde($db, $doc, ['cale' => $cale, 'nonce' => CadruCapturat::nonceZi(), 'an' => date('Y'), 'seo' => $seo, 'pagina' => $n], 200);
+        CadruCapturat::raspunde($db, $doc, ['cale' => $cale, 'nonce' => CadruCapturat::nonceZi(), 'an' => date('Y'), 'seo' => $seo, 'pagina' => $n] + $extra, 200);
     }
 
     /** Pagina publicată de la calea dată (o pagină de pe primul nivel, ca pagina blogului), sau null. @return array<string, mixed>|null */

@@ -5292,6 +5292,18 @@ final class SiteController
             if (($docCale['tip'] ?? '') === 'arhiva' && !\App\Support\BlogCapturat\Liste::documentViu($db, $docCale)) {
                 $docCale = null;
             }
+            // Pista B5: arhiva unei categorii fără arhivă capturată (nouă din panou, ori necapturată), în documentul-șablon al
+            // categoriilor, cât categoria există și e activă.
+            $caleCat = (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?? '/');
+            if ($docCale === null && \App\Support\Plugins::vizibil('blog') && \App\Support\CadruCapturat\Regiuni::caleCategorie($caleCat)
+                && \App\Support\CadruCapturat\Regiuni::paginaListei($caleCat) === null) {
+                $categoriaNoua = \App\Support\BlogCapturat\CategoriiNoi::categoria($db, \App\Support\BlogCapturat\Liste::dinCale($db, $caleCat));
+                $sablonCat = $categoriaNoua !== null ? \App\Support\BlogCapturat\CategoriiNoi::sablon($db) : null;
+                if ($sablonCat !== null && $categoriaNoua !== null
+                    && $this->documentCapturat($db, $sablonCat, 200, 0, [], false, \App\Support\BlogCapturat\CategoriiNoi::cerere($db, $sablonCat, $categoriaNoua))) {
+                    return;
+                }
+            }
             if ($this->documentCapturat($db, $docCale, 200, 0, $seoDoc, $faraCache)) {
                 return;
             }

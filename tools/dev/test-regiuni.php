@@ -419,9 +419,9 @@ $verifica('documentele regulilor: calea (decodată), 404, „produs:*” doar pe
 // articolul, listele, căutarea), în ordinea catalogului; ceilalți încă nu există.
 $construite = ['wc:adauga_in_cos', 'wc:jsonld_produs', 'wc:magazin_lista', 'wc:cos_notificari', 'wc:cos_produse', 'wc:cos_totaluri', 'wc:cos_gol',
     'mailpoet:pagina', 'articol:titlu', 'articol:imagine', 'articol:meta', 'articol:continut', 'blog:lista', 'blog:categorii',
-    'cautare:rezultate'];
+    'categorie:nume', 'cautare:rezultate'];
 $verifica('catalogul randatorilor: fiecare id din forma <familie>:<nume>, cu cache pagina|sesiune, moduri, pista și clasa lui (App\\Support\\…); '
-    . 'construiți doar cei ai pistelor livrate (cei 7 ai pistei G, mailpoet:pagina al pistei E, cei 4 ai articolului, cei 2 ai listelor și căutarea din pista B), '
+    . 'construiți doar cei ai pistelor livrate (cei 7 ai pistei G, mailpoet:pagina al pistei E, cei 4 ai articolului, cei 3 ai listelor și căutarea din pista B), '
     . 'ceilalți încă nu',
     array_filter(array_keys(Regiuni::CATALOG), static fn (string $id): bool => preg_match(Regiuni::RE_ID, $id) !== 1) === []
     && array_filter(Regiuni::CATALOG, static fn (array $d, string $id): bool => !in_array($d['cache'], ['pagina', 'sesiune'], true) || $d['moduri'] === []

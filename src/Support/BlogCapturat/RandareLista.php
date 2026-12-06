@@ -48,6 +48,14 @@ final class RandareLista implements Randator
         if ($ctx->regiune() === 'blog:categorii') {
             return $ctx->laDovada() ? $ctx->capturat() : self::categorii($db);
         }
+        // Numele categoriei arhivei (pista B5; ca single_cat_title, scăpat).
+        if ($ctx->regiune() === 'categorie:nume') {
+            $c = $ctx->laDovada() ? null : Liste::dinCale($db, $ctx->cale)['categorie'];
+            if ($c === null || Articole::formaSimpla((string) $c['name']) === Articole::formaSimpla(strip_tags($ctx->capturat()))) {
+                return $ctx->capturat();
+            }
+            return Articole::titlu((string) $c['name']);
+        }
         $l = Liste::dinCale($db, $ctx->cale);
         $cat = $l['fel'] === 'categorie' ? ($l['categorie'] === null ? -1 : (int) $l['categorie']['id']) : null;
         // La dovadă (importul), doar articolele venite din WordPress: un articol scris între timp în panou nu e în lista capturată.

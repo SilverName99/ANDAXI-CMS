@@ -1231,8 +1231,10 @@ foaia capturată să-l stilizeze (coșul, checkout-ul, contul, listele de artico
   fiecare document cu reguli: o regulă greșită nu se ignoră în tăcere. Același element poate avea o regiune pe interior și una pe
   `class`. Regulile pe paginile al căror nume ține de site și adresele documentelor-șablon (`sabloane`: un articol, o categorie,
   un termen de căutare, o comandă primită) stau în `privat/import-wordpress.json`; regulile de acolo se adaugă celor publice.
-  `sabloane.articol` e adresa unui articol importat (pagina articolelor scrise în panou, pista B5; altfel NU), `sabloane.cautare`
-  a unei căutări cu rezultate și cu o singură pagină (pista B4; [MAGAZIN-WC.md](MAGAZIN-WC.md)).
+  `sabloane.articol` e adresa unui articol importat (pagina articolelor scrise în panou, pista B5; altfel NU), `sabloane.categorie`
+  arhiva unei categorii cu mai multe pagini (arhivele categoriilor fără arhivă capturată, pista B5; numele din corp: o regulă
+  `categorie:nume` pe `sablon:categorie` și `categorie:*`), `sabloane.cautare` a unei căutări cu rezultate și cu o singură pagină
+  (pista B4; [MAGAZIN-WC.md](MAGAZIN-WC.md)).
 - **Documentele noi ale capturii**: o adresă capturată sub baza produselor WooCommerce (`/product/<slug>/`,
   `PlanCapturat::RE_PRODUS`) e documentul `produs` (cheia `produs:<sha16>`, regulile `produs:*`), nu o arhivă; fiecare intrare din
   `sabloane` dă documentul `sablon_<fel>` (cheia `sablon:<fel>`, fără cale: nu se servește la o adresă), din captura adresei lui,

@@ -25,7 +25,7 @@ final class ScriereBlog
      * @param array<string, mixed>|null $flux Plan->blogFlux (forma fluxului RSS; null = fără flux din panou)
      * @return array{articole: int, articole_noi: int, categorii: int, etichete: int, autori: int, seo: int, scoase_din_publicare: int}
      */
-    public static function aplica(PDO $db, array $articole, bool $blogImportat = true, array $liste = [], ?array $flux = null): array
+    public static function aplica(PDO $db, array $articole, bool $blogImportat = true, array $liste = [], ?array $flux = null, ?array $harta = null): array
     {
         // Dovada regiunilor de după (RandareArticol, RandareLista) citește articolele și setările de acum, nu pe cele ținute de o citire
         // de dinainte.
@@ -43,6 +43,13 @@ final class ScriereBlog
                 ->execute([\App\Support\BlogCapturat\Flux::CHEIE, (string) json_encode($flux, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
         } else {
             self::fara($db);
+        }
+        // Sitemap-urile vii ale blogului (pista B5, Harta), dovedite la plan; fără ele, cele capturate rămân înghețate.
+        if ($harta !== null) {
+            $db->prepare('INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)')
+                ->execute([\App\Support\BlogCapturat\Harta::CHEIE, (string) json_encode($harta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
+        } else {
+            $db->prepare('DELETE FROM settings WHERE `key` = ?')->execute([\App\Support\BlogCapturat\Harta::CHEIE]);
         }
         // Un slug al planului deja al unui articol care nu vine din acest articol WordPress (scris în panou, sau din alt import): NU,
         // înainte de orice scriere (cheia unică a bazei, colația ei).
@@ -145,6 +152,7 @@ final class ScriereBlog
     public static function fara(PDO $db, array $liste = []): void
     {
         $db->prepare('DELETE FROM settings WHERE `key` = ?')->execute([\App\Support\BlogCapturat\Flux::CHEIE]);
+        $db->prepare('DELETE FROM settings WHERE `key` = ?')->execute([\App\Support\BlogCapturat\Harta::CHEIE]);
         if ($liste !== []) {
             \App\Support\BlogCapturat\Liste::reseteaza();
             $db->prepare('INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)')

@@ -257,6 +257,12 @@ if (\App\Support\BlogCapturat\Flux::intercepteaza($cacheDb instanceof PDO ? $cac
     (string) ($_SERVER['REQUEST_URI'] ?? '/'))) {
     return;
 }
+// Pista B5: sitemap-urile articolelor și ale categoriilor (/post-sitemap.xml, /category-sitemap.xml), din panou, în forma celor
+// capturate, înaintea celor înghețate (App\Support\BlogCapturat\Harta). Fără ele dovedite la import nu face nimic.
+if (\App\Support\BlogCapturat\Harta::intercepteaza($cacheDb instanceof PDO ? $cacheDb : null, (string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'),
+    (string) ($_SERVER['REQUEST_URI'] ?? '/'))) {
+    return;
+}
 // Pasul 9a: răspunsurile înghețate din captură (robots, sitemap-urile, XSL, feed-urile, oEmbed), înaintea stratului de adrese
 // WordPress, a ghicirii și a lui 404 (App\Support\RaspunsuriInghetate). Fără cadrul capturat nu face nimic.
 if (\App\Support\RaspunsuriInghetate::intercepteaza($cacheDb instanceof PDO ? $cacheDb : null, (string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'),

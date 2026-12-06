@@ -382,6 +382,16 @@ final class PlanCapturat
                 }
                 $extra = ['cautare' => (string) $qs['s']];
             }
+            // Șablonul categoriilor (pista B5): categoria lui (slug-ul din adresă, id-ul WordPress din clasele corpului, numele din
+            // JSON-LD-ul AIOSEO) devine jetoanele `categorie.*` ale head-ului.
+            if ($fel === 'categorie') {
+                $extra = ['categorie' => self::categorieSablon($r->corp, $caleSablon, rtrim((string) $d->url, '/'))];
+                if ($extra['categorie'] === null) {
+                    $this->avertismente[] = 'import-wordpress.json → sabloane.categorie: numele categoriei „' . $caleSablon . '” nu se poate citi (JSON-LD-ul AIOSEO): '
+                        . 'categoriile fără arhivă capturată rămân fără pagină';
+                    $extra = [];
+                }
+            }
             $this->documentDinCaptura($d, $divi4, $reguli, $an, $caleSablon, $r, self::antete($r->antete, $d->url), 'sablon_' . $fel, 'sablon:' . $fel, null, $extra);
         }
         // Regiunile dinamice (pista A): o regulă pe calea unui document care nu e în import e NU (fail-closed: pagina ar ieși înghețată,
@@ -459,7 +469,8 @@ final class PlanCapturat
         }
         $t = Divi4Taiere::taie($dialect, ['tip' => $tip, 'cale' => $cale, 'an' => $an,
             'regiuni' => self::regiuniDocument($reguli, $tip, $tip === '404' ? null : $cale), 'stare' => $this->stareCaptura($d, $cale)]
-            + (isset($lista['pagina']) ? ['pagina' => (int) $lista['pagina']] : []) + (isset($lista['cautare']) ? ['cautare' => (string) $lista['cautare']] : []));
+            + (isset($lista['pagina']) ? ['pagina' => (int) $lista['pagina']] : []) + (isset($lista['cautare']) ? ['cautare' => (string) $lista['cautare']] : [])
+            + (is_array($lista['categorie'] ?? null) ? ['categorie' => $lista['categorie']] : []));
         if ($t->probleme === []) {
             foreach (HtmlCapturat::verifica($t->html, $this->politica, 'import') as $problema) {
                 $this->probleme[] = $cale . ' (HtmlCapturat, după pasul 5a): ' . $problema->linie();
@@ -467,6 +478,31 @@ final class PlanCapturat
         }
         $this->adaugaDocument($cheie, $tip, $t, ['titlu' => $tip === '404' || $caleDoc !== null ? $cale : $cheie . ' (' . $cale . ')', 'cale' => $caleDoc,
             'status' => $r->status, 'sha_captura' => $r->sha256(), 'antete' => $antete, 'valori_import' => ['cale' => $cale] + $lista]);
+    }
+
+    /**
+     * Categoria arhivei-șablon (pista B5): slug-ul (ultimul segment al adresei), id-ul WordPress (`category-<id>` din clasele corpului),
+     * numele (din firul de navigare al JSON-LD-ului AIOSEO), adresa absolută; null fără nume.
+     *
+     * @return array{slug: string, id: int, nume: string, url: string, site: string}|null
+     */
+    private static function categorieSablon(string $html, string $cale, string $site): ?array
+    {
+        $parti = explode('/', trim($cale, '/'));
+        $slug = rawurldecode((string) end($parti));
+        $nume = null;
+        if (preg_match('#<script type="application/ld\+json" class="aioseo-schema">\s*(.*?)\s*</script>#s', $html, $m) === 1) {
+            $nume = \App\Support\BlogCapturat\JsonLdCategorie::valori($m[1])['nume'] ?? null;
+        }
+        if (!is_string($nume) || $nume === '') {
+            return null;
+        }
+        // Id-ul: ultima clasă `category-<cifre>` a corpului (WordPress o pune după `category-<slug>`, care poate fi și el din cifre).
+        $id = 0;
+        if (preg_match('#<body[^>]*\bclass="([^"]*)"#', $html, $mb) === 1 && preg_match_all('#(?<![\w-])category-(\d+)(?![\w-])#', $mb[1], $mi) > 0) {
+            $id = (int) end($mi[1]);
+        }
+        return ['slug' => \App\Support\BlogCapturat\RandareLista::clasa('', $slug), 'id' => $id, 'nume' => $nume, 'url' => $site . $cale, 'site' => $site];
     }
 
     /**

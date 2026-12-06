@@ -617,10 +617,10 @@ final class Divi4Taiere
                     $href = html_entity_decode((string) $t->valoare($T, 'href'), ENT_QUOTES | ENT_HTML5, 'UTF-8');
                     if ($rel === 'shortlink' || ($rel === 'alternate' && in_array($tipL, ['application/json+oembed', 'text/xml+oembed'], true))
                         || ($rel === 'alternate' && $tipL === 'application/rss+xml' && $urlArt !== '' && $href === $urlArt . 'feed/')) {
-                        $b = $t->end + (substr($T, $t->end, 1) === "\n" ? 1 : 0);
-                        if ($b <= $s2['capEnd'] && $liber($t->start, $b)) {
-                            $j[] = [$t->start, $b, Jetoane::jeton('articol.sters.' . count($va['sters'])), 'articol'];
-                            $va['sters'][] = substr($T, $t->start, $b - $t->start);
+                        [$a, $b] = self::randIntreg($T, $t->start, $t->end, $s2['headStart']);
+                        if ($b <= $s2['capEnd'] && $liber($a, $b)) {
+                            $j[] = [$a, $b, Jetoane::jeton('articol.sters.' . count($va['sters'])), 'articol'];
+                            $va['sters'][] = substr($T, $a, $b - $a);
                         }
                     }
                     continue;
@@ -684,6 +684,155 @@ final class Divi4Taiere
             }
             foreach ($va['sters'] as $n => $bucataSters) {
                 $valori['articol.sters.' . $n] = $bucataSters;
+            }
+        }
+        // Categoriile fără arhivă capturată (pista B5): pe documentul-șablon al categoriilor (arhiva capturată a unei categorii), numele
+        // ei din `<title>` (începutul), adresa (canonicalul, `og:url`), legătura spre pagina următoare (`rel="next"`, toată), JSON-LD-ul
+        // AIOSEO întreg (JsonLdCategorie, dovedit ca la articole) și clasele corpului `category-<slug> category-<id>` devin jetoanele
+        // `categorie.*`; fluxul categoriei (care nu există) devine `categorie.sters.<k>`. Numele din corp e regiunea `categorie:nume`
+        // (o regulă privată, după tema site-ului); numele rămas în corp în afara regiunilor: atenționare.
+        $categorieCtx = $ctx['categorie'] ?? null;
+        if ($tip === 'sablon_categorie' && is_array($categorieCtx) && (string) ($categorieCtx['nume'] ?? '') !== '') {
+            $ocupatC = array_map(static fn (array $x): array => [$x[0], $x[1]], $j);
+            $liberC = static function (int $a, int $b) use (&$ocupatC): bool {
+                foreach ($ocupatC as [$oa, $ob]) {
+                    if ($a < $ob && $oa < $b) {
+                        return false;
+                    }
+                }
+                $ocupatC[] = [$a, $b];
+                return true;
+            };
+            $numeC = (string) $categorieCtx['nume'];
+            $urlC = (string) ($categorieCtx['url'] ?? '');
+            $vc = ['nume' => $numeC, 'url' => $urlC, 'slug' => (string) ($categorieCtx['slug'] ?? ''), 'id' => (string) (int) ($categorieCtx['id'] ?? 0),
+                'site' => (string) ($categorieCtx['site'] ?? ''), 'sufix_titlu' => '', 'sters' => []];
+            foreach ($tk2 as $k => $t) {
+                if ($t->start < $s2['headStart'] || $t->end > $s2['capEnd']) {
+                    continue;
+                }
+                if ($t->tip === Token::TEXT && $t->brut === 'title') {
+                    $bucata = $t->octeti($T);
+                    $forma = Jetoane::scapa($numeC, 'html');
+                    if (str_starts_with($bucata, $forma) && $liberC($t->start, $t->start + strlen($forma))) {
+                        $j[] = [$t->start, $t->start + strlen($forma), Jetoane::jeton('categorie.nume', 'html'), 'categorie'];
+                        $vc['sufix_titlu'] = html_entity_decode(substr($bucata, strlen($forma)), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                    }
+                    continue;
+                }
+                if ($t->tip === Token::DESCHIDERE && in_array($t->nume, ['link', 'meta'], true)) {
+                    $rel = strtolower(trim((string) $t->valoare($T, 'rel')));
+                    $tipL = strtolower(trim((string) $t->valoare($T, 'type')));
+                    $href = html_entity_decode((string) $t->valoare($T, 'href'), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                    if ($t->nume === 'link' && $rel === 'next') {
+                        [$a, $b] = self::randIntreg($T, $t->start, $t->end, $s2['headStart']);
+                        if ($b <= $s2['capEnd'] && $liberC($a, $b)) {
+                            $j[] = [$a, $b, Jetoane::jeton('categorie.urmator'), 'categorie'];
+                            $vc['urmator'] = substr($T, $a, $b - $a);
+                            $vc['url_urmator'] = $href;
+                        }
+                        continue;
+                    }
+                    if ($t->nume === 'link' && $rel === 'alternate' && $tipL === 'application/rss+xml' && $urlC !== '' && $href === $urlC . 'feed/') {
+                        [$a, $b] = self::randIntreg($T, $t->start, $t->end, $s2['headStart']);
+                        if ($b <= $s2['capEnd'] && $liberC($a, $b)) {
+                            $j[] = [$a, $b, Jetoane::jeton('categorie.sters.' . count($vc['sters'])), 'categorie'];
+                            $vc['sters'][] = substr($T, $a, $b - $a);
+                        }
+                        continue;
+                    }
+                    $at = $t->nume === 'link' && $rel === 'canonical' ? $t->atribut('href')
+                        : ($t->nume === 'meta' && strtolower((string) ($t->valoare($T, 'property') ?? '')) === 'og:url' ? $t->atribut('content') : null);
+                    if ($at !== null && $at->areValoare() && $urlC !== '' && $at->valoare($T) === Jetoane::scapa($urlC, 'attr')
+                        && $liberC($at->valoareStart, $at->valoareEnd)) {
+                        $j[] = [$at->valoareStart, $at->valoareEnd, Jetoane::jeton('categorie.url', 'attr'), 'categorie'];
+                    }
+                    continue;
+                }
+                if ($t->tip === Token::TEXT && $t->brut === 'script' && $k > 0 && in_array('aioseo-schema', $tk2[$k - 1]->clase($T), true)) {
+                    $text = $t->octeti($T);
+                    $json = trim($text);
+                    $p = $json !== '' ? strpos($text, $json) : false;
+                    if ($p !== false && $liberC($t->start + $p, $t->start + $p + strlen($json))) {
+                        $j[] = [$t->start + $p, $t->start + $p + strlen($json), Jetoane::jeton('categorie.jsonld'), 'categorie'];
+                        $vj = \App\Support\BlogCapturat\JsonLdCategorie::valori($json);
+                        $vc['jsonld'] = $json;
+                        $vc['jsonld_dovedit'] = $vj !== null && \App\Support\BlogCapturat\JsonLdCategorie::pentru($json, $vj) === $json;
+                        if (!$vc['jsonld_dovedit']) {
+                            $avertismente[] = 'șablonul categoriilor: datele structurate (JSON-LD) nu au forma cunoscută (Acasă → categoria, CollectionPage): '
+                                . 'categoriile fără arhivă capturată le primesc goale';
+                        }
+                    }
+                }
+            }
+            $tBodyC = $tk2[$s2['body']];
+            $bucataB = substr($T, $tBodyC->numeEnd, $tBodyC->end - 1 - $tBodyC->numeEnd);
+            foreach (['slug' => $vc['slug'], 'id' => $vc['id']] as $camp => $val) {
+                if ($val === '' || $val === '0') {
+                    continue;
+                }
+                if (preg_match_all('/(?<![A-Za-z0-9_-])category-(' . preg_quote($val, '/') . ')(?![0-9A-Za-z_-])/', $bucataB, $mm, PREG_OFFSET_CAPTURE) > 0) {
+                    foreach ($mm[1] as [$txt, $off]) {
+                        $a = $tBodyC->numeEnd + (int) $off;
+                        if ($liberC($a, $a + strlen($txt))) {
+                            $j[] = [$a, $a + strlen($txt), Jetoane::jeton('categorie.' . $camp, 'attr'), 'categorie'];
+                        }
+                    }
+                }
+            }
+            if (!isset($vc['urmator'])) {
+                $avertismente[] = 'șablonul categoriilor: arhiva-șablon n-are legătura rel="next" (o singură pagină): categoriile cu mai multe pagini nu o '
+                    . 'vor avea; alege o categorie cu mai multe pagini în sabloane.categorie';
+            }
+            $puseC = array_column(array_filter($j, static fn (array $x): bool => $x[3] === 'categorie'), 2);
+            $vc['complet'] = in_array(Jetoane::jeton('categorie.nume', 'html'), $puseC, true) && in_array(Jetoane::jeton('categorie.url', 'attr'), $puseC, true);
+            if (!$vc['complet']) {
+                $avertismente[] = 'șablonul categoriilor: numele din titlu sau adresa (canonicalul) nu se pot pune pe jetoane: categoriile fără arhivă capturată '
+                    . 'rămân fără pagină';
+            }
+            // Numele categoriei-șablon rămas în head (Open Graph, Twitter, descrierea) în afara jetoanelor.
+            $o = $s2['headStart'];
+            while (($p = strpos($T, $formaH = Jetoane::scapa($numeC, 'html'), $o)) !== false && $p < $s2['capEnd']) {
+                $o = $p + 1;
+                $inJeton = false;
+                foreach ($j as $x) {
+                    if ($p >= $x[0] && $p < $x[1]) {
+                        $inJeton = true;
+                        break;
+                    }
+                }
+                if (!$inJeton) {
+                    $avertismente[] = 'șablonul categoriilor: numele categoriei-șablon apare în head în afara jetoanelor (octetul ' . $p
+                        . '): acolo rămâne același la orice categorie';
+                    break;
+                }
+            }
+            // Numele categoriei-șablon în corp, în afara regiunilor: ar rămâne același la orice categorie.
+            $formaCorp = Jetoane::scapa($numeC, 'html');
+            $o = $s2['bodyStart'];
+            while (($p = strpos($T, $formaCorp, $o)) !== false && $p < $s2['corpEnd']) {
+                $o = $p + 1;
+                $inJeton = false;
+                foreach ($j as $x) {
+                    if ($p >= $x[0] && $p < $x[1]) {
+                        $inJeton = true;
+                        break;
+                    }
+                }
+                if (!$inJeton) {
+                    $avertismente[] = 'șablonul categoriilor: numele categoriei-șablon apare în corp în afara regiunilor (octetul ' . $p
+                        . '): acolo rămâne același la orice categorie (regiunea categorie:nume, dintr-o regulă privată, îl face viu)';
+                    break;
+                }
+            }
+            $valori['categorie'] = $vc;
+            foreach (['nume', 'url', 'slug', 'id', 'urmator', 'jsonld'] as $camp) {
+                if (isset($vc[$camp]) && is_string($vc[$camp])) {
+                    $valori['categorie.' . $camp] = $vc[$camp];
+                }
+            }
+            foreach ($vc['sters'] as $n => $bucataSters) {
+                $valori['categorie.sters.' . $n] = $bucataSters;
             }
         }
         // Termenul căutării (pista B4): pe documentul-șablon al căutării, locurile termenului capturat din head devin `{{ax:cautare}}`
@@ -1352,6 +1501,24 @@ final class Divi4Taiere
             $valori[$n] = $v[$n];
         }
         return [$j, 'jetoane', null, $valori];
+    }
+
+    /**
+     * Intervalul unui element din head cu tot cu rândul lui: spațiile de dinaintea lui (când e singur pe rând, după un sfârșit de rând)
+     * și sfârșitul de rând de după (pista B5: o legătură scoasă nu lasă un rând gol sau o indentare în plus).
+     *
+     * @return array{0: int, 1: int}
+     */
+    private static function randIntreg(string $T, int $start, int $end, int $min): array
+    {
+        $a = $start;
+        while ($a > $min && ($T[$a - 1] === ' ' || $T[$a - 1] === "\t")) {
+            $a--;
+        }
+        if ($a <= $min || $T[$a - 1] !== "\n") {
+            $a = $start;
+        }
+        return [$a, $end + (substr($T, $end, 1) === "\n" ? 1 : 0)];
     }
 
     /**

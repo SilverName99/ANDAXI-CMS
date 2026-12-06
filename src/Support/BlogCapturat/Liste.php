@@ -48,6 +48,18 @@ final class Liste
                             $s[$k] = $j[$k];
                         }
                     }
+                    // Id-urile WordPress ale categoriilor importate (`category-<id>` pe arhiva lor) și baza celor noi (pista B5).
+                    if (is_int($j['id_baza_categorii'] ?? null) && $j['id_baza_categorii'] >= 0) {
+                        $s['id_baza_categorii'] = $j['id_baza_categorii'];
+                    }
+                    if (is_array($j['categorii_wp'] ?? null)) {
+                        $s['categorii_wp'] = [];
+                        foreach ($j['categorii_wp'] as $k => $v) {
+                            if (is_int($v)) {
+                                $s['categorii_wp'][(string) $k] = $v;
+                            }
+                        }
+                    }
                     // Adresa listei blogului (pista B5: ținta arhivelor autorilor adăugați în panou).
                     if (is_string($j['cale_blog'] ?? null) && preg_match('#^/(?![/\\\\])[^\s?\#\\\\]{0,200}$#D', $j['cale_blog']) === 1) {
                         $s['cale_blog'] = $j['cale_blog'];

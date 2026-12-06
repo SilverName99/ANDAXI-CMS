@@ -50,6 +50,9 @@ final class Plan
      */
     public ?array $blogFlux = null;
 
+    /** Sitemap-urile vii ale blogului (pista B5, BlogCapturat\Harta; setarea `blog_harta`), dovedite din captură, sau null. */
+    public ?array $blogHarta = null;
+
     /** Fluxul capturat (octeții lui), pentru dovada de la scriere (Importator); null fără flux dovedit. */
     public ?string $blogFluxCapturat = null;
     /** Importul acesta aduce blogul (pista B: drumul capturat, fără --fara-articole): articolele dispărute din WordPress se scot din publicare. */
@@ -646,6 +649,82 @@ final class Plan
             'valori_import' => ['cale' => $cale]]);
     }
 
+    /**
+     * Id-urile WordPress ale categoriilor importate (slug → id: `category-<id>` pe arhiva unei categorii fără arhivă capturată,
+     * pista B5) și baza id-urilor celor noi din panou (după cel mai mare id WordPress).
+     */
+    private function categoriiWp(Inventar $i): void
+    {
+        $harta = [];
+        foreach ($i->categorii as $tid => $c) {
+            $harta[rawurldecode((string) ($c['slug'] ?? ''))] = (int) $tid;
+        }
+        $this->blogListe['categorii_wp'] = $harta;
+        $this->blogListe['id_baza_categorii'] = $harta !== [] ? max($harta) : 0;
+    }
+
+    /**
+     * Sitemap-urile articolelor și ale categoriilor (pista B5; BlogCapturat\Harta): din cele capturate (`/post-sitemap.xml`,
+     * `/category-sitemap.xml`), forma lor (începutul, finalul, fiecare adresă, modelul unei adrese noi); dovada: sitemap-ul refăcut din
+     * articolele și categoriile importate (fiecare adresă capturată a unui articol sau a unei categorii din import, și invers) e octet
+     * cu octet cel capturat; atunci cel înghețat nu se mai scrie. Altfel rămâne înghețat (articolele noi nu apar în el), cu o atenționare.
+     */
+    private function planificaHarta(string $site): void
+    {
+        $site = rtrim($site, '/');
+        $articole = [];
+        $categorii = [];
+        $cai = \App\Support\BlogCapturat\RandareLista::caiCategorii(array_values(array_filter(array_map(static fn (array $d): string => (string) ($d['cale'] ?? ''),
+            $this->capturata->documente), static fn (string $c): bool => $c !== '')));
+        // O categorie are pagină cu arhiva ei capturată sau cu șablonul categoriilor; un articol noindex nu e în sitemap.
+        $sablonCat = isset($this->capturata->documente['sablon:categorie']);
+        foreach ($this->articole as $a) {
+            if (($a['document'] ?? null) === null || str_contains((string) ($a['seo']['robots'] ?? ''), 'noindex')) {
+                continue;
+            }
+            $articole[$site . (string) $a['cale']] = true;
+            foreach ((array) $a['categorii'] as $c) {
+                $slug = (string) $c['slug'];
+                if (isset($cai[$slug]) || $sablonCat) {
+                    $categorii[$site . ($cai[$slug] ?? \App\Support\BlogCapturat\CategoriiNoi::cale($slug))] = true;
+                }
+            }
+        }
+        $harta = ['site' => $site];
+        foreach (\App\Support\BlogCapturat\Harta::CAI as $fel => $cale) {
+            $gasit = null;
+            foreach ($this->capturata->raspunsuri as $k => $r) {
+                if ($r['metoda'] === 'GET' && $r['cale'] === $cale && $r['query'] === '' && (int) $r['status'] === 200) {
+                    $gasit = $k;
+                }
+            }
+            if ($gasit === null) {
+                continue;
+            }
+            $corp = (string) $this->capturata->raspunsuri[$gasit]['corp'];
+            $f = \App\Support\BlogCapturat\Harta::dinCaptura($corp);
+            $asteptate = $fel === 'articole' ? $articole : $categorii;
+            if ($f === null || array_diff_key($f['adrese'], $asteptate) !== [] || array_diff_key($asteptate, $f['adrese']) !== []) {
+                $this->avertismente[] = 'sitemap-ul ' . $cale . ': adresele lui nu sunt exact ale ' . ($fel === 'articole' ? 'articolelor' : 'categoriilor')
+                    . ' importate, deci rămâne cel capturat (înghețat): ' . ($fel === 'articole' ? 'articolele scrise în panou nu apar în el' : 'categoriile noi nu apar în el');
+                continue;
+            }
+            $intrari = [];
+            foreach (array_keys($f['adrese']) as $loc) {
+                $intrari[] = ['loc' => (string) $loc, 'lastmod' => (string) ($f['date'][$loc] ?? ''), 'nou' => false];
+            }
+            if (\App\Support\BlogCapturat\Harta::xml($f, $intrari) !== $corp) {
+                $this->avertismente[] = 'sitemap-ul ' . $cale . ' nu se reface din bucățile lui: rămâne cel capturat (înghețat)';
+                continue;
+            }
+            $harta[$fel] = $f + ['antete' => (array) $this->capturata->raspunsuri[$gasit]['antete']];
+            unset($this->capturata->raspunsuri[$gasit]);
+            $this->capturata->raspunsuri = array_values($this->capturata->raspunsuri);
+            $this->info[] = 'sitemap-ul ' . $cale . ': ' . count($f['adrese']) . ' adrese, refăcut identic; de acum se face din panou';
+        }
+        $this->blogHarta = count($harta) > 1 ? $harta : null;
+    }
+
     private function planificaFlux(string $site): void
     {
         $gasit = null;
@@ -1005,7 +1084,9 @@ final class Plan
             $this->planificaCautare();
             if ($this->blogImportat) {
                 $this->planificaListe();
+                $this->categoriiWp($i);
                 if ($dosar !== null) {
+                    $this->planificaHarta((string) $dosar->url);
                     $this->planificaFlux((string) $dosar->url);
                 }
             } else {

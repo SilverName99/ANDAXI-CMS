@@ -203,7 +203,7 @@ final class ScriereCapturata
                 // Termenul căutării capturate a șablonului ei (`{{ax:cautare}}`, pista B4) și data WordPress a unei pagini (ordinea căutării).
                 'cautare' => $t->valori['cautare'] ?? null, 'data_wp' => $doc['valori_import']['data_wp'] ?? null,
                 // Valorile articolului-șablon (jetoanele `articol.*`, pista B5).
-                'articol' => $t->valori['articol'] ?? null,
+                'articol' => $t->valori['articol'] ?? null, 'categorie' => $t->valori['categorie'] ?? null,
                 // Jetoanele documentului din regulile regiunilor (pista A): clasele corpului și titlul, cum le arată captura.
                 'clase_body' => $t->valori['clase_body'] ?? null, 'titlu' => $t->valori['titlu'] ?? null,
                 'seo' => array_filter(['titlu' => $t->valori['seo.titlu'] ?? null, 'descriere' => $t->valori['seo.descriere'] ?? null,
