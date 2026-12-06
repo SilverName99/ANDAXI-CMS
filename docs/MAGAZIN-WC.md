@@ -300,7 +300,7 @@ G-deploy-wp G-plug G-cmp G-smoke G-seo G-php) și ce cer ca să ruleze (IG-06):
 Proprietarul a ales (6 decembrie 2026): blogul rămâne viu, cu aspectul de azi (articolele se editează și se scriu în panou, paginile
 arată ca pe WordPress), fluxul RSS se păstrează din articole, iar căutarea găsește pagini, articole și produse. Pista e făcută pe
 bucăți: B1 (importul articolelor și paginile lor, mai jos), B2 (listele: `/blog/` și paginile lui, categoriile), B3 (RSS), B4
-(căutarea), B5 (articolele noi, scrise în panou, prin documentul-șablon al unui articol).
+(căutarea), B5 (articolele noi, scrise în panou, prin documentul-șablon al unui articol; slug-urile schimbate).
 
 **B1. Importul articolelor și paginile lor.** Pe drumul capturat, importul WordPress ia articolele publicate (fără articolul de exemplu
 al WordPress; ciornele, cele private, cele programate și cele cu parolă nu, n-au pagină capturată: o informație cu numărul lor; unul
@@ -333,7 +333,7 @@ cache). O salvare în panou golește cache-ul de pagini (orice POST reușit din 
 articol editat după import (și categoriile sau etichetele lui, în amprentă), un SEO editat, un articol mutat în coș sau șters
 definitiv e un conflict (`Amprente`, felurile `articol` și `seo_articol`), refuzat fără `--suprascrie`. Un articol importat înainte
 care nu mai e publicat în WordPress (gunoi, ciornă, șters) e scos din publicare la reimport, cât n-a fost editat în panou.
-Ce rămâne pentru B5: adresele vechi ale unui articol al cărui slug se schimbă în panou și articolele noi.
+Articolele noi și slug-urile schimbate în panou: B5, mai jos.
 
 **B2. Listele: blogul, paginile lui, categoriile.** Listele de articole se randează din blogul din panou, în markup-ul modulului de
 blog Divi (grila), octet cu octet ca WordPress: pagina blogului (pagina capturată, de pildă `/blog/`), paginile ei următoare
@@ -375,7 +375,8 @@ rotundă, altfel cea mai mică; niciuna = NU). Autorii articolelor intră în `b
 unul existent rămâne cum e) și pe fiecare articol (`author_id`, în amprentă). Arhivele autorilor (`/author/<slug>/`, pe care captura
 nu le are) primesc 301 spre lista blogului (redirecționările importului). Pe un site `magazin_wc`, rutele blogului CMS-ului nu există
 (condiția `fara_magazin_wc`, mai sus): `/blog/` e pagina capturată a blogului. Legăturile categoriilor duc la arhiva capturată a
-fiecăreia (a unei subcategorii: `/category/<părinte>/<copil>/`); un articol scris în panou are în listă un id după cele importate.
+fiecăreia (a unei subcategorii: `/category/<părinte>/<copil>/`); un articol scris în panou intră în liste (și în flux, în căutare)
+doar cu șablonul articolelor (B5: altfel n-ar avea pagină), cu un id după cele importate.
 Jetonul `{{ax:pagina}}` se pune doar în head și în clasele corpului, doar în tiparele „Page n”, „Pagina/Pagină n”, `paged-n` și
 `/page/n` urmat de „/”, „\/”, „#” sau ghilimele; un `rel="prev"` în head e NU, numărul rămas în titlu o atenționare.
 
@@ -422,6 +423,41 @@ căutare” nu trece (importul ține doar „ascuns din catalog”): un astfel d
 WordPress: octet cu octet cea capturată, altfel NU. Pe capturile reale (în afara repo-ului) o căutare cu articole, o pagină și un
 produs iese identic; rezumatul unei pagini sau al unui produs făcut din conținutul cu shortcoduri (și cel din descrierea scurtă a unui
 produs) e verificat doar pe captura de probă, deci dovada importului pe server e cea care îl confirmă.
+
+**B5. Articolele noi.** Un articol scris în panou (fără pagină capturată) are pagina la `/<slug>/` (forma permalinkurilor
+`/%postname%/`), făcută din documentul-șablon al articolelor: pagina capturată a unui articol importat, din regula privată
+`sabloane.articol` (adresa lui; `BlogCapturat\ArticoleNoi`). Importul îl taie ca `sablon_articol` cu valorile articolului lui
+(`Plan::sablonArticol`): regulile `sablon:articol` (în pachet: poza, titlul, conținutul; fără una dintre ele, NU), SEO-ul pe
+jetoanele `seo.*` (un cap SEO înghețat, fără titlu sau canonical pe jeton, ori un robots propriu al articolului-șablon: NU, altfel
+fiecare articol din panou ar avea SEO-ul lui) și jetoanele noi `articol.*`:
+
+| În capul șablonului | La un articol din panou |
+|---|---|
+| `<title>`, descrierea, canonicalul, Open Graph, Twitter (`seo.*`) | SEO-ul scris în panou; fără el, titlul cu sufixul capturat (ce urma după titlu în titlul SEO al articolului-șablon, de pildă „ \| <site>”), descrierea: rezumatul scris, altfel primele 55 de cuvinte ale textului (ca AIOSEO), canonicalul: adresa lui, poza de distribuire (cât e pe jeton): poza lui principală (mărimea din `og:image:width`/`height` rămâne a șablonului) |
+| `article:published_time`, `article:modified_time` (`articol.publicat`, `articol.modificat`) | data publicării și a ultimei modificări, în GMT |
+| `<meta name="author">` (`articol.autor`, cât e al autorului articolului-șablon) | numele autorului lui (fără autor activ: gol) |
+| JSON-LD-ul AIOSEO întreg (`articol.jsonld`) | graful șablonului cu valorile lui (`BlogCapturat\JsonLdArticol`: adresa, și în orice `@id` legat de adresa șablonului, titlul SEO, titlul, descrierea, poza cu mărimea fișierului, datele cu fusul orar, categoriile după nume, prima în firul de navigare, autorul: un alt autor decât al șablonului primește un nod nou, doar cu adresa și numele); dovedit la import (valorile scoase și puse la loc dau aceiași octeți), altfel un graf gol și o atenționare; „<” și „{{” din texte, scăpate |
+| fluxul comentariilor articolului, oEmbed, shortlink (`articol.sters.<k>`) | nimic (nu există pentru un articol din panou) |
+| `postid-<n>` în clasele corpului (`articol.id`) | id-ul lui, după cele importate (`id_baza`) |
+
+Titlul articolului-șablon rămas în corp în afara regiunilor e o atenționare la import (ar fi același la orice articol). Pagina se
+servește după paginile site-ului (o pagină cu același slug are întâietate; panoul avertizează când articolul e adăugat sau slug-ul
+schimbat, nu și când pagina vine după), doar cu blogul pe site și
+cât articolul e publicat, cu data trecută; unul doar pentru membri, ca pe blogul CMS-ului. Fără șablon, un articol scris în panou nu
+are pagină și nu intră în liste, în flux sau în căutare (panoul o spune la salvare).
+
+**Slug-ul schimbat în panou** (AdminController → `ArticoleNoi::laSchimbareaSlugului`): adresa se mută și cea veche primește 301 spre
+ea (Redirectionari, ca orice adresă schimbată din panou), doar pentru un articol cu pagină (publicat; unul din panou, cu șablonul
+articolelor). Un articol importat își mută documentul capturat (ultimul segment al căii, care trebuie să fie slug-ul vechi; o
+adresă nouă care e a unei pagini sau a altui document: rămâne la cea veche, cu mesaj), cu canonicalul SEO dacă era adresa veche;
+listele, fluxul și căutarea urmează adresa nouă. La reimport, articolul editat e un conflict, ca orice editare.
+
+**Arhiva unui autor** adăugat în panou după import (`/author/<slug>/`, autorul activ): 301 la lista blogului (setarea `cale_blog`,
+scrisă de import), ca arhivele autorilor importați.
+
+Pe capturile reale (în afara repo-ului): capul șablonului, cu valorile oricărui alt articol, e octet cu octet capul acelui articol
+(28 din 28, afară de foile CSS proprii fiecărui articol, `et-cache/<id>/`, care rămân ale șablonului), iar JSON-LD-ul refăcut din
+șablon pentru fiecare dintre ele e cel capturat (784 de perechi).
 
 **Poarta**: **G-blog** (`tools/dev/test-blog-capturat.php`, pe WordPress-ul de probă cu articole inventate; [DEZVOLTARE.md](DEZVOLTARE.md));
 grupul `tools/dev/porti.sh --wp=MAGAZIN-WC-B`.

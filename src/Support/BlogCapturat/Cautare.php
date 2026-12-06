@@ -158,7 +158,8 @@ final class Cautare
         if (Plugins::vizibil('blog')) {
             try {
                 $q = $db->query('SELECT p.* FROM blog_posts p WHERE p.is_published = 1 AND p.deleted_at IS NULL AND p.published_at <= NOW()'
-                    . ($doarImportate ? ' AND p.wp_post_id IS NOT NULL' : '') . (AccesMembri::areColoana($db, 'blog_posts') && !$membri ? ' AND p.requires_active_account = 0' : ''));
+                    . ($doarImportate || ArticoleNoi::sablon($db) === null ? ' AND p.wp_post_id IS NOT NULL' : '')
+                    . (AccesMembri::areColoana($db, 'blog_posts') && !$membri ? ' AND p.requires_active_account = 0' : ''));
                 $articole = $q->fetchAll(PDO::FETCH_ASSOC);
                 $termeni = ['categorii' => [], 'etichete' => []];
                 foreach (['categorii' => ['blog_post_categories', 'blog_categories', 'category_id'], 'etichete' => ['blog_post_tags', 'blog_tags', 'tag_id']] as $k => [$leg, $t, $col]) {

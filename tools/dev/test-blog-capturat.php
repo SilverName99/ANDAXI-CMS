@@ -228,6 +228,16 @@ $verifica('planul: titlul din WordPress, slug-ul, data, rezumatul, categoriile (
     && $articole[$p1]['poza'] === $urlPoza && $articole[$p2]['poza'] === null && str_starts_with((string) ($articole[$p1]['seo']['titlu'] ?? ''), 'Primul articol de probă - ')
     && ($articole[$p1]['seo']['descriere'] ?? '') === 'Descrierea SEO a primului articol.',
     json_encode($articole[$p1] ?? null, JSON_UNESCAPED_UNICODE));
+// Poza SEO a unui articol cu poza AIOSEO „implicită” (og_image_type default): a profilului (nimic de pus pe jeton) cât sursa globală
+// (Social → Facebook) e „default”; poza principală cu sursa „featured”.
+$imagineImplicita = (string) ($articole[$p1]['seo']['imagine'] ?? '?');
+$optAioseo = (string) $wp->query("SELECT option_value FROM wp_options WHERE option_name = 'aioseo_options'")->fetchColumn();
+$wp->prepare("UPDATE wp_options SET option_value = ? WHERE option_name = 'aioseo_options'")->execute([(string) json_encode(
+    ['social' => ['facebook' => ['general' => ['defaultImageSourcePosts' => 'featured']]]] + (array) json_decode($optAioseo, true))]);
+$cuFeatured = (string) ($planifica($reguli, $dosarCaptura)['inventar']->seo[$p1]['imagine'] ?? '');
+$wp->prepare("UPDATE wp_options SET option_value = ? WHERE option_name = 'aioseo_options'")->execute([$optAioseo]);
+$verifica('AIOSEO: poza de distribuire implicită a unui articol: a profilului (goală, înghețată în head) cu sursa globală „default”, poza principală cu „featured”',
+    $imagineImplicita === '' && str_contains($cuFeatured, 'camera-dubla'), json_encode([$imagineImplicita, $cuFeatured]));
 $fara = $planifica(array_merge($reguli, ['regiuni' => array_slice($reguliArticol, 0, 2)]), $dosarCaptura)['plan'];
 $necapturat = $planifica(['continut' => 'html'], null)['plan'];
 $verifica('fără regula articol:continut: NU pe fiecare articol (conținutul n-ar putea fi editat); pe drumul necapturat: NU-ul de dinainte (blogul doar pe drumul '
@@ -503,9 +513,43 @@ foreach ($inv2->pagini as $id => $pg) {
             + ($id === $pBlog ? ['inCorp' => $modulLista($listaWp([$p7, $p6], '/blog/', 1, 3))] : []);
     }
 }
+// Al cincilea articol e șablonul articolelor scrise în panou (pista B5): pagina lui are capul unui articol AIOSEO (BlogPosting cu firul de
+// navigare, datele, autorul, fluxul comentariilor lui, oEmbed) și `postid-<id>` în clasele corpului.
+$capArticolWp = static function (int $id) use ($u, $caleArt, $inv2): array {
+    $url = $u . $caleArt($id);
+    $titlu = (string) $inv2->articole[$id]['titlu'];
+    $nume = (string) ($inv2->seo[$id]['titlu'] ?? '');
+    $autor = $u . '/author/autorul-probei/';
+    $cat = $u . '/category/ganduri-proba/';
+    $date = ['datePublished' => '2026-03-06T08:00:00+02:00', 'dateModified' => '2026-03-06T08:00:00+02:00'];
+    $g = ['@context' => 'https://schema.org', '@graph' => [
+        ['@type' => 'BlogPosting', '@id' => $url . '#blogposting', 'name' => $nume, 'headline' => $titlu, 'author' => ['@id' => $autor . '#author'],
+            'publisher' => ['@id' => $u . '/#person']] + $date + ['inLanguage' => 'ro-RO', 'mainEntityOfPage' => ['@id' => $url . '#webpage'],
+            'isPartOf' => ['@id' => $url . '#webpage'], 'articleSection' => 'Gânduri de probă'],
+        ['@type' => 'BreadcrumbList', '@id' => $url . '#breadcrumblist', 'itemListElement' => [
+            ['@type' => 'ListItem', '@id' => $u . '/#listItem', 'position' => 1, 'name' => 'Home', 'item' => $u . '/',
+                'nextItem' => ['@type' => 'ListItem', '@id' => $cat . '#listItem', 'name' => 'Gânduri de probă']],
+            ['@type' => 'ListItem', '@id' => $cat . '#listItem', 'position' => 2, 'name' => 'Gânduri de probă', 'item' => $cat,
+                'nextItem' => ['@type' => 'ListItem', '@id' => $url . '#listItem', 'name' => $titlu],
+                'previousItem' => ['@type' => 'ListItem', '@id' => $u . '/#listItem', 'name' => 'Home']],
+            ['@type' => 'ListItem', '@id' => $url . '#listItem', 'position' => 3, 'name' => $titlu,
+                'previousItem' => ['@type' => 'ListItem', '@id' => $cat . '#listItem', 'name' => 'Gânduri de probă']]]],
+        ['@type' => 'Person', '@id' => $u . '/#person', 'name' => WP_PROBA_SITE],
+        ['@type' => 'Person', '@id' => $autor . '#author', 'url' => $autor, 'name' => 'Autorul probei'],
+        ['@type' => 'WebPage', '@id' => $url . '#webpage', 'url' => $url, 'name' => $nume, 'inLanguage' => 'ro-RO', 'isPartOf' => ['@id' => $u . '/#website'],
+            'breadcrumb' => ['@id' => $url . '#breadcrumblist'], 'author' => ['@id' => $autor . '#author'], 'creator' => ['@id' => $autor . '#author']] + $date,
+        ['@type' => 'WebSite', '@id' => $u . '/#website', 'url' => $u . '/', 'name' => WP_PROBA_SITE, 'inLanguage' => 'ro-RO', 'publisher' => ['@id' => $u . '/#person']],
+    ]];
+    return ['jsonld' => (string) json_encode($g), 'capExtra' => "<meta property=\"article:published_time\" content=\"2026-03-06T06:00:00+00:00\" />\n"
+        . "<meta property=\"article:modified_time\" content=\"2026-03-06T06:00:00+00:00\" />\n<meta name=\"author\" content=\"Autorul probei\"/>\n"
+        . '<link rel="alternate" type="application/rss+xml" title="' . WP_PROBA_SITE . ' &raquo; Flux comentarii ' . htmlspecialchars($titlu) . '" href="' . $url . "feed/\" />\n"
+        . '<link rel="alternate" title="oEmbed (JSON)" type="application/json+oembed" href="' . $u . '/wp-json/oembed/1.0/embed?url=' . urlencode($url) . "\" />\n",
+        'claseBody' => 'wp-singular post-template-default single single-post postid-' . $id . ' single-format-standard et-tb-has-template et-tb-has-header '
+            . 'et-tb-has-footer et_pb_gutter windows et_divi_theme'];
+};
 foreach ([$p1, $p2, $p5, $p6, $p7] as $id) {
     $paginiProba2[] = ['cale' => $caleArt($id), 'titlu' => (string) $inv2->articole[$id]['titlu'], 'id' => $id, 'seoTitlu' => (string) ($inv2->seo[$id]['titlu'] ?? ''),
-        'descriere' => (string) ($inv2->seo[$id]['descriere'] ?? ''), 'inCorp' => $corpArticol2($id)];
+        'descriere' => (string) ($inv2->seo[$id]['descriere'] ?? ''), 'inCorp' => $corpArticol2($id)] + ($id === $p5 ? $capArticolWp($id) : []);
 }
 foreach ([2 => [$p5, $p2], 3 => [$p1]] as $n => $ids) {
     $paginiProba2[] = ['cale' => '/blog/page/' . $n . '/', 'titlu' => 'Blog', 'id' => $pBlog, 'seoTitlu' => 'Blog – ' . WP_PROBA_SITE . ' – Page ' . $n,
@@ -614,10 +658,14 @@ $reguliListe = [['document' => '/blog/', 'selector' => 'div.et_pb_blog_grid > di
 $reguliCautare = [['document' => 'sablon:cautare', 'selector' => 'div.et_pb_blog_grid > div.et_pb_ajax_pagination_container', 'regiune' => 'cautare:rezultate'],
     ['document' => 'sablon:cautare', 'jeton' => 'clase_body']];
 $reguli2 = ['continut' => 'capturat', 'dialect' => 'divi4', 'scripturi_aruncate' => array_values($aruncate), 'regiuni' => array_merge($reguliArticol, $reguliListe,
-    $reguliCautare), 'sabloane' => ['cautare' => '/?s=articol']];
+    $reguliCautare, [['document' => 'sablon:articol', 'selector' => 'div.et_pb_title_featured_container', 'regiune' => 'articol:imagine'],
+    ['document' => 'sablon:articol', 'selector' => 'h1.entry-title', 'regiune' => 'articol:titlu'],
+    ['document' => 'sablon:articol', 'selector' => 'div.et_pb_post_content', 'regiune' => 'articol:continut']]),
+    'sabloane' => ['cautare' => '/?s=articol', 'articol' => $caleArt($p5)]];
 $plan2 = $planifica($reguli2, $dosarCaptura2)['plan'];
 $cheieLista = 'lista:' . substr(hash('sha256', '/blog/'), 0, 16);
-$setariAsteptate = ['pe_pagina' => 2, 'rezumat' => 40, 'id_baza' => $p7, 'cautare_pe_pagina' => 4, 'cautare_rezumat' => 60, 'cautare_mai_mult' => 'citește mai mult'];
+$setariAsteptate = ['pe_pagina' => 2, 'rezumat' => 40, 'id_baza' => $p7, 'cautare_pe_pagina' => 4, 'cautare_rezumat' => 60, 'cautare_mai_mult' => 'citește mai mult',
+    'cale_blog' => '/blog/'];
 $docLista = $plan2->capturata->documente[$cheieLista] ?? null;
 $autorRedirect = array_values(array_filter($plan2->redirecturi, static fn (array $r): bool => $r['din'] === '/author/autorul-probei'));
 $verifica('planul: niciun NU; setările listelor din captură (2 articole pe pagină, rezumatul de 40 de caractere); documentul paginilor următoare ale blogului '
@@ -640,6 +688,21 @@ $verifica('planul (B3): fluxul RSS capturat refăcut din articole, identic (form
     && str_contains((string) ($plan2->blogFlux['subsol'] ?? ''), '%link%') && array_filter($plan2->capturata->raspunsuri, static fn (array $r): bool
         => $r['cale'] === '/feed/') === [], json_encode([$plan2->blogFlux['subsol'] ?? null, array_column($plan2->capturata->raspunsuri, 'cale'),
         array_slice($plan2->probleme, 0, 2)], JSON_UNESCAPED_UNICODE));
+$docSablonA = $plan2->capturata->documente['sablon:articol'] ?? null;
+$vaA = is_array($docSablonA) ? ($docSablonA['taiere']->valori['articol'] ?? null) : null;
+$capA = is_array($docSablonA) ? (string) $docSablonA['taiere']->cap : '';
+$verifica('planul (B5): șablonul articolelor (sablon:articol, pagina celui de-al cincilea) cu capul pe jetoane: SEO-ul, datele, autorul, JSON-LD-ul întreg '
+    . '(dovedit: refăcut identic), id-ul din clasele corpului, legăturile fără sens pentru un articol din panou (fluxul comentariilor, oEmbed, shortlink)',
+    is_array($docSablonA) && $docSablonA['tip'] === 'sablon_articol' && is_array($vaA) && ($vaA['jsonld_dovedit'] ?? null) === true
+    && ($vaA['id'] ?? null) === (string) $p5 && ($vaA['sufix_titlu'] ?? '') !== '' && count((array) ($vaA['sters'] ?? [])) >= 2
+    && !preg_match('#<link[^>]*(?:oembed|/\?p=' . $p5 . '|Flux comentarii)#i', $capA)
+    && str_contains($capA, '{{ax:seo.titlu|html}}') && str_contains($capA, '{{ax:articol.publicat|attr}}') && str_contains($capA, '{{ax:articol.modificat|attr}}')
+    && str_contains($capA, '{{ax:articol.autor|attr}}') && str_contains($capA, '{{ax:articol.jsonld}}') && str_contains($capA, '{{ax:articol.sters.1}}')
+    && str_contains((string) $docSablonA['taiere']->bodyAtribute, 'postid-{{ax:articol.id|attr}}')
+    && in_array('articol:continut', array_column($docSablonA['taiere']->regiuni, 'regiune'), true)
+    // Pagina de probă are titlul și într-un modul de text (în afara regiunilor): atenționarea o spune.
+    && array_filter($plan2->avertismente, static fn (string $x): bool => str_contains($x, 'titlul articolului-șablon apare în corp')) !== [],
+    json_encode([is_array($docSablonA), $vaA === null ? null : array_diff_key($vaA, ['jsonld' => 1, 'sters' => 1]), substr($capA, 0, 1500)], JSON_UNESCAPED_UNICODE));
 // Pagina 3 care diferă de pagina 2 și în afara numărului paginii: NU; un flux capturat care nu se poate reface: NU. Căutarea capturată
 // aici e „media” (și numele unui atribut din head: `media='all'`): termenul se pune doar în valori, niciodată în locul unui atribut.
 $dosarCaptura3 = $lucru . '/captura-liste-alta';
@@ -806,6 +869,69 @@ $verifica('din panou: un articol scos din publicare dispare din listă (paginile
     && str_contains($lTitlu['corp'], 'alt="Titlu &quot;nou&quot; &#038; &lt;x&gt;"') && str_contains($lTitlu['corp'], '>Titlu "nou" &#038; &lt;x&gt;</a>'),
     json_encode([$l1c['cod'], $l3c['cod'], $c1c['cod'], $c2c['cod'], $api['cod'], substr($api['corp'], 0, 80), $catCms['cod'], $autorR['cod'], $autorR['antete']['location'] ?? null,
         substr($lTitlu['corp'], (int) strpos($lTitlu['corp'], 'primul-articol-proba'), 600)], JSON_UNESCAPED_UNICODE));
+// Articolele scrise în panou (pista B5): pagina lor în șablonul articolelor, în liste, în flux și în căutare; slug-ul schimbat (al lui și al
+// unui articol importat): adresa nouă, cea veche 301; arhiva unui autor adăugat în panou: 301 la blog.
+$db->prepare('UPDATE blog_posts SET is_published = 1 WHERE wp_post_id = ?')->execute([$p7]);
+$db->exec("UPDATE blog_categories SET is_active = 1 WHERE slug = 'ganduri-proba'");
+$autorId = (int) $unu('SELECT author_id FROM blog_posts WHERE wp_post_id = ?', [$p5]);
+$db->prepare("INSERT INTO blog_posts (title, slug, excerpt, content, published_at, is_published, author_id) VALUES (?, 'articol-nou-din-panou', '',
+    '<p>Textul articolului scris în panou, cu cuvântul articol.</p>', DATE_SUB(NOW(), INTERVAL 1 HOUR), 1, ?)")->execute(['Articol nou "din" panou & <x>', $autorId]);
+$idNou = (int) $db->lastInsertId();
+$db->prepare("INSERT INTO blog_post_categories (post_id, category_id) SELECT ?, id FROM blog_categories WHERE slug = 'ganduri-proba'")->execute([$idNou]);
+foreach (array_merge(glob($lucru . '/site/storage/cache/cautare/*.json') ?: [], glob($lucru . '/site/storage/cache/pagini/*') ?: []) as $f) {
+    @unlink($f);
+}
+$an1 = $cerere($port, '/articol-nou-din-panou/');
+$anBlog = $cerere($port, '/blog/?nou=1');
+$anFlux = $cerere($port, '/feed/?nou=1');
+$anCaut = $cerere($port, '/?s=panou');
+$idAfisat = $p7 + $idNou;
+$verifica('B5: GET /<slug>/ al unui articol scris în panou: șablonul articolelor cu titlul (scăpat), conținutul, titlul SEO (titlul și sufixul site-ului), '
+    . 'canonicalul, datele, postid-ul după cele importate, JSON-LD-ul lui (titlul, adresa, categoria); fără legăturile articolului-șablon; în blog, în flux, '
+    . 'în căutare',
+    $an1['cod'] === 200 && str_contains($an1['corp'], '<h1 class="entry-title">Articol nou "din" panou &#038; &lt;x&gt;</h1>')
+    && str_contains($an1['corp'], 'Textul articolului scris în panou') && str_contains($an1['corp'], '<title>Articol nou &quot;din&quot; panou &amp; &lt;x&gt;')
+    && str_contains($an1['corp'], '<link rel="canonical" href="' . WP_PROBA_URL . '/articol-nou-din-panou/"')
+    && preg_match('/<body[^>]*\bpostid-' . $idAfisat . '\b/', $an1['corp']) === 1 && !str_contains($an1['corp'], '?p=' . $p5)
+    && !str_contains($an1['corp'], 'oEmbed') && !str_contains($an1['corp'], 'Flux comentarii')
+    && !str_contains($an1['corp'], '<h1 class="entry-title">Al cincilea articol despre vise</h1>')
+    && str_contains($an1['corp'], '"headline":"Articol nou \\"din\\" panou & \\u003Cx>"') && str_contains($an1['corp'], '\/articol-nou-din-panou\/#blogposting')
+    && str_contains($an1['corp'], '"articleSection":"G\\u00e2nduri de prob\\u0103"') && str_contains($an1['corp'], 'property="article:published_time" content="20')
+    && str_contains($anBlog['corp'], 'href="/articol-nou-din-panou/"') && str_contains($anFlux['corp'], '/articol-nou-din-panou/')
+    && str_contains($anCaut['corp'], 'href="/articol-nou-din-panou/"'),
+    json_encode([$an1['cod'], substr($an1['corp'], 0, 2200), str_contains($anBlog['corp'], 'articol-nou-din-panou'), str_contains($anFlux['corp'], 'articol-nou-din-panou'),
+        str_contains($anCaut['corp'], 'articol-nou-din-panou')], JSON_UNESCAPED_UNICODE));
+// Slug-ul schimbat în panou (ce face AdminController după salvare): al articolului nou și al unui articol importat (documentul lui se mută).
+$db->prepare("UPDATE blog_posts SET slug = 'articol-nou-redenumit' WHERE id = ?")->execute([$idNou]);
+$mesajNou = \App\Support\BlogCapturat\ArticoleNoi::laSchimbareaSlugului($db, $idNou, 'articol-nou-din-panou', 'test@exemplu.ro');
+$idP6 = (int) $unu('SELECT id FROM blog_posts WHERE wp_post_id = ?', [$p6]);
+$db->prepare("UPDATE blog_posts SET slug = 'al-saselea-redenumit' WHERE id = ?")->execute([$idP6]);
+$mesajP6 = \App\Support\BlogCapturat\ArticoleNoi::laSchimbareaSlugului($db, $idP6, 'al-saselea-articol', 'test@exemplu.ro');
+$db->prepare("INSERT INTO blog_authors (name, slug, is_active) VALUES ('Autor nou', 'autor-nou', 1)")->execute();
+foreach (array_merge(glob($lucru . '/site/storage/cache/redirecturi-*.json') ?: [], glob($lucru . '/site/storage/cache/pagini/*') ?: []) as $f) {
+    @unlink($f);
+}
+$cerere($port, '/inexistent-pentru-harta-2/');
+$rn1 = $cerere($port, '/articol-nou-redenumit/');
+$rn0 = $cerere($port, '/articol-nou-din-panou/');
+$r61 = $cerere($port, '/al-saselea-redenumit/');
+$r60 = $cerere($port, '/al-saselea-articol/');
+$autorNou = $cerere($port, '/author/autor-nou/');
+$db->prepare('UPDATE blog_posts SET requires_active_account = 1 WHERE id = ?')->execute([$idNou]);
+$rnM = $cerere($port, '/articol-nou-redenumit/?membri=1');
+$db->prepare('UPDATE blog_posts SET requires_active_account = 0, is_published = 0 WHERE id = ?')->execute([$idNou]);
+$rnN = $cerere($port, '/articol-nou-redenumit/?nepublicat=1');
+$verifica('B5: slug-ul schimbat în panou: adresa nouă (articolul nou și unul importat, cu documentul lui mutat), cea veche 301 spre ea; arhiva unui autor '
+    . 'adăugat în panou → 301 la blog; articolul nou doar pentru membri: nu pagina pentru un vizitator; nepublicat: 404',
+    $rn1['cod'] === 200 && str_contains($rn1['corp'], 'Textul articolului scris în panou') && $rn0['cod'] === 301
+    && str_ends_with((string) ($rn0['antete']['location'] ?? ''), '/articol-nou-redenumit/')
+    && $r61['cod'] === 200 && str_contains($r61['corp'], 'Al șaselea articol de probă are și el') && $r60['cod'] === 301
+    && str_ends_with((string) ($r60['antete']['location'] ?? ''), '/al-saselea-redenumit/')
+    && (string) $unu("SELECT cale FROM pagini_capturate WHERE cheie = ?", ['articol:' . $p6]) === '/al-saselea-redenumit/'
+    && $autorNou['cod'] === 301 && str_ends_with((string) ($autorNou['antete']['location'] ?? ''), '/blog/')
+    && in_array($rnM['cod'], [403, 404], true) && !str_contains($rnM['corp'], 'Textul articolului scris în panou') && $rnN['cod'] === 404,
+    json_encode([$mesajNou, $mesajP6, $rn1['cod'], $rn0['cod'], $rn0['antete']['location'] ?? null, $r61['cod'], $r60['cod'], $r60['antete']['location'] ?? null,
+        $autorNou['cod'], $autorNou['antete']['location'] ?? null, $rnM['cod'], $rnN['cod']], JSON_UNESCAPED_UNICODE));
 \App\Support\BlogCapturat\Liste::reseteaza();
 $plan2 = $inv2 = null;
 Articole::reseteaza();

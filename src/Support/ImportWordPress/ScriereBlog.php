@@ -31,6 +31,7 @@ final class ScriereBlog
         // de dinainte.
         \App\Support\BlogCapturat\Articole::reseteaza();
         \App\Support\BlogCapturat\Liste::reseteaza();
+        \App\Support\BlogCapturat\ArticoleNoi::reseteaza();
         $rez = ['articole' => 0, 'articole_noi' => 0, 'categorii' => 0, 'etichete' => 0, 'autori' => 0, 'seo' => 0, 'scoase_din_publicare' => 0];
         if ($liste !== []) {
             $db->prepare('INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)')

@@ -3337,6 +3337,15 @@ final class AdminController
                 'image_url' => $seoImageUrl,
             ]);
         }
+        // Pista B5: blogul unui site mutat pe cadrul capturat (articolele la `/<slug>/`, BlogCapturat\ArticoleNoi).
+        if ($savedPost && $id > 0 && \App\Support\BlogCapturat\ArticoleNoi::blogCapturat($db)) {
+            $mesajAdresa = $slugVechiPostare !== '' ? \App\Support\BlogCapturat\ArticoleNoi::laSchimbareaSlugului($db, $id, $slugVechiPostare)
+                : \App\Support\BlogCapturat\ArticoleNoi::avertismentAdresa($db, $id);
+            if ($mesajAdresa !== '') {
+                Flash::set('success', ($slugVechiPostare !== '' ? 'Postarea de blog a fost actualizată.' : 'Postarea de blog a fost adăugată.') . $mesajAdresa);
+            }
+            $slugVechiPostare = '';
+        }
         if ($savedPost && $slugVechiPostare !== '') {
             $redirectPostare = $this->redirectLaSlugNou($db, '/blog/', $slugVechiPostare, 'blog_posts', $id);
             if ($redirectPostare !== '') {

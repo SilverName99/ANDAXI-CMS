@@ -561,6 +561,131 @@ final class Divi4Taiere
             }
             $valori['pagina'] = $nr;
         }
+        // Articolele scrise în panou (pista B5): pe documentul-șablon al articolelor (pagina capturată a unui articol importat), locurile
+        // din head ale articolului capturat devin jetoanele `articol.*`: datele (`article:published_time`, `article:modified_time`),
+        // autorul (`<meta name="author">`, cât e al lui), JSON-LD-ul AIOSEO întreg (`articol.jsonld`, refăcut de JsonLdArticol; dovedit
+        // la import: valorile lui scoase și puse la loc dau aceiași octeți, altfel articolele din panou primesc un graf gol) și id-ul din
+        // clasele corpului (`postid-<n>`); legăturile fără sens pentru un articol scris în panou (fluxul comentariilor lui, oEmbed,
+        // shortlink) devin `articol.sters.<k>`, goale la randarea unui articol din panou. SEO-ul (titlul, descrierea, canonicalul) e pe
+        // jetoanele `seo.*`, ca la orice articol. Valorile capturate (pentru P1 și dovadă) și ce trebuie randării (adresa site-ului,
+        // sufixul titlului SEO, adresa autorului) stau în `valori_import` → `articol`.
+        $articolCtx = $ctx['articol'] ?? null;
+        if ($tip === 'sablon_articol' && is_array($articolCtx)) {
+            $ocupatA = array_map(static fn (array $x): array => [$x[0], $x[1]], $j);
+            $liber = static function (int $a, int $b) use (&$ocupatA): bool {
+                foreach ($ocupatA as [$oa, $ob]) {
+                    if ($a < $ob && $oa < $b) {
+                        return false;
+                    }
+                }
+                $ocupatA[] = [$a, $b];
+                return true;
+            };
+            $urlArt = (string) ($articolCtx['url'] ?? '');
+            $idArt = (string) (int) ($articolCtx['id'] ?? 0);
+            $va = ['id' => $idArt, 'site' => (string) ($articolCtx['site'] ?? ''), 'sufix_titlu' => (string) ($articolCtx['sufix_titlu'] ?? ''),
+                'url_autor' => '', 'sters' => []];
+            foreach ($tk2 as $k => $t) {
+                if ($t->start < $s2['headStart'] || $t->end > $s2['capEnd']) {
+                    continue;
+                }
+                if ($t->tip === Token::DESCHIDERE && $t->nume === 'meta') {
+                    $prop = strtolower((string) ($t->valoare($T, 'property') ?? $t->valoare($T, 'name') ?? ''));
+                    $camp = match ($prop) {
+                        'article:published_time' => 'publicat',
+                        'article:modified_time' => 'modificat',
+                        'author' => 'autor',
+                        default => null,
+                    };
+                    $at = $camp !== null ? $t->atribut('content') : null;
+                    if ($at === null || !$at->areValoare()) {
+                        continue;
+                    }
+                    $v = html_entity_decode($at->valoare($T), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                    if (($camp === 'autor' && $v !== (string) ($articolCtx['autor'] ?? '')) || $at->valoare($T) !== Jetoane::scapa($v, 'attr')) {
+                        continue;
+                    }
+                    if ($liber($at->valoareStart, $at->valoareEnd)) {
+                        $j[] = [$at->valoareStart, $at->valoareEnd, Jetoane::jeton('articol.' . $camp, 'attr'), 'articol'];
+                        $va[$camp] = $v;
+                    }
+                    continue;
+                }
+                if ($t->tip === Token::DESCHIDERE && $t->nume === 'link') {
+                    $rel = strtolower(trim((string) $t->valoare($T, 'rel')));
+                    $tipL = strtolower(trim((string) $t->valoare($T, 'type')));
+                    $href = html_entity_decode((string) $t->valoare($T, 'href'), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                    if ($rel === 'shortlink' || ($rel === 'alternate' && in_array($tipL, ['application/json+oembed', 'text/xml+oembed'], true))
+                        || ($rel === 'alternate' && $tipL === 'application/rss+xml' && $urlArt !== '' && $href === $urlArt . 'feed/')) {
+                        $b = $t->end + (substr($T, $t->end, 1) === "\n" ? 1 : 0);
+                        if ($b <= $s2['capEnd'] && $liber($t->start, $b)) {
+                            $j[] = [$t->start, $b, Jetoane::jeton('articol.sters.' . count($va['sters'])), 'articol'];
+                            $va['sters'][] = substr($T, $t->start, $b - $t->start);
+                        }
+                    }
+                    continue;
+                }
+                if ($t->tip === Token::TEXT && $t->brut === 'script' && $k > 0 && in_array('aioseo-schema', $tk2[$k - 1]->clase($T), true)) {
+                    $text = $t->octeti($T);
+                    $json = trim($text);
+                    $p = $json !== '' ? strpos($text, $json) : false;
+                    if ($p !== false && $liber($t->start + $p, $t->start + $p + strlen($json))) {
+                        $j[] = [$t->start + $p, $t->start + $p + strlen($json), Jetoane::jeton('articol.jsonld'), 'articol'];
+                        $vj = \App\Support\BlogCapturat\JsonLdArticol::valori($json);
+                        $va['jsonld'] = $json;
+                        $va['jsonld_dovedit'] = $vj !== null && \App\Support\BlogCapturat\JsonLdArticol::pentru($json, $vj) === $json;
+                        $va['url_autor'] = $vj !== null ? (string) $vj['autor']['url'] : '';
+                        if (!$va['jsonld_dovedit']) {
+                            $avertismente[] = 'șablonul articolelor: datele structurate (JSON-LD) nu au forma cunoscută (un BlogPosting AIOSEO): articolele '
+                                . 'scrise în panou le primesc goale';
+                        }
+                    }
+                }
+            }
+            $tBodyA = $tk2[$s2['body']];
+            $bucataB = substr($T, $tBodyA->numeEnd, $tBodyA->end - 1 - $tBodyA->numeEnd);
+            if (preg_match_all('/(?<![A-Za-z0-9_-])postid-(' . preg_quote($idArt, '/') . ')(?![0-9A-Za-z_-])/', $bucataB, $mm, PREG_OFFSET_CAPTURE) > 0) {
+                foreach ($mm[1] as [$txt, $off]) {
+                    $a = $tBodyA->numeEnd + (int) $off;
+                    if ($liber($a, $a + strlen($txt))) {
+                        $j[] = [$a, $a + strlen($txt), Jetoane::jeton('articol.id', 'attr'), 'articol'];
+                    }
+                }
+            }
+            // Titlul articolului-șablon în corp, în afara regiunilor (un modul de text al temei): ar rămâne același la orice articol.
+            $titluSablon = Jetoane::scapa((string) ($articolCtx['titlu'] ?? ''), 'html');
+            $o = $s2['bodyStart'];
+            while ($titluSablon !== '' && ($p = strpos($T, $titluSablon, $o)) !== false && $p < $s2['corpEnd']) {
+                $o = $p + 1;
+                $inJeton = false;
+                foreach ($j as $x) {
+                    if ($p >= $x[0] && $p < $x[1]) {
+                        $inJeton = true;
+                        break;
+                    }
+                }
+                if (!$inJeton) {
+                    $avertismente[] = 'șablonul articolelor: titlul articolului-șablon apare în corp în afara regiunilor (octetul ' . $p
+                        . '): acolo rămâne același la orice articol scris în panou';
+                    break;
+                }
+            }
+            foreach (['publicat' => 'article:published_time', 'jsonld' => 'JSON-LD-ul AIOSEO'] as $camp => $nume) {
+                if (!isset($va[$camp])) {
+                    $avertismente[] = 'șablonul articolelor: ' . $nume . ' nu e în head (articolele scrise în panou nu-l au)';
+                }
+            }
+            $valori['articol'] = $va;
+            // Și pe nume (dovada tăierii, refa(): jetoanele se rezolvă după numele lor).
+            foreach (['id', 'publicat', 'modificat', 'autor', 'jsonld'] as $camp) {
+                if (isset($va[$camp]) && is_string($va[$camp])) {
+                    $valori['articol.' . $camp] = $va[$camp];
+                }
+            }
+            foreach ($va['sters'] as $n => $bucataSters) {
+                $valori['articol.sters.' . $n] = $bucataSters;
+            }
+        }
         // Termenul căutării (pista B4): pe documentul-șablon al căutării, locurile termenului capturat din head devin `{{ax:cautare}}`
         // (textul, scăpat după loc) și, într-o adresă (după `/search/`, `?s=`, `&s=`), `{{ax:cautare.url}}` (codat ca get_search_link):
         // același document servește orice căutare. Doar în valori: textul din `<title>`, valorile șirurilor din JSON-LD (nu cheile) și
@@ -1137,7 +1262,7 @@ final class Divi4Taiere
     private static function seo(string $h, array $tk, array $s, ?array $seo, string $tip): array
     {
         // Paginile și articolele importate (pista B: SEO-ul lor, `blog_post`, se editează în panou).
-        if ($tip !== 'pagina' && $tip !== 'articol') {
+        if ($tip !== 'pagina' && $tip !== 'articol' && $tip !== 'sablon_articol') {
             return [[], 'inghetat', 'doar paginile și articolele au valori SEO de pus pe jetoane', []];
         }
         if ($seo === null || trim((string) ($seo['titlu'] ?? '')) === '') {
@@ -1200,7 +1325,9 @@ final class Divi4Taiere
         }
         // JSON-LD: aceleași valori ca șiruri JSON (canonicalul și ca prefix al unui @id: `…/#webpage`).
         foreach ($tk as $k => $t) {
-            if ($t->end > $s['headEndPoz'] || $t->tip !== Token::TEXT || $t->brut !== 'script' || !in_array('aioseo-schema', $tk[$k - 1]->clase($h), true)) {
+            // Șablonul articolelor (pista B5): JSON-LD-ul e un singur jeton, `articol.jsonld` (JsonLdArticol).
+            if ($tip === 'sablon_articol' || $t->end > $s['headEndPoz'] || $t->tip !== Token::TEXT || $t->brut !== 'script'
+                || !in_array('aioseo-schema', $tk[$k - 1]->clase($h), true)) {
                 continue;
             }
             $text = $t->octeti($h);

@@ -29,7 +29,9 @@ if (!defined('WP_PROBA_SITE')) {
  * @param array{cale: string, titlu: string, id: int, formular?: bool, inCorp?: string, seoTitlu?: string, descriere?: string, stil?: string, faraBanner?: bool} $pg
  *   `seoTitlu`, `descriere`: valorile SEO ale paginii (AIOSEO, din inventar), scrise în head cu escaparea locului lor (ca jetoanele);
  *   `stil`: CSS-ul critic al paginii, în `<style id="et-critical-inline-css">` (Divi pune acolo și regulile subsolului unor pagini);
- *   `faraBanner`: pagina fără bannerul de cookie-uri (ca pagina Cookie Policy, cu managerul consimțământului)
+ *   `faraBanner`: pagina fără bannerul de cookie-uri (ca pagina Cookie Policy, cu managerul consimțământului);
+ *   `jsonld`, `capExtra`, `claseBody`: JSON-LD-ul AIOSEO, ce urmează după el în head și clasele corpului, în locul celor implicite
+ *   (pagina unui articol: BlogPosting, `article:published_time`, `postid-<id>`; pista B5)
  * @param array{url: string, nonce: string, ua: string, an: string, antet: int, subsol: int, corp404?: int, meniu: list<array{0: string, 1: string}>,
  *   tip?: string, cale404?: string, credit?: bool} $o
  *   `credit`: în subsol și modulul agenției („Powered by Andaxi Web Solutions”, `et_pb_text_8_tb_footer`, cu legătura Divi prin script)
@@ -50,8 +52,8 @@ function paginaDiviProba(array $pg, array $o): string
         . '<title>' . $titlu . "</title>\n"
         . (($pg['descriere'] ?? '') !== '' && $tip !== '404' ? '<meta name="description" content="' . \App\Support\CadruCapturat\Jetoane::scapa((string) $pg['descriere'], 'attr') . "\" />\n" : '')
         . ($tip !== '404' ? "<link rel=\"canonical\" href=\"{$u}{$cale}\" />\n<meta property=\"og:url\" content=\"{$u}{$cale}\" />\n" : '')
-        . '<script type="application/ld+json" class="aioseo-schema">{"@context":"https:\/\/schema.org","@type":"WebPage","url":"' . $j
-        . str_replace('/', '\/', $cerut) . "\"}</script>\n"
+        . '<script type="application/ld+json" class="aioseo-schema">' . ($pg['jsonld'] ?? '{"@context":"https:\/\/schema.org","@type":"WebPage","url":"' . $j
+        . str_replace('/', '\/', $cerut) . '"}') . "</script>\n" . ($pg['capExtra'] ?? '')
         . "<link rel=\"pingback\" href=\"{$u}/xmlrpc.php\" />\n<link rel='dns-prefetch' href='//fonts.googleapis.com' />\n"
         . "<link rel='stylesheet' id='proba-fonturi-css' href='https://fonts.googleapis.com/css?family=Proba+Sans:400,700&#038;display=swap' media='all' />\n"
         . "<link rel='stylesheet' id='proba-stil-css' href='{$u}/wp-content/themes/Divi/style.css?ver=9.9.9' media='all' />\n"
@@ -113,8 +115,8 @@ function paginaDiviProba(array $pg, array $o): string
         . "<script id=\"proba-tema-js\" src=\"{$u}/wp-content/themes/Divi/js/proba.min.js?ver=9.9.9\"></script>\n"
         . "<script id=\"proba-lipicios-js-extra\">\nvar et_pb_sticky_elements = {\"et_pb_row_0_tb_header\":{\"id\":\"et_pb_row_0_tb_header\"},\"et_pb_row_0\":{\"id\":\"et_pb_row_0\"}};\n"
         . "//# sourceURL=proba-lipicios-js-extra\n</script>\n\t<span class=\"et_pb_scroll_top et-pb-icon\"></span>\n";
-    $clase = ($tip === '404' ? 'error404 et-tb-has-template et-tb-has-header et-tb-has-body et-tb-has-footer' : 'page-template-default page page-id-' . $id
-        . ' et-tb-has-template et-tb-has-header et-tb-has-footer') . ' et_pb_gutter ' . $o['ua'] . ' et_divi_theme';
+    $clase = (string) ($pg['claseBody'] ?? (($tip === '404' ? 'error404 et-tb-has-template et-tb-has-header et-tb-has-body et-tb-has-footer'
+        : 'page-template-default page page-id-' . $id . ' et-tb-has-template et-tb-has-header et-tb-has-footer') . ' et_pb_gutter ' . $o['ua'] . ' et_divi_theme'));
     return "<!DOCTYPE html>\n<html lang=\"ro-RO\">\n<head>\n" . $cap . "</head>\n<body class=\"" . $clase . "\">\n" . $corp . "</body>\n</html>\n";
 }
 

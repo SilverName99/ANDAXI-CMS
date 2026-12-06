@@ -20,14 +20,15 @@ use PDO;
  *    WordPress), iar fără poză nimic;
  *  - `articol:meta`: octeții capturați (rândul autor–dată nu se schimbă).
  *
- * Un document al unui articol care nu mai e publicat nu ajunge aici (SiteController îl dă 404); fără articol, octeții capturați.
+ * Un document al unui articol care nu mai e publicat nu ajunge aici (SiteController îl dă 404); fără articol, octeții capturați. Pe
+ * documentul-șablon al articolelor (`sablon:articol`, pista B5), articolul scris în panou de la calea cererii (ArticoleNoi).
  */
 final class RandareArticol implements Randator
 {
     public function randeaza(ContextRegiune $ctx): string
     {
         $db = $ctx->db;
-        $a = $db instanceof PDO ? Articole::dinDocument($db, $ctx->document) : null;
+        $a = $db instanceof PDO ? (Articole::dinDocument($db, $ctx->document) ?? ($ctx->document === 'sablon:articol' ? self::dinSablon($db, $ctx) : null)) : null;
         if ($a === null) {
             return $ctx->capturat();
         }
@@ -43,6 +44,22 @@ final class RandareArticol implements Randator
     public function normalizari(): array
     {
         return [];
+    }
+
+    /**
+     * Articolul documentului-șablon (pista B5): cel scris în panou de la calea cererii (ArticoleNoi::dupaCale), altfel (dovada, P1)
+     * articolul importat al cărui pagină capturată e la calea aceea (șablonul e pagina lui).
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function dinSablon(PDO $db, ContextRegiune $ctx): ?array
+    {
+        $a = ArticoleNoi::dupaCale($db, $ctx->cale);
+        if ($a !== null) {
+            return $a;
+        }
+        $doc = \App\Support\CadruCapturat::document($db, cale: $ctx->cale);
+        return $doc !== null && ($doc['tip'] ?? '') === 'articol' ? Articole::dinDocument($db, (string) $doc['cheie']) : null;
     }
 
     private function imagine(ContextRegiune $ctx, string $url): string

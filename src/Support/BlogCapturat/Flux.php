@@ -288,7 +288,8 @@ final class Flux
             return [];
         }
         $q = $db->prepare('SELECT p.* FROM blog_posts p WHERE p.is_published = 1 AND p.deleted_at IS NULL AND p.published_at <= NOW()'
-            . (AccesMembri::areColoana($db, 'blog_posts') ? ' AND p.requires_active_account = 0' : '') . ($doarImportate ? ' AND p.wp_post_id IS NOT NULL' : '')
+            . (AccesMembri::areColoana($db, 'blog_posts') ? ' AND p.requires_active_account = 0' : '')
+            . ($doarImportate || ArticoleNoi::sablon($db) === null ? ' AND p.wp_post_id IS NOT NULL' : '')
             . ' ORDER BY p.published_at DESC, p.id DESC LIMIT ' . max(1, $cate));
         $q->execute();
         $rez = [];

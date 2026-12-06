@@ -1088,7 +1088,8 @@ ultimul script scos sau pe `</body>`: exact o ancoră, altfel NU), datele (`ax-d
 a fragmentelor, după o rețetă a ordinii), clasele și `aria-current` ale elementelor de meniu (elementul curent), numărul
 formularului din subsol (`formular_index`), calea cererii (`action`, `_wp_http_referer`, pe 404 și JSON-LD-ul), anul (doar cu
 Divi Dynamic Content în subsol) și head-ul SEO (toate locurile valorilor AIOSEO; dacă unul diferă, head-ul rămâne înghețat
-întreg, cu motivul în plan); (3) cele cinci bucăți (atributele `<html>`, head-ul până la `</head>`, atributele `<body>`, înainte,
+întreg, cu motivul în plan; poza de distribuire a unei postări cu poza AIOSEO „implicită” e poza principală doar cu sursa globală
+„featured” din Social → Facebook, altfel a profilului, care rămâne înghețată); (3) cele cinci bucăți (atributele `<html>`, head-ul până la `</head>`, atributele `<body>`, înainte,
 conținutul, după până la `</body>`), cu antetul (`header.et-l--header`), subsolul (`footer.et-l--footer`) și bannerul
 (`#cmplz-cookiebanner-container`) ca fragmente deduplicate pe octeți (o diferență face o variantă nouă). **Dovada:** bucățile, cu
 fragmentele și valorile de la import, refac exact T (altfel NU). Plus formularele (câmpurile din DOM, destinatarul și mesajele
@@ -1230,6 +1231,8 @@ foaia capturată să-l stilizeze (coșul, checkout-ul, contul, listele de artico
   fiecare document cu reguli: o regulă greșită nu se ignoră în tăcere. Același element poate avea o regiune pe interior și una pe
   `class`. Regulile pe paginile al căror nume ține de site și adresele documentelor-șablon (`sabloane`: un articol, o categorie,
   un termen de căutare, o comandă primită) stau în `privat/import-wordpress.json`; regulile de acolo se adaugă celor publice.
+  `sabloane.articol` e adresa unui articol importat (pagina articolelor scrise în panou, pista B5; altfel NU), `sabloane.cautare`
+  a unei căutări cu rezultate și cu o singură pagină (pista B4; [MAGAZIN-WC.md](MAGAZIN-WC.md)).
 - **Documentele noi ale capturii**: o adresă capturată sub baza produselor WooCommerce (`/product/<slug>/`,
   `PlanCapturat::RE_PRODUS`) e documentul `produs` (cheia `produs:<sha16>`, regulile `produs:*`), nu o arhivă; fiecare intrare din
   `sabloane` dă documentul `sablon_<fel>` (cheia `sablon:<fel>`, fără cale: nu se servește la o adresă), din captura adresei lui,

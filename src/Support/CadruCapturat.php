@@ -90,6 +90,18 @@ final class CadruCapturat
                 }
                 return $nume === 'cautare' ? $v : str_replace('%2F', '/', urlencode($v));
             }
+            // Șablonul articolelor (pista B5): valorile articolului din panou cerut (ArticoleNoi::cerere), altfel cele capturate (P1,
+            // dovada); legăturile fără sens pentru un articol din panou (`articol.sters.<k>`) dispar la el.
+            if (preg_match('/^articol\.(id|publicat|modificat|autor|jsonld|sters\.(\d{1,2}))$/D', $nume, $m) === 1) {
+                $cap = self::lista(self::lista($doc['valori_import'] ?? [])['articol'] ?? []);
+                $cer = $cerere['articol'] ?? null;
+                if (isset($m[2]) && $m[2] !== '') {
+                    $v = is_array($cer) ? '' : (self::lista($cap['sters'] ?? [])[(int) $m[2]] ?? null);
+                } else {
+                    $v = is_array($cer) ? ($cer[$m[1]] ?? null) : ($cap[$m[1]] ?? null);
+                }
+                return is_string($v) ? $v : null;
+            }
             // Numărul paginii unei liste (pista B): cel cerut (BlogCapturatController), altfel cel capturat (P1, dovada).
             if ($nume === 'pagina') {
                 $v = $cerere['pagina'] ?? (self::lista($doc['valori_import'] ?? [])['pagina'] ?? null);

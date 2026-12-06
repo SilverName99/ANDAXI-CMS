@@ -48,6 +48,10 @@ final class Liste
                             $s[$k] = $j[$k];
                         }
                     }
+                    // Adresa listei blogului (pista B5: ținta arhivelor autorilor adăugați în panou).
+                    if (is_string($j['cale_blog'] ?? null) && preg_match('#^/(?![/\\\\])[^\s?\#\\\\]{0,200}$#D', $j['cale_blog']) === 1) {
+                        $s['cale_blog'] = $j['cale_blog'];
+                    }
                     // Textul legăturii „citește mai mult” a căutării (pista B4), din captură.
                     if (is_string($j['cautare_mai_mult'] ?? null) && $j['cautare_mai_mult'] !== '' && mb_strlen($j['cautare_mai_mult']) <= 100) {
                         $s['cautare_mai_mult'] = $j['cautare_mai_mult'];
@@ -181,7 +185,9 @@ final class Liste
         if (!Plugins::vizibil('blog')) {
             return [null, []];
         }
-        $unde = 'p.is_published = 1 AND p.deleted_at IS NULL AND p.published_at <= NOW()' . ($doarImportate ? ' AND p.wp_post_id IS NOT NULL' : '');
+        // Un articol scris în panou are pagină doar prin șablonul articolelor (pista B5); fără el nu intră în liste.
+        $unde = 'p.is_published = 1 AND p.deleted_at IS NULL AND p.published_at <= NOW()'
+            . ($doarImportate || ArticoleNoi::sablon($db) === null ? ' AND p.wp_post_id IS NOT NULL' : '');
         if (AccesMembri::areColoana($db, 'blog_posts') && !AccesMembri::membriPeSite()) {
             $unde .= ' AND p.requires_active_account = 0';
         }

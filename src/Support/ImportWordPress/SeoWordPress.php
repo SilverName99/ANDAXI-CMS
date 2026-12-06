@@ -56,6 +56,9 @@ final class SeoWordPress
         $optiuni = is_array($optiuni) ? $optiuni : [];
         $dinamice = is_array($dinamice) ? $dinamice : [];
         $separator = html_entity_decode((string) ($optiuni['searchAppearance']['global']['separator'] ?? '-'), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        // Sursa pozei Open Graph a unei postări cu `og_image_type` „default” (Social Networks → Facebook): „default” e poza
+        // implicită a site-ului (a profilului), „featured” poza principală a postării.
+        $sursaPozei = (string) ($optiuni['social']['facebook']['general']['defaultImageSourcePosts'] ?? 'default');
         $randuri = [];
         if ($s->areTabel('aioseo_posts')) {
             foreach (array_chunk(array_keys($postari), 500) as $bucata) {
@@ -91,7 +94,7 @@ final class SeoWordPress
             $tipPoza = (string) ($r['og_image_type'] ?? 'default');
             if (trim((string) ($r['og_image_custom_url'] ?? '')) !== '') {
                 $o['imagine'] = trim((string) $r['og_image_custom_url']);
-            } elseif (in_array($tipPoza, ['default', 'featured'], true) && (int) ($poze[$id]['_thumbnail_id'] ?? 0) > 0) {
+            } elseif (($tipPoza === 'featured' || ($tipPoza === 'default' && $sursaPozei === 'featured')) && (int) ($poze[$id]['_thumbnail_id'] ?? 0) > 0) {
                 $a = $i->atasamente[(int) $poze[$id]['_thumbnail_id']] ?? null;
                 $o['imagine'] = $a !== null ? 'uploads:' . $a['fisier'] : '';
             }

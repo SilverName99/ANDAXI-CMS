@@ -5208,6 +5208,13 @@ final class SiteController
         if (\App\Support\WpCompat::raspundeNegasit($db instanceof PDO ? $db : null, (string) ($_SERVER['REQUEST_URI'] ?? '/'))) {
             return;
         }
+        // Pista B5: arhiva unui autor al blogului (`/author/<slug>/`, pe care captura n-o are) → 301 la lista blogului, și pentru autorii
+        // adăugați în panou după import (cei importați au redirecționarea importului).
+        if ($db instanceof PDO && \App\Support\Tema::cadru() === 'capturat'
+            && ($tintaAutor = \App\Support\BlogCapturat\ArticoleNoi::arhivaAutorului($db, (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?? ''))) !== null) {
+            header('Location: ' . $tintaAutor, true, 301);
+            return;
+        }
         // Cadrul capturat (pasul 6): 404-ul capturat al site-ului (cu antetele lui), înaintea celui al nucleului.
         if ($db instanceof PDO && \App\Support\Tema::cadru() === 'capturat'
             && $this->documentCapturat($db, \App\Support\CadruCapturat::document($db, cheie: '404'), 404)) {
@@ -5296,6 +5303,29 @@ final class SiteController
         if ($modWp && $page !== null && (!\App\Support\WpCompat::acelasiSlug($slug, (string) ($page['slug'] ?? ''))
             || trim((string) ($page['slug'] ?? ''), '/') === '404')) {
             $page = null;
+        }
+        // Pista B5: un articol scris în panou, la `/<slug>/` (după paginile site-ului, care au întâietate), în documentul-șablon al
+        // articolelor, cât blogul e pe site; unul doar pentru membri, ca pe blogul CMS-ului.
+        if ($page === null && \App\Support\Tema::cadru() === 'capturat' && \App\Support\Plugins::vizibil('blog')) {
+            $articolNou = \App\Support\BlogCapturat\ArticoleNoi::dupaCale($db, (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?? '/'));
+            $sablonArticol = $articolNou !== null ? \App\Support\BlogCapturat\ArticoleNoi::sablon($db) : null;
+            $articolNou = $sablonArticol !== null ? $articolNou : null;
+            $faraCacheNou = false;
+            if ($articolNou !== null && \App\Support\AccesMembri::restrictionat($articolNou)) {
+                $acces = \App\Support\AccesMembri::decizie($db, $articolNou);
+                if ($acces === \App\Support\AccesMembri::NOTA) {
+                    $this->notaMembri($db, (string) ($articolNou['title'] ?? ''));
+                    return;
+                }
+                $articolNou = $acces === \App\Support\AccesMembri::NEGASIT ? null : $articolNou;
+                $faraCacheNou = true;
+            }
+            if ($articolNou !== null && $sablonArticol !== null) {
+                $valoriNou = \App\Support\BlogCapturat\ArticoleNoi::cerere($db, $sablonArticol, $articolNou);
+                if ($this->documentCapturat($db, $sablonArticol, 200, 0, $valoriNou['seo'], $faraCacheNou, ['articol' => $valoriNou['articol']])) {
+                    return;
+                }
+            }
         }
 
         // Pagina e a unui plugin pe care site-ul nu-l are? Garda routerului o oprește
@@ -5845,7 +5875,7 @@ final class SiteController
      * @param array<string, string>|null $seo SEO-ul documentului (un articol, pista B); null: al paginii `$pagina`
      * @param bool $faraCache răspunsul nu intră în cache (un articol doar pentru membri, văzut de un membru)
      */
-    private function documentCapturat(?PDO $db, ?array $doc, int $status, int $pagina = 0, ?array $seo = null, bool $faraCache = false): bool
+    private function documentCapturat(?PDO $db, ?array $doc, int $status, int $pagina = 0, ?array $seo = null, bool $faraCache = false, array $extra = []): bool
     {
         if (!$db instanceof PDO || $doc === null || \App\Support\Tema::cadru() !== 'capturat') {
             return false;
@@ -5854,8 +5884,8 @@ final class SiteController
         // O adresă din care parse_url nu scoate o cale („/x:1/”: false, nu null) primește 404-ul capturat cu calea „/” (N6,
         // docs/SECURITATE.md): formularul subsolului trimite atunci la „/”, cu nonce-ul lui, nu la `action=""` cu nonce-ul căii goale.
         $cale = (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/');
-        \App\Support\CadruCapturat::raspunde($db, $doc, ['cale' => $cale, 'nonce' => \App\Support\CadruCapturat::nonceZi(), 'an' => date('Y'), 'seo' => $seo], $status,
-            null, $faraCache);
+        \App\Support\CadruCapturat::raspunde($db, $doc, ['cale' => $cale, 'nonce' => \App\Support\CadruCapturat::nonceZi(), 'an' => date('Y'), 'seo' => $seo] + $extra,
+            $status, null, $faraCache);
         return true;
     }
 

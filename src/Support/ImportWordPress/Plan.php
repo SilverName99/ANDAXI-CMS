@@ -507,6 +507,8 @@ final class Plan
         if ($blog === null) {
             return;
         }
+        // Ținta arhivelor autorilor adăugați în panou după import (pista B5, ArticoleNoi::arhivaAutorului).
+        $this->blogListe['cale_blog'] = $blog;
         $autori = [];
         foreach ($this->articole as $a) {
             if (is_array($a['autor'] ?? null) && $a['document'] !== null) {
@@ -589,6 +591,61 @@ final class Plan
      * refăcut din articolele importate (cele mai noi, cât are fluxul) trebuie să fie octet cu octet cel capturat, altfel NU. Dovedit,
      * fluxul înghețat al capturii nu se mai scrie (îl dă Flux, viu). Fără flux capturat: o atenționare (/feed/ rămâne fără flux).
      */
+    /**
+     * Documentul-șablon al articolelor (pista B5; BlogCapturat\ArticoleNoi): pagina capturată a articolului din `sabloane.articol`,
+     * tăiată ca `sablon_articol` cu SEO-ul lui și valorile jetoanelor `articol.*` (id-ul, adresa, autorul, adresa site-ului și sufixul
+     * titlului SEO: ce urmează după titlul articolului, de pildă „ | <site>”, pus după titlul unui articol scris în panou fără titlu SEO).
+     *
+     * @param array<string, mixed> $reguli
+     */
+    private function sablonArticol(RezultatDialect $rd, Inventar $i, array $reguli, string $cale, int|string $k, string $anCaptura,
+        \App\Support\ImportWordPress\Captura\DosarCapturi $dosar): void
+    {
+        $ar = $this->articole[$k];
+        $titlu = (string) $ar['titlu'];
+        $titluSeo = (string) ($ar['seo']['titlu'] ?? '');
+        $sufix = '';
+        if ($titluSeo !== '' && str_starts_with($titluSeo, $titlu)) {
+            $sufix = substr($titluSeo, strlen($titlu));
+        } else {
+            $this->avertismente[] = 'șablonul articolelor: titlul SEO al articolului-șablon nu începe cu titlul lui, deci un articol scris în panou fără '
+                . 'titlu SEO îl are doar pe al lui';
+        }
+        $site = rtrim((string) $dosar->url, '/');
+        $ctxS = ['tip' => 'sablon_articol', 'regiuni' => PlanCapturat::regiuniDocument($reguli, 'sablon_articol', $cale),
+            'articol' => ['id' => (int) $ar['wp_id'], 'url' => $site . $cale, 'site' => $site, 'sufix_titlu' => $sufix, 'titlu' => $titlu,
+                'autor' => is_array($ar['autor'] ?? null) ? (string) ($ar['autor']['nume'] ?? '') : '']]
+            + PlanCapturat::contextArticol($i, $cale, $ar['seo'] ?? null, $anCaptura, $reguli, $this->capturata->stareCaptura($dosar, $cale));
+        try {
+            $t = Divi4Taiere::taie($rd, $ctxS);
+        } catch (\Throwable $e) {
+            $t = Taiere::refuz(['eroare neașteptată la tăiere (' . get_class($e) . ': ' . mb_substr($e->getMessage(), 0, 200) . ')']);
+        }
+        // Capul SEO pe jetoane (titlul, canonicalul), altfel fiecare articol din panou ar avea titlul, descrierea și canonicalul
+        // articolului-șablon; un robots propriu al șablonului (noindex) ar trece la toate.
+        if ($t->probleme === [] && ($t->seo !== 'jetoane' || !isset($t->valori['seo.titlu'], $t->valori['seo.canonical']))) {
+            $this->capturata->probleme[] = 'șablonul articolelor (' . $cale . '): capul lui SEO nu se poate pune pe jetoane (' . ($t->seoMotiv ?? 'fără titlu sau canonical')
+                . '): articolele scrise în panou ar avea SEO-ul articolului-șablon; alege alt articol în sabloane.articol';
+            return;
+        }
+        if ($t->probleme === [] && isset($t->valori['seo.robots'])) {
+            $this->capturata->probleme[] = 'șablonul articolelor (' . $cale . ') are robots propriu („' . $t->valori['seo.robots'] . '”): alege un articol fără el';
+            return;
+        }
+        // Fără regiunile titlului, conținutului și pozei, un articol din panou ar arăta titlul, textul sau poza articolului-șablon.
+        $regiuniSablon = array_column($t->regiuni, 'regiune');
+        foreach (['articol:titlu', 'articol:continut', 'articol:imagine'] as $nevoie) {
+            if ($t->probleme === [] && !in_array($nevoie, $regiuniSablon, true)) {
+                $this->capturata->probleme[] = 'șablonul articolelor (' . $cale . ') n-are regiunea ' . $nevoie . ' (regula „sablon:articol” din import-wordpress.json)';
+                return;
+            }
+        }
+        $r = $dosar->dupaCale($cale);
+        $this->capturata->adaugaDocument('sablon:articol', 'sablon_articol', $t, ['titlu' => 'șablonul articolelor (' . $cale . ')', 'cale' => null,
+            'status' => 200, 'sha_captura' => $r?->sha256() ?? '', 'antete' => $r !== null ? PlanCapturat::antete($r->antete, $dosar->url) : [],
+            'valori_import' => ['cale' => $cale]]);
+    }
+
     private function planificaFlux(string $site): void
     {
         $gasit = null;
@@ -828,6 +885,7 @@ final class Plan
             }
             // Pista B: paginile articolelor importate, tăiate ca documente `articol`; conținutul articolului e interiorul regiunii
             // `articol:continut` (fără ea articolul n-ar putea fi editat, deci NU).
+            $sablonArticol = null;
             foreach ($this->articole as $k => $ar) {
                 $sursa = $i->articole[(int) $ar['wp_id']];
                 $et = 'articolul „' . $ar['titlu'] . '”';
@@ -882,6 +940,11 @@ final class Plan
                 if (!$acceptat) {
                     continue;
                 }
+                // Pista B5: articolul a cărui pagină e șablonul articolelor (`sabloane.articol`) dă și documentul `sablon:articol`, tăiat
+                // după captură (mai jos) cu SEO-ul și valorile lui.
+                if ($t->probleme === [] && $cale === ($ctx->reguli['sabloane']['articol'] ?? null)) {
+                    $sablonArticol = [$rd, $k, $cale];
+                }
                 $r = $dosar?->dupaCale($cale);
                 $this->capturata->adaugaDocument($cheie, 'articol', $t, ['titlu' => $et, 'wp_id' => (int) $ar['wp_id'], 'status' => 200, 'cale' => $cale,
                     'sha_captura' => $r?->sha256() ?? '', 'antete' => $r !== null && $dosar !== null ? PlanCapturat::antete($r->antete, $dosar->url) : [],
@@ -918,6 +981,15 @@ final class Plan
                 $av = count($this->capturata->avertismente);
                 $this->capturata->dinCaptura($dosar, $ctx->reguli, $paginiCapturate, array_map(static fn (array $n): string => (string) $n['cale'], $this->neimportate),
                     PlanCapturat::anDinamic($i, $anCaptura));
+                // Șablonul articolelor (pista B5), în locul celui tăiat de dinCaptura fără valorile articolului.
+                if (is_string($ctx->reguli['sabloane']['articol'] ?? null)) {
+                    if ($sablonArticol === null) {
+                        $this->capturata->probleme[] = 'import-wordpress.json → sabloane.articol: adresa „' . $ctx->reguli['sabloane']['articol']
+                            . '” nu e a unui articol importat (șablonul articolelor scrise în panou e pagina unui articol)';
+                    } else {
+                        $this->sablonArticol($sablonArticol[0], $i, $ctx->reguli, $sablonArticol[2], $sablonArticol[1], $anCaptura, $dosar);
+                    }
+                }
                 $this->capturata->grupeaza($i);
                 foreach (array_slice($this->capturata->probleme, $pb) as $pr) {
                     $this->probleme[] = 'captura: ' . $pr;
