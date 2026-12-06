@@ -236,7 +236,9 @@ $oracolPastrate = [
         'fan_tracking_last_event_at', 'fan_tracking_synced_at', 'completed_awb_email_sent_at', 'deleted_at', 'created_at', 'updated_at', 'erp_last_attempt_at',
         'erp_next_retry_at', 'erp_synced_at', 'edit_unlocked_at', 'terms_accepted_at', 'sursa', 'pickup_address', 'pickup_ready_notified_at',
         // Regulile Bioscem 21 (campanii/0058): textul ofertei campaniei pe comandă (al magazinului), copiat cum e.
-        'campanie_oferta'],
+        'campanie_oferta',
+        // Regulile Bioscem 30 (cadouri_checkout/0087, 0089): numele și mărimea cadoului ales (ale magazinului).
+        'cadou_nume', 'cadou_varianta'],
     'order_payment_links' => ['referinta', 'status', 'procesator', 'created_at', 'expires_at', 'paid_at'],
     // Felul, modul, numărul comenzii la bancă, starea, descrierea codului de răspuns al băncii, operația în curs (sume și cine a
     // pornit-o: admin, erp…), datele.
@@ -299,7 +301,7 @@ $oracolFaraRanduri = ['admin_activity_log', 'bt_ipay_log', 'checkout_submit_logs
     'email_trimise_zilnic',
     // Regulile Bioscem 29 (automatizari/0085): opririle emailurilor de serviciu (amprentele adreselor).
     'automatizari_opriri',
-    // Regulile Bioscem 30 (newsletter/0077): arhiva MailPoet a unui site mutat (cozile, linkurile, dezabonările, încercările greșite
+    // Regulile Bioscem 31 (newsletter/0077): arhiva MailPoet a unui site mutat (cozile, linkurile, dezabonările, încercările greșite
     // ale jetoanelor vechi) și bugetul trimiterilor.
     'newsletter_mailpoet_cozi', 'newsletter_mailpoet_linkuri', 'newsletter_dezabonari', 'newsletter_mailpoet_nepotriviri', 'buget_trimitere'];
 $oracolPublice = ['_platforma_migrari', '_platforma_stare', 'pages', 'seo_pages', 'gallery_folders', 'gallery_images', 'mannequin_points',
@@ -318,6 +320,8 @@ $oracolPublice = ['_platforma_migrari', '_platforma_stare', 'pages', 'seo_pages'
     'campanii', 'campanii_produse',
     // Regulile Bioscem 23 (pluginul concurenta, concurenta/0060): concurenții și prețurile lor (date de business publice).
     'competition_partners', 'competition_prices',
+    // Regulile Bioscem 30 (cadouri_checkout/0087): cadourile din coș și conținutul lor (ale magazinului).
+    'cadouri', 'cadouri_continut',
     'order_promo_items', 'order_product_warnings', 'newsletter_lists', 'newsletter_list_subscribers', 'newsletter_templates', 'newsletter_optin_forms',
     'newsletter_campaigns'];
 $tipuriText = ['char', 'varchar', 'tinytext', 'text', 'mediumtext', 'longtext', 'json', 'binary', 'varbinary', 'tinyblob', 'blob', 'mediumblob', 'longblob', 'set'];
