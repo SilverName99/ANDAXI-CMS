@@ -45,7 +45,9 @@ final class Amprente
     {
         return self::hash([(string) ($r['title'] ?? ''), (string) ($r['slug'] ?? ''), (string) ($r['excerpt'] ?? ''), (string) ($r['content'] ?? ''),
             (string) ($r['published_at'] ?? ''), (string) (int) ($r['is_published'] ?? 0), (string) ($r['featured_image_url'] ?? ''),
-            (string) ($r['category'] ?? ''), (string) ($r['category_id'] ?? ''), (string) ($r['categorii'] ?? ''), (string) ($r['etichete'] ?? '')]);
+            (string) ($r['category'] ?? ''), (string) ($r['category_id'] ?? ''), (string) ($r['categorii'] ?? ''), (string) ($r['etichete'] ?? '')]
+            // Autorul (pista B2) doar când e pus: amprenta unui articol fără autor e cea de dinainte de B2 (un import vechi nu pare editat).
+            + (($r['author_id'] ?? null) !== null && (string) $r['author_id'] !== '' ? [11 => 'autor:' . (string) $r['author_id']] : []));
     }
 
     /** Coloanele din `seo_pages` pe care le acoperă amprenta (og_type și intro_html sunt editabile de om în panoul SEO). */

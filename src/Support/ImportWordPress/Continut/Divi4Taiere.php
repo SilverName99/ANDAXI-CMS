@@ -52,7 +52,7 @@ final class Divi4Taiere
 
     /** Felurile jetoanelor (trecerea 2). */
     public const JETOANE = ['runtime-cap', 'runtime-final', 'date', 'meniu', 'formular-index', 'cale', 'an', 'seo', 'fragment', 'regiune', 'clase_body',
-        'titlu'];
+        'titlu', 'pagina'];
 
     /** Valorile lui `data-ax-slot`. */
     public const SLOTURI = ['text', 'titlu', 'buton', 'imagine', 'video', 'meniu', 'lista', 'camp'];
@@ -85,11 +85,12 @@ final class Divi4Taiere
     public const SANTINELA_NONCE = "\u{E000}nonce\u{E000}";
 
     /**
-     * @param array{tip?: string, cale?: string, seo?: ?array<string, string>, sectiuni?: ?list<string>, an?: ?array{modul: string, an: string}, regiuni?: list<array<string, mixed>>, stare?: ?array<string, mixed>} $ctx
+     * @param array{tip?: string, cale?: string, seo?: ?array<string, string>, sectiuni?: ?list<string>, an?: ?array{modul: string, an: string}, regiuni?: list<array<string, mixed>>, stare?: ?array<string, mixed>, pagina?: int} $ctx
      *   `tip` (TIPURI), `cale` (calea capturată: valoarea lui `{{ax:cale}}` la import), `seo` (valorile AIOSEO ale paginii:
      *   titlu, descriere, canonical, robots, imagine), `sectiuni` (etichetele admin ale secțiunilor, din shortcoduri, în ordine),
      *   `an` (modulul subsolului cu Dynamic Content `current_date` și anul capturii), `regiuni` (regulile pachetului care se aplică
-     *   documentului, validate: Regiuni::pentruDocument), `stare` (starea pe care o arată captura, pentru dovada regiunilor)
+     *   documentului, validate: Regiuni::pentruDocument), `stare` (starea pe care o arată captura, pentru dovada regiunilor), `pagina`
+     *   (numărul paginii capturate a unei liste, ≥ 2: locurile lui devin `{{ax:pagina}}`; pista B)
      */
     public static function taie(RezultatDialect $d, array $ctx): Taiere
     {
@@ -490,6 +491,75 @@ final class Divi4Taiere
                         'octeti' => $octeti, 'stare' => is_array($ctx['stare'] ?? null) ? $ctx['stare'] : null, 'start' => (int) $l['start']];
                 }
             }
+        }
+        // Numărul paginii unei liste (pista B): pe documentul unei pagini următoare a unei liste (`<bază>page/<n>/`), locurile lui n
+        // puse de WordPress și AIOSEO în head (titlul „Page n”, „Pagină n” și adresele `/page/n/` din JSON-LD) și în clasele corpului
+        // (`paged-n`) devin `{{ax:pagina}}`: același document servește orice pagină a listei (BlogCapturatController). Doar în head și
+        // în atributele lui <body>, doar în tiparele de mai jos (un „Page 2” din text sau un `/page/2.jpg` nu); în interiorul căii
+        // cererii, al unei regiuni sau al unui fragment nu se pune (acolo randarea dă oricum pagina cerută); în alt jeton, NU. O
+        // legătură către pagina următoare în afara regiunilor sau un `rel="prev"` în head ar rămâne ai paginii capturate: NU; numărul
+        // rămas în titlu: atenționare.
+        $paginaCtx = $ctx['pagina'] ?? null;
+        if (is_int($paginaCtx) && $paginaCtx >= 2) {
+            $ocupat = array_map(static fn (array $x): array => [$x[0], $x[1], $x[3]], $j);
+            foreach (self::FRAGMENTE as $f) {
+                if ($s2[$f] !== null) {
+                    $ocupat[] = [$s2[$f][0], $s2[$f][1], 'fragment'];
+                }
+            }
+            $peste = static function (int $a, int $b) use ($ocupat): ?string {
+                foreach ($ocupat as [$oa, $ob, $of]) {
+                    if ($a < $ob && $oa < $b) {
+                        return (string) $of;
+                    }
+                }
+                return null;
+            };
+            $nr = (string) $paginaCtx;
+            $tBodyP = $tk2[$s2['body']];
+            $zonePagina = [[$s2['headStart'], $s2['capEnd']], [$tBodyP->numeEnd, $tBodyP->end - 1]];
+            $re = '#(?:(?<![A-Za-z])Page |(?<![A-Za-z])Pagin(?:a|ă|\\\\u0103) |paged-|/page/|\\\\/page\\\\/)(' . $nr . ')(?![0-9A-Za-z_.-])#';
+            $gasite = 0;
+            foreach ($zonePagina as [$za, $zb]) {
+                $bucata = substr($T, $za, $zb - $za);
+                $gasit = preg_match_all($re, $bucata, $mm, PREG_OFFSET_CAPTURE);
+                if ($gasit === false) {
+                    return Taiere::refuz(['numărul paginii listei: căutarea lui a eșuat (' . preg_last_error_msg() . ')'], $T);
+                }
+                foreach ($mm[1] as [$txt, $off]) {
+                    $a = $za + (int) $off;
+                    $fel = $peste($a, $a + strlen($txt));
+                    if ($fel === null) {
+                        $j[] = [$a, $a + strlen($txt), Jetoane::jeton('pagina'), 'pagina'];
+                        $gasite++;
+                    } elseif (!in_array($fel, ['cale', 'regiune', 'fragment'], true)) {
+                        return Taiere::refuz(['numărul paginii listei (' . $nr . ') stă la octetul ' . $a . ' într-un jeton „' . $fel . '”'], $T);
+                    }
+                }
+            }
+            if (preg_match_all('#(?:/page/|\\\\/page\\\\/)' . ($paginaCtx + 1) . '(?![0-9A-Za-z_.-])#', $T, $mm, PREG_OFFSET_CAPTURE) > 0) {
+                foreach ($mm[0] as [$txt, $off]) {
+                    if ($peste((int) $off, (int) $off + strlen($txt)) === null) {
+                        return Taiere::refuz(['legătura către pagina ' . ($paginaCtx + 1) . ' a listei, la octetul ' . $off . ', e în afara regiunilor: n-ar urma pagina cerută'], $T);
+                    }
+                }
+            }
+            $capPagina = substr($T, $s2['headStart'], $s2['capEnd'] - $s2['headStart']);
+            if (preg_match('#<link\b[^>]*\brel=["\']?prev\b#i', $capPagina) === 1) {
+                return Taiere::refuz(['legătura rel="prev" din head ar rămâne a paginii capturate (nu urmează pagina cerută)'], $T);
+            }
+            if (preg_match('#<title[^>]*>(.*?)</title>#is', $capPagina, $tm, PREG_OFFSET_CAPTURE) === 1) {
+                $ramase = preg_match_all('/(?<![0-9])' . $nr . '(?![0-9])/', $tm[1][0]);
+                $puse = count(array_filter($j, static fn (array $x): bool => $x[3] === 'pagina' && $x[0] >= $s2['headStart'] + $tm[1][1]
+                    && $x[1] <= $s2['headStart'] + $tm[1][1] + strlen($tm[1][0])));
+                if ($ramase > $puse) {
+                    $avertismente[] = 'pagina ' . $nr . ' a listei: numărul ' . $nr . ' rămâne în titlu într-o formă necunoscută (toate paginile ar avea acest titlu)';
+                }
+            }
+            if ($gasite === 0) {
+                $avertismente[] = 'pagina ' . $nr . ' a listei: numărul paginii nu apare în document (toate paginile listei vor avea același cap)';
+            }
+            $valori['pagina'] = $nr;
         }
         // Intervalele jetoanelor nu se suprapun și nu trec peste marginile bucăților sau ale fragmentelor.
         usort($j, static fn (array $a, array $b): int => [$a[0], $a[1]] <=> [$b[0], $b[1]]);

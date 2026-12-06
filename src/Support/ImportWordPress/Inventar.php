@@ -117,7 +117,7 @@ final class Inventar
     public array $formulareCf7 = [];
     /** @var array{limbi: array<int, array<string, mixed>>, traduceri: list<array<string, int>>} Polylang (pasul 17) */
     public array $polylang = ['limbi' => [], 'traduceri' => []];
-    /** @var array<int, array{id: int, slug: string}> autorii conținutului publicat: doar id-ul și user_nicename (fără email) */
+    /** @var array<int, array{id: int, slug: string, nume: string}> autorii conținutului publicat: id-ul, user_nicename și display_name (fără email) */
     public array $autori = [];
     /**
      * Harta WordPress (HartaWp): fiecare postare publicată (pagini, articole, proiecte), fiecare atașament, categoriile
@@ -238,6 +238,7 @@ final class Inventar
                 'constructor' => self::constructor($continut, $m),
                 'poza' => (int) ($m['_thumbnail_id'] ?? 0),
                 'sluguri_vechi' => array_values(array_unique($sluguriVechi[$id] ?? [])),
+                'autor' => (int) ($r['post_author'] ?? 0),
             ];
         }
         // Adresa fiecărei pagini: sluguri părinților, în ordine (ca get_page_uri).
@@ -555,7 +556,10 @@ final class Inventar
         }
     }
 
-    /** Autorii conținutului publicat: id-ul și user_nicename (adresa arhivei lor), nimic altceva din `users`. */
+    /**
+     * Autorii conținutului publicat: id-ul, user_nicename (adresa arhivei lor) și display_name (numele arătat pe site lângă articole,
+     * pista B), nimic altceva din `users`.
+     */
     private function citesteAutori(SursaWordPress $s): void
     {
         if (!$s->areTabel('users')) {
@@ -566,8 +570,8 @@ final class Inventar
         if ($iduri === []) {
             return;
         }
-        foreach ($s->randuri('SELECT ID, user_nicename FROM ' . $s->t('users') . ' WHERE ID IN (' . implode(',', $iduri) . ') ORDER BY ID') as $r) {
-            $this->autori[(int) $r['ID']] = ['id' => (int) $r['ID'], 'slug' => (string) $r['user_nicename']];
+        foreach ($s->randuri('SELECT ID, user_nicename, display_name FROM ' . $s->t('users') . ' WHERE ID IN (' . implode(',', $iduri) . ') ORDER BY ID') as $r) {
+            $this->autori[(int) $r['ID']] = ['id' => (int) $r['ID'], 'slug' => (string) $r['user_nicename'], 'nume' => (string) $r['display_name']];
         }
     }
 

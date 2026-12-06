@@ -9,7 +9,8 @@ use PDO;
 /**
  * Scrierea blogului importat (pista B; docs/MAGAZIN-WC.md, „B. Blogul”), în tranzacția importului, înaintea documentelor capturate
  * (dovada regiunilor `articol:*` citește articolele scrise aici): articolele publicate în `blog_posts` (după `wp_post_id`: un
- * reimport nu dublează nimic), categoriile și etichetele lor (după slug), legăturile, rândul SEO al fiecăruia (`seo_pages`,
+ * reimport nu dublează nimic), categoriile și etichetele lor (după slug), autorii lor (`blog_authors`, după slug: numele arătat în
+ * liste; unul existent rămâne cum e), legăturile, setările listelor (`settings` → `blog_capturat`, pista B2), rândul SEO al fiecăruia (`seo_pages`,
  * `blog_post`) și amprentele lor (Amprente: un articol sau un SEO editat în panou după import e un conflict, refuzat fără
  * `--suprascrie`).
  *
@@ -20,13 +21,20 @@ final class ScriereBlog
 {
     /**
      * @param list<array<string, mixed>> $articole Plan->articole (doar cele cu documentul tăiat)
-     * @return array{articole: int, articole_noi: int, categorii: int, etichete: int, seo: int}
+     * @param array<string, int> $liste Plan->blogListe (setările listelor; [] = neschimbate)
+     * @return array{articole: int, articole_noi: int, categorii: int, etichete: int, autori: int, seo: int, scoase_din_publicare: int}
      */
-    public static function aplica(PDO $db, array $articole, bool $blogImportat = true): array
+    public static function aplica(PDO $db, array $articole, bool $blogImportat = true, array $liste = []): array
     {
-        // Dovada regiunilor de după (RandareArticol) citește articolele de acum, nu pe cele ținute de o citire de dinainte.
+        // Dovada regiunilor de după (RandareArticol, RandareLista) citește articolele și setările de acum, nu pe cele ținute de o citire
+        // de dinainte.
         \App\Support\BlogCapturat\Articole::reseteaza();
-        $rez = ['articole' => 0, 'articole_noi' => 0, 'categorii' => 0, 'etichete' => 0, 'seo' => 0, 'scoase_din_publicare' => 0];
+        \App\Support\BlogCapturat\Liste::reseteaza();
+        $rez = ['articole' => 0, 'articole_noi' => 0, 'categorii' => 0, 'etichete' => 0, 'autori' => 0, 'seo' => 0, 'scoase_din_publicare' => 0];
+        if ($liste !== []) {
+            $db->prepare('INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)')
+                ->execute([\App\Support\BlogCapturat\Liste::CHEIE, (string) json_encode($liste, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
+        }
         // Un slug al planului deja al unui articol care nu vine din acest articol WordPress (scris în panou, sau din alt import): NU,
         // înainte de orice scriere (cheia unică a bazei, colația ei).
         $ocupat = $db->prepare('SELECT id, wp_post_id FROM blog_posts WHERE slug = ? LIMIT 1');
@@ -54,10 +62,11 @@ final class ScriereBlog
         }
         $idCategorie = self::termeni($db, 'blog_categories', $categorii, $rez['categorii']);
         $idEticheta = self::termeni($db, 'blog_tags', $etichete, $rez['etichete']);
+        $idAutor = self::autori($db, $articole, $rez['autori']);
 
         $cauta = $db->prepare('SELECT id FROM blog_posts WHERE wp_post_id = ? ORDER BY id LIMIT 1');
         $coloane = ['title', 'slug', 'excerpt', 'category', 'category_id', 'content', 'reading_minutes', 'published_at', 'is_published', 'featured_image_url',
-            'wp_post_id', 'deleted_at'];
+            'wp_post_id', 'deleted_at', 'author_id'];
         foreach ($articole as $a) {
             if (($a['document'] ?? null) === null || !is_string($a['continut'] ?? null)) {
                 continue;
@@ -67,7 +76,8 @@ final class ScriereBlog
             $valori = ['title' => (string) $a['titlu'], 'slug' => (string) $a['slug'], 'excerpt' => trim((string) $a['rezumat']) !== '' ? (string) $a['rezumat'] : null,
                 'category' => $prima !== [] ? (string) $prima['nume'] : null, 'category_id' => $catId, 'content' => (string) $a['continut'],
                 'reading_minutes' => self::minute((string) $a['continut']), 'published_at' => (string) $a['data'], 'is_published' => 1,
-                'featured_image_url' => ($a['poza'] ?? '') !== '' ? (string) $a['poza'] : null, 'wp_post_id' => (int) $a['wp_id'], 'deleted_at' => null];
+                'featured_image_url' => ($a['poza'] ?? '') !== '' ? (string) $a['poza'] : null, 'wp_post_id' => (int) $a['wp_id'], 'deleted_at' => null,
+                'author_id' => is_array($a['autor'] ?? null) ? ($idAutor[(string) $a['autor']['slug']] ?? null) : null];
             $cauta->execute([(int) $a['wp_id']]);
             $id = (int) $cauta->fetchColumn();
             if ($id > 0) {
@@ -120,7 +130,7 @@ final class ScriereBlog
     /** Rândul unui articol, cu coloanele amprentei și slug-urile categoriilor și etichetelor lui (sortate). @return array<string, mixed> */
     public static function rand(PDO $db, int $id): array
     {
-        $q = $db->prepare('SELECT id, title, slug, excerpt, content, published_at, is_published, featured_image_url, category, category_id, deleted_at '
+        $q = $db->prepare('SELECT id, title, slug, excerpt, content, published_at, is_published, featured_image_url, category, category_id, author_id, deleted_at '
             . 'FROM blog_posts WHERE id = ?');
         $q->execute([$id]);
         $r = $q->fetch(PDO::FETCH_ASSOC);
@@ -155,6 +165,33 @@ final class ScriereBlog
                 $noi++;
             }
             $rez[(string) $slug] = $id;
+        }
+        return $rez;
+    }
+
+    /**
+     * Autorii articolelor, după slug (`user_nicename`): unul existent se refolosește neschimbat (numele lui poate fi editat în panou),
+     * unul nou se adaugă cu numele lui din WordPress. @param list<array<string, mixed>> $articole @return array<string, int> slug → id
+     */
+    private static function autori(PDO $db, array $articole, int &$noi): array
+    {
+        $rez = [];
+        $cauta = $db->prepare('SELECT id FROM blog_authors WHERE slug = ? LIMIT 1');
+        foreach ($articole as $a) {
+            $autor = $a['autor'] ?? null;
+            if (!is_array($autor) || (string) $autor['slug'] === '' || isset($rez[(string) $autor['slug']])) {
+                continue;
+            }
+            $slug = (string) $autor['slug'];
+            $cauta->execute([$slug]);
+            $id = (int) $cauta->fetchColumn();
+            if ($id <= 0) {
+                $nume = trim((string) $autor['nume']) !== '' ? (string) $autor['nume'] : $slug;
+                $db->prepare('INSERT INTO blog_authors (name, slug) VALUES (?, ?)')->execute([mb_substr($nume, 0, 190), mb_substr($slug, 0, 190)]);
+                $id = (int) $db->lastInsertId();
+                $noi++;
+            }
+            $rez[$slug] = $id;
         }
         return $rez;
     }

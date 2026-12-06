@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * Poarta G-blog: blogul unui site WordPress mutat pe cadrul capturat, partea 1 (pista B; docs/MAGAZIN-WC.md, „B. Blogul”), pe date
+ * Poarta G-blog: blogul unui site WordPress mutat pe cadrul capturat (pista B; docs/MAGAZIN-WC.md, „B. Blogul”), pe date
  * INVENTATE (WordPress-ul de probă din tools/dev/lib/wordpress-proba.php, cu articole, categorii, o etichetă și o poză puse aici;
  * captura de probă din tools/dev/lib/captura-divi-proba.php, cu paginile articolelor în forma șablonului Divi al unui articol):
  *
@@ -13,7 +13,10 @@ declare(strict_types=1);
  *  2. scrierea: `blog_posts` (după `wp_post_id`), categoriile, etichetele, legăturile, SEO-ul `blog_post`, documentele și regiunile
  *     lor dovedite; reimportul fără dubluri; un articol editat după import e un conflict (refuzat fără `--suprascrie`);
  *  3. un server cu cadrul capturat: pagina articolului (titlul, conținutul și poza din panou, SEO-ul din panou), 404 pentru un
- *     articol scos din publicare sau mutat în coș.
+ *     articol scos din publicare sau mutat în coș;
+ *  4. listele (B2): pagina blogului, paginile ei următoare (pagina 2 capturată, cu numărul paginii pe jeton; pagina 3 același document)
+ *     și arhiva unei categorii, cu articolele în markup-ul modulului Divi; setările listelor deduse din captură; autorii; pe server,
+ *     paginile listelor (și cele necapturate), 301/404 ca WordPress, legăturile categoriilor, rutele blogului CMS-ului închise.
  *
  *   tools/dev/php.sh tools/dev/test-blog-capturat.php
  *
@@ -37,6 +40,10 @@ exec('rm -rf ' . escapeshellarg($lucru));
 foreach (['site/storage', 'pachet/tema', 'pachet/privat', 'licenta'] as $d) {
     @mkdir($lucru . '/' . $d, 0770, true);
 }
+// Docroot-ul importului din proces (pista B2: mărimea de 400×250 a pozei principale, căutată pe disc de listă).
+@mkdir($lucru . '/public', 0770, true);
+define('PLATFORMA_PUBLIC_DIR', $lucru . '/public');
+symlink($radacina . '/public/assets', $lucru . '/public/assets');
 putenv('APP_KEY=cheie-de-proba-a-blogului');
 $_ENV['APP_KEY'] = 'cheie-de-proba-a-blogului';
 require_once $radacina . '/bootstrap.php';
@@ -69,7 +76,7 @@ $verifica = static function (string $eticheta, bool $ok, string $detalii = '') u
         $scrie('  EȘEC  ' . $eticheta . ($detalii !== '' ? ': ' . mb_substr($detalii, 0, 1500) : ''));
     }
 };
-$scrie('Test blogul capturat, partea 1: importul articolelor și paginile lor (G-blog) — ' . date('Y-m-d H:i:s'));
+$scrie('Test blogul capturat: articolele, paginile lor și listele (G-blog) — ' . date('Y-m-d H:i:s'));
 
 $socket = (string) (getenv('CMS_DEV_SOCK') ?: ini_get('pdo_mysql.default_socket'));
 $utilizator = (string) (getenv('CMS_DEV_DB_USER') ?: 'root');
@@ -258,7 +265,8 @@ $unu = static function (string $sql, array $p = []) use ($db): mixed {
 $b1 = $db->query('SELECT * FROM blog_posts WHERE wp_post_id = ' . $p1)->fetch() ?: [];
 $b2 = $db->query('SELECT * FROM blog_posts WHERE wp_post_id = ' . $p2)->fetch() ?: [];
 $verifica('aplicarea: 2 articole noi, 2 categorii, 1 etichetă, 2 SEO (al doilea din șablonul AIOSEO al articolelor); P1 și dovada regiunilor articol:* trecute; documentele articol:<id> la adresele articolelor',
-    $eroare === null && ($rez['blog'] ?? null) === ['articole' => 2, 'articole_noi' => 2, 'categorii' => 2, 'etichete' => 1, 'seo' => 2, 'scoase_din_publicare' => 0]
+    $eroare === null && ($rez['blog'] ?? null) === ['articole' => 2, 'articole_noi' => 2, 'categorii' => 2, 'etichete' => 1, 'autori' => 1, 'seo' => 2,
+        'scoase_din_publicare' => 0]
     && (int) $unu("SELECT COUNT(*) FROM pagini_capturate WHERE tip = 'articol'") === 2
     && (string) $unu("SELECT cale FROM pagini_capturate WHERE cheie = ?", ['articol:' . $p1]) === '/primul-articol-proba/'
     && (int) $unu("SELECT COUNT(*) FROM regiuni_capturate WHERE document = ?", ['articol:' . $p1]) === 3
@@ -412,6 +420,241 @@ $verifica('un articol cu data publicării în viitor: 404; un articol doar pentr
     $rViitor['cod'] === 404 && in_array($rMembri['cod'], [403, 404], true) && !str_contains($rMembri['corp'], 'Conținut nou scris în panou')
     && ($rMembri['cod'] === 404 || str_contains($rMembri['antete']['cache-control'] ?? '', 'no-store')),
     json_encode([$rViitor['cod'], $rMembri['cod'], $rMembri['antete']['cache-control'] ?? null]));
+// ---------------------------------------------------------------------------------------------------------------------
+$scrie('');
+$scrie('== 4. Listele (B2): blogul, paginile lui, o categorie');
+// Trei articole în plus (2 articole pe pagină: blogul are 3 pagini, categoria 2) și pagina „Blog” cu lista.
+$p5 = $articolNou('Al cincilea articol despre vise', 'al-cincilea-articol', 'publish', '2026-03-06 08:00:00');
+$p6 = $articolNou('Al șaselea articol de probă', 'al-saselea-articol', 'publish', '2026-03-07 08:00:00');
+$p7 = $articolNou('Al șaptelea articol de probă', 'al-saptelea-articol', 'publish', '2026-03-08 08:00:00');
+$wp->prepare('INSERT INTO wp_term_relationships (object_id, term_taxonomy_id) VALUES (?, ?)')->execute([$p5, $ttGanduri]);
+$wp->prepare("INSERT INTO wp_posts (post_author, post_date, post_date_gmt, post_content, post_title, post_excerpt, post_status, post_name, to_ping, pinged,
+    post_modified, post_modified_gmt, post_content_filtered, guid, post_type) VALUES (1, ?, ?, '<p>Articole</p>', 'Blog', '', 'publish', 'blog', '', '', ?, ?, '', '', 'page')")
+    ->execute([$acum, $acum, $acum, $acum]);
+$pBlog = (int) $wp->lastInsertId();
+$continuturi2 = $continuturi + [
+    $p5 => "\n<p>Al cincilea articol vorbește despre visele de noapte și despre ce rămâne din ele dimineața.</p>\n",
+    $p6 => "\n<p>Al șaselea articol de probă are și el un text mai lung decât rezumatul din listă.</p>\n",
+    $p7 => "\n<p>Al șaptelea articol de probă încheie seria articolelor folosite de test.</p>\n",
+];
+$titluriHtml = [$p1 => 'Primul articol de probă &#8211; gânduri &#038; vise', $p2 => 'Al doilea articol de probă &#8212; &#8220;citat&#8221;',
+    $p5 => 'Al cincilea articol despre vise', $p6 => 'Al șaselea articol de probă', $p7 => 'Al șaptelea articol de probă'];
+$inv2 = $planifica(['continut' => 'capturat', 'dialect' => 'divi4'], null)['inventar'];
+$u = WP_PROBA_URL;
+$caleArt = static fn (int $id): string => (string) $inv2->articole[$id]['cale_wp'];
+// Lista, cum o dădea modulul de blog Divi al WordPress (forma listelor capturate reale): rezumatul scris de mână sau `truncate_post(40)`,
+// data „M j, Y” în românește, autorul, clasele categoriilor (după nume) și ale etichetei, poza de 400×250 (doar primul articol are poză).
+$trunchiaza = static function (string $html, int $n): string {
+    $t = trim((string) preg_replace('/[\n\r\t ]+/', ' ', strip_tags($html)), ' ');
+    $puncte = strlen($html) > $n;
+    $t = rtrim(mb_strlen($t) > $n ? mb_substr($t, 0, $n) : $t);
+    if ($puncte) {
+        $w = explode(' ', $t);
+        array_pop($w);
+        $t = implode(' ', $w) . '...';
+    }
+    return $t;
+};
+$luni = [1 => 'ian.', 'feb.', 'mart.', 'apr.', 'mai', 'iun.', 'iul.', 'aug.', 'sept.', 'oct.', 'nov.', 'dec.'];
+$dateArt = [$p1 => '2026-03-01', $p2 => '2026-03-05', $p5 => '2026-03-06', $p6 => '2026-03-07', $p7 => '2026-03-08'];
+$catArt = [$p1 => ['ganduri-proba', 'uncategorized'], $p2 => ['ganduri-proba'], $p5 => ['ganduri-proba'], $p6 => [], $p7 => []];
+$urlPoza400 = (string) preg_replace('/(\.[a-z0-9]+)$/i', '-400x250$1', $urlPoza);
+@mkdir(dirname($lucru . '/public' . $urlPoza400), 0770, true);
+touch($lucru . '/public' . $urlPoza400);
+$articolWp = static function (int $id, int $i) use ($u, $caleArt, $titluriHtml, $trunchiaza, $luni, $dateArt, $catArt, $continuturi2, $p1, $urlPoza, $urlPoza400): string {
+    $url = $u . $caleArt($id);
+    $clase = 'et_pb_post clearfix et_pb_blog_item_0_' . $i . ' post-' . $id . ' post type-post status-publish format-standard' . ($id === $p1 ? ' has-post-thumbnail' : '')
+        . ' hentry' . implode('', array_map(static fn (string $c): string => ' category-' . $c, $catArt[$id])) . ($id === $p1 ? ' tag-eticheta-proba' : '');
+    $img = $id === $p1 ? '<div class="et_pb_image_container"><a href="' . $url . '" class="entry-featured-image-url"><img ' . ($i === 0 ? 'fetchpriority="high" ' : '')
+        . 'decoding="async" src="' . $u . $urlPoza400 . '" alt="' . $titluriHtml[$id] . '" class="" srcset="' . $u . $urlPoza . ' 479w, ' . $u . $urlPoza400 . ' 480w " '
+        . 'sizes="(max-width:479px) 479px, 100vw "  width="400" height="250" /></a></div>' : '';
+    $t = strtotime($dateArt[$id]);
+    $rezumat = $id === $p1 ? 'Rezumatul primului articol.' : $trunchiaza($continuturi2[$id], 40);
+    return '<article id="post-' . $id . '" class="' . $clase . "\">\n\n\t\t\t\t" . $img . "\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t<h2 class=\"entry-title\">\n\t\t\t\t\t\t\t\t\t\t\t\t\t<a href=\""
+        . $url . '">' . $titluriHtml[$id] . "</a>\n\t\t\t\t\t\t\t\t\t\t\t</h2>\n\t\t\t\t\n\t\t\t\t\t<p class=\"post-meta\">de <span class=\"author vcard\"><a href=\"" . $u
+        . '/author/autorul-probei/" title="Postări de Autorul probei" rel="author">Autorul probei</a></span> | <span class="published">' . $luni[(int) date('n', $t)] . ' '
+        . date('j, Y', $t) . '</span></p><div class="post-content"><div class="post-content-inner et_multi_view_hidden"><p>' . $rezumat . "</p>\n</div></div>\t\t\t\n\t\t\t</article>";
+};
+$listaWp = static function (array $ids, string $baza, int $n, int $pagini) use ($u, $articolWp): string {
+    $art = [];
+    foreach (array_values($ids) as $i => $id) {
+        $art[] = $articolWp($id, $i);
+    }
+    $mai = $n < $pagini ? '<a href="' . $u . $baza . 'page/' . ($n + 1) . '/?et_blog" >&laquo; Intrări Mai Vechi</a>' : '';
+    $noi = $n > 1 ? '<a href="' . $u . $baza . ($n > 2 ? 'page/' . ($n - 1) . '/' : '') . '?et_blog" >Următoarele Intrări &raquo;</a>' : '';
+    return "\n\t\t\t\t\t\t<div class=\"et_pb_salvattore_content\" data-columns>\n\t\t\t" . implode("\n\t\t\t\t\n\t\t\t", $art)
+        . "\n\t\t\t\t</div><div><div class=\"pagination clearfix\">\n\t<div class=\"alignleft\">" . $mai . "</div>\n\t<div class=\"alignright\">" . $noi . "</div>\n</div></div>";
+};
+// Legăturile categoriilor le scria un script al temei, din /wp-json/ (captura are textul de dinaintea lui); scriptul se aruncă la import.
+$modulLista = static fn (string $interior): string => "<div id=\"post-categories\" class=\"post-cats\">\n  Loading categories...\n</div>\n<script>\n(async function () {\n"
+    . "  const c = document.getElementById(\"post-categories\");\n  const r = await fetch(\"/wp-json/wp/v2/categories?per_page=100\");\n})();\n</script>\n"
+    . '<div class="et_pb_with_border et_pb_module et_pb_blog_0 et_pb_blog_grid_wrapper et_pb_bg_layout_light"><div class="et_pb_blog_grid clearfix ">'
+    . '<div class="et_pb_ajax_pagination_container">' . $interior . "</div>\n</div></div>\n";
+$corpArticol2 = static fn (int $id): string => '<div class="et_pb_module et_pb_post_title et_pb_post_title_0_tb_body"><div class="et_pb_title_featured_container">'
+    . ($id === $p1 ? $imgPoza : '') . '</div><div class="et_pb_title_container"><h1 class="entry-title">' . $titluriHtml[$id] . '</h1></div></div>' . "\n"
+    . '<div class="et_pb_module et_pb_post_content et_pb_post_content_0_tb_body">' . $continuturi2[$id] . "</div>\n";
+$paginiProba2 = [];
+foreach ($inv2->pagini as $id => $pg) {
+    if ($pg['stare'] === 'publish' && !$pg['parola']) {
+        $paginiProba2[] = ['cale' => $id === $prima ? '/' : (string) ($pg['cale_wp'] ?? $pg['cale']), 'titlu' => (string) $pg['titlu'], 'id' => (int) $id,
+            'formular' => $pg['slug'] === 'contact', 'seoTitlu' => (string) ($inv2->seo[$id]['titlu'] ?? ''), 'descriere' => (string) ($inv2->seo[$id]['descriere'] ?? '')]
+            + ($id === $pBlog ? ['inCorp' => $modulLista($listaWp([$p7, $p6], '/blog/', 1, 3))] : []);
+    }
+}
+foreach ([$p1, $p2, $p5, $p6, $p7] as $id) {
+    $paginiProba2[] = ['cale' => $caleArt($id), 'titlu' => (string) $inv2->articole[$id]['titlu'], 'id' => $id, 'seoTitlu' => (string) ($inv2->seo[$id]['titlu'] ?? ''),
+        'descriere' => (string) ($inv2->seo[$id]['descriere'] ?? ''), 'inCorp' => $corpArticol2($id)];
+}
+foreach ([2 => [$p5, $p2], 3 => [$p1]] as $n => $ids) {
+    $paginiProba2[] = ['cale' => '/blog/page/' . $n . '/', 'titlu' => 'Blog', 'id' => $pBlog, 'seoTitlu' => 'Blog – ' . WP_PROBA_SITE . ' – Page ' . $n,
+        'inCorp' => $modulLista($listaWp($ids, '/blog/', $n, 3))];
+}
+$paginiProba2[] = ['cale' => '/category/ganduri-proba/', 'titlu' => 'Gânduri de probă', 'id' => 0, 'inCorp' => $modulLista($listaWp([$p5, $p2], '/category/ganduri-proba/', 1, 2))];
+$dosarCaptura2 = $lucru . '/captura-liste';
+$facCaptura2 = static function (string $dosarC, ?callable $schimba = null) use ($paginiProba2, $optiuni, $pBlog): void {
+    capturaDiviProba($dosarC, $paginiProba2, $optiuni);
+    // Clasele corpului paginilor următoare, ca WordPress (`paged`, `paged-<n>`, `page-paged-<n>`).
+    foreach ([2, 3] as $n) {
+        $f = $dosarC . '/brut/' . hash('sha256', WP_PROBA_URL . '/blog/page/' . $n . '/') . '/chrome-win-1.corp';
+        $html = str_replace('<body class="page-template-default page page-id-' . $pBlog . ' ', '<body class="paged page-template-default page page-id-' . $pBlog
+            . ' paged-' . $n . ' page-paged-' . $n . ' ', (string) file_get_contents($f));
+        file_put_contents($f, $schimba !== null ? $schimba($n, $html) : $html);
+    }
+    sigileazaCapturaProba($dosarC, WP_PROBA_URL);
+};
+$facCaptura2($dosarCaptura2);
+$dosar2 = DosarCapturi::deschide($dosarCaptura2);
+foreach ($dosar2->toate() as $x) {
+    $r = $dosar2->raspuns($x['url']);
+    foreach ($r !== null && str_contains($r->corp, '<!DOCTYPE html>') ? (new Divi4())->transforma($r->corp, WP_PROBA_URL, [])->necunoscute : [] as $n) {
+        if ($n['fel'] !== 'noscript' || str_contains($n['inceput'], 'googletagmanager')) {
+            $aruncate[$n['sha256']] = ['sha256' => $n['sha256'], 'motiv' => 'proba: ' . ($n['id'] ?? $n['inceput'])];
+        }
+    }
+}
+$reguliListe = [['document' => '/blog/', 'selector' => 'div.et_pb_blog_grid > div.et_pb_ajax_pagination_container', 'regiune' => 'blog:lista'],
+    ['document' => '/blog/', 'selector' => 'div#post-categories', 'regiune' => 'blog:categorii'],
+    ['document' => 'categorie:*', 'selector' => 'div.et_pb_blog_grid > div.et_pb_ajax_pagination_container', 'regiune' => 'blog:lista'],
+    ['document' => 'categorie:*', 'selector' => 'div#post-categories', 'regiune' => 'blog:categorii']];
+$reguli2 = ['continut' => 'capturat', 'dialect' => 'divi4', 'scripturi_aruncate' => array_values($aruncate), 'regiuni' => array_merge($reguliArticol, $reguliListe)];
+$plan2 = $planifica($reguli2, $dosarCaptura2)['plan'];
+$cheieLista = 'lista:' . substr(hash('sha256', '/blog/'), 0, 16);
+$docLista = $plan2->capturata->documente[$cheieLista] ?? null;
+$autorRedirect = array_values(array_filter($plan2->redirecturi, static fn (array $r): bool => $r['din'] === '/author/autorul-probei'));
+$verifica('planul: niciun NU; setările listelor din captură (2 articole pe pagină, rezumatul de 40 de caractere); documentul paginilor următoare ale blogului '
+    . '(din pagina 2, cu numărul paginii pe jeton; pagina 3, același document, nu se scrie); arhiva categoriei; 301 de la arhiva autorului la blog',
+    $plan2->probleme === [] && $plan2->blogListe === ['pe_pagina' => 2, 'rezumat' => 40] && is_array($docLista) && $docLista['tip'] === 'arhiva'
+    && ($docLista['cale'] ?? null) === null && ($docLista['valori_import']['pagina'] ?? null) === 2
+    && str_contains($docLista['taiere']->cap . $docLista['taiere']->bodyAtribute, '{{ax:pagina}}')
+    && !isset($plan2->capturata->documente[$cheieLista . ':3']) && array_filter($plan2->capturata->documente, static fn (array $d): bool
+        => in_array($d['cale'] ?? '', ['/blog/page/2/', '/blog/page/3/'], true)) === []
+    && array_filter($plan2->capturata->documente, static fn (array $d): bool => ($d['cale'] ?? '') === '/category/ganduri-proba/' && $d['tip'] === 'arhiva') !== []
+    && count($autorRedirect) === 1 && $autorRedirect[0]['spre'] === '/blog/' && $autorRedirect[0]['cod'] === 301,
+    json_encode([array_slice($plan2->probleme, 0, 4), $plan2->blogListe, $docLista['valori_import'] ?? null, $autorRedirect], JSON_UNESCAPED_UNICODE));
+// Pagina 3 care diferă de pagina 2 și în afara numărului paginii: NU.
+$dosarCaptura3 = $lucru . '/captura-liste-alta';
+$facCaptura2($dosarCaptura3, static fn (int $n, string $html): string => $n === 3
+    ? str_replace("<meta charset=\"UTF-8\" />\n", "<meta charset=\"UTF-8\" />\n<meta name=\"description\" content=\"Altă pagină\" />\n", $html) : $html);
+$plan3 = $planifica($reguli2, $dosarCaptura3)['plan'];
+$verifica('o pagină 3 capturată care diferă de pagina 2 și în afara numărului paginii și a listei: NU (paginile listei n-ar avea un singur document)',
+    array_filter($plan3->probleme, static fn (string $x): bool => str_contains($x, 'pagina 3 a listei /blog/ diferă de pagina 2')) !== [],
+    json_encode(array_slice($plan3->probleme, 0, 3), JSON_UNESCAPED_UNICODE));
+$plan3 = null;
+$faraBlog = $planifica($reguli2, $dosarCaptura2, ['articole'])['plan'];
+$verifica('cu --fara-articole și regulile listelor: NU pe fiecare listă (lista se face din articolele importate)',
+    count(array_filter($faraBlog->probleme, static fn (string $x): bool => str_contains($x, 'lista de articole (blog:lista) se face din articolele importate'))) >= 2,
+    json_encode(array_slice($faraBlog->probleme, 0, 4), JSON_UNESCAPED_UNICODE));
+$faraBlog = null;
+
+$root->exec('DROP DATABASE IF EXISTS `' . $bazaSite . '`');
+$root->exec('CREATE DATABASE `' . $bazaSite . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
+exec('env CMS_DEV_DB=' . $bazaSite . ' CMS_DEV_LICENTA_DOSAR=' . escapeshellarg($lucru . '/licenta-instalare') . ' ' . escapeshellarg($radacina . '/tools/dev/php.sh')
+    . ' scripts/install.php 2>&1', $outI2, $codI2);
+$db = $conectare($bazaSite);
+$GLOBALS['db'] = $db;
+$unu = static function (string $sql, array $p = []) use ($db): mixed {
+    $q = $db->prepare($sql);
+    $q->execute($p);
+    return $q->fetchColumn();
+};
+Articole::reseteaza();
+\App\Support\BlogCapturat\Liste::reseteaza();
+$eroareL = null;
+try {
+    $rezL = Importator::aplica($plan2, $db, false);
+} catch (Throwable $e) {
+    $rezL = [];
+    $eroareL = get_class($e) . ': ' . $e->getMessage();
+}
+$autor = $db->query("SELECT id, name FROM blog_authors WHERE slug = 'autorul-probei'")->fetch() ?: [];
+$verifica('aplicarea: 5 articole, autorul lor (numele din WordPress) pe fiecare, setările listelor; dovada regiunilor blog:lista și blog:categorii trecută pe pagina '
+    . 'blogului, pe documentul paginilor următoare și pe arhiva categoriei',
+    $codI2 === 0 && $eroareL === null && ($rezL['blog']['articole'] ?? 0) === 5 && ($rezL['blog']['autori'] ?? 0) === 1 && ($autor['name'] ?? '') === 'Autorul probei'
+    && (int) $unu('SELECT COUNT(*) FROM blog_posts WHERE author_id = ?', [(int) ($autor['id'] ?? 0)]) === 5
+    && json_decode((string) $unu("SELECT `value` FROM settings WHERE `key` = 'blog_capturat'"), true) === ['pe_pagina' => 2, 'rezumat' => 40]
+    && (int) $unu("SELECT COUNT(*) FROM regiuni_capturate WHERE regiune = 'blog:lista'") === 3
+    && (int) $unu("SELECT COUNT(*) FROM regiuni_capturate WHERE regiune = 'blog:categorii'") === 3
+    && str_contains((string) $unu('SELECT valori_import FROM pagini_capturate WHERE cheie = ?', [$cheieLista]), '"pagina":2'),
+    (string) $eroareL . ' ' . json_encode($rezL['blog'] ?? null) . ' ' . implode(' ', array_slice($outI2, -3)));
+
+file_put_contents($lucru . '/pachet/wp-compat.json', '{"slash_final": true, "majuscule": "200", "antete_404": "wordpress", "magazin_wc": true}');
+$l1 = $cerere($port, '/blog/');
+$l2 = $cerere($port, '/blog/page/2/');
+$l3 = $cerere($port, '/blog/page/3/');
+$titlu = static fn (string $html): string => preg_match('#<title>(.*?)</title>#s', $html, $m) === 1 ? $m[1] : '';
+$verifica('GET /blog/ și paginile lui: articolele paginii (cele mai noi întâi), paginarea („Intrări Mai Vechi”, „Următoarele Intrări”), legăturile categoriilor '
+    . 'din panou (fără „Uncategorized”, fără scriptul temei); pagina 3, necapturată: documentul paginii 2 cu numărul 3 (titlul, clasele corpului)',
+    $l1['cod'] === 200 && str_contains($l1['corp'], 'href="/al-saptelea-articol/"') && str_contains($l1['corp'], 'href="/al-saselea-articol/"')
+    && !str_contains($l1['corp'], 'href="/al-cincilea-articol/"') && str_contains($l1['corp'], 'href="/blog/page/2/?et_blog" >&laquo; Intrări Mai Vechi</a>')
+    && str_contains($l1['corp'], '<a href="/category/ganduri-proba/">Gânduri de probă</a>') && !str_contains($l1['corp'], 'Loading categories')
+    && !str_contains($l1['corp'], '>Uncategorized</a>') && !str_contains($l1['corp'], 'wp-json/wp/v2/categories')
+    && $l2['cod'] === 200 && str_contains($l2['corp'], 'href="/al-cincilea-articol/"') && str_contains($l2['corp'], 'href="/al-doilea-articol-proba/"')
+    && str_contains($titlu($l2['corp']), 'Page 2') && str_contains($l2['corp'], ' paged-2 page-paged-2 ') && str_contains($l2['corp'], 'href="/blog/?et_blog" >Următoarele')
+    && $l3['cod'] === 200 && str_contains($l3['corp'], 'href="/primul-articol-proba/"') && str_contains($titlu($l3['corp']), 'Page 3')
+    && str_contains($l3['corp'], ' paged-3 page-paged-3 ') && str_contains($l3['corp'], 'href="/blog/page/2/?et_blog" >Următoarele')
+    && str_contains($l3['corp'], '<div class="alignleft"></div>') && str_contains($l3['corp'], '<p>Rezumatul primului articol.</p>'),
+    json_encode([$l1['cod'], $l2['cod'], $l3['cod'], $titlu($l2['corp']), $titlu($l3['corp']), substr($l3['corp'], (int) strpos($l3['corp'], 'et_pb_ajax_pagination_container'), 900)],
+        JSON_UNESCAPED_UNICODE));
+$l4 = $cerere($port, '/blog/page/4/');
+$l1b = $cerere($port, '/blog/page/1/');
+$l2b = $cerere($port, '/blog/page/2');
+$c1 = $cerere($port, '/category/ganduri-proba/');
+$c2 = $cerere($port, '/category/ganduri-proba/page/2/');
+$c3 = $cerere($port, '/category/ganduri-proba/page/3/');
+$verifica('paginile listelor ca WordPress: o pagină peste ultima = 404, page/1/ → 301 la listă, fără „/” final → 301 cu „/”; categoria: pagina 1 capturată, pagina 2 '
+    . '(necapturată) din ea, pagina 3 = 404',
+    $l4['cod'] === 404 && $l1b['cod'] === 301 && ($l1b['antete']['location'] ?? '') === '/blog/' && $l2b['cod'] === 301 && ($l2b['antete']['location'] ?? '') === '/blog/page/2/'
+    && $c1['cod'] === 200 && str_contains($c1['corp'], 'href="/al-cincilea-articol/"') && str_contains($c1['corp'], 'href="/category/ganduri-proba/page/2/?et_blog"')
+    && $c2['cod'] === 200 && str_contains($c2['corp'], 'href="/primul-articol-proba/"') && !str_contains($c2['corp'], 'href="/al-cincilea-articol/"')
+    && str_contains($c2['corp'], 'href="/category/ganduri-proba/?et_blog" >Următoarele') && $c3['cod'] === 404,
+    json_encode([$l4['cod'], $l1b['cod'], $l1b['antete']['location'] ?? null, $l2b['cod'], $l2b['antete']['location'] ?? null, $c1['cod'], $c2['cod'], $c3['cod']]));
+$db->prepare('UPDATE blog_posts SET is_published = 0 WHERE wp_post_id = ?')->execute([$p7]);
+$db->exec("UPDATE blog_categories SET is_active = 0 WHERE slug = 'ganduri-proba'");
+$l1c = $cerere($port, '/blog/?dupa=1');
+$l3c = $cerere($port, '/blog/page/3/?dupa=1');
+$c1c = $cerere($port, '/category/ganduri-proba/?dupa=1');
+$c2c = $cerere($port, '/category/ganduri-proba/page/2/?dupa=1');
+// Copia hărții redirecționărilor a serverului e a bazei de dinainte: o cerere o reface din baza nouă (la sfârșitul ei).
+foreach (glob($lucru . '/site/storage/cache/redirecturi-*.json') ?: [] as $f) {
+    unlink($f);
+}
+$cerere($port, '/inexistent-pentru-harta/');
+$db->prepare('UPDATE blog_posts SET title = ? WHERE wp_post_id = ?')->execute(['Titlu "nou" & <x>', $p1]);
+$lTitlu = $cerere($port, '/blog/page/2/?titlu=1');
+$api = $cerere($port, '/api/blog/posts');
+$catCms = $cerere($port, '/blog/categorie/ganduri-proba');
+$autorR = $cerere($port, '/author/autorul-probei/');
+$verifica('din panou: un articol scos din publicare dispare din listă (paginile se mută), o categorie oprită = 404 (și dispare din legături); rutele blogului CMS-ului '
+    . 'nu există (404); arhiva autorului → 301 la blog; un titlu schimbat cu ghilimele și „<”: scăpat în alt și în titlu',
+    $l1c['cod'] === 200 && !str_contains($l1c['corp'], 'href="/al-saptelea-articol/"') && str_contains($l1c['corp'], 'href="/al-cincilea-articol/"')
+    && !str_contains($l1c['corp'], 'href="/category/ganduri-proba/"') && $l3c['cod'] === 404 && $c1c['cod'] === 404 && $c2c['cod'] === 404
+    && $api['cod'] === 404 && !str_starts_with(ltrim($api['corp']), '[') && $catCms['cod'] === 404
+    && $autorR['cod'] === 301 && in_array($autorR['antete']['location'] ?? '', ['/blog/', WP_PROBA_URL . '/blog/', 'http://127.0.0.1:' . $port . '/blog/'], true)
+    && str_contains($lTitlu['corp'], 'alt="Titlu &quot;nou&quot; &#038; &lt;x&gt;"') && str_contains($lTitlu['corp'], '>Titlu "nou" &#038; &lt;x&gt;</a>'),
+    json_encode([$l1c['cod'], $l3c['cod'], $c1c['cod'], $c2c['cod'], $api['cod'], substr($api['corp'], 0, 80), $catCms['cod'], $autorR['cod'], $autorR['antete']['location'] ?? null,
+        substr($lTitlu['corp'], (int) strpos($lTitlu['corp'], 'primul-articol-proba'), 600)], JSON_UNESCAPED_UNICODE));
+\App\Support\BlogCapturat\Liste::reseteaza();
+$plan2 = $inv2 = null;
 Articole::reseteaza();
 // Citirile WordPress (SursaWordPress) țin o tranzacție deschisă pe baza WordPress până se închid.
 $rp = $inv = $plan = $fara = $necapturat = null;

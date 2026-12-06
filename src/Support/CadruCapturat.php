@@ -82,6 +82,11 @@ final class CadruCapturat
             if ($nume === 'an') {
                 return (string) $cerere['an'];
             }
+            // Numărul paginii unei liste (pista B): cel cerut (BlogCapturatController), altfel cel capturat (P1, dovada).
+            if ($nume === 'pagina') {
+                $v = $cerere['pagina'] ?? (self::lista($doc['valori_import'] ?? [])['pagina'] ?? null);
+                return (is_int($v) && $v >= 1) || (is_string($v) && preg_match('/^[1-9][0-9]{0,5}$/D', $v) === 1) ? (string) $v : null;
+            }
             if ($nume === 'formular_index') {
                 return (string) self::formulareInContinut($continut);
             }

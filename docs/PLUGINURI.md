@@ -1496,6 +1496,9 @@ licență de dezvoltare; „toate” îl are. **Are nevoie de**: magazin. Fără
 - **Pe un site WordPress mutat pe cadrul capturat** ([MAGAZIN-WC.md](MAGAZIN-WC.md), „B. Blogul”, pista B): importul aduce
   articolele publicate în `blog_posts` (cu `wp_post_id`), categoriile, etichetele și SEO-ul lor; pagina fiecărui articol rămâne cea
   capturată, la adresa lui WordPress, cu titlul, conținutul și poza principală din panou (regiunile `articol:*`), doar cât e publicat.
+  Listele (pagina blogului, paginile ei următoare, arhivele categoriilor) se randează din articolele din panou în markup-ul modulului
+  Divi (regiunile `blog:lista`, `blog:categorii`); rutele blogului CMS-ului (`/blog`, `/blog/{slug}`, `/blog/categorie/…`,
+  `/blog/eticheta/…`, `/api/blog/posts…`) nu există pe un site `magazin_wc` (condiția `fara_magazin_wc`).
 - **Are nevoie de**: nimic. **Se oprește**: ca pornit. **Oprit**: nimic din blog
   pe site, în pagini, în meniu sau în harta site-ului; titlul pus chiar înaintea
   codului (`<h2>Din blog</h2>`) pleacă odată cu el; rolul „Administrator Blog” nu

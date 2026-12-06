@@ -119,8 +119,9 @@ Rutele magazinului și ale conturilor CMS-ului au condiția inversă, `fara_maga
 doar la adresele WooCommerce): `/magazin`, `/categorie/…`, `/marca/…`, `/eticheta/…`, `/produs/…` (și recenzia), `GET /cos` și
 POST-urile `/cos/…`, `/api/cart/…`, `/api/checkout/…`, `/api/products/…`, `/api/search/products`, `/api/shop/catalog`,
 `/api/fan/…`, `GET` și `POST /checkout`, `GET /checkout/succes/…`, `/plata/…`, `/contul-meu` și `/contul-meu/…`, `/login`,
-`/register`, `/auth/google…` și `POST /cos/cadou` al cadourilor din coș (62 de rute; cadoul s-a adăugat la unirea cu codul comun,
-decembrie 2026). Pe un site `magazin_wc` ele nu se potrivesc: un GET ajunge la pagina generală (404-ul
+`/register`, `/auth/google…` și `POST /cos/cadou` al cadourilor din coș; de la pista B2, și blogul CMS-ului: `/blog`, `/blog/{slug}`,
+`/blog/categorie/…`, `/blog/eticheta/…`, `/api/blog/posts` și `/api/blog/posts/{slug}` (blogul acestui fel de site e cel capturat; 68
+de rute; cadoul s-a adăugat la unirea cu codul comun, decembrie 2026). Pe un site `magazin_wc` ele nu se potrivesc: un GET ajunge la pagina generală (404-ul
 capturat), un POST la 404-ul routerului, deci niciun al doilea drum de comandă și nicio a doua logare, pe lângă regulile
 WooCommerce (data din viitor, validarea câmpurilor checkout-ului, Stripe, apărările formularelor). Pe toate celelalte site-uri
 sunt exact ca înainte. Rămân fără condiție adresele mereu deschise (`POST /checkout/succes/…`, `GET /checkout/bt/retur`,
@@ -332,10 +333,52 @@ cache). O salvare în panou golește cache-ul de pagini (orice POST reușit din 
 articol editat după import (și categoriile sau etichetele lui, în amprentă), un SEO editat, un articol mutat în coș sau șters
 definitiv e un conflict (`Amprente`, felurile `articol` și `seo_articol`), refuzat fără `--suprascrie`. Un articol importat înainte
 care nu mai e publicat în WordPress (gunoi, ciornă, șters) e scos din publicare la reimport, cât n-a fost editat în panou.
-Ce rămâne pentru bucățile următoare: rutele blogului CMS-ului (`/blog`, `/blog/{slug}`, API-ul) pe acest fel de site, listele și
-categoriile (B2; până atunci paginile arhivelor și fluxul RSS capturate rămân cum erau la captură, deci arată și un articol scos între
-timp din publicare), RSS-ul (B3), căutarea (B4), adresele vechi ale unui articol al cărui slug se schimbă în panou și articolele noi
-(B5).
+Ce rămâne pentru bucățile următoare: RSS-ul (B3; până atunci fluxul capturat rămâne cum era la captură), căutarea (B4), adresele
+vechi ale unui articol al cărui slug se schimbă în panou și articolele noi (B5).
+
+**B2. Listele: blogul, paginile lui, categoriile.** Listele de articole se randează din blogul din panou, în markup-ul modulului de
+blog Divi (grila), octet cu octet ca WordPress: pagina blogului (pagina capturată, de pildă `/blog/`), paginile ei următoare
+(`/blog/page/<n>/`) și arhivele categoriilor (`/category/<slug>/`, cu paginile lor). Regulile din pachet (clase neutre ale temei):
+`blog:lista` pe interiorul containerului grilei (`div.et_pb_blog_grid > div.et_pb_ajax_pagination_container`) al paginii blogului și
+al arhivelor categoriilor (documentul `categorie:*`, nou în gramatica regulilor: toate arhivele capturate de sub `/category/`), și
+`blog:categorii` pe locul legăturilor categoriilor (`div#post-categories`). O regulă pe calea unei liste se aplică și paginilor ei
+următoare capturate (`<cale>page/<n>/`).
+
+| Ce | Cum |
+|---|---|
+| articolele paginii | publicate, nu în coș, cu data trecută, cele mai noi întâi (`published_at`, apoi id-ul); pe pagină câte spune setarea `blog_capturat` → `pe_pagina`; ale categoriei: cele legate de ea (`blog_post_categories`). Un articol doar pentru membri apare cât pluginul membri e pe site, cu rezumatul scris de mână (niciodată unul din textul lui: lista e aceeași pentru toți, deci stă în cache) |
+| un articol | `<article id="post-<id WordPress>">` cu clasele lui (`et_pb_blog_item_<m>_<i>`, `has-post-thumbnail`, `category-<slug>` și `tag-<slug>` după nume, ca WordPress), poza de 400×250 (fișierul `-400x250` de lângă original, al unei poze mari din numele fără `-scaled`; fără el, originalul), prima cu `fetchpriority="high"`, celelalte cu `loading="lazy"` doar dacă lista capturată le avea așa (lista din conținutul unei pagini), titlul (cel din pagina capturată a articolului cât e același, `Liste::titlu`), „de <autor> \| <dată>” (data „M j, Y” cu lunile scurte românești), rezumatul: cel scris de mână sau `truncate_post` al temei pe conținut, de `rezumat` caractere |
+| paginarea | „« Intrări Mai Vechi” (`<bază>page/<n+1>/?et_blog`) și „Următoarele Intrări »” (`<bază>?et_blog` de pe pagina 2), în locurile lor goale când nu sunt |
+| o listă goală | mesajul temei („Niciun Rezultat”), ca în căutarea capturată fără rezultate |
+| legăturile categoriilor | `<a href="/category/<slug>/">Nume</a>` lipite, după nume, fără „Uncategorized”, din categoriile active; pe WordPress le scria un script al temei din `/wp-json/`, care nu mai există (scriptul se aruncă la import, cu restul scripturilor) |
+
+**Paginile următoare** (`BlogCapturatController`, rutele `/blog/page/{n}` și `/category/{slug*}/page/{n}`, condiția `magazin_wc`): la
+import, cea mai mică pagină următoare capturată a unei liste (de pildă `/blog/page/2/`) devine documentul tuturor paginilor ei de la 2
+încolo (`lista:<sha16(bază)>`, fără cale), cu numărul paginii pe jetonul nou `{{ax:pagina}}` în locurile puse de WordPress și AIOSEO
+(titlul „Page n”, clasele `paged-n` ale corpului, adresele `/page/n` din JSON-LD, „Pagină n”): o pagină necapturată (a 4-a) are
+același cap ca pagina 2, cu numărul ei. Celelalte pagini capturate ale listei trebuie să fie același document la numărul lor, în afara
+listei (altfel NU), și nu se mai scriu; o legătură spre pagina următoare în afara listei (`rel="next"`) e NU. O listă fără pagină
+următoare capturată (o categorie) își servește paginile următoare din documentul primei pagini (lista e a paginii cerute, capul e al
+primei pagini). Ca WordPress: `page/1/` → 301 la listă, o adresă fără „/” final → 301 cu „/”, o pagină peste ultima → 404; o listă
+care nu mai există (pagina blogului nepublicată sau doar pentru membri, categoria ștearsă sau oprită în panou) sau blogul oprit → 404,
+și pentru prima pagină a arhivei unei categorii. Paginile următoare ale blogului au capul și conținutul paginii 2 capturate: o
+schimbare a textului sau a SEO-ului paginii „Blog” în panou se vede doar pe prima pagină (lista e vie pe toate). Doar `/blog/` și
+categoriile au rutele paginilor următoare: o listă (`blog:lista`) la altă adresă, sau paginile următoare ale ei, sunt NU; la fel
+listele când blogul nu se importă (`--fara-articole`). La dovada importului, lista se face doar din articolele venite din WordPress
+(unul scris între timp în panou nu e în lista capturată); o altă schimbare din panou care atinge o listă capturată (autorul redenumit,
+o categorie oprită) face dovada să spună NU, ca orice editare a omului. Regula șablonului căutării e `cautare:rezultate` (pista B4).
+
+**Setările listelor** (`settings` → `blog_capturat`, JSON, `BlogCapturat\Liste`) le scrie importul, deduse din listele capturate
+(`Plan::planificaListe`): câte articole are o pagină (o listă cu legătura „Intrări Mai Vechi” are exact atâtea; liste cu numere
+diferite = NU; fără ea, cel puțin câte are, implicit 10, ca modulul Divi) și lungimea rezumatului din text (lungimile care refac toate
+rezumatele capturate ale articolelor fără rezumat scris de mână: 270, implicitul modulului, dacă e printre ele, altfel cea mai mică
+rotundă, altfel cea mai mică; niciuna = NU). Autorii articolelor intră în `blog_authors` (după slug, cu numele afișat din WordPress;
+unul existent rămâne cum e) și pe fiecare articol (`author_id`, în amprentă). Arhivele autorilor (`/author/<slug>/`, pe care captura
+nu le are) primesc 301 spre lista blogului (redirecționările importului). Pe un site `magazin_wc`, rutele blogului CMS-ului nu există
+(condiția `fara_magazin_wc`, mai sus): `/blog/` e pagina capturată a blogului. Legăturile categoriilor duc la arhiva capturată a
+fiecăreia (a unei subcategorii: `/category/<părinte>/<copil>/`); un articol scris în panou are în listă un id după cele importate.
+Jetonul `{{ax:pagina}}` se pune doar în head și în clasele corpului, doar în tiparele „Page n”, „Pagina/Pagină n”, `paged-n` și
+`/page/n` urmat de „/”, „\/”, „#” sau ghilimele; un `rel="prev"` în head e NU, numărul rămas în titlu o atenționare.
 
 **Poarta**: **G-blog** (`tools/dev/test-blog-capturat.php`, pe WordPress-ul de probă cu articole inventate; [DEZVOLTARE.md](DEZVOLTARE.md));
 grupul `tools/dev/porti.sh --wp=MAGAZIN-WC-B`.

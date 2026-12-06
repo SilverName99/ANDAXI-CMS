@@ -133,8 +133,8 @@ GET  /admin/users/points/history -> 403 [fidelitate]
 GET  /admin/users/security -> 403 [magazin|conturi_clienti]
 GET  /admin/users/settings -> 403 [conturi_clienti]
 GET  /admin/users/{id} -> 403 [conturi_clienti]
-GET  /api/blog/posts -> 404 [blog]
-GET  /api/blog/posts/{slug} -> 404 [blog]
+GET  /api/blog/posts -> 404 [blog] (doar cu fara_magazin_wc)
+GET  /api/blog/posts/{slug} -> 404 [blog] (doar cu fara_magazin_wc)
 GET  /api/cart/avertismente -> 404 [magazin] (doar cu fara_magazin_wc)
 GET  /api/cart/summary -> 404 [magazin] (doar cu fara_magazin_wc)
 GET  /api/checkout/shipping-quote -> 404 [magazin] (doar cu fara_magazin_wc)
@@ -154,11 +154,11 @@ GET  /auth/google/callback -> 404 [conturi_clienti] (doar cu fara_magazin_wc)
 GET  /automatizari/c/{trimitere}/{token} -> MEREU [automatizari]
 GET  /automatizari/d/{trimitere}/{token} -> MEREU [automatizari]
 GET  /automatizari/oprire/{tip}/{amprenta}/{token} -> MEREU [automatizari]
-GET  /blog -> 404 [blog]
-GET  /blog/categorie/{slug} -> 404 [blog]
-GET  /blog/eticheta/{slug} -> 404 [blog]
+GET  /blog -> 404 [blog] (doar cu fara_magazin_wc)
+GET  /blog/categorie/{slug} -> 404 [blog] (doar cu fara_magazin_wc)
+GET  /blog/eticheta/{slug} -> 404 [blog] (doar cu fara_magazin_wc)
 GET  /blog/page/{n} -> 404 [blog] (doar cu magazin_wc)
-GET  /blog/{slug} -> 404 [blog]
+GET  /blog/{slug} -> 404 [blog] (doar cu fara_magazin_wc)
 GET  /campanie/{slug} -> 404 [campanii]
 GET  /categorie/{slug} -> CONTROLLER [catalog] (doar cu fara_magazin_wc)
 GET  /category/{slug*}/page/{n} -> 404 [blog] (doar cu magazin_wc)

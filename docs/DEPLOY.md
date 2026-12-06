@@ -963,7 +963,9 @@ pagini, la adresa lui, prin serverul web (200, aceiași octeți): un fișier car
   `legaturi`: a dialectului, mai jos; `regiuni` și `sabloane`: la „Regiunile dinamice”, mai jos, `sabloane` doar în
   `privat/import-wordpress.json`), verificate de `tools/dev/verifica-pachet.php` (fără literale de email);
 - articolele publicate intră în blogul CMS-ului doar pe drumul capturat, cu paginile lor capturate și conținutul editabil în panou
-  ([MAGAZIN-WC.md](MAGAZIN-WC.md), „B. Blogul”); pe celălalt drum sunt NU (`--fara-articole` sau `articole.spre`);
+  ([MAGAZIN-WC.md](MAGAZIN-WC.md), „B. Blogul”); pe celălalt drum sunt NU (`--fara-articole` sau `articole.spre`); listele lor
+  (pagina blogului, paginile următoare, categoriile) se randează din panou, cu setările `blog_capturat` (articole pe pagină,
+  lungimea rezumatului) deduse din listele capturate, iar autorii intră în `blog_authors`;
 - slug-ul fiecărei pagini e `post_name`-ul WordPress, păstrat exact: decodat în `pages.slug` (și Unicode), în forma
   percent-encoded a WordPress în adrese; căile păstrează „/” final cum îl pune structura permalinkurilor. Două slug-uri care
   diferă doar printr-un accent se bat cap în cap pe cheia UNIQUE a bazei (colația `utf8mb4_unicode_ci`), deși sunt distincte ca
@@ -1215,7 +1217,8 @@ documentului capturat al cărui interior, sau valoarea unui atribut, îl randeaz
 foaia capturată să-l stilizeze (coșul, checkout-ul, contul, listele de articole, calendarul). Restul documentului rămâne T.
 
 - **Regulile** stau în pachet: `import-wordpress.json` → `regiuni`, o listă de `{"document", "selector", "regiune", "mod",
-  "atribut"}` (`document`: o cale „/…/”, `404`, `produs:*` sau un șablon, `sablon:articol`, `sablon:categorie`, `sablon:cautare`,
+  "atribut"}` (`document`: o cale „/…/” (și paginile ei următoare capturate, `<cale>page/<n>/`), `404`, `produs:*`, `articol:*`,
+  `categorie:*` (arhivele capturate de sub `/category/`) sau un șablon, `sablon:articol`, `sablon:categorie`, `sablon:cautare`,
   `sablon:comanda`;
   `mod`: `interior`, implicit, sau `atribut`, cu `atribut` = `data-events` sau `class`), plus `{"document", "jeton": "clase_body"}`
   și `{"document", "selector", "jeton": "titlu"}` (un element doar cu text: un H1 sau, din decembrie 2026, `<title>` din head, al

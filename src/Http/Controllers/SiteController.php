@@ -5281,6 +5281,10 @@ final class SiteController
                 $seoDoc = $articol !== null ? \App\Support\CadruCapturat::seoArticol($db, (int) $articol['id']) : null;
                 $docCale = $articol !== null ? $docCale : null;
             }
+            // Pista B: arhiva capturată a unei categorii de articole (cu lista ei), doar cât blogul e pe site și categoria există.
+            if (($docCale['tip'] ?? '') === 'arhiva' && !\App\Support\BlogCapturat\Liste::documentViu($db, $docCale)) {
+                $docCale = null;
+            }
             if ($this->documentCapturat($db, $docCale, 200, 0, $seoDoc, $faraCache)) {
                 return;
             }

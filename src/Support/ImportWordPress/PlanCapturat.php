@@ -232,6 +232,7 @@ final class PlanCapturat
         $ctxPolitica = $divi4->contextPolitica();
         $this->politica = $ctxPolitica;
         $produseCapturate = false;
+        $paginate = [];
         foreach (self::adrese($d) as $a) {
             // După adresa cerută, nu după cale: la oEmbed calea din index e a paginii, adresa e a endpointului
             // (/wp-json/oembed/1.0/embed?url=…); după cale ar ieși pagina, înghețată peste ruta ei.
@@ -295,7 +296,59 @@ final class PlanCapturat
                 $this->avertismente[] = $a['cale'] . ': captura are statusul ' . $r->status . ', nu se scrie';
                 continue;
             }
+            // O pagină următoare a unei liste de articole (`<bază>page/<n>/`, cu regiunea `blog:lista`; pista B): după buclă.
+            if ($tip === 'arhiva' && ($pl = Regiuni::paginaListei($a['cale'])) !== null
+                && in_array('blog:lista', array_column(self::regiuniDocument($reguli, 'arhiva', $a['cale']), 'regiune'), true)) {
+                $paginate[$pl[0]][$pl[1]] = [$a['cale'], $r, $antete];
+                continue;
+            }
             $this->documentDinCaptura($d, $divi4, $reguli, $an, $a['cale'], $r, $antete, $tip, $cheie, $tip === '404' ? null : $a['cale']);
+        }
+        // Paginile următoare ale listelor de articole (pista B): cea mai mică pagină capturată a fiecărei liste devine documentul
+        // tuturor paginilor ei de la 2 încolo (`lista:<sha16(bază)>`, fără cale: îl servește BlogCapturatController, cu numărul paginii
+        // în `{{ax:pagina}}`); celelalte pagini capturate ale listei trebuie să fie același document la numărul lor, în afara
+        // regiunilor (altfel NU), și nu se mai scriu. Lista însăși (pagina 1) trebuie să fie în import.
+        ksort($paginate, SORT_STRING);
+        foreach ($paginate as $baza => $pg) {
+            $baza = (string) $baza;
+            $inImport = isset($pagini[$baza]);
+            foreach ($this->documente as $x) {
+                $inImport = $inImport || ($x['cale'] ?? null) === $baza;
+            }
+            if (!$inImport) {
+                $this->avertismente[] = $baza . ': lista nu e în import, deci nici paginile ei capturate (' . implode(', ', array_keys($pg)) . ')';
+                continue;
+            }
+            // Paginile următoare au rute doar pentru blog (/blog/page/<n>/) și pentru categorii (/category/…/page/<n>/).
+            if ($baza !== '/blog/' && !Regiuni::caleCategorie($baza)) {
+                $this->probleme[] = $baza . ': paginile următoare ale listei (' . implode(', ', array_keys($pg)) . ') n-ar avea rută (doar /blog/page/<n>/ și '
+                    . '/category/…/page/<n>/)';
+                continue;
+            }
+            ksort($pg);
+            $cheieL = 'lista:' . substr(hash('sha256', $baza), 0, 16);
+            $m = (int) array_key_first($pg);
+            [$caleM, $rM, $antM] = $pg[$m];
+            $this->documentDinCaptura($d, $divi4, $reguli, $an, $caleM, $rM, $antM, 'arhiva', $cheieL, null, ['pagina' => $m, 'baza' => $baza]);
+            if (!isset($this->documente[$cheieL])) {
+                continue;
+            }
+            foreach ($pg as $n => [$caleN, $rN, $antN]) {
+                if ((int) $n === $m) {
+                    continue;
+                }
+                $cheieV = $cheieL . ':' . (int) $n;
+                $this->documentDinCaptura($d, $divi4, $reguli, $an, $caleN, $rN, $antN, 'arhiva', $cheieV, null, ['pagina' => (int) $n, 'baza' => $baza]);
+                if (!isset($this->documente[$cheieV])) {
+                    continue;
+                }
+                $dif = self::diferentaPagini($this->documente[$cheieL]['taiere'], $this->documente[$cheieV]['taiere']);
+                unset($this->documente[$cheieV]);
+                if ($dif !== null) {
+                    $this->probleme[] = $caleN . ': pagina ' . (int) $n . ' a listei ' . $baza . ' diferă de pagina ' . $m . ' și în afara numărului paginii și a '
+                        . 'regiunilor (' . $dif . '): paginile listei nu pot avea un singur document';
+                }
+            }
         }
         if (!isset($this->documente['404'])) {
             $this->avertismente[] = 'fără pagina 404 a site-ului: adresele necunoscute primesc 404-ul nucleului';
@@ -324,13 +377,16 @@ final class PlanCapturat
         // Regiunile dinamice (pista A): o regulă pe calea unui document care nu e în import e NU (fail-closed: pagina ar ieși înghețată,
         // cu starea capturii în ea, și ar putea intra în cache); una pe produse sau pe un șablon fără documente e doar o atenționare.
         $reguliRegiuni = $reguli['regiuni'] ?? [];
+        // Arhivele categoriilor din captură (pentru regulile `categorie:*`).
+        $categoriiCapturate = array_filter(array_map(static fn (array $a): string => (string) $a['cale'], self::adrese($d)),
+            static fn (string $c): bool => Regiuni::caleCategorie($c));
         if (is_array($reguliRegiuni) && $reguliRegiuni !== [] && Regiuni::valideazaReguli($reguliRegiuni) === []) {
             foreach (array_values($reguliRegiuni) as $i => $r) {
                 $doc = (string) $r['document'];
                 $gasit = false;
-                foreach ($this->documente as $cheie => $d) {
-                    $cale = (string) ($d['cale'] ?? ($d['valori_import']['cale'] ?? ''));
-                    if (Regiuni::pentruDocument([$r], (string) $d['tip'], (string) $cheie === '404' ? null : $cale) !== []) {
+                foreach ($this->documente as $cheie => $x) {
+                    $cale = (string) ($x['cale'] ?? ($x['valori_import']['cale'] ?? ''));
+                    if (Regiuni::pentruDocument([$r], (string) $x['tip'], (string) $cheie === '404' ? null : $cale) !== []) {
                         $gasit = true;
                         break;
                     }
@@ -340,6 +396,7 @@ final class PlanCapturat
                     // `produs:*` cu pagini de produs în captură și `sablon:<fel>` cu șablonul lui în `sabloane`: tot NU (documentul
                     // există, dar n-a ieșit din import, deci ar rămâne înghețat sau fără regiuni); fără ele, doar o atenționare.
                     $areDocumente = ($doc === 'produs:*' && $produseCapturate) || ($doc === 'articol:*' && $this->articoleCapturate)
+                        || ($doc === 'categorie:*' && $categoriiCapturate !== [])
                         || (str_starts_with($doc, 'sablon:') && isset($reguli['sabloane'][substr($doc, strlen('sablon:'))]));
                     if (str_starts_with($doc, '/') || $doc === '404' || $areDocumente) {
                         $this->probleme[] = $text . ' (regiunea ar rămâne înghețată în pagină)';
@@ -372,7 +429,7 @@ final class PlanCapturat
      * @param list<array{0: string, 1: string}> $antete
      */
     private function documentDinCaptura(DosarCapturi $d, Divi4 $divi4, array $reguli, ?array $an, string $cale, \App\Support\ImportWordPress\Captura\Raspuns $r,
-        array $antete, string $tip, string $cheie, ?string $caleDoc): void
+        array $antete, string $tip, string $cheie, ?string $caleDoc, array $lista = []): void
     {
         $document = $tip === '404' ? '404' : $cale;
         $this->documenteVazute[] = $document;
@@ -391,14 +448,38 @@ final class PlanCapturat
             return;
         }
         $t = Divi4Taiere::taie($dialect, ['tip' => $tip, 'cale' => $cale, 'an' => $an,
-            'regiuni' => self::regiuniDocument($reguli, $tip, $tip === '404' ? null : $cale), 'stare' => $this->stareCaptura($d, $cale)]);
+            'regiuni' => self::regiuniDocument($reguli, $tip, $tip === '404' ? null : $cale), 'stare' => $this->stareCaptura($d, $cale)]
+            + (isset($lista['pagina']) ? ['pagina' => (int) $lista['pagina']] : []));
         if ($t->probleme === []) {
             foreach (HtmlCapturat::verifica($t->html, $this->politica, 'import') as $problema) {
                 $this->probleme[] = $cale . ' (HtmlCapturat, după pasul 5a): ' . $problema->linie();
             }
         }
         $this->adaugaDocument($cheie, $tip, $t, ['titlu' => $tip === '404' || $caleDoc !== null ? $cale : $cheie . ' (' . $cale . ')', 'cale' => $caleDoc,
-            'status' => $r->status, 'sha_captura' => $r->sha256(), 'antete' => $antete, 'valori_import' => ['cale' => $cale]]);
+            'status' => $r->status, 'sha_captura' => $r->sha256(), 'antete' => $antete, 'valori_import' => ['cale' => $cale] + $lista]);
+    }
+
+    /**
+     * Prima diferență dintre documentele a două pagini ale aceleiași liste (pista B), în afara numărului paginii (`{{ax:pagina}}`)
+     * și a interiorului regiunilor (jetoanele lor): bucățile, fragmentele, meniul, datele, regiunile și head-ul SEO; null dacă nu e.
+     */
+    private static function diferentaPagini(Taiere $a, Taiere $b): ?string
+    {
+        $parti = static fn (Taiere $t): array => [
+            'atributele lui <html>' => $t->htmlAtribute, 'capul' => $t->cap, 'atributele lui <body>' => $t->bodyAtribute, 'începutul corpului' => $t->inainte,
+            'conținutul' => $t->continut, 'sfârșitul corpului' => $t->dupa,
+            'fragmentele' => CadruCapturat::json(array_map(static fn (array $f): string => (string) $f['html'], $t->fragmente)),
+            'meniul' => CadruCapturat::json($t->meniu), 'datele' => CadruCapturat::json((array) $t->date), 'head-ul SEO' => $t->seo,
+            'regiunile' => CadruCapturat::json(array_map(static fn (array $r): array => [$r['regiune'], $r['n'], $r['mod'], $r['atribut']], $t->regiuni)),
+        ];
+        $pa = $parti($a);
+        $pb = $parti($b);
+        foreach ($pa as $nume => $v) {
+            if ($v !== $pb[$nume]) {
+                return $nume;
+            }
+        }
+        return null;
     }
 
     /**

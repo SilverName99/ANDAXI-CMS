@@ -78,6 +78,8 @@ final class Regiuni
         'articol:meta' => ['cache' => 'pagina', 'moduri' => ['interior'], 'pista' => 'B', 'clasa' => \App\Support\BlogCapturat\RandareArticol::class],
         'articol:continut' => ['cache' => 'pagina', 'moduri' => ['interior'], 'pista' => 'B', 'clasa' => \App\Support\BlogCapturat\RandareArticol::class],
         'blog:lista' => ['cache' => 'pagina', 'moduri' => ['interior'], 'pista' => 'B', 'clasa' => \App\Support\BlogCapturat\RandareLista::class],
+        // Legăturile categoriilor de deasupra listelor (un script al temei le cerea din /wp-json/, care nu mai există).
+        'blog:categorii' => ['cache' => 'pagina', 'moduri' => ['interior'], 'pista' => 'B', 'clasa' => \App\Support\BlogCapturat\RandareLista::class],
         // Rezultatele căutării: pe cerere, niciodată în cache (ca CautareCapturata).
         'cautare:rezultate' => ['cache' => 'sesiune', 'moduri' => ['interior'], 'pista' => 'B', 'clasa' => \App\Support\BlogCapturat\RandareCautare::class],
     ];
@@ -185,7 +187,8 @@ final class Regiuni
      *  - `{"document", "jeton": "clase_body"}`: clasele corpului; `{"document", "selector", "jeton": "titlu"}`: titlul (interiorul unui
      *    element doar cu text).
      * `document`: calea unui document capturat („/…/”), „404”, „produs:*” (toate paginile de produs capturate), „articol:*” (toate
-     * articolele importate, pista B) sau un șablon
+     * articolele importate, pista B), „categorie:*” (toate arhivele capturate ale categoriilor articolelor, `/category/…/`, pista B)
+     * sau un șablon
      * (SABLOANE). `selector`: gramatica închisă SchemaDivi4::selectorSigur (taguri, #id, .clasă, spații și „>”). Aceeași regulă de
      * două ori e o greșeală.
      *
@@ -214,7 +217,7 @@ final class Regiuni
             }
             $doc = $r['document'] ?? null;
             if (!is_string($doc) || !self::documentValid($doc)) {
-                $p[] = $et . ': document = calea unui document („/…/”), „404”, „produs:*”, „articol:*” sau ' . implode(', ', self::SABLOANE);
+                $p[] = $et . ': document = calea unui document („/…/”), „404”, „produs:*”, „articol:*”, „categorie:*” sau ' . implode(', ', self::SABLOANE);
             }
             $selector = $r['selector'] ?? null;
             if (array_key_exists('selector', $r) && (!is_string($selector) || !SchemaDivi4::selectorSigur($selector))) {
@@ -268,10 +271,29 @@ final class Regiuni
         return $p;
     }
 
+    /**
+     * O pagină următoare a unei liste (`<bază>page/<n>/`, n ≥ 2, ca paginarea WordPress): `[bază, n]`, altfel null.
+     *
+     * @return array{0: string, 1: int}|null
+     */
+    public static function paginaListei(string $cale): ?array
+    {
+        if (preg_match('#^(/(?:[^?\#]*/)?)page/([1-9][0-9]{0,5})/$#D', $cale, $m) !== 1 || (int) $m[2] < 2) {
+            return null;
+        }
+        return [$m[1], (int) $m[2]];
+    }
+
+    /** Calea arhivei unei categorii de articole WordPress (`/category/<slug>/`, și a unei subcategorii, cu paginile ei `page/<n>/`). */
+    public static function caleCategorie(string $cale): bool
+    {
+        return preg_match('#^/category/(?:[^/?\#]+/)+$#', rawurldecode($cale)) === 1;
+    }
+
     /** O valoare `document` din gramatica regulilor. */
     public static function documentValid(string $doc): bool
     {
-        if ($doc === '404' || $doc === 'produs:*' || $doc === 'articol:*' || in_array($doc, self::SABLOANE, true)) {
+        if ($doc === '404' || $doc === 'produs:*' || $doc === 'articol:*' || $doc === 'categorie:*' || in_array($doc, self::SABLOANE, true)) {
             return true;
         }
         return str_starts_with($doc, '/') && !str_starts_with($doc, '//') && strlen($doc) <= 300 && preg_match('/[\s\\\\\x00-\x1F]/', $doc) !== 1
@@ -280,7 +302,7 @@ final class Regiuni
 
     /**
      * Regulile care se aplică unui document: cele cu documentul lui (calea, comparată decodată), „404”, „produs:*” (tip `produs`),
-     * „articol:*” (tip `articol`) sau șablonul lui (tip `sablon_articol`, `sablon_categorie`, `sablon_cautare`, `sablon_comanda`).
+     * „articol:*” (tip `articol`), „categorie:*” (o arhivă a unei categorii) sau șablonul lui (tip `sablon_articol`, `sablon_categorie`, `sablon_cautare`, `sablon_comanda`).
      *
      * @param list<array<string, mixed>> $reguli validate
      * @return list<array<string, mixed>>
@@ -294,8 +316,13 @@ final class Regiuni
                 $doc === '404' => $tip === '404',
                 $doc === 'produs:*' => $tip === 'produs',
                 $doc === 'articol:*' => $tip === 'articol',
+                $doc === 'categorie:*' => $tip === 'arhiva' && $cale !== null && self::caleCategorie($cale),
                 str_starts_with($doc, 'sablon:') => $tip === 'sablon_' . substr($doc, strlen('sablon:')),
-                default => $cale !== null && in_array($tip, ['pagina', 'arhiva', 'produs', 'articol'], true) && rawurldecode($doc) === rawurldecode($cale),
+                // O regulă a unei liste de articole (`blog:*`) pe calea ei se aplică și paginilor ei următoare capturate (`<cale>page/<n>/`,
+                // documente `arhiva`); celelalte reguli, doar documentului de la calea lor.
+                default => $cale !== null && in_array($tip, ['pagina', 'arhiva', 'produs', 'articol'], true) && (rawurldecode($doc) === rawurldecode($cale)
+                    || ($tip === 'arhiva' && str_starts_with((string) ($r['regiune'] ?? ''), 'blog:') && ($pl = self::paginaListei($cale)) !== null
+                        && rawurldecode($doc) === rawurldecode($pl[0]))),
             };
             if ($da) {
                 $rez[] = $r;

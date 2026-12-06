@@ -116,7 +116,7 @@ final class SursaWordPress
         }
         $p = [];
         $sql = 'SELECT ID, post_date, post_date_gmt, post_modified, post_modified_gmt, post_content, post_title, post_excerpt, post_status, '
-            . 'post_name, post_parent, menu_order, post_type, post_mime_type, guid, post_password FROM ' . $this->t('posts')
+            . 'post_name, post_parent, menu_order, post_type, post_mime_type, guid, post_password, post_author FROM ' . $this->t('posts')
             . ' WHERE post_type IN (' . implode(',', array_fill(0, count($tipuri), '?')) . ')';
         $p = $tipuri;
         if ($stari !== null && $stari !== []) {

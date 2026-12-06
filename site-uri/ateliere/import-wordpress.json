@@ -26,8 +26,13 @@
         {"document": "sablon:articol", "selector": "div.et_pb_title_featured_container", "regiune": "articol:imagine"},
         {"document": "sablon:articol", "selector": "h1.entry-title", "regiune": "articol:titlu"},
         {"document": "sablon:articol", "selector": "div.et_pb_post_content", "regiune": "articol:continut"},
+        {"document": "/blog/", "selector": "div.et_pb_blog_grid > div.et_pb_ajax_pagination_container", "regiune": "blog:lista"},
+        {"document": "/blog/", "selector": "div#post-categories", "regiune": "blog:categorii"},
+        {"document": "categorie:*", "selector": "div.et_pb_blog_grid > div.et_pb_ajax_pagination_container", "regiune": "blog:lista"},
+        {"document": "categorie:*", "selector": "div#post-categories", "regiune": "blog:categorii"},
         {"document": "sablon:categorie", "selector": "div.et_pb_blog_grid > div.et_pb_ajax_pagination_container", "regiune": "blog:lista"},
-        {"document": "sablon:cautare", "selector": "div.et_pb_blog_grid > div.et_pb_ajax_pagination_container", "regiune": "blog:lista"},
+        {"document": "sablon:categorie", "selector": "div#post-categories", "regiune": "blog:categorii"},
+        {"document": "sablon:cautare", "selector": "div.et_pb_blog_grid > div.et_pb_ajax_pagination_container", "regiune": "cautare:rezultate"},
         {"document": "sablon:comanda", "selector": "div.woocommerce-order", "regiune": "wc:comanda_primita"}
     ]
 }

@@ -496,7 +496,8 @@ $verifica('proiectele Divi (project, project_category), CF7, Polylang (2 limbi, 
     && count($i->proiecte['categorii']) === 1 && count($i->formulareCf7) === 1 && count($i->polylang['limbi']) === 2
     && ($i->polylang['traduceri'][0] ?? []) === ['ro' => $ids['acasa'], 'en' => $ids['contact']]
     && in_array('ro_RO', array_column($i->polylang['limbi'], 'locale'), true));
-$verifica('autorul: doar id-ul și user_nicename (fără adresa de email)', $i->autori === [1 => ['id' => 1, 'slug' => 'autorul-probei']]);
+$verifica('autorul: doar id-ul, user_nicename și numele afișat (fără adresa de email)', $i->autori === [1 => ['id' => 1, 'slug' => 'autorul-probei',
+    'nume' => 'Autorul probei']]);
 $harta = [];
 foreach ($i->harta as $r) {
     $harta[$r['tip'] . ':' . $r['wp_id']] = $r;

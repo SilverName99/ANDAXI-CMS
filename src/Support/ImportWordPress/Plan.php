@@ -33,6 +33,14 @@ final class Plan
      * @var list<array<string, mixed>>
      */
     public array $articole = [];
+
+    /**
+     * Setările listelor de articole (pista B2; BlogCapturat\Liste: `pe_pagina`, `rezumat`), deduse din listele capturate; [] fără
+     * liste în import.
+     *
+     * @var array<string, int>
+     */
+    public array $blogListe = [];
     /** Importul acesta aduce blogul (pista B: drumul capturat, fără --fara-articole): articolele dispărute din WordPress se scot din publicare. */
     public bool $blogImportat = false;
     /** @var list<array{din: string, spre: ?string, cod: int, nota: string, prefix: bool}> */
@@ -375,11 +383,148 @@ final class Plan
         // Categoria principală e prima, fără „Uncategorized” lângă altele (ca la produsele WooCommerce, pista D): ea merge la sfârșit.
         $categorii = $termeni($i->termeniArticole[$id]['categorii'] ?? [], $i->categorii);
         usort($categorii, static fn (array $x, array $y): int => (int) ($x['slug'] === 'uncategorized') <=> (int) ($y['slug'] === 'uncategorized'));
+        // Autorul (pista B2: „de <autor>” în listele de articole, adresa arhivei lui): slug-ul și numele arătat pe site.
+        $autor = $i->autori[(int) ($a['autor'] ?? 0)] ?? null;
         return ['wp_id' => $id, 'titlu' => (string) $a['titlu'], 'slug' => rawurldecode((string) $a['slug']), 'cale' => (string) ($a['cale_wp'] ?? $a['cale']),
+            'autor' => is_array($autor) && (string) $autor['slug'] !== '' ? ['slug' => rawurldecode((string) $autor['slug']), 'nume' => (string) ($autor['nume'] ?? '')] : null,
             'rezumat' => (string) $a['rezumat'], 'data' => (string) $a['data'], 'modificat' => (string) $a['modificat'],
             'categorii' => $categorii, 'etichete' => $termeni($i->termeniArticole[$id]['etichete'] ?? [], $i->etichete),
             'poza' => $poza, 'continut' => null, 'document' => null, 'seo' => [],
             'sluguri_vechi' => array_values(array_map('strval', (array) ($a['sluguri_vechi'] ?? [])))];
+    }
+
+    /**
+     * Listele de articole capturate (pista B2): documentele cu regiunea `blog:lista` (pagina blogului, arhivele categoriilor, pagina
+     * următoare a unei liste, șablonul categoriei). Din octeții lor capturați, setările listelor (BlogCapturat\Liste): câte articole are
+     * o pagină (o listă cu legătura către pagina următoare are exact atâtea, toate la fel, altfel NU; fără ea, cel puțin atâtea, implicit
+     * 10, ca modulul Divi) și lungimea rezumatului făcut din text (dintre lungimile care refac toate rezumatele capturate ale articolelor
+     * fără rezumat scris de mână: 270, implicitul modulului, dacă e printre ele, altfel cea mai mică rotundă, altfel cea mai mică; niciuna:
+     * NU). Apoi 301 de la arhiva fiecărui autor (`/author/<slug>/`, pe care captura n-o are) la lista blogului.
+     */
+    private function planificaListe(): void
+    {
+        $liste = [];
+        foreach ($this->capturata?->documente ?? [] as $cheie => $d) {
+            if (($d['tip'] ?? '') === 'sablon_cautare') {
+                continue; // rezultatele căutării (pista B4) au paginarea căutării
+            }
+            foreach ($d['taiere']->regiuni as $r) {
+                if ($r['regiune'] === 'blog:lista' && ($r['mod'] ?? 'interior') === 'interior') {
+                    $liste[(string) ($d['cale'] ?? ($d['valori_import']['cale'] ?? $cheie))] = (string) $r['octeti'];
+                }
+            }
+        }
+        if ($liste === []) {
+            return;
+        }
+        ksort($liste, SORT_STRING);
+        // O listă are pagini următoare doar la /blog/ și la categorii (rutele lor): alta ar trimite „Intrări Mai Vechi” la 404.
+        foreach (array_keys($liste) as $cale) {
+            $cale = (string) $cale;
+            $baza = \App\Support\CadruCapturat\Regiuni::paginaListei($cale)[0] ?? $cale;
+            if (str_starts_with($cale, '/') && $baza !== '/blog/' && !\App\Support\CadruCapturat\Regiuni::caleCategorie($baza)) {
+                $this->probleme[] = $cale . ': o listă de articole (blog:lista) e servită doar la /blog/ și la categorii (/category/…), unde paginile ei '
+                    . 'următoare au rută';
+            }
+        }
+        $exacte = [];
+        $maxim = 0;
+        foreach ($liste as $cale => $o) {
+            $n = preg_match_all('/<article id="post-\d+"/', $o);
+            $maxim = max($maxim, (int) $n);
+            if (preg_match('/<div class="alignleft"><a\b/', $o) === 1) {
+                $exacte[(int) $n][] = (string) $cale;
+            }
+        }
+        if (count($exacte) > 1) {
+            $this->probleme[] = 'listele de articole capturate au alt număr de articole pe pagină (' . implode('; ', array_map(static fn (int $n, array $c): string => $n . ': '
+                . implode(', ', $c), array_keys($exacte), $exacte)) . '): blogul are o singură setare';
+        }
+        $pePagina = $exacte !== [] ? (int) array_key_first($exacte) : max(\App\Support\BlogCapturat\Liste::IMPLICITE['pe_pagina'], $maxim);
+        $dupaWp = [];
+        foreach ($this->articole as $a) {
+            if (is_string($a['continut'] ?? null)) {
+                $dupaWp[(int) $a['wp_id']] = $a;
+            }
+        }
+        $posibile = null;
+        $fara = [];
+        $vazute = [];
+        foreach ($liste as $cale => $o) {
+            preg_match_all('#<article id="post-(\d+)".*?<div class="post-content-inner[^"]*">(.*?)</div></div>#s', $o, $mm, PREG_SET_ORDER);
+            foreach ($mm as $x) {
+                $a = $dupaWp[(int) $x[1]] ?? null;
+                if ($a === null || trim((string) $a['rezumat']) !== '') {
+                    continue;
+                }
+                // Același articol cu același rezumat în mai multe liste: o singură căutare.
+                $cheie = (int) $x[1] . "\0" . $x[2];
+                if (isset($vazute[$cheie])) {
+                    continue;
+                }
+                $vazute[$cheie] = true;
+                $set = self::lungimiRezumat((string) $a['continut'], $x[2]);
+                if ($set === []) {
+                    $fara[] = $a['titlu'] . ' (' . $cale . ')';
+                }
+                $posibile = $posibile === null ? $set : array_intersect_key($posibile, $set);
+            }
+        }
+        $rezumat = \App\Support\BlogCapturat\Liste::IMPLICITE['rezumat'];
+        if ($posibile !== null && $posibile === []) {
+            $this->probleme[] = 'rezumatele articolelor din listele capturate nu se pot reface din textul lor cu aceeași lungime'
+                . ($fara !== [] ? ' (' . implode(', ', array_slice($fara, 0, 3)) . (count($fara) > 3 ? ', …' : '') . ')' : '');
+        } elseif ($posibile !== null) {
+            $l = array_keys($posibile);
+            sort($l);
+            $rotunde = array_values(array_filter($l, static fn (int $x): bool => $x % 10 === 0));
+            $rezumat = in_array($rezumat, $l, true) ? $rezumat : ($rotunde[0] ?? $l[0]);
+        }
+        $this->blogListe = ['pe_pagina' => $pePagina, 'rezumat' => $rezumat];
+        $this->info[] = 'listele blogului: ' . $pePagina . ' articole pe pagină, rezumatul din text de ' . $rezumat . ' de caractere (din ' . count($liste)
+            . ' liste capturate)';
+        // Arhivele autorilor: la lista blogului (pagina ei capturată, nu o categorie și nu o pagină următoare).
+        $blog = null;
+        foreach (array_keys($liste) as $cale) {
+            $cale = (string) $cale;
+            if (str_starts_with($cale, '/') && !\App\Support\CadruCapturat\Regiuni::caleCategorie($cale) && \App\Support\CadruCapturat\Regiuni::paginaListei($cale) === null) {
+                $blog ??= $cale;
+            }
+        }
+        if ($blog === null) {
+            return;
+        }
+        $autori = [];
+        foreach ($this->articole as $a) {
+            if (is_array($a['autor'] ?? null) && $a['document'] !== null) {
+                $autori['/author/' . trim((string) $a['autor']['slug'], '/')] = true;
+            }
+        }
+        foreach (array_keys($autori) as $din) {
+            $this->redirecturi[] = ['din' => (string) $din, 'spre' => $blog, 'cod' => 301, 'nota' => 'WordPress: arhiva autorului (lista blogului)', 'prefix' => false];
+        }
+    }
+
+    /**
+     * Lungimile (1–2000 de caractere) cu care `truncate_post` dă din HTML-ul unui articol rezumatul capturat (`<p>…</p>\n`). Textul
+     * se taie o dată la 2001 de caractere (o lungime mai mare nu-l mai taie), deci fiecare încercare e scurtă.
+     *
+     * @return array<int, true>
+     */
+    private static function lungimiRezumat(string $html, string $capturat): array
+    {
+        $text = \App\Support\BlogCapturat\RandareLista::text($html);
+        $octeti = strlen($html);
+        $prefix = mb_substr($text, 0, 2001, 'UTF-8');
+        $lungime = mb_strlen($prefix, 'UTF-8');
+        $set = [];
+        for ($l = 1; $l <= 2000; $l++) {
+            $t = $l < $lungime ? mb_substr($prefix, 0, $l, 'UTF-8') : $prefix;
+            if ('<p>' . \App\Support\BlogCapturat\RandareLista::scurteaza($t, $octeti, $l) . "</p>\n" === $capturat) {
+                $set[$l] = true;
+            }
+        }
+        return $set;
     }
 
     /** Un articol pus de WordPress la instalare („Hello world!” / „Salut lume!”), nu scris de om. */
@@ -632,6 +777,17 @@ final class Plan
                 }
                 foreach ($this->capturata->info as $x) {
                     $this->info[] = $x;
+                }
+            }
+            if ($this->blogImportat) {
+                $this->planificaListe();
+            } else {
+                // Listele de articole capturate (regiunea blog:lista) se fac din articolele importate: fără ele, NU.
+                foreach ($this->capturata->documente as $cheie => $d) {
+                    if (in_array('blog:lista', array_column($d['taiere']->regiuni, 'regiune'), true)) {
+                        $this->probleme[] = 'captura: ' . (string) ($d['cale'] ?? ($d['valori_import']['cale'] ?? $cheie)) . ': lista de articole (blog:lista) se face '
+                            . 'din articolele importate, iar blogul nu se importă (fără --fara-articole, sau fără regulile listelor în import-wordpress.json)';
+                    }
                 }
             }
             return;

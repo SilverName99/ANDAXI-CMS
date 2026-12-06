@@ -418,9 +418,10 @@ $verifica('documentele regulilor: calea (decodată), 404, „produs:*” doar pe
 // Randatorii construiți de pistele care i-au livrat (pista G: produsul, lista magazinului, coșul; pista E: mailpoet:pagina; pista B:
 // pagina articolului), în ordinea catalogului; ceilalți încă nu există.
 $construite = ['wc:adauga_in_cos', 'wc:jsonld_produs', 'wc:magazin_lista', 'wc:cos_notificari', 'wc:cos_produse', 'wc:cos_totaluri', 'wc:cos_gol',
-    'mailpoet:pagina', 'articol:titlu', 'articol:imagine', 'articol:meta', 'articol:continut'];
+    'mailpoet:pagina', 'articol:titlu', 'articol:imagine', 'articol:meta', 'articol:continut', 'blog:lista', 'blog:categorii'];
 $verifica('catalogul randatorilor: fiecare id din forma <familie>:<nume>, cu cache pagina|sesiune, moduri, pista și clasa lui (App\\Support\\…); '
-    . 'construiți doar cei ai pistelor livrate (cei 7 ai pistei G, mailpoet:pagina al pistei E, cei 4 ai articolului din pista B), ceilalți încă nu',
+    . 'construiți doar cei ai pistelor livrate (cei 7 ai pistei G, mailpoet:pagina al pistei E, cei 4 ai articolului și cei 2 ai listelor din pista B), '
+    . 'ceilalți încă nu',
     array_filter(array_keys(Regiuni::CATALOG), static fn (string $id): bool => preg_match(Regiuni::RE_ID, $id) !== 1) === []
     && array_filter(Regiuni::CATALOG, static fn (array $d, string $id): bool => !in_array($d['cache'], ['pagina', 'sesiune'], true) || $d['moduri'] === []
         || !str_starts_with($d['clasa'], 'App\\Support\\') || class_exists($d['clasa']) !== in_array($id, $construite, true), ARRAY_FILTER_USE_BOTH) === []
@@ -1074,8 +1075,9 @@ foreach ($inchise as $ruta) {
         $gasitaCu[] = $ruta['metoda'] . ' ' . $ruta['tipar'];
     }
 }
-$verifica(count($inchise) . ' rute ale magazinului și conturilor CMS-ului (D5): cu magazin_wc niciuna nu se potrivește (GET = 404-ul capturat, POST = 404), '
-    . 'fără redirecționare (POST /checkout, /login, /register, /cos/adauga, /api/cart/…, /contul-meu/…)', count($inchise) === 62 && $releInchise === []
+$verifica(count($inchise) . ' rute ale magazinului, conturilor și blogului CMS-ului (D5; blogul: pista B): cu magazin_wc niciuna nu se potrivește (GET = '
+    . '404-ul capturat, POST = 404), fără redirecționare (POST /checkout, /login, /register, /cos/adauga, /api/cart/…, /contul-meu/…, /blog, /api/blog/…)',
+    count($inchise) === 68 && $releInchise === []
     && $gasitaCu === [], implode(', ', array_merge($releInchise, $gasitaCu)));
 $rProd = $cerere($port, '/product/ceai/');
 $dProd = $egale($rProd['corp'], $ca404($r404, '/product/ceai/'));

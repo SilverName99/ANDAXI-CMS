@@ -86,10 +86,12 @@ return static function (Router $router): void {
     // indexează separat.
     $router->get('/marca/{slug}', [SiteController::class, 'shopBrand'], 'fara_magazin_wc');
     $router->get('/eticheta/{slug}', [SiteController::class, 'shopTag'], 'fara_magazin_wc');
-    $router->get('/blog', [SiteController::class, 'blog']);
-    $router->get('/blog/{slug}', [SiteController::class, 'blogPost']);
-    $router->get('/api/blog/posts', [SiteController::class, 'blogPostsApi']);
-    $router->get('/api/blog/posts/{slug}', [SiteController::class, 'blogPostApi']);
+    // Blogul CMS-ului: pe un site cu magazin_wc blogul e cel capturat (pista B: pagina blogului, articolele la adresele lor WordPress,
+    // categoriile la /category/…), deci aceste adrese nu există acolo (cererea merge la /{slug*}).
+    $router->get('/blog', [SiteController::class, 'blog'], 'fara_magazin_wc');
+    $router->get('/blog/{slug}', [SiteController::class, 'blogPost'], 'fara_magazin_wc');
+    $router->get('/api/blog/posts', [SiteController::class, 'blogPostsApi'], 'fara_magazin_wc');
+    $router->get('/api/blog/posts/{slug}', [SiteController::class, 'blogPostApi'], 'fara_magazin_wc');
     $router->get('/produs/{slug}', [SiteController::class, 'product'], 'fara_magazin_wc');
     $router->post('/produs/{slug}/review', [SiteController::class, 'productReviewSubmit'], 'fara_magazin_wc');
     $router->post('/review-form/submit', [SiteController::class, 'reviewFormSubmit']);
@@ -407,9 +409,10 @@ return static function (Router $router): void {
     });
 
     // WP-22 (B3, din Biovitality 263b520): paginile unei categorii și ale unei etichete de blog (articolele ei, cu titlul
-    // ei; o categorie sau etichetă inexistentă = 404). `/blog/{slug}` nu le prinde (un singur segment).
-    $router->get('/blog/categorie/{slug}', [SiteController::class, 'blogCategory']);
-    $router->get('/blog/eticheta/{slug}', [SiteController::class, 'blogTag']);
+    // ei; o categorie sau etichetă inexistentă = 404). `/blog/{slug}` nu le prinde (un singur segment). Pe un site cu magazin_wc,
+    // nu (pista B: categoriile sunt la /category/…).
+    $router->get('/blog/categorie/{slug}', [SiteController::class, 'blogCategory'], 'fara_magazin_wc');
+    $router->get('/blog/eticheta/{slug}', [SiteController::class, 'blogTag'], 'fara_magazin_wc');
 
     // WP-23 (B4, din Biovitality 49c4f5b): previzualizarea unui articol din editor (desktop/telefon), cu codul care îl
     // randează pe site; al pluginului blog (/admin/blog/*).

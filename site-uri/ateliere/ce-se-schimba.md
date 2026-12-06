@@ -60,6 +60,11 @@ Articolele trec în blogul site-ului nou și se editează din panou; paginile lo
 |---|---|---|---|
 | VC-BLOG-01 | Articolele nepublicate (ciorne, private, programate) | Nu trec; le scrii din nou în panou dacă îți trebuie. | Nu au o pagină pe site-ul de azi, deci nici un aspect de păstrat. |
 | VC-BLOG-02 | Poza principală a unui articol schimbată în panou | Se arată la mărimea fișierului încărcat, fără variantele de mărimi pe care le făcea WordPress (pentru telefoane). Cât poza rămâne cea de azi, se arată exact ca azi. | Variantele le făcea WordPress la încărcare. |
+| VC-BLOG-03 | Butoanele categoriilor de deasupra listelor | Vin gata scrise în pagină (nu mai apar o clipă ca „Loading categories...”), aceleași categorii, în aceeași ordine. | Le scria un script din adresele WordPress, care nu mai există. |
+| VC-BLOG-04 | Paginile 2, 3… ale unei categorii | Lista e corectă; titlul paginii din bara browserului e cel al primei pagini (fără „Page 2”). La blog (/blog/page/…) titlul rămâne ca azi. | Captura n-are nicio pagină 2 a unei categorii, deci nici forma titlului ei. |
+| VC-BLOG-05 | Pagina unui autor (/author/…/) | Duce la blog (/blog/). | Site-ul are un singur autor; pagina lui era chiar lista blogului și n-a fost în captură. |
+| VC-BLOG-06 | O categorie fără articole | Butonul ei rămâne; pagina ei arată mesajul temei „Niciun Rezultat”. | Ca pe site-ul de azi (scriptul arăta toate categoriile). |
+| VC-BLOG-07 | Textul paginii „Blog” schimbat în panou | Se vede pe prima pagină a blogului; paginile 2, 3… păstrează textul de azi (lista de articole e la zi pe toate). | Paginile următoare se fac din pagina 2 de azi. |
 
 ## Newsletter: adresele vechi ale MailPoet, paginile abonamentului, formularele de abonare (pista E)
 
