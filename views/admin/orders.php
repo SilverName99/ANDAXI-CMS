@@ -697,6 +697,25 @@ admin_componenta('bara-actiuni-masa', [
                                             <button type="submit" class="order-action-btn" title="Confirmă plata OP — comanda devine plătită<?= $cuErp(' și pleacă în ERP', '') ?>">💰</button>
                                         </form>
                                     <?php endif; ?>
+                                    <?php
+                                    // Pista H (magazinul WooCommerce mutat): rambursarea unei plăți cu cardul prin Stripe, toată suma rămasă
+                                    // ori o parte (suma cerută la apăsare), cu o cheie a cererii (un dublu-clic nu rambursează de două ori).
+                                    $wcIntentie = (string) ($order['stripe_payment_intent_id'] ?? '');
+                                    $wcPlatit = round((float) (($order['paid_amount'] ?? null) !== null && (float) $order['paid_amount'] > 0 ? $order['paid_amount'] : ($order['total'] ?? 0)), 2);
+                                    $wcRamas = round($wcPlatit - (float) ($order['wc_rambursat'] ?? 0), 2);
+                                    ?>
+                                    <?php if (\App\Support\MagazinWc\Mod::activ() && $paymentMethodKey === 'stripe' && str_starts_with($wcIntentie, 'pi_')
+                                        && in_array($paymentStatusKey, ['paid', 'refunded'], true) && $wcRamas > 0): ?>
+                                        <?php $wcRamasText = number_format($wcRamas, 2, ',', '.'); ?>
+                                        <form method="post" action="/admin/orders/<?= $orderId ?>/rambursare-stripe"
+                                              onsubmit="<?= htmlspecialchars('var s = prompt(' . json_encode('Rambursezi prin Stripe pentru comanda ' . (string) ($order['order_number'] ?? '') . ".\n\nSuma în lei (gol = tot ce a rămas, " . $wcRamasText . ' lei):', JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) . ', \'\'); if (s === null) return false; this.suma.value = s; this.querySelector(\'button\').disabled = true; return true;', ENT_QUOTES) ?>">
+                                            <input type="hidden" name="back_url" value="<?= htmlspecialchars($ordersBackUrl, ENT_QUOTES) ?>">
+                                            <?= \App\Support\AdminCsrf::camp() ?>
+                                            <input type="hidden" name="cerere" value="<?= bin2hex(random_bytes(12)) ?>">
+                                            <input type="hidden" name="suma" value="">
+                                            <button type="submit" class="order-action-btn" title="Rambursează prin Stripe (au rămas <?= $wcRamasText ?> lei)">↩️</button>
+                                        </form>
+                                    <?php endif; ?>
                                     <?php if ($ePrecomandaInAsteptare && !$isCancelled): ?>
                                         <form method="post" action="/admin/orders/<?= $orderId ?>/precomanda-elibereaza"
                                               onsubmit="return confirm('Eliberezi precomanda <?= htmlspecialchars((string) ($order['order_number'] ?? ''), ENT_QUOTES) ?>?\n\n<?= $cuErp('Pleacă acum în „Comenzi site” din ERP — marfa', 'Marfa') ?> trebuie să fie disponibilă.');">

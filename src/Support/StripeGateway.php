@@ -111,6 +111,15 @@ final class StripeGateway
         return self::request('GET', '/v1/payment_intents/' . rawurlencode($paymentIntentId), $secretKey, $fields, null, true);
     }
 
+    /**
+     * O rambursare (Refund) a unui PaymentIntent, toată plata ori `amount` (subunități), cu `Idempotency-Key`: aceeași cerere trimisă
+     * de două ori rambursează o singură dată (pista H a magazinului WooCommerce mutat, rambursarea din fișa comenzii).
+     */
+    public static function createRefund(string $secretKey, array $fields, ?string $idempotencyKey = null): array
+    {
+        return self::request('POST', '/v1/refunds', $secretKey, $fields, $idempotencyKey);
+    }
+
     public static function createCustomer(string $secretKey, array $fields, ?string $idempotencyKey = null): array
     {
         return self::request('POST', '/v1/customers', $secretKey, $fields, $idempotencyKey);
@@ -310,7 +319,9 @@ final class StripeGateway
 
         if ($status < 200 || $status >= 300) {
             $message = (string) ($response['error']['message'] ?? 'Eroare Stripe.');
-            throw new RuntimeException($message);
+            // Codul excepției = codul HTTP al răspunsului (404: obiectul nu există; 5xx: rezultat necunoscut, de reîncercat cu aceeași
+            // cheie de idempotență). O eroare de transport („indisponibil”, răspuns invalid) are codul 0.
+            throw new RuntimeException($message, $status);
         }
 
         return $response;

@@ -15,6 +15,7 @@ use App\Support\MagazinWc\Cos;
 use App\Support\MagazinWc\Cupon;
 use App\Support\MagazinWc\Jeton;
 use App\Support\MagazinWc\Notificari;
+use App\Support\MagazinWc\PlataStripe;
 use App\Support\MagazinWc\Plutitor;
 use App\Support\MagazinWc\Pret;
 use App\Support\MagazinWc\Produse;
@@ -24,6 +25,8 @@ use App\Support\SesiuneLaNevoie;
 use App\Support\Tema;
 use App\Support\WpCompat;
 use PDO;
+use RuntimeException;
+use Throwable;
 
 /**
  * Magazinul în forma WooCommerce (mutarea unui site WooCommerce pe drumul capturat; docs/MAGAZIN-WC.md): pagina produsului și
@@ -223,6 +226,23 @@ final class MagazinWcController
             return;
         }
         SesiuneLaNevoie::porneste();
+        // Întoarcerea din Stripe (pista H): sesiunea din adresă, dacă e chiar sesiunea ținută pe comandă, plătită, o confirmă (o
+        // singură dată; webhook-ul o confirmă oricum). Plata e a sesiunii, nu a adresei: se citește de la Stripe, cu cheia secretă; o
+        // altă valoare din adresă nu ajunge la Stripe.
+        $sesiune = (string) ($_GET['session_id'] ?? '');
+        $tinuta = (string) ($c['stripe_session_id'] ?? '');
+        if (preg_match('/^cs_[A-Za-z0-9_]{8,250}$/', $sesiune) === 1 && $tinuta !== '' && hash_equals($tinuta, $sesiune) && Comenzi::dePlata($c)
+            && PlataStripe::configurata($db)) {
+            try {
+                $s = \App\Support\StripeGateway::retrieveCheckoutSession(PlataStripe::chei($db)['secreta'], $sesiune);
+                $confirmata = PlataStripe::confirma($db, $s, 'intoarcere');
+                if ($confirmata !== null && (int) $confirmata['id'] === (int) $c['id']) {
+                    $c = $confirmata;
+                }
+            } catch (Throwable $e) {
+                error_log('ANDAXI-CMS: întoarcerea din Stripe a comenzii ' . $c['order_number'] . ': ' . $e->getMessage());
+            }
+        }
         $contId = CustomerAuth::id();
         $intreaga = Comenzi::aSesiunii(session_status() === PHP_SESSION_ACTIVE ? $_SESSION : [], (int) $c['id'])
             || ($contId !== null && (int) ($c['user_id'] ?? 0) === $contId);
@@ -270,7 +290,10 @@ final class MagazinWcController
         // O comandă fără cont, cerută din alt browser (cu linkul): se poate plăti, dar fără datele ei personale (doar numărul și suma).
         $ok = Cadru::raspunde($db, ['sablon' => 'comanda-plata', 'titlu' => 'Plata comenzii',
             'clase' => ['scoate' => ['woocommerce-account'], 'adauga' => array_merge(['woocommerce-checkout', 'woocommerce-order-pay'], $contId !== null ? ['logged-in'] : [])],
-            'date' => ['db' => $db, 'comanda' => $c, 'liniiComanda' => $intreaga ? Comenzi::linii($db, (int) $c['id']) : [], 'intreaga' => $intreaga, 'plata' => '',
+            'date' => ['db' => $db, 'comanda' => $c, 'liniiComanda' => $intreaga ? Comenzi::linii($db, (int) $c['id']) : [], 'intreaga' => $intreaga,
+                'plata' => PlataStripe::configurata($db) ? \App\Support\MagazinWc\RandareCont::randeazaSablon('plata-stripe', [
+                    'comanda' => $c, 'jeton' => Jeton::wp('plata'), 'cheie' => PlataStripe::chei($db)['publica'],
+                ]) : '',
                 'mesaje' => Cadru::mesaje()]]);
         if (!$ok) {
             $this->paginaNeconstruita();
@@ -444,10 +467,95 @@ final class MagazinWcController
         $this->redirect(Comenzi::dePlata($c) ? Comenzi::adresaPlata($db, $c) : Comenzi::adresaPrimita($db, $c));
     }
 
-    /** `POST /api/wc/stripe/{actiune}`: sesiunea Stripe Checkout, metodele de plată salvate (pista H). */
+    /**
+     * `POST /api/wc/stripe/{actiune}` (pista H). `sesiune`: sesiunea Stripe a plății unei comenzi (numărul și cheia ei, nonce-ul
+     * paginii plății, originea site-ului, o limită pe adresă), cu aceleași drepturi ca pagina plății (comanda unui cont: doar contul
+     * ei ori sesiunea care a plasat-o). Formularul din pagină primește `clientSecret` și Stripe.js-ul potrivit (JSON); fără
+     * JavaScript (`mod=pagina`), un 303 la pagina de plată Stripe. `verifica-plata` nu se folosește (plata se confirmă pe pagina de
+     * mulțumire, la întoarcere, și din webhook): 404, ca până acum.
+     */
     public function stripeApi(array $params): void
     {
-        $this->jsonNeconstruit();
+        if ((string) ($params['actiune'] ?? '') !== 'sesiune') {
+            $this->jsonNeconstruit();
+            return;
+        }
+        $db = $this->db();
+        $pagina = (string) ($_POST['mod'] ?? '') === 'pagina';
+        $c = $db instanceof PDO ? Comenzi::dupaCheie($db, (string) ($_POST['key'] ?? '')) : null;
+        $inapoi = function (string $mesaj, int $cod) use ($db, $pagina, &$c): void {
+            if ($pagina && $db instanceof PDO && $c !== null) {
+                Cadru::mesaj('eroare', $mesaj);
+                $this->redirect(Comenzi::dePlata($c) ? Comenzi::adresaPlata($db, $c) : Comenzi::adresaPrimita($db, $c));
+                return;
+            }
+            $this->json(['success' => false, 'mesaj' => $mesaj], $cod);
+        };
+        if (!$db instanceof PDO || $c === null || !Comenzi::areNumarul($c, (string) ($_POST['comanda'] ?? ''))) {
+            $c = null;
+            $inapoi('Comanda nu a fost găsită.', 404);
+            return;
+        }
+        SesiuneLaNevoie::porneste();
+        if ($this->origineStraina() || !Jeton::verificaWp('plata', $_POST['jeton'] ?? null)) {
+            $inapoi('Pagina a expirat. Reîncarcă pagina plății și încearcă din nou.', 403);
+            return;
+        }
+        if (!LimitaCereri::incearca($db, 'stripe_sesiune_wc', 20, 15)) {
+            $inapoi('Prea multe încercări. Reîncearcă în câteva minute.', 429);
+            return;
+        }
+        if (!Comenzi::dePlata($c)) {
+            if ($pagina) {
+                $this->redirect(Comenzi::adresaPrimita($db, $c));
+                return;
+            }
+            $this->json(['success' => false, 'platita' => true, 'adresa' => Comenzi::adresaPrimita($db, $c)], 409);
+            return;
+        }
+        $contId = CustomerAuth::id();
+        $alCui = (int) ($c['user_id'] ?? 0);
+        if ($alCui > 0 && $contId !== $alCui && !Comenzi::aSesiunii(session_status() === PHP_SESSION_ACTIVE ? $_SESSION : [], (int) $c['id'])) {
+            $inapoi('Intră în contul comenzii ca s-o plătești.', 403);
+            return;
+        }
+        if (!PlataStripe::configurata($db)) {
+            $inapoi('Plata online nu este disponibilă momentan.', 503);
+            return;
+        }
+        $intoarcere = rtrim($this->appUrl(), '/') . Comenzi::adresaPrimita($db, $c) . '&session_id={CHECKOUT_SESSION_ID}';
+        try {
+            $s = PlataStripe::sesiune($db, $c, $intoarcere, !$pagina);
+        } catch (RuntimeException $e) {
+            $acum = Comenzi::dupaId($db, (int) $c['id']) ?? $c;
+            if (!Comenzi::dePlata($acum)) {
+                if ($pagina) {
+                    $this->redirect(Comenzi::adresaPrimita($db, $acum));
+                    return;
+                }
+                $this->json(['success' => false, 'platita' => true, 'adresa' => Comenzi::adresaPrimita($db, $acum)], 409);
+                return;
+            }
+            error_log('ANDAXI-CMS: sesiunea Stripe a comenzii ' . $c['order_number'] . ': ' . $e->getMessage());
+            $inapoi('Plata nu a putut fi pornită. Reîncearcă în câteva minute sau scrie-ne.', 502);
+            return;
+        }
+        if ($pagina) {
+            header('Cache-Control: no-store, private');
+            header('Location: ' . $s['url'], true, 303);
+            return;
+        }
+        $this->json(['success' => true, 'clientSecret' => $s['client_secret'], 'stripeJs' => $this->adresaStripeJsFals() ?? $s['stripe_js']]);
+    }
+
+    /**
+     * Stripe.js-ul fals al testelor în locul celui adevărat (`/_dev/stripe-js-fals.js`), doar cu `APP_ENV=local` și
+     * `CMS_DEV_STRIPE_JS_FALS=1`; altfel null.
+     */
+    private function adresaStripeJsFals(): ?string
+    {
+        return (string) \App\Support\Env::get('APP_ENV', '') === 'local' && (string) \App\Support\Env::get('CMS_DEV_STRIPE_JS_FALS', '') === '1'
+            ? '/_dev/stripe-js-fals.js' : null;
     }
 
     /**
@@ -484,12 +592,51 @@ final class MagazinWcController
     }
 
     /**
-     * `POST /admin/orders/{id}/rambursare-stripe`: rambursarea unei plăți Stripe din fișa comenzii (pista H: adminul logat, garda
-     * originii, suma cel mult cât s-a plătit minus ce s-a rambursat).
+     * `POST /admin/orders/{id}/rambursare-stripe`: rambursarea unei plăți Stripe din lista comenzilor (pista H, decizia proprietarului:
+     * butonul din fișa comenzii). Adminul logat cu dreptul comenzilor (`guard`), jetonul anti-CSRF al acțiunilor cu bani, originea
+     * site-ului; suma (lei, cu cel mult două zecimale; goală = tot ce a rămas), cel mult cât s-a plătit minus ce s-a rambursat. Cheia
+     * de idempotență vine din cererea formularului (`cerere`, aleasă la afișare): un dublu-clic rambursează o singură dată.
      */
     public function rambursareStripe(array $params): void
     {
-        $this->jsonNeconstruit();
+        if (!$this->guard()) {
+            return;
+        }
+        $inapoi = (string) ($_POST['back_url'] ?? '');
+        $inapoi = preg_match('#^/admin/orders(?:[/?][^\s]*)?$#', $inapoi) === 1 ? $inapoi : '/admin/orders';
+        $gata = function (string $fel, string $mesaj) use ($inapoi): void {
+            \App\Support\Flash::set($fel, $mesaj);
+            $this->redirect($inapoi);
+        };
+        if ($this->origineStraina() || !\App\Support\AdminCsrf::valid()) {
+            $gata('error', 'Sesiunea a expirat. Reîncarcă pagina comenzilor și încearcă din nou.');
+            return;
+        }
+        $db = $this->db();
+        $c = $db instanceof PDO ? Comenzi::dupaId($db, (int) ($params['id'] ?? 0)) : null;
+        if (!$db instanceof PDO || $c === null) {
+            $gata('error', 'Comanda nu a fost găsită.');
+            return;
+        }
+        $text = trim(str_replace(' ', '', (string) ($_POST['suma'] ?? '')));
+        if ($text !== '' && preg_match('/^\d{1,9}(?:[.,]\d{1,2})?$/', $text) !== 1) {
+            $gata('error', 'Suma de rambursat nu e un număr (de pildă 50 sau 49,90).');
+            return;
+        }
+        $cerere = (string) ($_POST['cerere'] ?? '');
+        if (preg_match('/^[a-f0-9]{16,64}$/', $cerere) !== 1) {
+            $gata('error', 'Cererea nu e completă. Reîncarcă pagina comenzilor și încearcă din nou.');
+            return;
+        }
+        try {
+            $r = PlataStripe::rambursare($db, $c, $text === '' ? null : (float) str_replace(',', '.', $text), (string) ($_POST['motiv'] ?? ''),
+                'wc-rambursare-' . (int) $c['id'] . '-' . $cerere);
+        } catch (RuntimeException $e) {
+            $gata('error', 'Rambursarea comenzii ' . $c['order_number'] . ' nu s-a făcut: ' . $e->getMessage());
+            return;
+        }
+        $gata('success', 'Am rambursat ' . number_format($r['rambursat'], 2, ',', '.') . ' lei pentru comanda ' . $c['order_number']
+            . ($r['ramas'] > 0 ? ' (au mai rămas ' . number_format($r['ramas'], 2, ',', '.') . ' lei).' : ' (toată plata).'));
     }
 
     /**
@@ -509,10 +656,19 @@ final class MagazinWcController
         readfile($fisier);
     }
 
-    /** `/?wc-api=wc_stripe` (CompatWp\Interogari): webhook-ul Stripe vechi, în fereastra comutării (pista H). */
+    /**
+     * `/?wc-api=wc_stripe` (CompatWp\Interogari; mereu deschisă): adresa webhook-ului Stripe a site-ului WooCommerce (pista H,
+     * decizia proprietarului: CMS-ul răspunde și aici). La mutare, în Setări plăți se pune cheia de semnătură a endpoint-ului
+     * existent (`stripe_webhook_secret`), fără nicio schimbare în Stripe: evenimentele merg pe același drum ca la `/webhook/stripe`
+     * (semnătura, notarea, proprietarul, handler-ele). Doar POST; altceva (ori alt `wc-api`): 404.
+     */
     public function wcApi(): void
     {
-        $this->jsonNeconstruit();
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST' || (string) ($_GET['wc-api'] ?? '') !== 'wc_stripe') {
+            $this->jsonNeconstruit();
+            return;
+        }
+        (new SiteController())->stripeWebhook();
     }
 
     // ───────────────────────────────────────────────────────────

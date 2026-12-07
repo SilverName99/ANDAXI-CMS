@@ -2846,6 +2846,14 @@ final class SiteController
             \App\Support\StripeEvenimente::handler($proprietar, 'payment_intent.succeeded', $plata(true));
             \App\Support\StripeEvenimente::handler($proprietar, 'payment_intent.payment_failed', $plata(false));
         }
+        // Pista H a magazinului WooCommerce mutat: pe un site `magazin_wc` comenzile cu Stripe sunt ale lui (magazinul CMS-ului are
+        // rutele închise acolo), iar evenimentele comenzilor importate poartă id-ul WooCommerce în metadata.order_id: handler-ele lui
+        // țin locul celor de mai sus (MagazinWc\PlataStripe::handlere, docs/MAGAZIN-WC.md, „H. Plata Stripe”).
+        if (\App\Support\MagazinWc\Mod::activ()) {
+            foreach (\App\Support\MagazinWc\PlataStripe::handlere() as $tip => $fn) {
+                \App\Support\StripeEvenimente::handler('magazin', $tip, $fn);
+            }
+        }
         // Etapa 4 (din vertij): donațiile și cotizațiile membrilor, cu handler-ele pluginurilor lor. Rulează în orice stare a
         // pluginului (banii primiți se notează mereu; abonamentele lunare se reînnoiesc și se notează în continuare).
         DonatiiController::handlereStripe();

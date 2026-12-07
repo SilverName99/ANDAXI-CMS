@@ -961,33 +961,38 @@ $verifica('N6: /x:1/, /x:1/?q=1, /x:1/?lista=1, /x:1/?add-to-cart=7, /lista:1/?l
     implode('; ', $reN6) . ' | ' . json_encode([$rAcasa[1]['antete']['x-page-cache'] ?? '-', $rAcasaDupa['antete']['x-page-cache'] ?? '-',
         $nonceSubsol($corp404), $nonceSubsol($rAcasa[0]['corp'])]));
 
-// CSP: neschimbat pe căile din afara magazinului; sursele Stripe doar pe checkout și pe metodele de plată.
+// CSP: neschimbat pe căile din afara magazinului; sursele Stripe doar pe checkout (pista H: și fără paginile metodelor de plată).
 $politicaSite = CspSite::politica(false, Tema::csp(), Urmarire::csp());
 $politicaStripe = CspSite::politica(false, Tema::csp(), Urmarire::csp(), 'stripe');
 $dif = [];
-foreach (['/', '/lista/', '/sesiune-proba/', '/product/ceai/', '/cos/', '/my-account/', '/my-account/orders/', '/nu-exista/', '/checkoutx/'] as $c) {
+foreach (['/', '/lista/', '/sesiune-proba/', '/product/ceai/', '/cos/', '/my-account/', '/my-account/orders/', '/nu-exista/', '/checkoutx/',
+    '/my-account/payment-methods/', '/my-account/add-payment-method/'] as $c) {
     $r = $cerere($port, $c);
     if (($r['antete']['content-security-policy'] ?? '') !== $politicaSite) {
         $dif[] = $c . ' (' . $r['cod'] . ')';
     }
 }
-$verifica('CSP pe căile din afara checkout-ului și a metodelor de plată: politica site-ului, neschimbată (fără nicio sursă Stripe)', $dif === []
+$verifica('CSP pe căile din afara checkout-ului (și pe metodele de plată, fără carduri salvate): politica site-ului, neschimbată (fără nicio sursă Stripe)', $dif === []
     && !str_contains($politicaSite, 'stripe'), implode(', ', $dif));
 $difS = [];
-foreach (['/checkout/', '/checkout/order-received/5/', '/my-account/payment-methods/', '/my-account/add-payment-method/', '/Checkout/'] as $c) {
+foreach (['/checkout/', '/checkout/order-received/5/', '/checkout/order-pay/5/', '/Checkout/'] as $c) {
     $r = $cerere($port, $c);
     if (($r['antete']['content-security-policy'] ?? '') !== $politicaStripe) {
         $difS[] = $c . ' (' . $r['cod'] . ': ' . ($r['antete']['content-security-policy'] ?? '-') . ')';
     }
 }
-$verifica('CSP pe checkout și pe metodele de plată: sursele documentate ale Stripe.js (script-src și frame-src js.stripe.com și *.js.stripe.com, frame-src hooks.stripe.com, '
-    . 'connect-src api.stripe.com și merchant-ui-api.stripe.com), restul politicii la fel', $difS === []
-    && str_contains($politicaStripe, "script-src 'self' 'inline-speculation-rules' https://js.stripe.com https://*.js.stripe.com;")
-    && str_contains($politicaStripe, 'frame-src https://www.google.com/maps/embed https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com')
-    && str_contains($politicaStripe, 'https://hooks.stripe.com') && str_contains($politicaStripe, "connect-src 'self' https://api.stripe.com https://merchant-ui-api.stripe.com;")
+$verifica('CSP pe checkout: sursele documentate ale Stripe.js și ale Checkout-ului încorporat (script-src js.stripe.com, *.js.stripe.com, '
+    . 'checkout.stripe.com; frame-src aceleași, hooks.stripe.com și Link; connect-src api.stripe.com, merchant-ui-api.stripe.com, checkout.stripe.com '
+    . 'și Link; img-src *.stripe.com și *.link.com; form-action checkout.stripe.com, pentru plata fără JavaScript), restul politicii la fel', $difS === []
+    && str_contains($politicaStripe, "script-src 'self' 'inline-speculation-rules' https://js.stripe.com https://*.js.stripe.com https://checkout.stripe.com;")
+    && str_contains($politicaStripe, 'frame-src https://www.google.com/maps/embed https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com '
+        . 'https://checkout.stripe.com https://link.com https://*.link.com;')
+    && str_contains($politicaStripe, "connect-src 'self' https://api.stripe.com https://merchant-ui-api.stripe.com https://checkout.stripe.com https://link.com https://*.link.com;")
+    && str_contains($politicaStripe, "img-src 'self' data: https://*.stripe.com https://*.link.com;")
+    && str_contains($politicaStripe, "form-action 'self' https://checkout.stripe.com;")
     && !str_contains($politicaStripe, 'unsafe-eval') && !preg_match("/script-src[^;]*'unsafe-inline'/", $politicaStripe)
-    && str_replace([' https://js.stripe.com', ' https://*.js.stripe.com', ' https://hooks.stripe.com', ' https://api.stripe.com', ' https://merchant-ui-api.stripe.com'], '',
-        $politicaStripe) === $politicaSite,
+    && str_replace([' https://js.stripe.com', ' https://*.js.stripe.com', ' https://hooks.stripe.com', ' https://api.stripe.com', ' https://merchant-ui-api.stripe.com',
+        ' https://checkout.stripe.com', ' https://link.com', ' https://*.link.com', ' https://*.stripe.com'], '', $politicaStripe) === $politicaSite,
     implode(' | ', $difS));
 
 // Fiecare rută nouă (condiția magazin_wc) răspunde 404 cât pista ei nu e construită; sub /api/ în JSON, fără gardă (proprietarii sunt pe licență).
@@ -1001,8 +1006,11 @@ $noi = array_values(array_filter($ruter->rute(), static fn (array $r): bool => $
 // Pista G e construită: jetonul și coșul plutitor răspund mereu (JSON); produsul fără document, coșul fără pagina capturată și o
 // acțiune necunoscută a coșului rămân 404 (verificate mai jos, cu celelalte).
 $construiteG = ['/api/wc/jeton', '/api/wc/cos-plutitor'];
+// Pista H: Stripe.js-ul fals al testelor are verificarea lui (mai jos: 404 fără fișier, fișierul cu el și APP_ENV=local); rambursarea
+// din admin e construită (fără admin logat: la /admin/login; verificată aici și în G-wc-cos).
+$construiteH = ['/_dev/stripe-js-fals\\.js', '/admin/orders/{id}/rambursare-stripe'];
 $noiToate = $noi;
-$noi = array_values(array_filter($noi, static fn (array $r): bool => !in_array($r['tipar'], $construiteG, true)));
+$noi = array_values(array_filter($noi, static fn (array $r): bool => !in_array($r['tipar'], array_merge($construiteG, $construiteH), true)));
 // 404-ul capturat al unei adrese oarecare, cu adresa ei pusă în locul celei cerute (și în forma scăpată din JSON-LD, „\/”).
 $r404 = $cerere($port, '/nu-exista/');
 $ca404 = static fn (array $r404, string $cale): string => str_replace(['/nu-exista/', '\/nu-exista\/'], [$cale, str_replace('/', '\/', $cale)], $r404['corp']);
@@ -1022,8 +1030,11 @@ foreach ($noi as $ruta) {
         $rele[] = $ruta['metoda'] . ' ' . $c . ' → ' . $r['cod'] . ' ' . ($r['antete']['content-type'] ?? '-') . ' ' . ($r['antete']['cache-control'] ?? '-') . ' ' . substr($r['corp'], 0, 120);
     }
 }
+$rRambursare = $cerere($port, '/admin/orders/7/rambursare-stripe', 'POST', ['suma' => '1']);
 $verifica(count($noi) . ' rute noi (doar cu magazin_wc): fiecare 404 cât pista ei nu e construită sau n-are documentul ei (pagina 404 capturată; sub /api/ și la '
-    . 'rambursarea din admin JSON-ul scurt, cu Cache-Control exact „' . $cacheJsonAsteptat . '”), niciuna oprită de gardă', count($noi) === 19 && $rele === [], implode(', ', $rele));
+    . 'rambursarea din admin JSON-ul scurt, cu Cache-Control exact „' . $cacheJsonAsteptat . '”), niciuna oprită de gardă; rambursarea din admin (pista H) fără admin logat: la /admin/login', count($noi) === 17 && $rele === []
+    && in_array($rRambursare['cod'], [302, 303], true) && ($rRambursare['antete']['location'] ?? '') === '/admin/login', implode(', ', $rele)
+    . ' ' . json_encode([$rRambursare['cod'], $rRambursare['antete']['location'] ?? null]));
 $rJeton = $cerere($port, '/api/wc/jeton/');
 $jJeton = json_decode($rJeton['corp'], true);
 $rPlutitor = $cerere($port, '/api/wc/cos-plutitor/');
@@ -1096,9 +1107,13 @@ foreach ($chei as $c => [$cod, $fel]) {
         $releChei[] = $c . ' → ' . $r['cod'] . ' ' . ($r['antete']['content-type'] ?? '');
     }
 }
+// Pista H: wc-api=wc_stripe e webhook-ul Stripe (doar POST; pe acest site fără cheia de semnătură: 400 „webhook_not_configured”).
 $rPost = $cerere($port, '/?wc-api=wc_stripe', 'POST');
-$verifica('cheile WordPress de pe / (CompatWp\\Interogari): fiecare 404 cât pista ei nu e construită (wc-api și wc-ajax în JSON), și ca POST', $releChei === []
-    && $rPost['cod'] === 404, implode(', ', $releChei));
+$rPostAlt = $cerere($port, '/?wc-api=wc_gateway_paypal', 'POST');
+$verifica('cheile WordPress de pe / (CompatWp\\Interogari): fiecare 404 cât pista ei nu e construită (wc-ajax și un GET wc-api în JSON); un POST '
+    . 'wc-api=wc_stripe ajunge la webhook-ul Stripe (fără cheia de semnătură: 400), alt wc-api: 404', $releChei === []
+    && $rPost['cod'] === 400 && trim($rPost['corp']) === 'webhook_not_configured' && $rPostAlt['cod'] === 404,
+    implode(', ', $releChei) . ' ' . json_encode([$rPost['cod'], substr($rPost['corp'], 0, 60), $rPostAlt['cod']]));
 $rAcasa = $cerere($port, '/');
 $rAltceva = $cerere($port, '/?altceva=1');
 $rPeAltaCale = $cerere($port, '/lista/?add-to-cart=7');

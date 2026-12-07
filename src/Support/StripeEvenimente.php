@@ -151,7 +151,10 @@ final class StripeEvenimente
     }
 
     /**
-     * Al cui e evenimentul: `membri`, `donatii`, `link_plata`, `magazin` sau null (al nimănui de pe acest site).
+     * Al cui e evenimentul: `membri`, `donatii`, `link_plata`, `magazin` sau null (al nimănui de pe acest site). Pe un site
+     * `magazin_wc` (pista H, docs/MAGAZIN-WC.md), și o încasare, o rambursare ori o dispută fără metadata a cărei plată
+     * (PaymentIntent) e a unei comenzi (`orders.stripe_payment_intent_id`) e a magazinului; comanda o caută apoi handler-ul
+     * (MagazinWc\PlataStripe::comandaObiectului).
      */
     public static function proprietar(PDO $db, array $eveniment): ?string
     {
@@ -174,7 +177,28 @@ final class StripeEvenimente
             || (str_starts_with((string) ($obiect['object'] ?? ''), 'checkout.session') && trim((string) ($obiect['client_reference_id'] ?? '')) !== '')) {
             return 'magazin';
         }
+        // Pista H (magazin_wc): încasarea, rambursarea ori disputa unei comenzi importate, fără metadata (WooCommerce o punea doar pe
+        // PaymentIntent), după PaymentIntent-ul comenzii (`orders.stripe_payment_intent_id`).
+        if (\App\Support\MagazinWc\Mod::activ() && self::alUneiComenzi($db, $obiect)) {
+            return 'magazin';
+        }
         return null;
+    }
+
+    /** PaymentIntent-ul obiectului (încasare, rambursare, dispută) e al unei comenzi? */
+    private static function alUneiComenzi(PDO $db, array $obiect): bool
+    {
+        $plata = is_array($obiect['payment_intent'] ?? null) ? (string) ($obiect['payment_intent']['id'] ?? '') : (string) ($obiect['payment_intent'] ?? '');
+        if (!str_starts_with($plata, 'pi_')) {
+            return false;
+        }
+        try {
+            $stmt = $db->prepare('SELECT 1 FROM orders WHERE stripe_payment_intent_id = :v LIMIT 1');
+            $stmt->execute(['v' => $plata]);
+            return $stmt->fetchColumn() !== false;
+        } catch (Throwable) {
+            return false;
+        }
     }
 
     /**

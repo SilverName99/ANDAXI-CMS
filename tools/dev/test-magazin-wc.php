@@ -22,11 +22,18 @@ declare(strict_types=1);
  *     golit; comanda gratuită plătită pe loc, cu stocul scăzut o singură dată), comanda primită (întreagă doar pentru sesiunea ei),
  *     plata unei comenzi (locul pistei H), contul: logarea cu parola WordPress (trecută pe bcrypt), cu numele de utilizator, contul
  *     nou, „Ai uitat parola?” cu linkul folosit o dată, panoul, comenzile, o comandă (a altui cont: 404), adresa, detaliile, parola,
- *     ieșirea (cu jeton; fără: confirmată), endpointurile necunoscute (404).
+ *     ieșirea (cu jeton; fără: confirmată), endpointurile necunoscute (404);
+ *  4. pista H, pe același server, cu un Stripe fals (tools/dev/lib/stripe-fals.php, CMS_DEV_PORT+65, prin STRIPE_API_BASE): pagina
+ *     plății cu formularul încorporat și CSP-ul lui, sesiunea (forma nouă `embedded_page`, cea veche la refuz; refolosită; gărzile),
+ *     formularul montat într-un browser adevărat cu Stripe.js-ul fals (tools/dev/stripe-oc-browser.cjs, dacă există Playwright) și
+ *     rezerva lui cu Stripe căzut, plata pe pagina Stripe fără JavaScript, întoarcerea plătită (o dată), sesiunea plătită fără
+ *     întoarcere, webhook-ul semnat (și la adresa veche /?wc-api=wc_stripe): plata, suma greșită, un PaymentIntent vechi al
+ *     WooCommerce cu id-ul WooCommerce în metadata, rambursările și disputa unei comenzi importate; rambursarea din panou (parțială,
+ *     repetată cu aceeași cheie, peste rest, restul), ruta ei fără admin, cardurile salvate nefolosite (404).
  *
  *   tools/dev/php.sh tools/dev/test-magazin-wc.php
  *
- * Baza (cms_magazin_wc), serverul (CMS_DEV_PORT+64) și dosarul $CMS_DEV_DIR/test-magazin-wc/ se șterg la final. Raport:
+ * Baza (cms_magazin_wc), serverele (CMS_DEV_PORT+64 și +65) și dosarul $CMS_DEV_DIR/test-magazin-wc/ se șterg la final. Raport:
  * $CMS_DEV_DIR/test-magazin-wc-raport.txt; cod 0 doar dacă totul a trecut.
  */
 
@@ -95,7 +102,7 @@ $verifica = static function (string $eticheta, bool $ok, string $detalii = '') u
         $scrie('  EȘEC  ' . $eticheta . ($detalii !== '' ? ': ' . mb_substr($detalii, 0, 1500) : ''));
     }
 };
-$scrie('Test magazinul WooCommerce, partea 1: produsul, coșul, coșul plutitor, lista (G-wc-cos) — ' . date('Y-m-d H:i:s'));
+$scrie('Test magazinul WooCommerce: produsul, coșul, coșul plutitor, lista, finalizarea, contul, plata cu cardul (G-wc-cos) — ' . date('Y-m-d H:i:s'));
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Baza, serverul, cererile
@@ -167,7 +174,9 @@ $pornesteServer = static function (int $port, string $pachet, string $dosarSite)
     }
     $mediu = ['PHP_CLI_SERVER_WORKERS' => '2', 'DB_DATABASE' => $baza, 'SITE_DATE_DOSAR' => $pachet, 'LICENTA_DOSAR' => $lucru . '/licenta',
         'APP_URL' => 'http://127.0.0.1:' . $port, 'APP_KEY' => 'cheie-de-proba-a-magazinului', 'CMS_DEV_SITE_DIR' => $dosarSite,
-        'CMS_DEV_PUBLIC_DIR' => $radacina . '/public', 'CMS_DEV_MAIL_DIR' => $lucru . '/mail'];
+        'CMS_DEV_PUBLIC_DIR' => $radacina . '/public', 'CMS_DEV_MAIL_DIR' => $lucru . '/mail',
+        // Pista H: Stripe-ul fals (CMS_DEV_PORT+65) și Stripe.js-ul fals al testelor (doar cu APP_ENV=local).
+        'STRIPE_API_BASE' => 'http://127.0.0.1:' . ($port + 1), 'APP_ENV' => 'local', 'CMS_DEV_STRIPE_JS_FALS' => '1', 'NO_PROXY' => '*', 'no_proxy' => '*'];
     $ini[] = '-d ' . escapeshellarg('sendmail_path=' . $radacina . '/tools/dev/mail-capturat.sh');
     $env = '';
     foreach ($mediu as $n => $v) {
@@ -667,6 +676,7 @@ exec('env CMS_DEV_LICENTA_DOSAR=' . escapeshellarg($lucru . '/licenta') . ' ' . 
 $port = (int) (getenv('CMS_DEV_PORT') ?: 8701) + 64;
 $verifica('licența „ateliere” și serverul cu magazin_wc pornesc', $codL === 0 && $pornesteServer($port, $lucru . '/pachet', $lucru . '/site'), implode(' ', $outL));
 $origine = 'http://127.0.0.1:' . $port;
+$portStripe = $port + 1;
 
 $rProdus = $cerere($port, '/product/ceai-proba/');
 $rProdusInexistent = $cerere($port, '/product/nu-exista/');
@@ -1103,6 +1113,448 @@ $verifica('wc:cont la dovadă și fără vedere pregătită: octeții capturați
     && $culori['accent'] === '#fe8a35' && $culori['inchis'] === '#d0712b' && $culori['deschis'] === '#fff3eb' && $culori['umbra'] === 'rgba(254,138,53,.16)'
     && RandareCont::culori('rosu')['accent'] === '#2f8d5b' && RandareCont::culori('#abc')['accent'] === '#aabbcc',
     json_encode($culori));
+
+// ---------------------------------------------------------------------------------------------------------------------
+$scrie('');
+$scrie('== 4. Pista H: plata cu cardul (un Stripe fals), întoarcerea, webhook-ul (și la adresa veche), comenzile importate, rambursarea');
+// Stripe-ul fals (tools/dev/lib/stripe-fals.php) pe CMS_DEV_PORT+65: serverul de probă îl folosește prin STRIPE_API_BASE (pus la
+// pornire), testul (în proces) la fel. Nimic nu pleacă spre Stripe; cheile sunt de probă.
+$dosarStripe = $lucru . '/stripe';
+@mkdir($dosarStripe, 0770, true);
+$stripePornit = (int) trim((string) shell_exec('cd ' . escapeshellarg($radacina) . ' && env STRIPE_FALS_DOSAR=' . escapeshellarg($dosarStripe) . ' nohup '
+    . escapeshellarg(PHP_BINARY) . ' -S 127.0.0.1:' . $portStripe . ' tools/dev/lib/stripe-fals.php >> ' . escapeshellarg($dosarDev . '/stripe-fals-magazin-wc.log')
+    . ' 2>&1 & echo $!'));
+register_shutdown_function(static function () use ($stripePornit): void {
+    if ($stripePornit > 0) {
+        exec('kill ' . (int) $stripePornit . ' 2>/dev/null');
+    }
+});
+$stripeGata = false;
+for ($i = 0; $i < 50 && !$stripeGata; $i++) {
+    $stripeGata = $cerere($portStripe, '/v1/proba')['cod'] === 200;
+    if (!$stripeGata) {
+        usleep(100000);
+    }
+}
+@unlink($dosarStripe . '/cereri.jsonl');
+putenv('STRIPE_API_BASE=http://127.0.0.1:' . $portStripe);
+// Gazda site-ului (marcajul `site` al plăților) ca a serverului: 127.0.0.1.
+putenv('APP_URL=' . $origine);
+$_ENV['APP_URL'] = $origine;
+$_ENV['STRIPE_API_BASE'] = 'http://127.0.0.1:' . $portStripe;
+$raspunsuriStripe = static fn (array $r): bool => file_put_contents($dosarStripe . '/raspunsuri.json', json_encode($r, JSON_UNESCAPED_SLASHES)) !== false;
+$cititeStripe = 0;
+/** Cererile primite de Stripe-ul fals de la ultima citire: metoda, calea, antetele, corpul (decodat). @return list<array<string, mixed>> */
+$cereriStripe = static function () use ($dosarStripe, &$cititeStripe): array {
+    $linii = @file($dosarStripe . '/cereri.jsonl', FILE_IGNORE_NEW_LINES) ?: [];
+    $noi = array_slice($linii, $cititeStripe);
+    $cititeStripe = count($linii);
+    $r = [];
+    foreach ($noi as $linie) {
+        $c = json_decode($linie, true);
+        if (is_array($c)) {
+            parse_str((string) $c['corp'], $campuri);
+            $r[] = ['cerere' => $c['metoda'] . ' ' . $c['cale'], 'antete' => $c['antete'], 'campuri' => $campuri];
+        }
+    }
+    return $r;
+};
+$db->exec("INSERT INTO settings (`key`, `value`) VALUES ('stripe_secret_key', 'sk_test_proba'), ('stripe_publishable_key', 'pk_test_proba'),
+    ('stripe_webhook_secret', 'whsec_proba'), ('stripe_currency', 'ron') ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
+$db->exec('UPDATE products SET stock = 50 WHERE wc_id = 501');
+/** O comandă nouă a unui vizitator fără cont (ceaiul, 120 lei), de plătit: rândul ei și adresa plății. */
+$comandaNoua = static function (string $borcan, string $email) use ($cerere, $port, $postare, $jetonDin, $facturare, $db): array {
+    $cerere($port, '/product/ceai-proba/', 'POST', ['add-to-cart' => '501', 'quantity' => '1'], [], $borcan);
+    $ck = $cerere($port, '/checkout/', 'GET', null, [], $borcan);
+    $r = $postare('/api/wc/checkout', ['actiune' => 'comanda', '_jeton' => $jetonDin($ck['corp'])] + ['billing_email' => $email] + $facturare, $borcan);
+    $q = $db->prepare('SELECT * FROM orders WHERE billing_email = ? ORDER BY id DESC LIMIT 1');
+    $q->execute([$email]);
+    return [$q->fetch() ?: [], (string) ($r['antete']['location'] ?? '')];
+};
+$comandaAcum = static function (int $id) use ($db): array {
+    return $db->query('SELECT * FROM orders WHERE id = ' . $id)->fetch() ?: [];
+};
+$note = static fn (int $id, string $autor): int => (int) $db->query('SELECT COUNT(*) FROM order_notes WHERE order_id = ' . $id . ' AND autor = ' . $db->quote($autor))->fetchColumn();
+/** O sesiune Stripe Checkout de probă a unei comenzi (cu marcajul nostru), deschisă și neplătită dacă nu se spune altfel. */
+$sesiuneFalsa = static fn (string $id, string $ui, array $c, array $alte = []): array => array_merge(['id' => $id, 'object' => 'checkout.session', 'ui_mode' => $ui,
+    'client_secret' => $ui === 'hosted' ? null : $id . '_secret_proba', 'url' => $ui === 'hosted' ? 'https://checkout.stripe.com/c/pay/' . $id : null, 'status' => 'open',
+    'payment_status' => 'unpaid', 'amount_total' => 12000, 'currency' => 'ron', 'client_reference_id' => (string) $c['order_number'], 'payment_intent' => null,
+    'metadata' => ['sursa' => 'magazin_wc', 'site' => '127.0.0.1', 'order_id' => (string) $c['id'], 'order_number' => (string) $c['order_number']]], $alte);
+
+// Comanda A: pagina plății cu formularul încorporat; sesiunea (forma nouă refuzată de un cont pe o versiune veche: forma veche).
+[$cA, $plataA] = $comandaNoua('h-ana', 'h-ana@exemplu.ro');
+$rPagA = $cerere($port, $plataA, 'GET', null, [], 'h-ana');
+$jetonPlataA = $extrage($rPagA['corp'], '/data-jeton="([^"]+)"/');
+$cspA = (string) ($rPagA['antete']['content-security-policy'] ?? '');
+$verifica('pagina plății cu Stripe configurat: formularul încorporat ([data-ax-wc-stripe], cheia publică, nonce-ul), formularul de rezervă (pagina Stripe), '
+    . 'scriptul stripe-oc.js, fără „Plata online nu este disponibilă”; CSP-ul cu sursele Stripe (script, frame, connect)',
+    $stripeGata && is_array($cA) && $cA !== [] && $rPagA['cod'] === 200 && str_contains($rPagA['corp'], 'data-ax-wc-stripe data-adresa="/api/wc/stripe/sesiune" data-cheie="pk_test_proba"')
+    && $jetonPlataA !== '' && str_contains($rPagA['corp'], '<form method="post" action="/api/wc/stripe/sesiune" class="ax-wc-stripe__pagina" data-ax-wc-stripe-pagina>')
+    && str_contains($rPagA['corp'], '/assets/compat/wc/v1/stripe-oc.js?v=') && !str_contains($rPagA['corp'], 'Plata online nu este disponibilă')
+    && preg_match('/script-src [^;]*https:\/\/js\.stripe\.com/', $cspA) === 1 && preg_match('/frame-src [^;]*https:\/\/checkout\.stripe\.com/', $cspA) === 1
+    && preg_match('/connect-src [^;]*https:\/\/api\.stripe\.com/', $cspA) === 1,
+    json_encode([$stripeGata, $rPagA['cod'], $jetonPlataA, $cspA]));
+
+$raspunsuriA = [
+    'POST /v1/checkout/sessions ~ui_mode=embedded_page' => ['cod' => 400, 'corp' => ['error' => ['type' => 'invalid_request_error', 'param' => 'ui_mode',
+        'message' => 'Invalid ui_mode: must be one of embedded, hosted or custom']]],
+    'POST /v1/checkout/sessions ~ui_mode=embedded&' => ['cod' => 200, 'corp' => $sesiuneFalsa('cs_test_proba_a1', 'embedded', $cA)],
+    'POST /v1/checkout/sessions ~success_url=' => ['cod' => 200, 'corp' => $sesiuneFalsa('cs_test_proba_a2', 'hosted', $cA)],
+    'GET /v1/checkout/sessions/cs_test_proba_a1' => ['cod' => 200, 'corp' => $sesiuneFalsa('cs_test_proba_a1', 'embedded', $cA)],
+    'POST /v1/checkout/sessions/cs_test_proba_a1/expire' => ['cod' => 200, 'corp' => $sesiuneFalsa('cs_test_proba_a1', 'embedded', $cA, ['status' => 'expired'])],
+    'GET /v1/checkout/sessions/cs_test_proba_a2' => ['cod' => 200, 'corp' => $sesiuneFalsa('cs_test_proba_a2', 'hosted', $cA)],
+];
+$raspunsuriStripe($raspunsuriA);
+$dateSesiuneA = ['comanda' => (string) $cA['order_number'], 'key' => (string) $cA['wc_order_key'], 'jeton' => $jetonPlataA];
+$rSesA = $postare('/api/wc/stripe/sesiune', $dateSesiuneA, 'h-ana');
+$jSesA = json_decode($rSesA['corp'], true);
+$cereriA = $cereriStripe();
+$campuriA = $cereriA[1]['campuri'] ?? [];
+$intoarcereA = $origine . '/checkout/order-received/' . $cA['order_number'] . '/?key=' . $cA['wc_order_key'] . '&session_id={CHECKOUT_SESSION_ID}';
+$verifica('POST /api/wc/stripe/sesiune: forma nouă (ui_mode=embedded_page) refuzată, apoi cea veche (embedded): JSON cu clientSecret și Stripe.js-ul (cel fals al '
+    . 'testelor); cererea spre Stripe: cheia secretă, doar cardul, suma în bani (12000), moneda, emailul, return_url spre comanda primită cu {CHECKOUT_SESSION_ID}, '
+    . 'comanda în metadata sesiunii și a PaymentIntent-ului, expirarea; sesiunea ținută pe comandă',
+    $rSesA['cod'] === 200 && ($jSesA['success'] ?? null) === true && ($jSesA['clientSecret'] ?? '') === 'cs_test_proba_a1_secret_proba'
+    && ($jSesA['stripeJs'] ?? '') === '/_dev/stripe-js-fals.js' && count($cereriA) === 2 && ($cereriA[0]['campuri']['ui_mode'] ?? '') === 'embedded_page'
+    && ($cereriA[1]['cerere'] ?? '') === 'POST /v1/checkout/sessions' && ($campuriA['ui_mode'] ?? '') === 'embedded'
+    && ($cereriA[1]['antete']['authorization'] ?? '') === 'Bearer sk_test_proba' && ($campuriA['mode'] ?? '') === 'payment'
+    && ($campuriA['payment_method_types'] ?? null) === ['card'] && ($campuriA['line_items'][0]['price_data']['unit_amount'] ?? '') === '12000'
+    && ($campuriA['line_items'][0]['price_data']['currency'] ?? '') === 'ron' && ($campuriA['customer_email'] ?? '') === 'h-ana@exemplu.ro'
+    && ($campuriA['return_url'] ?? '') === $intoarcereA && !isset($campuriA['success_url'])
+    && ($campuriA['metadata'] ?? null) === ['sursa' => 'magazin_wc', 'site' => '127.0.0.1', 'order_id' => (string) $cA['id'], 'order_number' => (string) $cA['order_number']]
+    && ($campuriA['payment_intent_data']['metadata'] ?? null) === $campuriA['metadata'] && ($campuriA['client_reference_id'] ?? '') === (string) $cA['order_number']
+    && (int) ($campuriA['expires_at'] ?? 0) > time() + 80000 && ($comandaAcum((int) $cA['id'])['stripe_session_id'] ?? '') === 'cs_test_proba_a1',
+    json_encode([$rSesA['cod'], $jSesA, array_column($cereriA, 'cerere'), $campuriA], JSON_UNESCAPED_SLASHES));
+
+$rSesA2 = $postare('/api/wc/stripe/sesiune', $dateSesiuneA, 'h-ana');
+$cereriA2 = $cereriStripe();
+$rJetonRauS = $postare('/api/wc/stripe/sesiune', ['jeton' => 'abcdef0123'] + $dateSesiuneA, 'h-ana');
+$rAltaOrigineS = $cerere($port, '/api/wc/stripe/sesiune', 'POST', $dateSesiuneA, ['Origin: https://alt.example'], 'h-ana');
+$rNumarRauS = $postare('/api/wc/stripe/sesiune', ['comanda' => '999999'] + $dateSesiuneA, 'h-ana');
+$rCheieReaS = $postare('/api/wc/stripe/sesiune', ['key' => 'wc_order_GRESITgresit1'] + $dateSesiuneA, 'h-ana');
+$rMetodeS = $postare('/api/wc/stripe/verifica-plata', $dateSesiuneA, 'h-ana');
+$cereriGarzi = $cereriStripe();
+$verifica('a doua cerere: aceeași sesiune deschisă, citită de la Stripe (nicio sesiune nouă); nonce-ul greșit și altă origine: 403; numărul sau cheia greșite: 404; '
+    . 'verifica-plata: 404; niciuna nu ajunge la Stripe',
+    $rSesA2['cod'] === 200 && (json_decode($rSesA2['corp'], true)['clientSecret'] ?? '') === 'cs_test_proba_a1_secret_proba'
+    && array_column($cereriA2, 'cerere') === ['GET /v1/checkout/sessions/cs_test_proba_a1'] && $rJetonRauS['cod'] === 403 && $rAltaOrigineS['cod'] === 403
+    && $rNumarRauS['cod'] === 404 && $rCheieReaS['cod'] === 404 && $rMetodeS['cod'] === 404 && $cereriGarzi === [],
+    json_encode([$rSesA2['cod'], array_column($cereriA2, 'cerere'), $rJetonRauS['cod'], $rAltaOrigineS['cod'], $rNumarRauS['cod'], $rCheieReaS['cod'], $rMetodeS['cod'],
+        array_column($cereriGarzi, 'cerere')]));
+
+// Formularul încorporat într-un browser adevărat (stripe-oc.js + Stripe.js-ul fals); opțional, dacă există Playwright.
+$areBrowser = trim((string) shell_exec('node -e "require(\'playwright\')" 2>/dev/null && echo da')) === 'da';
+if ($areBrowser) {
+    $fisierBrowser = $lucru . '/stripe-oc-browser.json';
+    exec('CMS_DEV_URL=' . escapeshellarg($origine) . ' CMS_DEV_PAGINA=' . escapeshellarg($plataA) . ' CMS_DEV_REZULTAT=' . escapeshellarg($fisierBrowser)
+        . ' node ' . escapeshellarg($radacina . '/tools/dev/stripe-oc-browser.cjs') . ' 2>&1', $iesireBrowser, $codBrowser);
+    $rb = json_decode((string) @file_get_contents($fisierBrowser), true);
+    // Foile de stil ale capturii de probă nu există pe serverul testului (404 cu HTML): nu sunt ale plății.
+    $eroriPlata = is_array($rb) ? array_values(array_filter((array) $rb['erori'], static fn (string $e): bool => !str_starts_with($e, 'console: Refused to apply style from')
+        && !str_starts_with($e, 'console: Failed to load resource'))) : ['fără rezultat'];
+    $cereriBrowser = $cereriStripe();
+    $verifica('în browser (pagina plății, alt vizitator, aceeași comandă fără cont): stripe-oc.js cere sesiunea, încarcă Stripe.js (cel fals) și montează formularul '
+        . 'cu secretul sesiunii și cheia publică; formularul de rezervă ascuns; nicio eroare JavaScript sau CSP; nicio cerere în afara site-ului',
+        $codBrowser === 0 && is_array($rb) && $rb['montat'] === true && $rb['secret'] === 'cs_test_proba_a1_secret_proba' && $rb['cheie'] === 'pk_test_proba'
+        && $rb['rezervaAscunsa'] === true && $rb['mesaj'] === '' && $eroriPlata === [] && $rb['straine'] === []
+        && $rb['cereri'] === ['POST /api/wc/stripe/sesiune'] && array_column($cereriBrowser, 'cerere') === ['GET /v1/checkout/sessions/cs_test_proba_a1'],
+        json_encode([$codBrowser, $eroriPlata, $rb, array_column($cereriBrowser, 'cerere'), array_slice($iesireBrowser, -5)], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+    // Stripe nu răspunde (o comandă nouă, D): mesajul și formularul de rezervă (pagina Stripe) rămân la vedere.
+    [$cD, $plataD] = $comandaNoua('h-dan', 'h-dan@exemplu.ro');
+    $raspunsuriStripe(['POST /v1/checkout/sessions' => ['cod' => 500, 'corp' => ['error' => ['type' => 'api_error', 'message' => 'Eroare de probă']]]]);
+    exec('CMS_DEV_URL=' . escapeshellarg($origine) . ' CMS_DEV_PAGINA=' . escapeshellarg($plataD) . ' CMS_DEV_REZULTAT=' . escapeshellarg($fisierBrowser)
+        . ' node ' . escapeshellarg($radacina . '/tools/dev/stripe-oc-browser.cjs') . ' 2>&1', $iesireBrowserD, $codBrowserD);
+    $rbD = json_decode((string) @file_get_contents($fisierBrowser), true);
+    $eroriPlataD = is_array($rbD) ? array_values(array_filter((array) $rbD['erori'], static fn (string $e): bool => !str_starts_with($e, 'console: Refused to apply style from')
+        && !str_starts_with($e, 'console: Failed to load resource'))) : ['fără rezultat'];
+    $raspunsuriStripe($raspunsuriA);
+    $cereriStripe();
+    $verifica('în browser, cu Stripe căzut (500 la sesiune): fără formular, mesajul „Plata nu a putut fi pornită…” cu trimiterea la butonul de dedesubt, formularul de '
+        . 'rezervă la vedere, nicio eroare JavaScript; comanda rămâne de plătit, fără sesiune',
+        $codBrowserD === 0 && is_array($rbD) && $rbD['montat'] === false && str_contains((string) $rbD['mesaj'], 'Plata nu a putut fi pornită')
+        && str_contains((string) $rbD['mesaj'], 'Poți plăti și pe pagina Stripe') && $rbD['rezervaAscunsa'] === false && $eroriPlataD === []
+        && ($comandaAcum((int) $cD['id'])['stripe_session_id'] ?? null) === null && ($comandaAcum((int) $cD['id'])['payment_status'] ?? '') === 'unpaid',
+        json_encode([$codBrowserD, $eroriPlataD, $rbD, array_slice($iesireBrowserD, -5)], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+} else {
+    $scrie('  (fără Playwright: pașii din browser ai formularului încorporat nu au rulat)');
+}
+
+// Fără JavaScript: pagina Stripe (sesiunea încorporată deschisă se închide întâi), apoi întoarcerea plătită.
+$rPaginaA = $postare('/api/wc/stripe/sesiune', ['mod' => 'pagina'] + $dateSesiuneA, 'h-ana');
+$cereriPagina = $cereriStripe();
+$campuriPagina = $cereriPagina[2]['campuri'] ?? [];
+$verifica('fără JavaScript (mod=pagina): 303 la pagina Stripe; sesiunea încorporată deschisă închisă întâi (expire), apoi una găzduită cu success_url (fără '
+    . 'ui_mode), ținută pe comandă',
+    $rPaginaA['cod'] === 303 && ($rPaginaA['antete']['location'] ?? '') === 'https://checkout.stripe.com/c/pay/cs_test_proba_a2'
+    && array_column($cereriPagina, 'cerere') === ['GET /v1/checkout/sessions/cs_test_proba_a1', 'POST /v1/checkout/sessions/cs_test_proba_a1/expire', 'POST /v1/checkout/sessions']
+    && ($campuriPagina['success_url'] ?? '') === $intoarcereA && !isset($campuriPagina['ui_mode']) && !isset($campuriPagina['return_url'])
+    && ($comandaAcum((int) $cA['id'])['stripe_session_id'] ?? '') === 'cs_test_proba_a2',
+    json_encode([$rPaginaA['cod'], $rPaginaA['antete']['location'] ?? null, array_column($cereriPagina, 'cerere'), $campuriPagina], JSON_UNESCAPED_SLASHES));
+
+// Același lucru într-un browser fără JavaScript: butonul de rezervă duce la pagina Stripe (CSP-ul plății permite form-action spre ea).
+if ($areBrowser) {
+    exec('CMS_DEV_FARA_JS=1 CMS_DEV_URL=' . escapeshellarg($origine) . ' CMS_DEV_PAGINA=' . escapeshellarg($plataA) . ' CMS_DEV_REZULTAT=' . escapeshellarg($fisierBrowser)
+        . ' node ' . escapeshellarg($radacina . '/tools/dev/stripe-oc-browser.cjs') . ' 2>&1', $iesireFaraJs, $codFaraJs);
+    $rf = json_decode((string) @file_get_contents($fisierBrowser), true);
+    $eroriFaraJs = is_array($rf) ? array_values(array_filter((array) $rf['erori'], static fn (string $e): bool => !str_starts_with($e, 'console: Refused to apply style from')
+        && !str_starts_with($e, 'console: Failed to load resource'))) : ['fără rezultat'];
+    $cereriFaraJs = $cereriStripe();
+    $verifica('în browser fără JavaScript: „Plătește cu cardul” duce la pagina Stripe a sesiunii găzduite (refolosită), fără nicio încălcare CSP (form-action)',
+        $codFaraJs === 0 && is_array($rf) && ($rf['navigat'] ?? '') === 'https://checkout.stripe.com/c/pay/cs_test_proba_a2' && $eroriFaraJs === []
+        && array_column($cereriFaraJs, 'cerere') === ['GET /v1/checkout/sessions/cs_test_proba_a2'],
+        json_encode([$codFaraJs, $rf, $eroriFaraJs, array_column($cereriFaraJs, 'cerere'), array_slice($iesireFaraJs, -5)], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+}
+
+$stocInainteA = (int) $db->query('SELECT stock FROM products WHERE wc_id = 501')->fetchColumn();
+$raspunsuriStripe([
+    'GET /v1/checkout/sessions/cs_test_proba_a2' => ['cod' => 200, 'corp' => $sesiuneFalsa('cs_test_proba_a2', 'hosted', $cA, ['status' => 'complete', 'payment_status' => 'paid',
+        'payment_intent' => 'pi_test_a'])],
+    'GET /v1/checkout/sessions/cs_test_proba_strain' => ['cod' => 200, 'corp' => $sesiuneFalsa('cs_test_proba_strain', 'hosted', ['id' => 999999, 'order_number' => '999999'],
+        ['status' => 'complete', 'payment_status' => 'paid', 'payment_intent' => 'pi_test_strain'])],
+]);
+$primitaA = '/checkout/order-received/' . $cA['order_number'] . '/?key=' . $cA['wc_order_key'];
+$rStrainA = $cerere($port, $primitaA . '&session_id=cs_test_proba_strain', 'GET', null, [], 'h-ana');
+$dupaStrain = $comandaAcum((int) $cA['id']);
+$rIntoarcereA = $cerere($port, $primitaA . '&session_id=cs_test_proba_a2', 'GET', null, [], 'h-ana');
+$rIntoarcereA2 = $cerere($port, $primitaA . '&session_id=cs_test_proba_a2', 'GET', null, [], 'h-ana');
+$platitaA = $comandaAcum((int) $cA['id']);
+$rSesPlatita = $postare('/api/wc/stripe/sesiune', $dateSesiuneA, 'h-ana');
+$jSesPlatita = json_decode($rSesPlatita['corp'], true);
+$verifica('întoarcerea din Stripe: o sesiune plătită a altei comenzi nu schimbă nimic; sesiunea plătită a comenzii o face plătită (processing, paid, stripe, '
+    . 'wc-processing, suma și data plății, PaymentIntent-ul), cu nota plății și efectele de după plată (stocul scăzut, nota sistem:stoc) o singură dată, și la a '
+    . 'doua întoarcere; apoi sesiunea cerută iar: 409 cu adresa comenzii primite',
+    $rStrainA['cod'] === 200 && ($dupaStrain['payment_status'] ?? '') === 'unpaid'
+    && $rIntoarcereA['cod'] === 200 && $rIntoarcereA2['cod'] === 200 && $platitaA['status'] === 'processing' && $platitaA['payment_status'] === 'paid'
+    && $platitaA['payment_method'] === 'stripe' && $platitaA['wc_status'] === 'wc-processing' && (float) $platitaA['paid_amount'] === 120.0
+    && $platitaA['paid_at'] !== null && $platitaA['stripe_payment_intent_id'] === 'pi_test_a' && $platitaA['stripe_session_id'] === 'cs_test_proba_a2'
+    && $note((int) $cA['id'], 'sistem:stripe') === 1 && $note((int) $cA['id'], 'sistem:stoc') === 1
+    && (int) $db->query('SELECT stock FROM products WHERE wc_id = 501')->fetchColumn() === $stocInainteA - 1
+    && !str_contains($rIntoarcereA2['corp'], 'Plătește comanda')
+    && $rSesPlatita['cod'] === 409 && ($jSesPlatita['platita'] ?? null) === true && ($jSesPlatita['adresa'] ?? '') === $primitaA,
+    json_encode([$rStrainA['cod'], $dupaStrain['payment_status'] ?? null, $rIntoarcereA['cod'], array_intersect_key($platitaA, array_flip(['status', 'payment_status',
+        'wc_status', 'paid_amount', 'stripe_payment_intent_id', 'stripe_session_id'])), $note((int) $cA['id'], 'sistem:stripe'), $note((int) $cA['id'], 'sistem:stoc'),
+        $rSesPlatita['cod'], $jSesPlatita], JSON_UNESCAPED_SLASHES));
+$cereriStripe();
+
+// Comanda B: forma nouă (embedded_page) acceptată; sesiunea plătită fără întoarcere: sesiunea cerută iar o confirmă (409).
+[$cB, $plataB] = $comandaNoua('h-bogdan', 'h-bogdan@exemplu.ro');
+$rPagB = $cerere($port, $plataB, 'GET', null, [], 'h-bogdan');
+$dateSesiuneB = ['comanda' => (string) $cB['order_number'], 'key' => (string) $cB['wc_order_key'], 'jeton' => $extrage($rPagB['corp'], '/data-jeton="([^"]+)"/')];
+$sesB = $sesiuneFalsa('cs_test_proba_b1', 'embedded_page', $cB);
+$raspunsuriStripe(['POST /v1/checkout/sessions ~ui_mode=embedded_page' => ['cod' => 200, 'corp' => $sesB],
+    'GET /v1/checkout/sessions/cs_test_proba_b1' => ['cod' => 200, 'corp' => array_merge($sesB, ['status' => 'complete', 'payment_status' => 'paid', 'payment_intent' => 'pi_test_b'])]]);
+$rSesB = $postare('/api/wc/stripe/sesiune', $dateSesiuneB, 'h-bogdan');
+$rSesB2 = $postare('/api/wc/stripe/sesiune', $dateSesiuneB, 'h-bogdan');
+$platitaB = $comandaAcum((int) $cB['id']);
+$cereriB = $cereriStripe();
+$verifica('forma nouă acceptată (o singură cerere, ui_mode=embedded_page); sesiunea plătită fără întoarcere (fereastra închisă): cererea următoare o citește, '
+    . 'confirmă comanda (409, plătită, PaymentIntent-ul) și nu face alta',
+    $rSesB['cod'] === 200 && (json_decode($rSesB['corp'], true)['clientSecret'] ?? '') === 'cs_test_proba_b1_secret_proba'
+    && array_column($cereriB, 'cerere') === ['POST /v1/checkout/sessions', 'GET /v1/checkout/sessions/cs_test_proba_b1']
+    && ($cereriB[0]['campuri']['ui_mode'] ?? '') === 'embedded_page' && $rSesB2['cod'] === 409 && $platitaB['payment_status'] === 'paid'
+    && $platitaB['stripe_payment_intent_id'] === 'pi_test_b' && $note((int) $cB['id'], 'sistem:stripe') === 1,
+    json_encode([$rSesB['cod'], $rSesB2['cod'], $platitaB['payment_status'] ?? null, array_column($cereriB, 'cerere')]));
+
+// Stripe.js-ul ales după felul sesiunii: cel versionat pentru embedded_page, v3 pentru embedded.
+$raspunsStripe = new ReflectionMethod(\App\Support\MagazinWc\PlataStripe::class, 'raspuns');
+$verifica('Stripe.js-ul potrivit sesiunii: ' . \App\Support\MagazinWc\PlataStripe::STRIPE_JS_NOU . ' pentru embedded_page, ' . \App\Support\MagazinWc\PlataStripe::STRIPE_JS_VECHI
+    . ' pentru embedded',
+    $raspunsStripe->invoke(null, ['id' => 'cs_x', 'ui_mode' => 'embedded_page'])['stripe_js'] === 'https://js.stripe.com/dahlia/stripe.js'
+    && $raspunsStripe->invoke(null, ['id' => 'cs_x', 'ui_mode' => 'embedded'])['stripe_js'] === 'https://js.stripe.com/v3/');
+
+// Webhook-ul: semnat, la /webhook/stripe și la adresa veche a WooCommerce (/?wc-api=wc_stripe), cu aceeași cheie.
+$nrEv = 0;
+$eveniment = static function (string $tip, array $obiect) use (&$nrEv): array {
+    $nrEv++;
+    $id = 'evt_wc_proba_' . $nrEv;
+    return [$id, (string) json_encode(['id' => $id, 'object' => 'event', 'type' => $tip, 'api_version' => '2026-03-25.dahlia', 'livemode' => false,
+        'data' => ['object' => $obiect]], JSON_UNESCAPED_SLASHES)];
+};
+$trimite = static function (string $cale, string $corp, ?string $semnatura = null) use ($cerere, $port): array {
+    $t = time();
+    return $cerere($port, $cale, 'POST', $corp, ['Content-Type: application/json',
+        'Stripe-Signature: ' . ($semnatura ?? 't=' . $t . ',v1=' . hash_hmac('sha256', $t . '.' . $corp, 'whsec_proba'))]);
+};
+$rezultatEv = static fn (string $id): string => (string) $db->query('SELECT rezultat FROM stripe_events WHERE event_id = ' . $db->quote($id))->fetchColumn();
+
+[$cC] = $comandaNoua('h-cezar', 'h-cezar@exemplu.ro');
+// Un PaymentIntent vechi al WooCommerce, cu metadata.order_id = id-ul ei WooCommerce, care se întâmplă să fie id-ul comenzii C la noi.
+[$evVechi, $corpVechi] = $eveniment('payment_intent.succeeded', ['id' => 'pi_wc_vechi_9', 'object' => 'payment_intent', 'amount' => 12000, 'amount_received' => 12000,
+    'metadata' => ['order_id' => (string) $cC['id'], 'customer_name' => 'Client Vechi']]);
+$rVechi = $trimite('/webhook/stripe', $corpVechi);
+// O sesiune a noastră pe altă sumă: refuzată.
+[$evSuma, $corpSuma] = $eveniment('checkout.session.completed', $sesiuneFalsa('cs_test_proba_c0', 'embedded_page', $cC, ['status' => 'complete', 'payment_status' => 'paid',
+    'amount_total' => 100, 'payment_intent' => 'pi_test_c0']));
+$rSuma = $trimite('/webhook/stripe', $corpSuma);
+$dupaVechi = $comandaAcum((int) $cC['id']);
+[$evRau, $corpRau] = $eveniment('checkout.session.completed', $sesiuneFalsa('cs_test_proba_c1', 'embedded_page', $cC, ['status' => 'complete', 'payment_status' => 'paid',
+    'payment_intent' => 'pi_test_c']));
+$rSemnRea = $trimite('/webhook/stripe', $corpRau, 't=' . time() . ',v1=' . str_repeat('0', 64));
+[$evC, $corpC] = $eveniment('checkout.session.completed', $sesiuneFalsa('cs_test_proba_c1', 'embedded_page', $cC, ['status' => 'complete', 'payment_status' => 'paid',
+    'payment_intent' => 'pi_test_c']));
+$rC = $trimite('/webhook/stripe', $corpC);
+$rCDublu = $trimite('/webhook/stripe', $corpC);
+$platitaC = $comandaAcum((int) $cC['id']);
+$verifica('webhook-ul: un PaymentIntent vechi al WooCommerce (metadata.order_id = id-ul WooCommerce, egal din întâmplare cu id-ul unei comenzi de aici) nu atinge '
+    . 'comanda (fara_comanda); o sesiune a noastră pe altă sumă: nimic; semnătura greșită: 400; sesiunea plătită: comanda plătită (platita), cu nota și stocul o '
+    . 'dată; același eveniment retrimis: „duplicate”',
+    $rVechi['cod'] === 200 && $rezultatEv($evVechi) === 'fara_comanda' && $rSuma['cod'] === 200 && $rezultatEv($evSuma) === 'fara_comanda'
+    && ($dupaVechi['payment_status'] ?? '') === 'unpaid' && $rSemnRea['cod'] === 400 && $rezultatEv($evRau) === ''
+    && $rC['cod'] === 200 && $rezultatEv($evC) === 'platita' && $platitaC['payment_status'] === 'paid' && $platitaC['stripe_payment_intent_id'] === 'pi_test_c'
+    && $platitaC['stripe_session_id'] === 'cs_test_proba_c1' && $note((int) $cC['id'], 'sistem:stripe') === 1 && $note((int) $cC['id'], 'sistem:stoc') === 1
+    && $rCDublu['cod'] === 200 && trim($rCDublu['corp']) === 'duplicate',
+    json_encode([$rVechi['cod'], $rezultatEv($evVechi), $rSuma['cod'], $rezultatEv($evSuma), $dupaVechi['payment_status'] ?? null, $rSemnRea['cod'], $rC['cod'],
+        $rezultatEv($evC), $platitaC['payment_status'] ?? null, $rCDublu['corp']]));
+
+// Adresa veche (/?wc-api=wc_stripe): o rambursare parțială din contul Stripe, pe încasare (fără metadata), a comenzii C; o comandă
+// importată (PaymentIntent-ul și id-ul WooCommerce scrise de import): rambursată toată, disputată.
+[$evRamb, $corpRamb] = $eveniment('charge.refunded', ['id' => 'ch_test_c', 'object' => 'charge', 'payment_intent' => 'pi_test_c', 'amount' => 12000,
+    'amount_refunded' => 5000, 'metadata' => []]);
+$rRamb = $trimite('/?wc-api=wc_stripe', $corpRamb);
+$rambC = $comandaAcum((int) $cC['id']);
+$db->prepare('INSERT INTO orders (order_number, user_id, status, payment_status, payment_method, shipping_method, subtotal, total, paid_amount, billing_first_name,
+    billing_last_name, billing_phone, billing_email, billing_address_line1, billing_city, billing_county, billing_postcode, wc_id, wc_status, stripe_payment_intent_id,
+    created_at) VALUES (?, NULL, ?, ?, ?, ?, 80, 80, 80, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())')
+    ->execute(['7001', 'completed', 'paid', 'stripe', 'fara', 'Vechi', 'Importat', '0700', 'vechi@exemplu.ro', 'Str', 'Oraș', 'Cluj', '400001', 7001, 'wc-completed',
+        'pi_wc_import_1']);
+$idImportata = (int) $db->lastInsertId();
+[$evImp, $corpImp] = $eveniment('charge.refunded', ['id' => 'ch_wc_import_1', 'object' => 'charge', 'payment_intent' => 'pi_wc_import_1', 'amount' => 8000,
+    'amount_refunded' => 8000, 'metadata' => []]);
+$rImp = $trimite('/?wc-api=wc_stripe', $corpImp);
+[$evDisp, $corpDisp] = $eveniment('charge.dispute.created', ['id' => 'dp_test_1', 'object' => 'dispute', 'payment_intent' => 'pi_wc_import_1', 'amount' => 8000,
+    'metadata' => []]);
+$rDisp = $trimite('/?wc-api=wc_stripe', $corpDisp);
+$importata = $comandaAcum($idImportata);
+$rWcApiGet = $cerere($port, '/?wc-api=wc_stripe');
+$rWcApiAlt = $trimite('/?wc-api=wc_gateway_paypal', $corpDisp);
+$verifica('adresa veche /?wc-api=wc_stripe (cu semnătura aceleiași chei): rambursarea parțială din contul Stripe, pe încasare fără metadata, găsește comanda după '
+    . 'PaymentIntent (wc_rambursat 50, rămâne plătită, o notă); o comandă importată rambursată toată: refunded, wc-refunded; disputa ei: o notă; GET și alt wc-api: 404',
+    $rRamb['cod'] === 200 && $rezultatEv($evRamb) === 'rambursata' && (float) $rambC['wc_rambursat'] === 50.0 && $rambC['payment_status'] === 'paid'
+    && $note((int) $cC['id'], 'sistem:stripe') === 2 && $rImp['cod'] === 200 && $rezultatEv($evImp) === 'rambursata' && $importata['status'] === 'refunded'
+    && $importata['payment_status'] === 'refunded' && $importata['wc_status'] === 'wc-refunded' && (float) $importata['wc_rambursat'] === 80.0
+    && $rDisp['cod'] === 200 && $rezultatEv($evDisp) === 'disputa' && $note($idImportata, 'sistem:stripe') === 2
+    && $rWcApiGet['cod'] === 404 && $rWcApiAlt['cod'] === 404,
+    json_encode([$rRamb['cod'], $rezultatEv($evRamb), $rambC['wc_rambursat'] ?? null, $rImp['cod'], $rezultatEv($evImp), $importata['status'] ?? null,
+        $importata['wc_rambursat'] ?? null, $rDisp['cod'], $rezultatEv($evDisp), $rWcApiGet['cod'], $rWcApiAlt['cod']]));
+
+// Rambursarea din panou (în proces): plata și rambursările de până acum citite întâi de la Stripe (PaymentIntent-ul cu încasarea lui);
+// parțială, aceeași cerere a doua oară (o singură rambursare), peste ce a rămas, restul, apoi nimic.
+$intentiaFalsa = static fn (string $id, int $suma, int $rambursat): array => ['cod' => 200, 'corp' => ['id' => $id, 'object' => 'payment_intent',
+    'status' => 'succeeded', 'amount' => $suma, 'amount_received' => $suma, 'currency' => 'ron',
+    'latest_charge' => ['id' => 'ch_' . $id, 'object' => 'charge', 'amount' => $suma, 'amount_refunded' => $rambursat]]];
+$cereriStripe();
+$raspunsuriStripe(['GET /v1/payment_intents/pi_test_a' => $intentiaFalsa('pi_test_a', 12000, 0),
+    'POST /v1/refunds' => ['cod' => 200, 'corp' => ['id' => 're_test_1', 'object' => 'refund', 'status' => 'succeeded', 'amount' => 3000]]]);
+$erori = [];
+$incearca = static function (callable $f) use (&$erori): ?array {
+    try {
+        return $f();
+    } catch (RuntimeException $e) {
+        $erori[] = $e->getMessage();
+        return null;
+    }
+};
+$r1 = $incearca(static fn () => \App\Support\MagazinWc\PlataStripe::rambursare($db, $comandaAcum((int) $cA['id']), 30.0, 'Probă', 'wc-rambursare-proba-1'));
+$raspunsuriStripe(['GET /v1/payment_intents/pi_test_a' => $intentiaFalsa('pi_test_a', 12000, 3000),
+    'POST /v1/refunds' => ['cod' => 200, 'corp' => ['id' => 're_test_1', 'object' => 'refund', 'status' => 'succeeded', 'amount' => 3000]]]);
+$r1Dublu = $incearca(static fn () => \App\Support\MagazinWc\PlataStripe::rambursare($db, $comandaAcum((int) $cA['id']), 30.0, 'Probă', 'wc-rambursare-proba-1'));
+$dupaR1 = $comandaAcum((int) $cA['id']);
+$cereriR1 = array_values(array_filter($cereriStripe(), static fn (array $c): bool => $c['cerere'] === 'POST /v1/refunds'));
+$rPeste = $incearca(static fn () => \App\Support\MagazinWc\PlataStripe::rambursare($db, $comandaAcum((int) $cA['id']), 100.0, '', 'wc-rambursare-proba-2'));
+$raspunsuriStripe(['GET /v1/payment_intents/pi_test_a' => $intentiaFalsa('pi_test_a', 12000, 3000),
+    'POST /v1/refunds' => ['cod' => 200, 'corp' => ['id' => 're_test_2', 'object' => 'refund', 'status' => 'succeeded', 'amount' => 9000]]]);
+$rRest = $incearca(static fn () => \App\Support\MagazinWc\PlataStripe::rambursare($db, $comandaAcum((int) $cA['id']), null, '', 'wc-rambursare-proba-3'));
+$dupaRest = $comandaAcum((int) $cA['id']);
+$raspunsuriStripe(['GET /v1/payment_intents/pi_test_a' => $intentiaFalsa('pi_test_a', 12000, 12000)]);
+$rNimic = $incearca(static fn () => \App\Support\MagazinWc\PlataStripe::rambursare($db, $comandaAcum((int) $cA['id']), null, '', 'wc-rambursare-proba-4'));
+$rNeplatita = $incearca(static fn () => \App\Support\MagazinWc\PlataStripe::rambursare($db, $comandaAcum((int) $c1['id']), null, '', 'wc-rambursare-proba-5'));
+$cereriRest = array_values(array_filter($cereriStripe(), static fn (array $c): bool => $c['cerere'] === 'POST /v1/refunds'));
+$verifica('rambursarea din panou: plata citită întâi de la Stripe; 30 lei (cererea spre Stripe: PaymentIntent-ul, 3000, metadata cu site-ul, cheia de '
+    . 'idempotență), wc_rambursat 30 și o notă; aceeași cerere a doua oară (aceeași cheie, aceeași rambursare întoarsă): nimic în plus; peste ce a rămas: '
+    . 'refuzată fără cerere; restul (90): refunded, wc-refunded; apoi „deja rambursată în întregime”; o comandă neplătită: refuzată',
+    $r1 === ['rambursat' => 30.0, 'ramas' => 90.0] && $r1Dublu !== null && (float) $dupaR1['wc_rambursat'] === 30.0 && $dupaR1['payment_status'] === 'paid'
+    && count($cereriR1) === 2 && ($cereriR1[0]['antete']['idempotency-key'] ?? '') === 'wc-rambursare-proba-1'
+    && ($cereriR1[1]['antete']['idempotency-key'] ?? '') === 'wc-rambursare-proba-1'
+    && ($cereriR1[0]['campuri']['payment_intent'] ?? '') === 'pi_test_a' && ($cereriR1[0]['campuri']['amount'] ?? '') === '3000'
+    && ($cereriR1[0]['campuri']['metadata'] ?? null) === ['sursa' => 'magazin_wc', 'site' => '127.0.0.1', 'order_id' => (string) $cA['id'],
+        'order_number' => (string) $cA['order_number'], 'motiv' => 'Probă']
+    && $rPeste === null && str_contains($erori[0] ?? '', 'între 0,01 și 90,00 lei') && $rRest === ['rambursat' => 90.0, 'ramas' => 0.0]
+    && (float) $dupaRest['wc_rambursat'] === 120.0 && $dupaRest['status'] === 'refunded' && $dupaRest['payment_status'] === 'refunded'
+    && $dupaRest['wc_status'] === 'wc-refunded' && count($cereriRest) === 1 && ($cereriRest[0]['campuri']['amount'] ?? '') === '9000'
+    && $rNimic === null && str_contains($erori[1] ?? '', 'deja rambursată în întregime') && $rNeplatita === null
+    && str_contains($erori[2] ?? '', 'nu are o plată cu cardul')
+    // Nota plății, două cereri din panou și două rambursări notate (30, apoi toată plata).
+    && $note((int) $cA['id'], 'sistem:stripe') === 5,
+    json_encode([$r1, $r1Dublu, $dupaR1['wc_rambursat'] ?? null, count($cereriR1), $rRest, $dupaRest['status'] ?? null, $erori,
+        $note((int) $cA['id'], 'sistem:stripe')], JSON_UNESCAPED_UNICODE));
+
+// Rambursarea cu Stripe care nu răspunde (500 de două ori): încă o încercare cu aceeași cheie, apoi mesajul „nu știm”; înainte,
+// wc_rambursat aliniat la Stripe (o sumă socotită aici, dar nerambursată acolo, se corectează, cu o notă).
+$db->exec('UPDATE orders SET wc_rambursat = 20 WHERE id = ' . (int) $cB['id']);
+$noteB = $note((int) $cB['id'], 'sistem:stripe');
+$raspunsuriStripe(['GET /v1/payment_intents/pi_test_b' => $intentiaFalsa('pi_test_b', 12000, 0),
+    'POST /v1/refunds' => ['cod' => 500, 'corp' => ['error' => ['type' => 'api_error', 'message' => 'Eroare de probă']]]]);
+$erori = [];
+$rCazut = $incearca(static fn () => \App\Support\MagazinWc\PlataStripe::rambursare($db, $comandaAcum((int) $cB['id']), 10.0, '', 'wc-rambursare-proba-6'));
+$cereriCazut = array_values(array_filter($cereriStripe(), static fn (array $c): bool => $c['cerere'] === 'POST /v1/refunds'));
+$dupaCazut = $comandaAcum((int) $cB['id']);
+$verifica('rambursarea cu Stripe căzut: două încercări cu aceeași cheie de idempotență, apoi „nu știm dacă s-a rambursat”; wc_rambursat aliniat la Stripe '
+    . '(20 → 0, cu o notă); comanda rămâne plătită',
+    $rCazut === null && str_contains($erori[0] ?? '', 'nu știm dacă s-a rambursat') && count($cereriCazut) === 2
+    && ($cereriCazut[0]['antete']['idempotency-key'] ?? '') === 'wc-rambursare-proba-6' && ($cereriCazut[1]['antete']['idempotency-key'] ?? '') === 'wc-rambursare-proba-6'
+    && (float) $dupaCazut['wc_rambursat'] === 0.0 && $dupaCazut['payment_status'] === 'paid' && $note((int) $cB['id'], 'sistem:stripe') === $noteB + 1,
+    json_encode([$rCazut, $erori, count($cereriCazut), $dupaCazut['wc_rambursat'] ?? null, $note((int) $cB['id'], 'sistem:stripe') - $noteB], JSON_UNESCAPED_UNICODE));
+
+// Revizia pistei H: un eveniment cu marcajul altui site (același cont Stripe) ori cu alt număr de comandă nu atinge comanda; plata
+// unei comenzi importate încă neplătite (PaymentIntent-ul WooCommerce terminat după mutare) o face plătită; un eveniment întârziat nu
+// readuce pe „plătită” o comandă rambursată; a doua plată a unei comenzi plătite: semnalată (payment_error).
+[$evAltSite, $corpAltSite] = $eveniment('charge.refunded', ['id' => 'ch_test_b', 'object' => 'charge', 'payment_intent' => 'pi_test_b', 'amount' => 12000,
+    'amount_refunded' => 12000, 'metadata' => ['sursa' => 'magazin_wc', 'site' => 'alt-site.example', 'order_id' => (string) $cB['id'],
+    'order_number' => (string) $cB['order_number']]]);
+$rAltSite = $trimite('/webhook/stripe', $corpAltSite);
+[$evAltNr, $corpAltNr] = $eveniment('payment_intent.succeeded', ['id' => 'pi_test_d', 'object' => 'payment_intent', 'amount' => 12000, 'amount_received' => 12000,
+    'currency' => 'ron', 'metadata' => ['sursa' => 'magazin_wc', 'site' => '127.0.0.1', 'order_id' => (string) $c1['id'], 'order_number' => '99999']]);
+$rAltNr = $trimite('/webhook/stripe', $corpAltNr);
+$db->prepare('INSERT INTO orders (order_number, user_id, status, payment_status, payment_method, shipping_method, subtotal, total, billing_first_name,
+    billing_last_name, billing_phone, billing_email, billing_address_line1, billing_city, billing_county, billing_postcode, wc_id, wc_status, stripe_payment_intent_id,
+    created_at) VALUES (?, NULL, ?, ?, ?, ?, 80, 80, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())')
+    ->execute(['7002', 'pending_payment', 'unpaid', 'stripe', 'fara', 'Vechi', 'Neplatit', '0700', 'vechi2@exemplu.ro', 'Str', 'Oraș', 'Cluj', '400001', 7002, 'wc-pending',
+        'pi_wc_import_2']);
+$idImportata2 = (int) $db->lastInsertId();
+[$evImp2, $corpImp2] = $eveniment('payment_intent.succeeded', ['id' => 'pi_wc_import_2', 'object' => 'payment_intent', 'amount' => 8000, 'amount_received' => 8000,
+    'currency' => 'ron', 'metadata' => ['order_id' => '7002', 'site_url' => 'http://127.0.0.1']]);
+$rImp2 = $trimite('/?wc-api=wc_stripe', $corpImp2);
+[$evTarziu, $corpTarziu] = $eveniment('checkout.session.completed', $sesiuneFalsa('cs_test_proba_a2', 'hosted', $cA, ['status' => 'complete', 'payment_status' => 'paid',
+    'payment_intent' => 'pi_test_a']));
+$rTarziu = $trimite('/webhook/stripe', $corpTarziu);
+[$evDubla, $corpDubla] = $eveniment('checkout.session.completed', $sesiuneFalsa('cs_test_proba_c9', 'embedded_page', $cC, ['status' => 'complete', 'payment_status' => 'paid',
+    'payment_intent' => 'pi_test_c9']));
+$rDubla = $trimite('/webhook/stripe', $corpDubla);
+$dupaAltSite = $comandaAcum((int) $cB['id']);
+$importata2 = $comandaAcum($idImportata2);
+$dupaTarziu = $comandaAcum((int) $cA['id']);
+$dupaDubla = $comandaAcum((int) $cC['id']);
+$verifica('marcajul altui site (același cont Stripe): fara_comanda, rambursarea nu atinge comanda de aici; alt număr de comandă: fara_comanda; plata WooCommerce '
+    . 'a unei comenzi importate neplătite, terminată după mutare: plătită; un eveniment întârziat pe o comandă rambursată: rămâne rambursată; a doua plată a unei '
+    . 'comenzi plătite: semnalată în comandă, PaymentIntent-ul socotit neschimbat',
+    $rAltSite['cod'] === 200 && $rezultatEv($evAltSite) === 'fara_comanda' && (float) $dupaAltSite['wc_rambursat'] === 0.0 && $dupaAltSite['payment_status'] === 'paid'
+    && $rezultatEv($evAltNr) === 'fara_comanda' && ($comandaAcum((int) $c1['id'])['payment_status'] ?? '') === 'unpaid'
+    && $rImp2['cod'] === 200 && $rezultatEv($evImp2) === 'platita' && $importata2['payment_status'] === 'paid' && $importata2['wc_status'] === 'wc-processing'
+    && $rezultatEv($evTarziu) === 'deja' && $dupaTarziu['payment_status'] === 'refunded' && $dupaTarziu['wc_status'] === 'wc-refunded'
+    && $rezultatEv($evDubla) === 'deja' && $dupaDubla['stripe_payment_intent_id'] === 'pi_test_c' && trim((string) ($dupaDubla['payment_error'] ?? '')) !== '',
+    json_encode([$rezultatEv($evAltSite), $dupaAltSite['wc_rambursat'] ?? null, $rezultatEv($evAltNr), $rezultatEv($evImp2), $importata2['payment_status'] ?? null,
+        $rezultatEv($evTarziu), $dupaTarziu['payment_status'] ?? null, $rezultatEv($evDubla), $dupaDubla['payment_error'] ?? null], JSON_UNESCAPED_UNICODE));
+
+// Rambursarea din panou prin HTTP fără admin logat: la intrare, nimic la Stripe. Cardurile salvate nu se folosesc: pagina lor, 404.
+$rRambAnonim = $cerere($port, '/admin/orders/' . (int) $cC['id'] . '/rambursare-stripe', 'POST', ['suma' => '10', 'cerere' => str_repeat('a', 24)],
+    ['Origin: ' . $origine]);
+$rMetodePlata = $cerere($port, '/my-account/payment-methods/', 'GET', null, [], 'h-ana');
+$rAdaugaMetoda = $cerere($port, '/my-account/add-payment-method/', 'GET', null, [], 'h-ana');
+$verifica('POST /admin/orders/<id>/rambursare-stripe fără admin logat: la /admin/login, nicio cerere spre Stripe; /my-account/payment-methods/ și '
+    . 'add-payment-method/: 404 (cardurile salvate nu se folosesc)',
+    in_array($rRambAnonim['cod'], [302, 303], true) && ($rRambAnonim['antete']['location'] ?? '') === '/admin/login' && $cereriStripe() === []
+    && (float) $comandaAcum((int) $cC['id'])['wc_rambursat'] === 50.0 && $rMetodePlata['cod'] === 404 && $rAdaugaMetoda['cod'] === 404,
+    json_encode([$rRambAnonim['cod'], $rRambAnonim['antete']['location'] ?? null, $rMetodePlata['cod'], $rAdaugaMetoda['cod']]));
 
 $scrie('');
 $scrie('Rezultat: ' . $trecute . ' verificări trecute, ' . $esuate . ' eșuate.');

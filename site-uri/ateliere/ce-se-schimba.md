@@ -61,12 +61,25 @@ ca și stilul și celelalte pagini). Coșul rămâne cel de azi.
 |---|---|---|---|
 | VC-L-01 | Finalizarea comenzii (`/checkout/`) | Pagină nouă: formularul de facturare în stânga (aceleași câmpuri ca azi), rezumatul în dreapta (produsele, cuponul, totalul, bifa newsletterului, acordul cu termenii, butonul), în culoarea butoanelor site-ului. Plata cu cardul se face pe pagina următoare (pista H). | Decizia proprietarului (pagini în forma CMS-ului). |
 | VC-L-02 | Pagina de mulțumire (`/checkout/order-received/…`) | Pagină nouă: bifa, numărul, data, emailul și totalul, apoi produsele și adresa. În alt browser decât cel care a plasat comanda (fără cont) se văd doar numărul, data și starea. | Decizia proprietarului; datele personale doar pentru cine a plasat comanda. |
-| VC-L-03 | Contul (`/my-account/…`) | Pagini noi: intrarea și contul nou pe taburi; în cont, cardul cu numele, meniul (panou, comenzi, adresa de facturare, detaliile contului) și ieșirea. Adresele de azi rămân (inclusiv linkurile vechi din emailuri). Descărcările și cardurile salvate vin cu pistele lor. | Decizia proprietarului. |
+| VC-L-03 | Contul (`/my-account/…`) | Pagini noi: intrarea și contul nou pe taburi; în cont, cardul cu numele, meniul (panou, comenzi, adresa de facturare, detaliile contului) și ieșirea. Adresele de azi rămân (inclusiv linkurile vechi din emailuri). Descărcările vin cu pista lor; cardurile salvate nu se mai folosesc (VC-H-03). | Decizia proprietarului. |
 | VC-L-04 | Intrarea în cont | Fără reCAPTCHA (Google); în locul lui, limitele de încercări și capcana pentru roboți ale CMS-ului. Parolele de azi merg (se trec pe un format nou la prima intrare). | Fără un script Google pe pagini; aceeași protecție. |
 | VC-L-05 | Contul nou | Din cont: cu parolă aleasă pe loc (ca în CMS). Din finalizarea comenzii: bifa „Creează-mi un cont”, cu linkul de setare a parolei pe email (ca azi). | Forma CMS-ului. |
 | VC-L-06 | Emailurile contului (linkul de setare a parolei, resetarea parolei) | În forma emailurilor CMS-ului (culorile și logo-ul din setările emailurilor). | Decizia proprietarului. |
 | VC-L-07 | Emailul contului | Nu se schimbă din „Detaliile contului” (se cere scriind site-ului). | O adresă nouă ar trebui confirmată întâi. |
 | VC-L-08 | Comanda fără nimic de plătit (de pildă un cupon de 100%) | Se confirmă pe loc (în procesare), fără pagina de plată. | Ca WooCommerce. |
+
+## Plata cu cardul (pista H)
+
+Același cont Stripe, aceleași chei. Proprietarul a ales formularul Stripe încorporat în pagina plății comenzii, fără carduri salvate,
+rambursarea din fișa comenzii și aceeași adresă a webhook-ului.
+
+| ID | Unde | Ce se schimbă | De ce |
+|---|---|---|---|
+| VC-H-01 | Plata comenzii (`/checkout/order-pay/…`) | Formularul de card e formularul Stripe Checkout încorporat (cardul, 3-D Secure, alegerea monedei după setarea contului Stripe), în pagina nouă a plății, între antetul și subsolul de azi; aspectul lui se alege în contul Stripe (Branding). Fără JavaScript, un buton duce la pagina de plată Stripe. După plată, clientul ajunge pe pagina de mulțumire. | Decizia proprietarului; plata rămâne la Stripe. |
+| VC-H-02 | În Stripe | Plățile noi apar ca „Comanda <număr>”, cu numărul comenzii în metadata (`order_number`, `order_id` = id-ul comenzii în CMS, `sursa` = `magazin_wc`, `site` = domeniul site-ului); cele vechi rămân cu metadata WooCommerce și se găsesc după plată. | Forma CMS-ului; comenzile vechi și noi nu se încurcă. |
+| VC-H-03 | Cardurile salvate (`/my-account/payment-methods/`, `/my-account/add-payment-method/`) | Nu mai sunt: paginile lor dau 404, iar cardurile importate rămân nefolosite în bază. | Decizia proprietarului. |
+| VC-H-04 | Rambursarea | Din panou, din lista comenzilor (butonul ↩️, toată suma sau o parte), și pentru comenzile importate plătite prin Stripe; una făcută din contul Stripe se vede și ea în comandă. | Decizia proprietarului. |
+| VC-H-05 | Webhook-ul Stripe | Același endpoint (`/?wc-api=wc_stripe`) și aceeași cheie de semnătură, puse în Setări plăți la mutare; nimic de schimbat în contul Stripe. | Decizia proprietarului: comutare fără pași în Stripe. |
 
 ## Blogul: articolele (pista B)
 

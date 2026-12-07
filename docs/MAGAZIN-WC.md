@@ -105,10 +105,10 @@ raportul rutelor) întreabă o rută condiționată „pe un site cu condiția e
 | `GET /api/wc/cos-plutitor` | `MagazinWcController::cosPlutitor` | `magazin` | G |
 | `POST /api/wc/cos/{actiune}` | `MagazinWcController::cosApi` | `magazin` | G |
 | `POST /api/wc/checkout` | `MagazinWcController::checkoutApi` | `magazin` | L |
-| `POST /api/wc/stripe/{actiune}` (`sesiune`, `verifica-plata`) | `MagazinWcController::stripeApi` | `plata_stripe` | H |
-| `POST /api/wc/stripe/metode/{actiune*}` (`sterge`, `implicita`, `adauga`, `adauga/confirma`) | `MagazinWcController::stripeMetode` | `plata_stripe` | H |
+| `POST /api/wc/stripe/{actiune}` (`sesiune`; `verifica-plata` nefolosit: 404) | `MagazinWcController::stripeApi` | `plata_stripe` | H |
+| `POST /api/wc/stripe/metode/{actiune*}` (`sterge`, `implicita`, `adauga`, `adauga/confirma`; cardurile salvate nu se folosesc: 404) | `MagazinWcController::stripeMetode` | `plata_stripe` | H |
 | `POST /admin/orders/{id}/rambursare-stripe` | `MagazinWcController::rambursareStripe` | `magazin` (comenzile, `/admin/orders/*`) | H |
-| `GET /_dev/stripe-js-fals.js` (Stripe.js-ul fals al testelor, `tools/dev/lib/stripe-js-fals.js`; doar cu `APP_ENV=local`, altfel 404) | `MagazinWcController::stripeJsFals` | `plata_stripe` | H |
+| `GET /_dev/stripe-js-fals.js` (Stripe.js-ul fals al testelor, `tools/dev/lib/stripe-js-fals.js`; doar cu `APP_ENV=local`, altfel 404; sesiunea îl dă în locul celui adevărat doar cu `CMS_DEV_STRIPE_JS_FALS=1` în plus) | `MagazinWcController::stripeJsFals` | `plata_stripe` | H |
 | `GET /blog/page/{n}`, `GET /category/{slug*}/page/{n}` (paginile 2… ale listelor de articole) | `BlogCapturatController::paginaBlog`, `paginaCategorie` | `blog` | B |
 | `POST /_andaxi/abonare/{n}` (condiția `mailpoet`: formularele de abonare Divi) | `AbonareCapturataController::trimite` | `newsletter` | E |
 
@@ -127,8 +127,9 @@ sunt exact ca înainte. Rămân fără condiție adresele mereu deschise (`POST 
 După plată, pista H cheamă `App\Support\MagazinWc\DupaPlata::ruleaza($db, $comanda, $sursa)` (locul l-a pus pista A, gol; îl umplu
 pistele L și I: emailurile stărilor, permisiunile de descărcare, lista 2 a newsletterului, evenimentul comenzii, stocul). Contractul:
 poate fi chemată de mai multe ori pentru aceeași comandă, și în paralel; fiecare efect se întâmplă o singură dată, păzit de propria
-lui revendicare. Opțiunile Stripe.js ale checkout-ului (`appearance`, `fonts`) stau în pachet, în `stripe-aspect.json` (scheletul îl
-scrie pista A, valorile pista H; `verifica-pachet.php` îi cere forma). Evenimentele Stripe în plus ale magazinului WooCommerce
+lui revendicare. Opțiunile Stripe.js ale checkout-ului (`appearance`, `fonts`) ar sta în pachet, în `stripe-aspect.json` (scheletul l-a
+scris pista A; `verifica-pachet.php` îi cere forma); formularul ales la pista H (Stripe Checkout încorporat) își ia aspectul din
+contul Stripe, deci fișierul a rămas nefolosit, loc rezervat. Evenimentele Stripe în plus ale magazinului WooCommerce
 (`payment_intent.processing`, `charge.refunded`, `charge.refund.updated`, `charge.dispute.created`, `charge.dispute.closed`) stau în
 `config/plugins.php` → `magazin` → `stripe_evenimente_conditionate`, deci doar pe un site `magazin_wc` le cer Setări plăți și
 verificarea webhook-ului; pe celelalte site-uri lista e cea de dinainte.
@@ -151,7 +152,7 @@ adaugă nimic, deci nici dispecerul nu se amestecă.
 
 | Cheia | Grupul | Pluginul | Mereu deschisă | Proprietarul | Pista |
 |---|---|---|---|---|---|
-| `wc-api` (`/?wc-api=wc_stripe`, notificarea Stripe a comenzilor importate) | `magazin_wc` | `plata_stripe` | da | `MagazinWcController::wcApi` | H |
+| `wc-api` (`/?wc-api=wc_stripe`, adresa webhook-ului Stripe a site-ului WooCommerce; doar POST, alt `wc-api`: 404) | `magazin_wc` | `plata_stripe` | da | `MagazinWcController::wcApi` → `SiteController::stripeWebhook` | H |
 | `wc-ajax` | `magazin_wc` | — | — | 404 în JSON (endpointurile AJAX ale WooCommerce nu se portează; scripturile noastre au `/api/wc/*`) | — |
 | `download_file` | `magazin_wc` | `descarcari` | nu | `DescarcariController::descarca` | I |
 | `mailpoet_router`, `mailpoet_page` | `mailpoet` | `newsletter` | da | `MailPoetCompat\Router::raspunde($cheie)` (statică) | E |
@@ -159,12 +160,14 @@ adaugă nimic, deci nici dispecerul nu se amestecă.
 
 ### CSP pe rută
 
-`App\Support\CspSite` are o extensie închisă pe rută (`EXTENSII`, `RUTE_EXTINSE`), doar pe un site `magazin_wc`: `/checkout/…`,
-`/my-account/payment-methods/…` și `/my-account/add-payment-method/…` (calea comparată cu litere mici) primesc sursele documentate
-ale Stripe.js (`script-src` și `frame-src` `https://js.stripe.com` și `https://*.js.stripe.com`, `frame-src`
-`https://hooks.stripe.com`, `connect-src` `https://api.stripe.com` și `https://merchant-ui-api.stripe.com`); gazdele cu `*` doar aici,
-în constanta din cod (`tema.json` și trackerele nu pot lărgi `script-src`). Pista H completează lista după pagina CSP a Stripe. Restul
-politicii e același; pe orice altă cale și pe orice alt site politica e cea de până acum, octet cu octet (G-regiuni, G-capturat).
+`App\Support\CspSite` are o extensie închisă pe rută (`EXTENSII`, `RUTE_EXTINSE`), doar pe un site `magazin_wc` și doar pe
+`/checkout/…` (calea comparată cu litere mici; acolo stă formularul încorporat al plății), cu sursele din pagina CSP a Stripe pentru
+Stripe.js și Checkout: `script-src` `https://js.stripe.com`, `https://*.js.stripe.com` și `https://checkout.stripe.com`; `frame-src`
+aceleași, plus `https://hooks.stripe.com` (3-D Secure) și Link (`https://link.com`, `https://*.link.com`); `connect-src`
+`https://api.stripe.com`, `https://merchant-ui-api.stripe.com`, `https://checkout.stripe.com` și Link; `img-src` `https://*.stripe.com`
+și `https://*.link.com`; `form-action` `https://checkout.stripe.com` (plata fără JavaScript: formularul de rezervă primește un 303 spre
+pagina Stripe, pe care `form-action 'self'` l-ar opri în Chrome și Safari). Gazdele cu `*` doar aici, în constanta din cod (`tema.json` și trackerele nu pot lărgi `script-src`). Paginile
+metodelor de plată din cont n-o mai au (pista H: fără carduri salvate, paginile lor sunt 404). Restul politicii e același; pe orice altă cale și pe orice alt site politica e cea de până acum, octet cu octet (G-regiuni, G-capturat).
 
 ### Modulele runtime-ului: seturile
 
@@ -218,7 +221,7 @@ pluginurilor existente sunt și ele în catalog (`order_item_meta`, `order_notes
 | 0078 | `automatizari/0078_automatizari` (făcută: pluginul general al automatizărilor, 26 nov 2026) | J (declanșatorii) |
 | 0079 | `date_evenimente/0079_date_produse` | K |
 | 0080 | `cupoane/0080_cupoane_wc` (făcută) | D |
-| 0081 | `plata_stripe/0081_stripe_oc` (de rezervă: retras în `migrari.lock` dacă pista H nu are nevoie de un tabel) | H |
+| 0081 | nefolosit: pista H n-a avut nevoie de un tabel (sesiunea, PaymentIntent-ul și rambursarea stau în coloanele `orders` existente); numărul nu se refolosește | H |
 
 ### Ce dă pista E celorlalte piste (newsletter-ul MailPoet)
 
@@ -655,7 +658,81 @@ G-wc-import, rutele și catalogul randatorilor G-regiuni.
 
 ## H. Plata Stripe
 
-Rezervat pistei H.
+**Deciziile proprietarului (decembrie 2026):** formularul de card stă **în pagina plății comenzii** (`/checkout/order-pay/…`, pagina nouă
+a pistei L), ca o sesiune Stripe Checkout încorporată (Embedded Checkout: cardul, 3-D Secure, alegerea monedei după setarea contului
+Stripe); **cardurile salvate nu se folosesc** (cele importate rămân în `metode_plata_salvate`, nefolosite; paginile lor și rutele
+`/api/wc/stripe/metode/…`: 404); **rambursarea** se face din panou, din lista comenzilor (toată suma rămasă ori o parte, și la comenzile
+importate); **adresa webhook-ului rămâne** `/?wc-api=wc_stripe`: la mutare, în Setări plăți se pune cheia de semnătură a
+endpoint-ului existent (`stripe_webhook_secret`), fără nicio schimbare în contul Stripe. Codul: `App\Support\MagazinWc\PlataStripe`,
+`MagazinWcController::stripeApi`, `comandaPrimita`, `rambursareStripe`, `wcApi`, `views/magazin-wc/plata-stripe.php`,
+`public/assets/compat/wc/v1/stripe-oc.js`. Fără tabel nou (0081 a rămas nefolosit).
+
+**Pagina plății.** Cu cheile Stripe puse (Setări plăți: cheia publică și cea secretă), `plata` e `views/magazin-wc/plata-stripe.php`:
+locul formularului (`[data-ax-wc-stripe-formular]`), un mesaj de stare și un formular de rezervă („Plătește cu cardul”, POST la
+`/api/wc/stripe/sesiune` cu `mod=pagina`). `wc/v1/stripe-oc.js` (setul `magazin_wc`, singurul care încarcă Stripe.js, doar unde e
+`[data-ax-wc-stripe]`) ascunde rezerva, cere sesiunea, încarcă Stripe.js-ul întors de server și montează formularul cu
+`createEmbeddedCheckoutPage` (ori `initEmbeddedCheckout`, numele vechi); orice eroare (Stripe căzut, Stripe.js blocat) arată un mesaj
+și rezerva. Fără JavaScript rămâne rezerva: un 303 la pagina de plată Stripe (o sesiune găzduită), cu aceeași întoarcere.
+
+**Sesiunea** (`POST /api/wc/stripe/sesiune`, `PlataStripe::sesiune`): comanda după cheie și număr, originea site-ului, nonce-ul paginii
+plății (`Jeton::wp('plata')`), o limită (20 în 15 minute pe adresă), aceleași drepturi ca pagina plății (comanda unui cont: contul ei
+ori sesiunea care a plasat-o). O comandă care nu mai e de plătit: 409 cu adresa paginii de mulțumire (JSON), ori direct acolo
+(`mod=pagina`, cu mesajul unei erori în pagina plății). Sub un lacăt pe comandă (`GET_LOCK`), sesiunea ținută pe comandă
+(`orders.stripe_session_id`) se citește de la Stripe: plătită (fereastra închisă înainte de întoarcere), comanda se confirmă și
+răspunsul e 409; deschisă, de același fel și pe aceeași sumă, se refolosește; altfel se închide (`expire`), ca o comandă să nu se
+poată plăti de două ori. O sesiune nouă se face doar dacă cea veche nu mai poate fi plătită: expirată, închisă (după un `expire`
+eșuat, recitită: altfel nimic nou), ori inexistentă la Stripe (404: alt cont); orice altă eroare (Stripe căzut) oprește cererea
+(502), fiindcă o sesiune deschisă necitită ar putea fi plătită alături de cea nouă (`StripeGateway`: codul excepției e codul HTTP).
+Sesiunea nouă: `mode=payment`, doar cardul, o linie „Comanda <n>” cu totalul comenzii în bani (`stripe_currency`, implicit `ron`),
+emailul de facturare, `locale=ro`, expirarea după aproape 24 de ore, marcajul în metadata sesiunii și a PaymentIntent-ului (`sursa` =
+`magazin_wc`, `site` = gazda site-ului din `APP_URL`, fără „www.”, `order_id` = id-ul nostru, `order_number`); întoarcerea pe pagina de mulțumire cu `session_id={CHECKOUT_SESSION_ID}` (`return_url` la cea încorporată,
+`success_url` la cea găzduită). Valorile `ui_mode` s-au schimbat în versiunea API 2026-03-25.dahlia (`embedded_page`; `embedded` e
+refuzat de acolo încolo): se cere forma nouă, iar la un refuz al lui `ui_mode` (un cont pe o versiune mai veche), cea veche. Stripe.js-ul
+urmează sesiunea: `https://js.stripe.com/dahlia/stripe.js` pentru `embedded_page`, `https://js.stripe.com/v3/` pentru `embedded`.
+
+**Confirmarea** (`PlataStripe::confirma`): sesiunea plătită (`payment_status` = `paid`), cu marcajul întreg (sursa, site-ul, id-ul și
+numărul comenzii), pe suma și în moneda comenzii; altfel nimic (o sumă diferită: un rând în jurnalul de erori, comanda rămâne
+neplătită, de verificat în Stripe). Comanda trece pe `processing`, `paid`, `stripe`, `wc-processing`, cu data și suma plății, sesiunea
+și PaymentIntent-ul, o singură dată și niciodată după o rambursare (`payment_status` nu e `paid` ori `refunded` și `wc_rambursat` = 0:
+un eveniment întârziat nu readuce pe „plătită” o comandă rambursată), cu nota `sistem:stripe`; apoi `DupaPlata::ruleaza` (stocul și,
+de la pista I, emailurile și descărcările; fiecare efect o dată). O a doua plată a unei comenzi deja plătite (alt PaymentIntent decât
+cel socotit) se semnalează în comandă, ca la magazinul CMS-ului (`PaymentLink::semnaleazaPlataComandaDubla`: `payment_error`, jurnalul
+adminului), de rambursat din Stripe. O cheamă trei drumuri, oricare primul: pagina de mulțumire (`session_id` din adresă, doar dacă e
+chiar sesiunea ținută pe comandă; citită de la Stripe cu cheia secretă: plata e a sesiunii, nu a adresei; altă valoare nu ajunge la
+Stripe), webhook-ul și sesiunea cerută din nou.
+
+**Webhook-ul** (`/webhook/stripe` și `/?wc-api=wc_stripe`, același drum: semnătura, `stripe_events`, proprietarul, handler-ul). Pe un
+site `magazin_wc`, handler-ele proprietarului `magazin` sunt `PlataStripe::handlere()` (în locul ramurilor magazinului CMS-ului, care
+aici nu are comenzi): `checkout.session.completed` și `async_payment_succeeded` confirmă; `async_payment_failed` și
+`payment_intent.payment_failed` lasă o notă; `checkout.session.expired` uită sesiunea comenzii; `payment_intent.succeeded` confirmă
+doar o plată a noastră (marcajul, pe suma comenzii); `charge.refunded` ține `wc_rambursat` egal cu `amount_refunded` (toată plata:
+`refunded`, `wc-refunded`); `charge.refund.updated` (eșuată, anulată), `charge.dispute.created` și `closed`: note. `payment_intent.succeeded` confirmă și plata
+socotită a unei comenzi importate încă neplătite (un PaymentIntent WooCommerce terminat după mutare, de pildă 3-D Secure ori o plată
+întârziată), pe suma comenzii. Comanda unui obiect (`PlataStripe::comandaObiectului`): după marcajul nostru întreg (alt site pe același
+cont Stripe ori alt număr: a nimănui; o încasare, o rambursare ori o dispută doar a plății socotite a comenzii); fără marcaj (o comandă
+importată: WooCommerce scria acolo id-ul lui), după PaymentIntent (`orders.stripe_payment_intent_id`, scris de import), apoi după
+`wc_id` = `metadata.order_id`, doar cu `metadata.site_url` al acestui site; **niciodată** `orders.id` = `metadata.order_id` fără
+marcaj (un eveniment vechi ar fi plătit altă comandă). O încasare, o rambursare ori
+o dispută fără metadata își găsește proprietarul după PaymentIntent (`StripeEvenimente::alUneiComenzi`, doar cu `magazin_wc`).
+
+**Rambursarea** (`POST /admin/orders/{id}/rambursare-stripe`, `PlataStripe::rambursare`): butonul ↩️ din lista comenzilor, la o
+comandă plătită prin Stripe (cu PaymentIntent) și nerambursată toată; suma o cere la apăsare (gol = tot ce a rămas). Adminul cu dreptul
+comenzilor, jetonul anti-CSRF al acțiunilor cu bani, originea site-ului. Sub un lacăt pe comandă, plata și rambursările de până acum
+se citesc întâi de la Stripe (PaymentIntent-ul cu `latest_charge`): suma cel mult încasat minus rambursat după Stripe (o rambursare al
+cărei răspuns s-a pierdut ori una din contul Stripe încă fără eveniment se socotește), iar `wc_rambursat` se aliniază la Stripe, în
+ambele sensuri, cu o notă. Cererea spre Stripe (`POST /v1/refunds`, PaymentIntent-ul, suma, metadata cu marcajul) are cheia de
+idempotență a formularului (`cerere`, aleasă la afișare): un dublu-clic ori o retrimitere întoarce aceeași rambursare, recunoscută
+după id-ul ei din notă, deci nimic în plus; la o eroare de transport ori un 5xx, încă o încercare cu aceeași cheie, apoi mesajul „nu
+știm dacă s-a rambursat, verifică în Stripe”. Rambursările făcute din contul Stripe ajung prin `charge.refunded`; `wc_rambursat` e
+mereu totalul spus de Stripe, nu o sumă adunată.
+
+**La mutare**: cheile Stripe (publică, secretă) și cheia de semnătură a endpoint-ului existent (`/?wc-api=wc_stripe`) în Setări plăți;
+opțional `stripe_api_version` = `2026-03-25.dahlia`. Evenimentele cerute de endpoint: cele din Setări plăți („Verifică webhook-ul”).
+
+**Poarta**: G-wc-cos (`tools/dev/test-magazin-wc.php`, partea 4, cu un Stripe fals: `tools/dev/lib/stripe-fals.php`, prin
+`STRIPE_API_BASE`; formularul încorporat într-un browser adevărat, `tools/dev/stripe-oc-browser.cjs`, cu Stripe.js-ul fals, și același
+browser fără JavaScript, cu butonul de rezervă până la pagina Stripe);
+grupul `tools/dev/porti.sh --wp=MAGAZIN-WC-H` (aceeași poartă). CSP-ul și rutele: G-regiuni.
 
 ## I. Descărcările și emailurile WooCommerce
 
@@ -711,7 +788,7 @@ importate, ca adresele din emailurile vechi). Întreagă (emailul, totalul, prod
 pentru contul ei; în alt browser doar numărul, data și starea (fără date personale). O cheie greșită: 404.
 
 **Plata comenzii** (`GET /checkout/order-pay/<n>/?pay_for_order=true&key=…`): rezumatul și locul plății, pe care îl umple pista H
-(`plata`, HTML-ul ei); până atunci, un mesaj. O comandă plătită sau care nu mai așteaptă plata duce la pagina ei de mulțumire. A unui
+(`plata`: formularul Stripe încorporat, „H. Plata Stripe”); fără Stripe configurat, un mesaj. O comandă plătită sau care nu mai așteaptă plata duce la pagina ei de mulțumire. A unui
 cont: doar contul ei (fără logare, la intrarea în cont; alt cont: 404). Una fără cont se poate plăti de oricine are linkul, dar
 detaliile ei (adresa, emailul, produsele) le vede doar sesiunea care a plasat-o (în alt browser: numărul și suma).
 
@@ -731,7 +808,7 @@ gestionat scade cu cantitatea comandată; la 0, produsul e epuizat). Pista I ada
 | `/my-account/edit-address/`, `/edit-address/billing/` | adresa de facturare (`user_addresses`, eticheta „Facturare”) |
 | `/my-account/edit-account/` | numele, telefonul și parola (cu cea de acum; linkurile de setare a parolei încă nefolosite nu mai sunt bune, celelalte sesiuni ies); emailul nu se schimbă de aici |
 | `/my-account/customer-logout/` | ieșirea: cu jetonul ei, direct; fără, o pagină de confirmare (ieșirea e un POST) |
-| alt endpoint (descărcările: pista I; metodele de plată: pista H) | 404 |
+| alt endpoint (descărcările: pista I; metodele de plată: nefolosite, decizia pistei H) | 404 |
 
 Formularele contului au jetonul paginii și originea site-ului; intrarea (10 în 15 minute), „Ai uitat parola?” (5 pe oră), parola nouă
 și schimbarea parolei au limite pe adresă. reCAPTCHA de pe formularele de azi nu mai e (formularele au limitele și capcana CMS-ului).

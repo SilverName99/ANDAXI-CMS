@@ -24,12 +24,14 @@ namespace App\Support;
  *    `script-src`, `connect-src`, `img-src` și `frame-src` (singura cale prin care `script-src` primește o gazdă străină); fără
  *    trackere active politica e cea strictă de mai sus, neschimbată;
  *  - extensia pe rută (EXTENSII, RUTE_EXTINSE; pista A a mutării unui site WooCommerce, docs/MAGAZIN-WC.md): doar pe un site cu
- *    `wp-compat.json` → `magazin_wc` și doar pe checkout (`/checkout/…`) și pe paginile metodelor de plată din cont
- *    (`/my-account/payment-methods/…`, `/my-account/add-payment-method/…`), politica primește sursele documentate ale Stripe.js
- *    (`script-src` și `frame-src` js.stripe.com și *.js.stripe.com, `frame-src` hooks.stripe.com, `connect-src` api.stripe.com și
- *    merchant-ui-api.stripe.com; pista H completează lista din pagina CSP a Stripe). Lista e închisă (gazdele cu `*` doar aici, în
- *    cod: tema.json și trackerele nu pot lărgi `script-src`); pe orice altă cale și pe orice alt site politica e cea de mai sus,
- *    neschimbată;
+ *    `wp-compat.json` → `magazin_wc` și doar pe checkout (`/checkout/…`, unde stă formularul Stripe încorporat al plății, pista
+ *    H), politica primește sursele documentate ale Stripe.js și ale Checkout-ului (pagina CSP a Stripe: `script-src` js.stripe.com,
+ *    *.js.stripe.com și checkout.stripe.com; `frame-src` aceleași plus hooks.stripe.com (3-D Secure) și Link (link.com,
+ *    *.link.com); `connect-src` api.stripe.com, merchant-ui-api.stripe.com, checkout.stripe.com și Link; `img-src` *.stripe.com și
+ *    *.link.com; `form-action` checkout.stripe.com, pentru plata fără JavaScript pe pagina Stripe). Paginile metodelor de plată din
+ *    cont nu mai au extensia (decizia proprietarului, decembrie 2026: fără carduri
+ *    salvate, paginile lor sunt 404). Lista e închisă (gazdele cu `*` doar aici, în cod: tema.json și trackerele nu pot lărgi
+ *    `script-src`); pe orice altă cale și pe orice alt site politica e cea de mai sus, neschimbată;
  *  - `X-Content-Type-Options: nosniff` pe tot.
  *
  * Fără `tema.json` → `cadru` = `capturat` nu trimite nimic: site-urile de azi ies octet cu octet ca înainte (G-cmp).
@@ -51,22 +53,25 @@ final class CspSite
      */
     public const EXTENSII = [
         'stripe' => [
-            'script-src' => ['https://js.stripe.com', 'https://*.js.stripe.com'],
-            'frame-src' => ['https://js.stripe.com', 'https://*.js.stripe.com', 'https://hooks.stripe.com'],
-            'connect-src' => ['https://api.stripe.com', 'https://merchant-ui-api.stripe.com'],
+            'script-src' => ['https://js.stripe.com', 'https://*.js.stripe.com', 'https://checkout.stripe.com'],
+            'frame-src' => ['https://js.stripe.com', 'https://*.js.stripe.com', 'https://hooks.stripe.com', 'https://checkout.stripe.com',
+                'https://link.com', 'https://*.link.com'],
+            'connect-src' => ['https://api.stripe.com', 'https://merchant-ui-api.stripe.com', 'https://checkout.stripe.com',
+                'https://link.com', 'https://*.link.com'],
+            'img-src' => ['https://*.stripe.com', 'https://*.link.com'],
+            // Plata fără JavaScript: formularul de rezervă trimite la pagina Stripe (un 303 după POST, oprit de `form-action 'self'`).
+            'form-action' => ['https://checkout.stripe.com'],
         ],
     ];
 
     /**
-     * Căile cu o extensie (pista A): prefixul căii (cu litere mici; se potrivește calea însăși, fără „/” final, și tot ce e sub ea) →
-     * extensia din EXTENSII. Doar checkout-ul și paginile metodelor de plată ale contului.
+     * Căile cu o extensie (pista A; pista H a scos paginile metodelor de plată ale contului): prefixul căii (cu litere mici; se
+     * potrivește calea însăși, fără „/” final, și tot ce e sub ea) → extensia din EXTENSII. Doar checkout-ul.
      *
      * @var array<string, string>
      */
     public const RUTE_EXTINSE = [
         '/checkout/' => 'stripe',
-        '/my-account/payment-methods/' => 'stripe',
-        '/my-account/add-payment-method/' => 'stripe',
     ];
 
     /**

@@ -1072,8 +1072,12 @@ dispar, iar linkurile spre el se scot din pagini.
   următor) și suma, 1–99 lei (implicit 1); textul spre bancă „Plata de test <magazin>”; lista testelor arată `mdOrder` (și
   pe cel al părții cu puncte STAR), iar la o plată refuzată codul brut al băncii (`actionCode`, descrierea, statusul).
 - **Pe un site WooCommerce mutat** (`wp-compat.json` → `magazin_wc`; [MAGAZIN-WC.md](MAGAZIN-WC.md), pista A): `plata_stripe`
-  are `POST /api/wc/stripe/{actiune}` (cu condiția `magazin_wc`) și cheia mereu deschisă `/?wc-api=` (notificarea Stripe a
-  comenzilor importate); checkout-ul și metodele de plată ale contului primesc sursele Stripe.js în CSP. 404 până la pista H.
+  are `POST /api/wc/stripe/sesiune` (cu condiția `magazin_wc`: sesiunea Stripe Checkout încorporată a plății unei comenzi) și
+  cheia mereu deschisă `/?wc-api=wc_stripe` (adresa webhook-ului site-ului WooCommerce: același drum ca `/webhook/stripe`, cu
+  aceeași cheie de semnătură); pe un asemenea site, handler-ele magazinului sunt cele din `MagazinWc\PlataStripe` (comenzile
+  importate își găsesc plata după PaymentIntent, nu după `metadata.order_id`, care la WooCommerce era id-ul lui). Checkout-ul
+  primește sursele Stripe.js și ale Checkout-ului în CSP. Cardurile salvate nu se folosesc (rutele lor: 404). Rambursarea din
+  lista comenzilor e a magazinului ([MAGAZIN-WC.md](MAGAZIN-WC.md), „H. Plata Stripe”).
 - **Are nevoie de**: EuPlătesc și BT de magazin; Stripe de nimic (îl folosesc și
   donațiile, și membrii).
 - **Se oprește**: procesatorul nu mai apare în checkout și nu se mai trimit linkuri
