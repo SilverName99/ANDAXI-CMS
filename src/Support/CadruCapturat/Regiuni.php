@@ -55,16 +55,8 @@ final class Regiuni
         'wc:cos_totaluri' => ['cache' => 'sesiune', 'moduri' => ['interior', 'atribut'], 'atribute' => ['class'], 'pista' => 'G',
             'clasa' => \App\Support\MagazinWc\RandareCos::class],
         'wc:cos_gol' => ['cache' => 'sesiune', 'moduri' => ['interior'], 'pista' => 'G', 'clasa' => \App\Support\MagazinWc\RandareCos::class],
-        // Checkout-ul, comanda primită, plata unei comenzi, contul (pista L).
-        'wc:checkout_notificari' => ['cache' => 'sesiune', 'moduri' => ['interior'], 'pista' => 'L', 'clasa' => \App\Support\MagazinWc\RandareCheckout::class],
-        'wc:checkout_facturare' => ['cache' => 'sesiune', 'moduri' => ['interior'], 'pista' => 'L', 'clasa' => \App\Support\MagazinWc\RandareCheckout::class],
-        'wc:checkout_livrare' => ['cache' => 'sesiune', 'moduri' => ['interior'], 'pista' => 'L', 'clasa' => \App\Support\MagazinWc\RandareCheckout::class],
-        'wc:checkout_info' => ['cache' => 'sesiune', 'moduri' => ['interior'], 'pista' => 'L', 'clasa' => \App\Support\MagazinWc\RandareCheckout::class],
-        'wc:checkout_detalii' => ['cache' => 'sesiune', 'moduri' => ['interior'], 'pista' => 'L', 'clasa' => \App\Support\MagazinWc\RandareCheckout::class],
-        'wc:checkout_plata' => ['cache' => 'sesiune', 'moduri' => ['interior'], 'pista' => 'L', 'clasa' => \App\Support\MagazinWc\RandareCheckout::class],
-        'wc:comanda_primita' => ['cache' => 'sesiune', 'moduri' => ['interior'], 'pista' => 'L',
-            'clasa' => \App\Support\MagazinWc\RandareComandaPrimita::class],
-        'wc:comanda_plata' => ['cache' => 'sesiune', 'moduri' => ['interior'], 'pista' => 'L', 'clasa' => \App\Support\MagazinWc\RandareCheckout::class],
+        // Contul (pista L): conținutul paginii capturate a contului devine pagina cerută (finalizarea comenzii, comanda primită, plata
+        // unei comenzi, intrarea în cont, contul), în forma paginilor CMS-ului, între antetul și subsolul capturate (RandareCont).
         'wc:cont' => ['cache' => 'sesiune', 'moduri' => ['interior'], 'pista' => 'L', 'clasa' => \App\Support\MagazinWc\RandareCont::class],
         // Calendarul evenimentelor (pista K): evenimentele în `data-events`, categoriile filtrului.
         'wcpc:evenimente' => ['cache' => 'pagina', 'moduri' => ['atribut'], 'atribute' => ['data-events'], 'pista' => 'K',
@@ -92,7 +84,10 @@ final class Regiuni
     /** Modurile unei regiuni. */
     public const MODURI = ['interior', 'atribut'];
 
-    /** Documentele-șablon (paginile capturate cu `tip` = `sablon_*`): articolul, categoria, căutarea (pista B), comanda primită (pista L). */
+    /**
+     * Documentele-șablon (paginile capturate cu `tip` = `sablon_*`): articolul, categoria, căutarea (pista B) și comanda primită (rezervat
+     * de pista A; pista L nu-l folosește: comanda primită e o pagină nouă în cadrul contului, RandareCont).
+     */
     public const SABLOANE = ['sablon:articol', 'sablon:categorie', 'sablon:cautare', 'sablon:comanda'];
 
     /** Cheile unei reguli. */

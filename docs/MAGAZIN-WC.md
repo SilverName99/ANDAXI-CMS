@@ -36,10 +36,7 @@ poate ajunge pe server cu o regiune înghețată în starea capturii.
 | `wc:cos_notificari` | sesiune | interior | G | `MagazinWc\RandareCos` |
 | `wc:cos_produse`, `wc:cos_totaluri` | sesiune | interior; atribut `class` (modulul primește `et_pb_wc_cart_empty` la coșul gol) | G | `MagazinWc\RandareCos` |
 | `wc:cos_gol` | sesiune | interior | G | `MagazinWc\RandareCos` |
-| `wc:checkout_notificari`, `_facturare`, `_livrare`, `_info`, `_detalii`, `_plata` | sesiune | interior | L | `MagazinWc\RandareCheckout` |
-| `wc:comanda_primita` | sesiune | interior | L | `MagazinWc\RandareComandaPrimita` |
-| `wc:comanda_plata` | sesiune | interior | L | `MagazinWc\RandareCheckout` |
-| `wc:cont` | sesiune | interior | L | `MagazinWc\RandareCont` |
+| `wc:cont` (tot conținutul paginii contului: finalizarea, comanda primită, plata, contul; „L”) | sesiune | interior | L | `MagazinWc\RandareCont` |
 | `wcpc:evenimente` | pagina | atribut `data-events` | K | `DateEvenimente\RandareCalendar` |
 | `wcpc:categorii` | pagina | interior | K | `DateEvenimente\RandareCalendar` |
 | `mailpoet:pagina` | sesiune | interior | E | `MailPoetCompat\RandarePagina` |
@@ -69,7 +66,7 @@ al WooCommerce, nu o regiune.
 Documentele noi ale capturii (coloana `pagini_capturate.tip`, `VARCHAR`, fără DDL): `produs` (o adresă capturată sub
 `/product/<slug>/`, `PlanCapturat::RE_PRODUS`, cheia `produs:<sha16>`, regulile cu `"document": "produs:*"`) și șabloanele
 `sablon_articol`, `sablon_categorie`, `sablon_cautare` (un articol, o categorie și o căutare capturate) și `sablon_comanda` (comanda
-primită, `/checkout/order-received/<n>/?key=…`, randată pentru orice comandă de pista L), câte unul pe intrarea din
+primită, `/checkout/order-received/<n>/?key=…`; rezervat, nefolosit: pista L face comanda primită o pagină nouă, „L”), câte unul pe intrarea din
 `privat/import-wordpress.json` → `sabloane`, cu cheia `sablon:<fel>`, fără cale (nu se servește la o adresă) și regulile
 `sablon:<fel>`. O adresă din `sabloane` lipsă din captură (sau cu alt status decât 200) e NU; o regulă `produs:*` sau
 `sablon:<fel>` care nu ajunge la niciun document, când captura are pagini de produs sau șablonul e în `sabloane`, e NU. Locurile
@@ -564,7 +561,7 @@ revenire) toate cheile `wc_*`. `parole_setare` e pentru L (un client importat f�
 
 Pagina produsului, adăugarea în coș, pagina coșului, coșul plutitor și lista produselor, în markupul WooCommerce al site-ului,
 din produsele și cupoanele importate de pista D. Codul e în `App\Support\MagazinWc` (fără niciun cod de furnizor; șabloanele
-WooCommerce sunt reproduse după octeții capturați) și în `MagazinWcController`. Checkout-ul, comanda și contul sunt ale pistei L,
+WooCommerce sunt reproduse după octeții capturați) și în `MagazinWcController`. Checkout-ul, comanda și contul sunt ale pistei L („L”),
 data aleasă a unui atelier (datele rândului din coș) a pistei K.
 
 **Setările** (`settings` → `magazin_wc`, JSON; `MagazinWc\Setari`): le scrie importul WordPress din opțiunile WooCommerce
@@ -666,4 +663,83 @@ Rezervat pistei I.
 
 ## L. Magazinul, partea 2: checkout-ul, comanda, contul
 
-Rezervat pistei L.
+**Decizia proprietarului (decembrie 2026):** antetul, subsolul, stilul și toate celelalte pagini ale site-ului rămân exact ca pe site-ul
+de azi; finalizarea comenzii, pagina de mulțumire de după comandă și paginile contului sunt **pagini noi, în forma paginilor CMS-ului**
+(checkout-ul v3, contul v2, pagina de mulțumire), puse între antetul și subsolul capturate. Coșul rămâne cel din pista G, identic cu cel
+de azi. Emailurile contului sunt ale CMS-ului (BrandedEmail). Pe site-ul capturat nu se pot captura oricum: checkout-ul cere un coș plin
+(cu coșul gol, WooCommerce trimite la coș), comanda primită o comandă reală, paginile contului o logare.
+
+**Cadrul** (`MagazinWc\Cadru`, `MagazinWc\RandareCont`, regiunea `wc:cont`): documentul capturat al paginii contului
+(`pagina_cont`, `/my-account/`), cu regula publică pe tot conținutul paginii (`div.et-l--post > div.et_builder_inner_content`, exact bucata
+conținutului, deci fără să treacă peste o margine a tăierii) și cu jetoanele `clase_body` și `titlu`. La o cerere, controllerul pregătește
+pagina (șablonul din `views/magazin-wc/`, titlul, clasele corpului) și randatorul o pune în locul conținutului: titlul primește partea
+de după numele paginii din titlul capturat („ – <site>”), corpul `woocommerce-checkout` în locul lui `woocommerce-account` la finalizare
+(plus `woocommerce-order-received`, `woocommerce-order-pay`), endpointul contului (`woocommerce-orders`…) și `logged-in`. La dovadă
+(importul) randatorul dă octeții capturați: se dovedește cadrul, nu conținutul (care e altul prin decizie). Stilul paginilor
+(`views/magazin-wc/stil.php`, sub `.ax-wc`, inline: politica CSP permite stilurile inline) e cel al paginilor CMS-ului, în culoarea
+principală a temei (`tema.json` → `culoare_principala`; la ateliere, portocaliul butoanelor site-ului) și cu fontul site-ului. Fără
+JavaScript totul merge (formulare simple, PRG); `wc/v1/checkout.js` doar ajută (județul după țară, valorile păstrate la cupon, acordul
+cu termenii, un singur clic). Regiunile vechi ale checkout-ului rezervate de pista A (`wc:checkout_*`, `wc:comanda_primita`,
+`wc:comanda_plata`) au ieșit din catalog; documentul-șablon `sablon_comanda` rămâne în fundație, nefolosit.
+
+**Finalizarea comenzii** (`GET /checkout`, `POST /api/wc/checkout`; `MagazinWc\Checkout`): pe coșul pistei G (aceleași linii, cupoane și
+totaluri; coșul gol duce la coș). Câmpurile sunt cele ale checkout-ului de azi (prenumele, numele, firma și CUI-ul, țara, strada,
+apartamentul, localitatea, județul, codul poștal, telefonul, emailul, notele), țara din lista ISO (`MagazinWc\Tari`, numele din ICU),
+județul României din lista WooCommerce, al altei țări scris (în comandă, ca la import: numele județului, altfel „<regiune>, <cod>”).
+Un client logat are formularul completat din contul lui (numele, telefonul, adresa de facturare, firma din ultima comandă). Formularele
+au jetonul paginii (`Jeton::wp('checkout')`) și originea site-ului; plasările au o limită (20 în 15 minute pe adresă). Cuponul se aplică
+și se scoate din rezumat. La plasare: coșul citit din nou (produsele, stocul gestionat, cupoanele cu contul clientului), restricțiile
+cupoanelor față de client (adresele permise `wc_emailuri_json`, cu `*`; clienții permiși ai unui cupon din panou; limita pe client a
+unui oaspete, după amprenta adresei) — un cupon care cade oprește plasarea, ca totalul să-l vadă clientul întâi; „Creează-mi un cont”
+cu o adresă care are deja cont: oprit (se intră în cont). În tranzacție, sub lacăt pe rândurile cupoanelor și ale produselor, totul se
+verifică din nou (două plasări simultane nu trec amândouă de o limită): cupoanele (`Cupon::valideaza` pe rândul blocat, apoi
+restricțiile față de client) și stocul liber (stocul gestionat minus ce țin comenzile plasate aici încă neplătite din ultima oră și
+cele plătite al căror stoc n-a scăzut încă: `Checkout::rezervat`, ca stocul ținut de WooCommerce); un refuz nu scrie nimic. Un cupon
+unic (din panou sau al unei automatizări) primește `used_at`, ca la checkout-ul CMS-ului. O folosire a unui cupon contează la limite
+(`Cupon::folosireActiva`) cât comanda ei nu e anulată, eșuată sau lăsată neplătită peste o oră. Comanda se scrie, în forma comenzilor importate (pista D):
+`orders` (numărul din `OrderNumber`, cheia `wc_order_<13>`, `wc_status`, facturarea copiată și în livrare, `terms_accepted_at`),
+`order_items` (prețul plătit acum, rândul înainte de reducere), `order_item_meta` (datele rândului, de pildă data aleasă a unui
+atelier), `cupoane_folosiri` (cu amprenta adresei), adresa de facturare a contului. Apoi: coșul golit, comanda ținută minte în sesiune,
+contul nou logat și emailul lui cu linkul de setare a parolei, contul nou în lista MailPoet (`Sincronizare::contCreat`, după
+tranzacție), bifa newsletterului (`Sincronizare::optinCheckout`), sursa comenzii,
+statisticile și punctul `comanda.plasata`. O comandă fără nimic de plătit (un cupon de 100%) e plătită pe loc (`processing`,
+`paid`, metoda `fara_plata`, nota ei) și trece prin `DupaPlata`; una de plătit rămâne `pending_payment` (`stripe`, `wc-pending`) și
+duce la plata comenzii.
+
+**Comanda primită** (`GET /checkout/order-received/<n>/?key=…`): după cheie și număr (al comenzii sau id-ul WooCommerce al uneia
+importate, ca adresele din emailurile vechi). Întreagă (emailul, totalul, produsele, adresa) doar pentru sesiunea care a plasat-o și
+pentru contul ei; în alt browser doar numărul, data și starea (fără date personale). O cheie greșită: 404.
+
+**Plata comenzii** (`GET /checkout/order-pay/<n>/?pay_for_order=true&key=…`): rezumatul și locul plății, pe care îl umple pista H
+(`plata`, HTML-ul ei); până atunci, un mesaj. O comandă plătită sau care nu mai așteaptă plata duce la pagina ei de mulțumire. A unui
+cont: doar contul ei (fără logare, la intrarea în cont; alt cont: 404). Una fără cont se poate plăti de oricine are linkul, dar
+detaliile ei (adresa, emailul, produsele) le vede doar sesiunea care a plasat-o (în alt browser: numărul și suma).
+
+**După plată** (`MagazinWc\DupaPlata::ruleaza`, contractul din „Rutele”): fiecare efect sub un lacăt pe comandă (`GET_LOCK`), o singură
+dată, păzit de nota lui (`order_notes.autor` = `sistem:<efect>`, scrisă în aceeași tranzacție). Efectul pistei L: `stoc` (stocul
+gestionat scade cu cantitatea comandată; la 0, produsul e epuizat). Pista I adaugă emailurile și descărcările.
+
+**Contul** (`GET`/`POST /my-account/…`, `ContWcController`, `MagazinWc\Conturi`), la adresele WooCommerce, ca linkurile vechi să meargă:
+
+| Adresa | Pagina |
+|---|---|
+| `/my-account/` fără logare | intrarea (emailul sau numele de utilizator WordPress, `users.wp_login`; parola WordPress, phpass sau `$wp$2y$`, trecută pe bcrypt la prima intrare) și, cu `?inregistrare`, contul nou (ca formularul CMS-ului: prenumele, numele, emailul, telefonul, parola; capcana pentru roboți); `?redirect=checkout` întoarce la finalizare |
+| `/my-account/lost-password/` | „Ai uitat parola?” (același răspuns cu sau fără cont; emailul doar pentru cont) și, cu `?key=…&id=…`, parola nouă din link (`parole_setare`: doar amprenta jetonului; 24 de ore, 7 zile pentru contul nou din checkout; folosit o dată; celelalte sesiuni ale contului ies, adresa e dovedită) |
+| `/my-account/` cu logare | panoul: numele, comenzile recente, scurtăturile |
+| `/my-account/orders/`, `/orders/<n>/` | comenzile, câte 10 pe pagină (o pagină dincolo de ultima: 404) |
+| `/my-account/view-order/<n>/` | o comandă a contului (numărul ei sau id-ul WooCommerce); a altui cont: 404 |
+| `/my-account/edit-address/`, `/edit-address/billing/` | adresa de facturare (`user_addresses`, eticheta „Facturare”) |
+| `/my-account/edit-account/` | numele, telefonul și parola (cu cea de acum; linkurile de setare a parolei încă nefolosite nu mai sunt bune, celelalte sesiuni ies); emailul nu se schimbă de aici |
+| `/my-account/customer-logout/` | ieșirea: cu jetonul ei, direct; fără, o pagină de confirmare (ieșirea e un POST) |
+| alt endpoint (descărcările: pista I; metodele de plată: pista H) | 404 |
+
+Formularele contului au jetonul paginii și originea site-ului; intrarea (10 în 15 minute), „Ai uitat parola?” (5 pe oră), parola nouă
+și schimbarea parolei au limite pe adresă. reCAPTCHA de pe formularele de azi nu mai e (formularele au limitele și capcana CMS-ului).
+Verificarea parolei durează la fel cu cont, fără cont sau cu o parolă WordPress veche (o verificare bcrypt în plus).
+
+**Setările**: `magazin_wc` primește `pagina_termeni` (`woocommerce_terms_page_id`) și `pagina_confidentialitate`
+(`wp_page_for_privacy_policy`), citite de import (SursaWooCommerce::afisare); goale, linkurile lipsesc.
+
+**Poarta**: G-wc-cos (`tools/dev/test-magazin-wc.php`, partea 3: finalizarea, comanda primită, plata, contul pe serverul de probă, cu
+pagina contului în captura de probă); pe captura reală, regula se taie (o regiune, octeții capturați ai conținutului) și dovada
+cadrului trece.

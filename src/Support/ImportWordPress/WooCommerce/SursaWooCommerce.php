@@ -115,6 +115,9 @@ final class SursaWooCommerce
             'pagina_cos' => $this->caleaPaginii((int) $o('woocommerce_cart_page_id', 0)) ?? '/cos/',
             'pagina_checkout' => $this->caleaPaginii((int) $o('woocommerce_checkout_page_id', 0)) ?? '/checkout/',
             'pagina_cont' => $this->caleaPaginii((int) $o('woocommerce_myaccount_page_id', 0)) ?? '/my-account/',
+            // Linkurile din finalizarea comenzii (pista L): termenii (WooCommerce) și politica de confidențialitate (WordPress).
+            'pagina_termeni' => $this->caleaPaginii((int) $o('woocommerce_terms_page_id', 0)) ?? '',
+            'pagina_confidentialitate' => $this->caleaPaginii((int) $o('wp_page_for_privacy_policy', 0)) ?? '',
             'redirect_dupa_adaugare' => (string) $o('woocommerce_cart_redirect_after_add', 'no') === 'yes',
             'cupoane' => (string) $o('woocommerce_enable_coupons', 'yes') === 'yes',
         ];

@@ -965,8 +965,10 @@ dispar, iar linkurile spre el se scot din pagini.
   `/api/wc/jeton`, `/api/wc/cos-plutitor`, `/api/wc/cos/{actiune}`, `/api/wc/checkout` (cu condiția `magazin_wc`: pe celelalte
   site-uri nu există, iar `/cos` și `/checkout` rămân ale coșului de aici) și cheia `/?add-to-cart=`. Pista G (făcută): adăugarea
   în coș (formularul produsului, `?add-to-cart=`, API-ul), pagina coșului cu cupoanele WooCommerce, coșul plutitor, setările
-  `magazin_wc` scrise de import ([MAGAZIN-WC.md](MAGAZIN-WC.md), „G. Magazinul, partea 1”); checkout-ul și comanda: 404 până la
-  pista L.
+  `magazin_wc` scrise de import ([MAGAZIN-WC.md](MAGAZIN-WC.md), „G. Magazinul, partea 1”). Pista L (făcută): finalizarea comenzii,
+  pagina de mulțumire și plata unei comenzi, pagini noi în forma paginilor CMS-ului în cadrul paginii capturate a contului; comanda
+  scrisă în forma celor importate, stocul scăzut după plată (`MagazinWc\DupaPlata`); plata cu cardul pe pagina plății: pista H
+  ([MAGAZIN-WC.md](MAGAZIN-WC.md), „L. Magazinul, partea 2”).
   Migrarea `magazin/0074` (pista D, făcută): `orders.wc_id`, `wc_order_key`, `wc_status`, `wc_rambursat`, `order_items.wc_item_id` și
   tabelele `order_item_meta` (datele liniilor), `order_notes` (notele comenzii); le scrie importul WordPress din comenzile
   WooCommerce ([MAGAZIN-WC.md](MAGAZIN-WC.md), „D. Datele magazinului”). Pe orice alt site rămân goale.
@@ -1415,9 +1417,14 @@ licență de dezvoltare; „toate” îl are. **Are nevoie de**: magazin. Fără
   Biovitality la regula de aici (implicitul NULL al lui `users.email_confirmed_at`, linkurile BV legate de adresa lor), iar
   pasul `site/biovitality/0001_confirmare_email` păstrează bifa BV oprită (`customer_email_confirmation_enabled` = 0).
 - **Pe un site WooCommerce mutat** (`wp-compat.json` → `magazin_wc`; [MAGAZIN-WC.md](MAGAZIN-WC.md), pista A): contul la
-  adresele WooCommerce, `GET`/`POST /my-account` și `/my-account/{endpoint*}` (cu condiția `magazin_wc`; 404 până la pista L).
+  adresele WooCommerce, `GET`/`POST /my-account` și `/my-account/{endpoint*}` (cu condiția `magazin_wc`). Pista L (făcută): intrarea
+  (cu emailul sau numele de utilizator WordPress), contul nou, „Ai uitat parola?”, panoul, comenzile, o comandă, adresa de
+  facturare, detaliile contului și ieșirea, pagini noi în forma contului CMS-ului; emailurile contului în forma CMS-ului (BrandedEmail);
+  descărcările (pista I) și metodele de plată (pista H): 404 până la pistele lor ([MAGAZIN-WC.md](MAGAZIN-WC.md), „L. Magazinul,
+  partea 2”).
   Migrarea `conturi_clienti/0076` (pista D, făcută): `users.wp_user_id`, `wp_login` și tabelele `metode_plata_salvate` (cardurile
-  salvate la Stripe, importate din WooCommerce), `parole_setare` (pista L). Importul WordPress aduce conturile clienților cu
+  salvate la Stripe, importate din WooCommerce), `parole_setare` (linkurile de setare a parolei ale pistei L: contul nou din checkout,
+  „Ai uitat parola?”). Importul WordPress aduce conturile clienților cu
   hash-ul parolei WordPress (login-ul îl știe și îl trece pe bcrypt la prima logare) și adresele lor ([MAGAZIN-WC.md](MAGAZIN-WC.md),
   „D. Datele magazinului”). Pe orice alt site rămân goale.
 - **Ziua ultimei logări** (30 nov 2026, migrarea `conturi_clienti/0086`, pentru automatizarea „Fără logare de X zile”):

@@ -1,5 +1,5 @@
 {
-    "_despre": "Partea publică a regulilor importului (docs/DEPLOY.md, „Adoptarea unui site WordPress”; docs/MAGAZIN-WC.md). Drumul capturat cu dialectul divi4. regiuni: regiunile dinamice ale documentelor capturate (CadruCapturat\\Regiuni), doar cu selectori neutri (clasele modulelor Divi și WooCommerce; la coș și clasa modulelor produselor și totalurilor, care primesc et_pb_wc_cart_empty la coșul gol) și doar pe adresele WooCommerce ale coșului, ale checkout-ului și ale contului, pe paginile de produs, pe documentele-șablon și pe cadrul R al paginilor MailPoet (adresa paginii MailPoet, aceeași pe orice site, în previzualizarea administrării; clasele temei Divi ale articolului: titlul din head, H1-ul și conținutul; pista E) și pe paginile articolelor importate (articol:*: poza principală, H1-ul și conținutul, din articolul din panou; pista B); scheletul pistei A, verificat de fiecare pistă pe captura reală (dovada regiunilor) când își construiește randatorul. Regulile pe paginile al căror nume ține de site (magazinul, calendarul), adresele documentelor-șablon (sabloane), sha256-urile scripturilor scoase și nonce-urile în plus stau în privat/import-wordpress.json.",
+    "_despre": "Partea publică a regulilor importului (docs/DEPLOY.md, „Adoptarea unui site WordPress”; docs/MAGAZIN-WC.md). Drumul capturat cu dialectul divi4. regiuni: regiunile dinamice ale documentelor capturate (CadruCapturat\\Regiuni), doar cu selectori neutri (clasele modulelor Divi și WooCommerce; la coș și clasa modulelor produselor și totalurilor, care primesc et_pb_wc_cart_empty la coșul gol) și doar pe adresele WooCommerce ale coșului și ale contului (al cărui conținut, între antetul și subsolul site-ului, devine finalizarea comenzii, comanda primită și contul, în forma paginilor CMS-ului; pista L), pe paginile de produs, pe documentele-șablon și pe cadrul R al paginilor MailPoet (adresa paginii MailPoet, aceeași pe orice site, în previzualizarea administrării; clasele temei Divi ale articolului: titlul din head, H1-ul și conținutul; pista E) și pe paginile articolelor importate (articol:*: poza principală, H1-ul și conținutul, din articolul din panou; pista B); scheletul pistei A, verificat de fiecare pistă pe captura reală (dovada regiunilor) când își construiește randatorul. Regulile pe paginile al căror nume ține de site (magazinul, calendarul), adresele documentelor-șablon (sabloane), sha256-urile scripturilor scoase și nonce-urile în plus stau în privat/import-wordpress.json.",
     "continut": "capturat",
     "dialect": "divi4",
     "regiuni": [
@@ -9,14 +9,9 @@
         {"document": "/cos/", "selector": "div.et_pb_wc_cart_products", "regiune": "wc:cos_produse", "mod": "atribut", "atribut": "class"},
         {"document": "/cos/", "selector": "div.et_pb_wc_cart_totals > div.et_pb_module_inner", "regiune": "wc:cos_totaluri"},
         {"document": "/cos/", "selector": "div.et_pb_wc_cart_totals", "regiune": "wc:cos_totaluri", "mod": "atribut", "atribut": "class"},
-        {"document": "/checkout/", "selector": "div.et_pb_wc_cart_notice > div.et_pb_module_inner", "regiune": "wc:checkout_notificari"},
-        {"document": "/checkout/", "selector": "div.et_pb_wc_checkout_billing > div.et_pb_module_inner", "regiune": "wc:checkout_facturare"},
-        {"document": "/checkout/", "selector": "div.et_pb_wc_checkout_shipping > div.et_pb_module_inner", "regiune": "wc:checkout_livrare"},
-        {"document": "/checkout/", "selector": "div.et_pb_wc_checkout_additional_info > div.et_pb_module_inner", "regiune": "wc:checkout_info"},
-        {"document": "/checkout/", "selector": "div.et_pb_wc_checkout_order_details > div.et_pb_module_inner", "regiune": "wc:checkout_detalii"},
-        {"document": "/checkout/", "selector": "div.et_pb_wc_checkout_payment_info > div.et_pb_module_inner", "regiune": "wc:checkout_plata"},
-        {"document": "/my-account/", "selector": "div.et_pb_text_inner > div.woocommerce", "regiune": "wc:cont"},
+        {"document": "/my-account/", "selector": "div.et-l--post > div.et_builder_inner_content", "regiune": "wc:cont"},
         {"document": "/my-account/", "jeton": "clase_body"},
+        {"document": "/my-account/", "selector": "head > title", "jeton": "titlu"},
         {"document": "/?mailpoet_page=subscriptions&mailpoet_router&endpoint=subscription&action=manage&data=eyJwcmV2aWV3IjoxfQ", "selector": "head > title", "jeton": "titlu"},
         {"document": "/?mailpoet_page=subscriptions&mailpoet_router&endpoint=subscription&action=manage&data=eyJwcmV2aWV3IjoxfQ", "selector": "h1.entry-title", "regiune": "mailpoet:pagina"},
         {"document": "/?mailpoet_page=subscriptions&mailpoet_router&endpoint=subscription&action=manage&data=eyJwcmV2aWV3IjoxfQ", "selector": "div.entry-content", "regiune": "mailpoet:pagina"},
@@ -33,7 +28,6 @@
         {"document": "sablon:categorie", "selector": "div.et_pb_blog_grid > div.et_pb_ajax_pagination_container", "regiune": "blog:lista"},
         {"document": "sablon:categorie", "selector": "div#post-categories", "regiune": "blog:categorii"},
         {"document": "sablon:cautare", "selector": "div.et_pb_blog_grid > div.et_pb_ajax_pagination_container", "regiune": "cautare:rezultate"},
-        {"document": "sablon:cautare", "jeton": "clase_body"},
-        {"document": "sablon:comanda", "selector": "div.woocommerce-order", "regiune": "wc:comanda_primita"}
+        {"document": "sablon:cautare", "jeton": "clase_body"}
     ]
 }

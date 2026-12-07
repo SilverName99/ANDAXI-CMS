@@ -15,7 +15,14 @@ declare(strict_types=1);
  *  2. un server cu `magazin_wc` și o captură de probă importată (pagina coșului, o pagină de produs, lista magazinului): adăugarea
  *     fără JavaScript (302 la coș, notificarea o dată), coșul plin, cuponul, cantitățile, nonce-ul greșit, eliminarea cu „Anulezi?”,
  *     `?add-to-cart=` pe orice adresă, API-ul scripturilor (jetonul `X-WC-Jeton`, originea, acțiunile), coșul plutitor, sortarea
- *     listei, cererile de pe altă origine.
+ *     listei, cererile de pe altă origine;
+ *  3. pista L, pe același server (pagina capturată a contului, cu regiunea wc:cont pe tot conținutul): finalizarea comenzii (coșul gol
+ *     duce la coș; pagina nouă cu antetul și subsolul capturate, titlul și clasele corpului ei; erorile câmpurilor; jetonul; cuponul;
+ *     plasarea cu cont nou: comanda în forma celor importate, rândurile, folosirea cuponului, contul, emailul cu linkul parolei, coșul
+ *     golit; comanda gratuită plătită pe loc, cu stocul scăzut o singură dată), comanda primită (întreagă doar pentru sesiunea ei),
+ *     plata unei comenzi (locul pistei H), contul: logarea cu parola WordPress (trecută pe bcrypt), cu numele de utilizator, contul
+ *     nou, „Ai uitat parola?” cu linkul folosit o dată, panoul, comenzile, o comandă (a altui cont: 404), adresa, detaliile, parola,
+ *     ieșirea (cu jeton; fără: confirmată), endpointurile necunoscute (404).
  *
  *   tools/dev/php.sh tools/dev/test-magazin-wc.php
  *
@@ -59,6 +66,8 @@ use App\Support\ImportWordPress\PlanCapturat;
 use App\Support\ImportWordPress\ScriereCapturata;
 use App\Support\MagazinWc\Cos;
 use App\Support\MagazinWc\Cupon;
+use App\Support\MagazinWc\DupaPlata;
+use App\Support\MagazinWc\RandareCont;
 use App\Support\MagazinWc\Jeton;
 use App\Support\MagazinWc\Notificari;
 use App\Support\MagazinWc\Plutitor;
@@ -158,7 +167,8 @@ $pornesteServer = static function (int $port, string $pachet, string $dosarSite)
     }
     $mediu = ['PHP_CLI_SERVER_WORKERS' => '2', 'DB_DATABASE' => $baza, 'SITE_DATE_DOSAR' => $pachet, 'LICENTA_DOSAR' => $lucru . '/licenta',
         'APP_URL' => 'http://127.0.0.1:' . $port, 'APP_KEY' => 'cheie-de-proba-a-magazinului', 'CMS_DEV_SITE_DIR' => $dosarSite,
-        'CMS_DEV_PUBLIC_DIR' => $radacina . '/public'];
+        'CMS_DEV_PUBLIC_DIR' => $radacina . '/public', 'CMS_DEV_MAIL_DIR' => $lucru . '/mail'];
+    $ini[] = '-d ' . escapeshellarg('sendmail_path=' . $radacina . '/tools/dev/mail-capturat.sh');
     $env = '';
     foreach ($mediu as $n => $v) {
         $env .= ' ' . $n . '=' . escapeshellarg($v);
@@ -572,6 +582,10 @@ $pagini = [
     ['cale' => '/', 'titlu' => 'Acasă', 'id' => 301],
     ['cale' => '/cos/', 'titlu' => 'Coș', 'id' => 302, 'inCorp' => $corpCos],
     ['cale' => '/magazin-proba/', 'titlu' => 'Magazin', 'id' => 303, 'inCorp' => $corpLista],
+    // Pagina contului (pista L): logarea WooCommerce capturată; tot conținutul devine pagina cerută, între antetul și subsolul capturate.
+    ['cale' => '/my-account/', 'titlu' => 'Contul meu', 'id' => 305, 'inCorp' => '<div class="woocommerce"><form class="woocommerce-form-login"><p>Logarea capturată</p></form></div>',
+        'claseBody' => 'page-template-default page page-id-305 et-tb-has-template et-tb-has-header et-tb-has-footer woocommerce-account woocommerce-page '
+            . 'woocommerce-no-js et_pb_gutter windows et_divi_theme'],
 ];
 $doarCaptura = [['cale' => '/product/ceai-proba/', 'titlu' => 'Ceai de probă - verde', 'id' => 304, 'inCorp' => $corpProdus]];
 $reguli = [
@@ -582,6 +596,9 @@ $reguli = [
     ['document' => '/cos/', 'selector' => 'div.et_pb_wc_cart_totals', 'regiune' => 'wc:cos_totaluri', 'mod' => 'atribut', 'atribut' => 'class'],
     ['document' => 'produs:*', 'selector' => 'div.et_pb_wc_add_to_cart > div.et_pb_module_inner', 'regiune' => 'wc:adauga_in_cos'],
     ['document' => '/magazin-proba/', 'selector' => 'div.et_pb_shop', 'regiune' => 'wc:magazin_lista'],
+    ['document' => '/my-account/', 'selector' => 'div.et-l--post > div.et_builder_inner_content', 'regiune' => 'wc:cont'],
+    ['document' => '/my-account/', 'jeton' => 'clase_body'],
+    ['document' => '/my-account/', 'selector' => 'head > title', 'jeton' => 'titlu'],
 ];
 $optiuni = ['url' => $url, 'nonce' => 'eeee333333', 'ua' => 'windows', 'an' => $an, 'antet' => 31, 'subsol' => 32, 'corp404' => 33,
     'meniu' => [['/', 'Acasă'], ['/magazin-proba/', 'Magazin'], ['/cos/', 'Coș']], 'cale404' => '/x3-inexistent/'];
@@ -636,9 +653,9 @@ try {
     $scris = ['eroare' => $e->getMessage()];
 }
 $regiuniScrise = $db->query('SELECT document, regiune, n FROM regiuni_capturate ORDER BY document, regiune, n')->fetchAll();
-$verifica('importul capturii de probă: niciun NU; dovada fiecărui randator al pistei G (coșul gol cu starea capturii, formularul produsului, lista) pe octeții capturați; '
-    . '7 regiuni scrise (coșul: 5, produsul: 1, lista: 1)',
-    $pc->probleme === [] && !isset($scris['eroare']) && count($regiuniScrise) === 7, json_encode([$pc->probleme, $scris, $regiuniScrise], JSON_UNESCAPED_UNICODE));
+$verifica('importul capturii de probă: niciun NU; dovada fiecărui randator al pistei G (coșul gol cu starea capturii, formularul produsului, lista) și a cadrului '
+    . 'contului (pista L) pe octeții capturați; 8 regiuni scrise (coșul: 5, produsul: 1, lista: 1, contul: 1)',
+    $pc->probleme === [] && !isset($scris['eroare']) && count($regiuniScrise) === 8, json_encode([$pc->probleme, $scris, $regiuniScrise], JSON_UNESCAPED_UNICODE));
 
 // Pachetul site-ului: cadrul capturat cu runtime-ul magazinului, `magazin_wc`, licența „ateliere”.
 file_put_contents($lucru . '/pachet/tema/tema.json', json_encode(['cadru' => 'capturat', 'runtime' => 'divi4@1', 'runtime_seturi' => ['comportament', 'magazin_wc']]));
@@ -805,6 +822,287 @@ $verifica('lista: ?orderby=price (40, 120, 999) cu opțiunea aleasă; un POST de
     && str_contains($rLista['corp'], '<option value="price"  selected=\'selected\'>') && $rAltaOrigineProdus['cod'] === 404 && $rAltaOrigineCos['cod'] === 404
     && str_contains($rCosFane['corp'], 'Coșul tău este în prezent gol.'),
     json_encode([$rLista['cod'], $ordine($rLista['corp']), $rAltaOrigineProdus['cod'], $rAltaOrigineCos['cod']], JSON_UNESCAPED_UNICODE));
+
+// ---------------------------------------------------------------------------------------------------------------------
+$scrie('');
+$scrie('== 3. Pista L: finalizarea comenzii, comanda primită, plata, contul (pagini noi în cadrul paginii capturate a contului)');
+// Fusul orar al conexiunii ca al aplicației (Database::connection), ca momentele scrise de server să se compare la fel aici.
+$db->exec("SET time_zone = '" . date('P') . "'");
+$db->exec("INSERT INTO settings (`key`, `value`) VALUES ('store_name', 'Pensiunea Probă'), ('order_email_from_address', 'site@exemplu.ro'),
+    ('email_delivery_method', 'smtp'), ('smtp_host', '') ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
+$adaugaCupon(['code' => 'gratis', 'type' => 'percent', 'value' => 100, 'wc_tip' => 'percent']);
+$adaugaCupon(['code' => 'doarana', 'value' => 5, 'wc_tip' => 'fixed_cart']);
+$db->exec("UPDATE coupons SET wc_emailuri_json = '[\"ana@exemplu.ro\"]' WHERE code = 'doarana'");
+$mailuri = static function () use ($lucru): array {
+    $r = [];
+    foreach (glob($lucru . '/mail/*.eml') ?: [] as $f) {
+        // Antetele, apoi corpul (base64 sau quoted-printable, după antet).
+        $parti = preg_split('/\r?\n\r?\n/', (string) file_get_contents($f), 2) ?: [''];
+        $corp = (string) ($parti[1] ?? '');
+        $r[] = $parti[0] . "\n\n" . (preg_match('/^Content-Transfer-Encoding:\s*base64/mi', $parti[0]) === 1 ? (string) base64_decode($corp)
+            : (preg_match('/^Content-Transfer-Encoding:\s*quoted-printable/mi', $parti[0]) === 1 ? quoted_printable_decode($corp) : $corp));
+    }
+    return $r;
+};
+$jetonDin = static fn (string $html): string => preg_match('/name="_jeton" value="([a-f0-9]{10})"/', $html, $m) === 1 ? $m[1] : '';
+$postare = static fn (string $cale, array $date, string $borcan) => $cerere($port, $cale, 'POST', $date, ['Origin: ' . $origine], $borcan);
+$facturare = ['billing_first_name' => 'Ioana', 'billing_last_name' => 'Probescu', 'billing_company' => '', 'billing_country' => 'RO', 'billing_address_1' => 'Strada Probei 1',
+    'billing_address_2' => '', 'billing_city' => 'Cluj-Napoca', 'billing_state' => 'CJ', 'billing_postcode' => '400001', 'billing_phone' => '0700 000 001',
+    'billing_email' => 'ioana@exemplu.ro', 'order_comments' => 'Notă de probă', 'terms' => '1'];
+
+// Coșul gol: la coș. Cu un produs: pagina nouă, în cadrul contului.
+$rGol = $cerere($port, '/checkout/', 'GET', null, [], 'ioana');
+$cerere($port, '/product/ceai-proba/', 'POST', ['add-to-cart' => '501', 'quantity' => '1'], [], 'ioana');
+$rCk = $cerere($port, '/checkout/', 'GET', null, [], 'ioana');
+$jetonCk = $jetonDin($rCk['corp']);
+$verifica('GET /checkout/: coșul gol duce la coș; cu un produs, pagina nouă (forma CMS-ului) în cadrul paginii capturate a contului: antetul și subsolul capturate, '
+    . 'conținutul capturat înlocuit, titlul „Finalizare comandă – <site>”, clasele corpului (woocommerce-checkout în locul lui woocommerce-account), câmpurile, '
+    . 'produsul, totalul, no-store',
+    $rGol['cod'] === 302 && ($rGol['antete']['location'] ?? '') === '/cos/' && $rCk['cod'] === 200 && str_contains($rCk['corp'], '<footer class="et-l et-l--footer">')
+    && str_contains($rCk['corp'], 'et-l--header') && !str_contains($rCk['corp'], 'Logarea capturată') && str_contains($rCk['corp'], '<div class="ax-wc">')
+    && str_contains($rCk['corp'], '<title>Finalizare comandă – ' . WP_PROBA_SITE . '</title>')
+    && preg_match('/<body class="[^"]*woocommerce-checkout woocommerce-page[^"]*"/', $rCk['corp']) === 1 && !str_contains($rCk['corp'], ' woocommerce-account ')
+    && str_contains($rCk['corp'], 'name="billing_first_name"') && str_contains($rCk['corp'], '<option value="CJ">Cluj</option>')
+    && str_contains($rCk['corp'], '<option value="RO" selected>') && str_contains($rCk['corp'], 'data-ax-judet-lista>')
+    && str_contains($rCk['corp'], 'Ceai de probă - verde') && str_contains($rCk['corp'], 'Plasează comanda și plătește') && $jetonCk !== ''
+    && str_contains($rCk['antete']['cache-control'] ?? '', 'no-store'),
+    json_encode([$rGol['cod'], $rGol['antete']['location'] ?? null, $rCk['cod'], substr($rCk['corp'], 0, 300), $rCk['antete']['cache-control'] ?? null], JSON_UNESCAPED_UNICODE));
+
+// Erorile: câmpurile lipsă și acordul nebifat; valorile rămân. Jetonul greșit: nimic plasat.
+$rLipsa = $postare('/api/wc/checkout', ['actiune' => 'comanda', '_jeton' => $jetonCk, 'billing_first_name' => 'Ioana', 'billing_email' => 'nu-e-adresa'], 'ioana');
+$rCkErori = $cerere($port, '/checkout/', 'GET', null, [], 'ioana');
+$rJetonRau = $postare('/api/wc/checkout', ['actiune' => 'comanda', '_jeton' => 'abcdef0123'] + $facturare, 'ioana');
+$rCkJeton = $cerere($port, '/checkout/', 'GET', null, [], 'ioana');
+$comenziInainte = (int) $db->query('SELECT COUNT(*) FROM orders')->fetchColumn();
+$verifica('POST /api/wc/checkout cu câmpuri lipsă: înapoi la finalizare, cu mesajul, erorile câmpurilor și valorile trimise (prenumele rămâne); jetonul greșit: '
+    . '„Sesiunea ta a expirat”, nicio comandă',
+    $rLipsa['cod'] === 302 && ($rLipsa['antete']['location'] ?? '') === '/checkout/' && str_contains($rCkErori['corp'], 'Verifică datele marcate mai jos.')
+    && str_contains($rCkErori['corp'], 'Numele este obligatoriu.') && str_contains($rCkErori['corp'], 'Adresa de email nu este validă.')
+    && str_contains($rCkErori['corp'], 'name="billing_first_name" value="Ioana"') && str_contains($rCkErori['corp'], 'ax-wc__camp--eroare')
+    && $rJetonRau['cod'] === 302 && str_contains($rCkJeton['corp'], 'Sesiunea ta a expirat') && $comenziInainte === 0,
+    json_encode([$rLipsa['cod'], $rLipsa['antete']['location'] ?? null, $rJetonRau['cod'], $comenziInainte]));
+
+// Cuponul din finalizare; unul doar pentru o altă adresă: refuzat la plasare.
+$jetonCk = $jetonDin($rCkJeton['corp']);
+$postare('/api/wc/checkout', ['actiune' => 'cupon', '_jeton' => $jetonCk, 'coupon_code' => 'DOARANA'], 'ioana');
+$rCkCupon = $cerere($port, '/checkout/', 'GET', null, [], 'ioana');
+$rRefuzCupon = $postare('/api/wc/checkout', ['actiune' => 'comanda', '_jeton' => $jetonDin($rCkCupon['corp'])] + $facturare, 'ioana');
+$rCkRefuz = $cerere($port, '/checkout/', 'GET', null, [], 'ioana');
+$verifica('cuponul aplicat din finalizare (rândul lui în total); la plasare, un cupon doar pentru altă adresă: refuzat cu mesajul, scos, nicio comandă',
+    str_contains($rCkCupon['corp'], 'Cuponul a fost aplicat.') && str_contains($rCkCupon['corp'], 'Cupon DOARANA')
+    && str_contains($rCkRefuz['corp'], 'nu este valabil pentru adresa ta de email') && !str_contains($rCkRefuz['corp'], 'Cupon DOARANA')
+    && (int) $db->query('SELECT COUNT(*) FROM orders')->fetchColumn() === 0 && $rRefuzCupon['cod'] === 302,
+    json_encode([substr(strip_tags($rCkRefuz['corp']), 0, 0)]));
+
+// Plasarea cu cont nou (de plătit: la plata comenzii).
+$mailuriInainte = count($mailuri());
+$rPlaseaza = $postare('/api/wc/checkout', ['actiune' => 'comanda', '_jeton' => $jetonDin($rCkRefuz['corp']), 'createaccount' => '1'] + $facturare, 'ioana');
+$c1 = $db->query("SELECT * FROM orders ORDER BY id DESC LIMIT 1")->fetch();
+$linii1 = $c1 ? $db->query('SELECT * FROM order_items WHERE order_id = ' . (int) $c1['id'])->fetchAll() : [];
+$cont1 = $db->query("SELECT * FROM users WHERE email = 'ioana@exemplu.ro'")->fetch();
+$emailNou = array_slice($mailuri(), $mailuriInainte);
+$linkParola = '';
+foreach ($emailNou as $m) {
+    if (preg_match('#(/my-account/lost-password/\?key=[a-f0-9]{48}&(?:amp;)?id=\d+)#', $m, $mm) === 1) {
+        $linkParola = str_replace('&amp;', '&', $mm[1]);
+    }
+}
+$rCosDupa = $cerere($port, '/api/wc/cos-plutitor', 'GET', null, [], 'ioana');
+$verifica('plasarea cu cont nou: 302 la plata comenzii (/checkout/order-pay/<n>/?pay_for_order=true&key=wc_order_…); comanda în forma celor importate (în așteptarea '
+    . 'plății, stripe, wc-pending, facturarea, județul ca nume, notele, termenii), rândul, contul nou legat de comandă, adresa lui de facturare, emailul cu linkul '
+    . 'de setare a parolei, coșul golit',
+    $rPlaseaza['cod'] === 302 && $c1 && str_starts_with($rPlaseaza['antete']['location'] ?? '', '/checkout/order-pay/' . $c1['order_number'] . '/?pay_for_order=true&key=wc_order_')
+    && $c1['status'] === 'pending_payment' && $c1['payment_status'] === 'unpaid' && $c1['payment_method'] === 'stripe' && $c1['wc_status'] === 'wc-pending'
+    && (float) $c1['total'] === 120.0 && $c1['billing_county'] === 'Cluj' && $c1['billing_city'] === 'Cluj-Napoca' && $c1['notes'] === 'Notă de probă'
+    && $c1['terms_accepted_at'] !== null && preg_match('/^wc_order_[A-Za-z0-9]{13}$/', (string) $c1['wc_order_key']) === 1
+    && count($linii1) === 1 && (int) $linii1[0]['quantity'] === 1 && (float) $linii1[0]['line_total'] === 120.0
+    && $cont1 && (int) $c1['user_id'] === (int) $cont1['id'] && $cont1['first_name'] === 'Ioana'
+    && (int) $db->query('SELECT COUNT(*) FROM user_addresses WHERE user_id = ' . (int) $cont1['id'] . " AND label = 'Facturare' AND county = 'Cluj'")->fetchColumn() === 1
+    && $linkParola !== '' && (json_decode($rCosDupa['corp'], true)['data']['count'] ?? null) === 0,
+    json_encode([$rPlaseaza['cod'], $rPlaseaza['antete']['location'] ?? null, $c1 ? array_intersect_key($c1, array_flip(['status', 'payment_method', 'wc_status', 'total',
+        'billing_county', 'user_id'])) : null, count($linii1), count($emailNou), $linkParola], JSON_UNESCAPED_UNICODE));
+
+// Plata comenzii și comanda primită: întregi pentru sesiunea ei, fără date personale pentru alta; cheia greșită: 404.
+$plataCale = (string) ($rPlaseaza['antete']['location'] ?? '');
+$rPlata = $cerere($port, $plataCale, 'GET', null, [], 'ioana');
+$cheie1 = (string) ($c1['wc_order_key'] ?? '');
+$primitaCale = '/checkout/order-received/' . ($c1['order_number'] ?? '') . '/?key=' . $cheie1;
+$rPrimita = $cerere($port, $primitaCale, 'GET', null, [], 'ioana');
+$rPrimitaStrain = $cerere($port, $primitaCale, 'GET', null, [], 'strain');
+$rPrimitaRea = $cerere($port, '/checkout/order-received/' . ($c1['order_number'] ?? '') . '/?key=wc_order_GRESITgresit1', 'GET', null, [], 'ioana');
+$verifica('plata comenzii: rezumatul și locul plății (pista H: „Plata online nu este disponibilă momentan”); comanda primită: întreagă pentru sesiunea ei (emailul, '
+    . 'produsul, adresa), fără emailul ei în alt browser; o cheie greșită: 404',
+    $rPlata['cod'] === 200 && str_contains($rPlata['corp'], 'Plata comenzii ' . $c1['order_number']) && str_contains($rPlata['corp'], 'Plata online nu este disponibilă momentan')
+    && preg_match('/<body class="[^"]*woocommerce-order-pay[^"]*"/', $rPlata['corp']) === 1
+    && $rPrimita['cod'] === 200 && str_contains($rPrimita['corp'], 'ioana@exemplu.ro') && str_contains($rPrimita['corp'], 'Strada Probei 1')
+    && str_contains($rPrimita['corp'], 'Plătește comanda') && preg_match('/<body class="[^"]*woocommerce-order-received[^"]*"/', $rPrimita['corp']) === 1
+    && $rPrimitaStrain['cod'] === 200 && !str_contains($rPrimitaStrain['corp'], 'ioana@exemplu.ro') && str_contains($rPrimitaStrain['corp'], 'În așteptarea plății')
+    && $rPrimitaRea['cod'] === 404,
+    json_encode([$rPlata['cod'], $rPrimita['cod'], $rPrimitaStrain['cod'], $rPrimitaRea['cod']]));
+
+// Comanda gratuită (cupon de 100%): plătită pe loc, stocul scăzut o singură dată (și la o a doua chemare a lui DupaPlata).
+$stocInainte = (int) $db->query('SELECT stock FROM products WHERE wc_id = 501')->fetchColumn();
+$cerere($port, '/product/ceai-proba/', 'POST', ['add-to-cart' => '501', 'quantity' => '1'], [], 'ioana');
+$rCk2 = $cerere($port, '/checkout/', 'GET', null, [], 'ioana');
+$postare('/api/wc/checkout', ['actiune' => 'cupon', '_jeton' => $jetonDin($rCk2['corp']), 'coupon_code' => 'gratis'], 'ioana');
+$rCk3 = $cerere($port, '/checkout/', 'GET', null, [], 'ioana');
+$rGratuita = $postare('/api/wc/checkout', ['actiune' => 'comanda', '_jeton' => $jetonDin($rCk3['corp'])] + $facturare, 'ioana');
+$c2 = $db->query("SELECT * FROM orders ORDER BY id DESC LIMIT 1")->fetch();
+DupaPlata::ruleaza($db, (int) $c2['id'], 'proba');
+$stocDupa = (int) $db->query('SELECT stock FROM products WHERE wc_id = 501')->fetchColumn();
+$noteStoc = (int) $db->query('SELECT COUNT(*) FROM order_notes WHERE order_id = ' . (int) $c2['id'] . " AND autor = 'sistem:stoc'")->fetchColumn();
+$folosiri = (int) $db->query('SELECT COUNT(*) FROM cupoane_folosiri WHERE order_id = ' . (int) $c2['id'])->fetchColumn();
+$verifica('comanda gratuită (cupon de 100%): direct la comanda primită, plătită (processing, fără plată, wc-processing), cu contul logat după cel nou (legată de el); '
+    . 'stocul scăzut o singură dată (nota sistem:stoc o dată, și după o a doua chemare); folosirea cuponului scrisă',
+    $rGratuita['cod'] === 302 && str_starts_with($rGratuita['antete']['location'] ?? '', '/checkout/order-received/' . $c2['order_number'] . '/?key=')
+    && $c2['status'] === 'processing' && $c2['payment_status'] === 'paid' && $c2['payment_method'] === 'fara_plata' && (float) $c2['total'] === 0.0
+    && (int) $c2['user_id'] === (int) $cont1['id'] && $stocDupa === $stocInainte - 1 && $noteStoc === 1 && $folosiri === 1,
+    json_encode([$rGratuita['cod'], $rGratuita['antete']['location'] ?? null, $c2['status'] ?? null, $c2['payment_method'] ?? null, $stocInainte, $stocDupa, $noteStoc,
+        $folosiri]));
+
+// Contul: logat după comanda cu cont nou; panoul, comenzile, o comandă; a altui cont: 404.
+$rPanou = $cerere($port, '/my-account/', 'GET', null, [], 'ioana');
+$rComenzi = $cerere($port, '/my-account/orders/', 'GET', null, [], 'ioana');
+$rComanda = $cerere($port, '/my-account/view-order/' . $c1['order_number'] . '/', 'GET', null, [], 'ioana');
+$db->prepare('INSERT INTO orders (order_number, user_id, status, payment_status, payment_method, shipping_method, subtotal, total, billing_first_name, billing_last_name,
+    billing_phone, billing_email, billing_address_line1, billing_city, billing_county, billing_postcode, created_at) VALUES (?, NULL, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?, ?, ?, ?, NOW())')
+    ->execute(['9001', 'completed', 'paid', 'stripe', 'fara', 'Alt', 'Client', '0700', 'alt@exemplu.ro', 'Str', 'Oraș', 'Cluj', '400001']);
+$rComandaAlta = $cerere($port, '/my-account/view-order/9001/', 'GET', null, [], 'ioana');
+$rNecunoscut = $cerere($port, '/my-account/downloads/', 'GET', null, [], 'ioana');
+$verifica('contul (logat după comanda cu cont nou): panoul (numele, comenzile recente, logged-in), comenzile, o comandă a lui (produsul, adresa); comanda altui cont: 404; '
+    . 'un endpoint fără pagină încă (descărcările, pista I): 404',
+    $rPanou['cod'] === 200 && str_contains($rPanou['corp'], 'Bună, Ioana!') && str_contains($rPanou['corp'], 'Comanda ' . $c1['order_number'])
+    && preg_match('/<body class="[^"]*logged-in[^"]*"/', $rPanou['corp']) === 1 && str_contains($rPanou['corp'], '<title>Contul meu – ' . WP_PROBA_SITE . '</title>')
+    && $rComenzi['cod'] === 200 && str_contains($rComenzi['corp'], 'Comenzile mele') && str_contains($rComenzi['corp'], 'Comanda ' . $c2['order_number'])
+    && $rComanda['cod'] === 200 && str_contains($rComanda['corp'], 'Ceai de probă - verde') && str_contains($rComanda['corp'], 'Strada Probei 1')
+    && $rComandaAlta['cod'] === 404 && $rNecunoscut['cod'] === 404,
+    json_encode([$rPanou['cod'], $rComenzi['cod'], $rComanda['cod'], $rComandaAlta['cod'], $rNecunoscut['cod']]));
+
+// Adresa și detaliile; ieșirea fără jeton confirmată, cu jeton (POST) făcută.
+$jetonCont = $jetonDin($rPanou['corp']);
+$postare('/my-account/edit-address/billing/', ['actiune' => 'adresa', '_jeton' => $jetonCont] + $facturare + ['billing_country' => 'DE'], 'ioana');
+$postare('/my-account/edit-address/billing/', ['actiune' => 'adresa', '_jeton' => $jetonCont, 'billing_first_name' => 'Ioana', 'billing_last_name' => 'Probescu',
+    'billing_country' => 'DE', 'billing_address_1' => 'Probestraße 2', 'billing_city' => 'Berlin', 'billing_state' => 'Berlin', 'billing_postcode' => '10115',
+    'billing_phone' => '+49 30 000'], 'ioana');
+$adresa = $db->query('SELECT county, city FROM user_addresses WHERE user_id = ' . (int) $cont1['id'] . " AND label = 'Facturare'")->fetch();
+$rDetalii = $postare('/my-account/edit-account/', ['actiune' => 'detalii', '_jeton' => $jetonCont, 'account_first_name' => 'Ioana-Maria', 'account_last_name' => 'Probescu',
+    'account_phone' => '', 'password_current' => 'gresita', 'password_1' => 'ParolaNoua123', 'password_2' => 'ParolaNoua123'], 'ioana');
+$rDetaliiPagina = $cerere($port, '/my-account/edit-account/', 'GET', null, [], 'ioana');
+$rIesireLink = $cerere($port, '/my-account/customer-logout/', 'GET', null, [], 'ioana');
+$verifica('adresa de facturare din cont: altă țară („Berlin, DE”), salvată; detaliile cu parola de acum greșită: eroarea ei, nimic schimbat; ieșirea dintr-un link fără '
+    . 'jeton: pagina de confirmare (nu iese)',
+    is_array($adresa) && $adresa['county'] === 'Berlin, DE' && $adresa['city'] === 'Berlin' && $rDetalii['cod'] === 302
+    && str_contains($rDetaliiPagina['corp'], 'Parola de acum nu este corectă.')
+    && $db->query('SELECT first_name FROM users WHERE id = ' . (int) $cont1['id'])->fetchColumn() === 'Ioana'
+    && $rIesireLink['cod'] === 200 && str_contains($rIesireLink['corp'], 'Sigur vrei să ieși din cont?'),
+    json_encode([$adresa, $rDetalii['cod'], $rIesireLink['cod']], JSON_UNESCAPED_UNICODE));
+$rIesire = $postare('/my-account/', ['actiune' => 'iesire', '_jeton' => $jetonDin($rIesireLink['corp'])], 'ioana');
+$rDupaIesire = $cerere($port, '/my-account/orders/', 'GET', null, [], 'ioana');
+
+// Linkul de setare a parolei din emailul contului nou: parola nouă, intrarea; a doua oară: linkul nu mai e bun.
+$rLink = $cerere($port, $linkParola, 'GET', null, [], 'ioana');
+$cheieLink = preg_match('/key=([a-f0-9]{48})/', $linkParola, $mk) === 1 ? $mk[1] : '';
+$rSeteaza = $postare('/my-account/lost-password/', ['actiune' => 'parola_noua', '_jeton' => $jetonDin($rLink['corp']), 'key' => $cheieLink, 'id' => (string) $cont1['id'],
+    'password_1' => 'ParolaIoanei1', 'password_2' => 'ParolaIoanei1'], 'ioana');
+$rLinkDinNou = $cerere($port, $linkParola, 'GET', null, [], 'altcineva');
+$verifica('ieșirea (POST cu jeton): în afara contului (comenzile duc la intrare); linkul din email: formularul parolei noi, apoi în cont; a doua oară: „Linkul nu mai e valabil”',
+    $rIesire['cod'] === 302 && $rDupaIesire['cod'] === 302 && ($rDupaIesire['antete']['location'] ?? '') === '/my-account/'
+    && $rLink['cod'] === 200 && str_contains($rLink['corp'], 'name="password_1"') && $rSeteaza['cod'] === 302 && ($rSeteaza['antete']['location'] ?? '') === '/my-account/'
+    && password_verify('ParolaIoanei1', (string) $db->query('SELECT password_hash FROM users WHERE id = ' . (int) $cont1['id'])->fetchColumn())
+    && str_contains($rLinkDinNou['corp'], 'Linkul a expirat sau a fost deja folosit.'),
+    json_encode([$rIesire['cod'], $rDupaIesire['cod'], $rDupaIesire['antete']['location'] ?? null, $rLink['cod'], $rSeteaza['cod'], $rSeteaza['antete']['location'] ?? null]));
+
+// Logarea cu parola WordPress (6.8, `$wp$2y$`) și numele de utilizator: trecută pe bcrypt; o parolă greșită: mesajul, fără logare.
+$hashWp = '$wp' . password_hash(base64_encode(hash_hmac('sha384', 'Parola-Wp-1', 'wp-sha384', true)), PASSWORD_BCRYPT);
+$db->prepare('INSERT INTO users (first_name, last_name, email, password_hash, wp_user_id, wp_login, created_at) VALUES (?, ?, ?, ?, ?, ?, NOW())')
+    ->execute(['Radu', 'Vechi', 'radu@exemplu.ro', $hashWp, 4242, 'raduvechi']);
+$rIntrare = $cerere($port, '/my-account/', 'GET', null, [], 'radu');
+$jetonIntrare = $jetonDin($rIntrare['corp']);
+$rGresit = $postare('/my-account/', ['actiune' => 'logare', '_jeton' => $jetonIntrare, 'username' => 'raduvechi', 'password' => 'alta'], 'radu');
+$rPaginaGresit = $cerere($port, '/my-account/', 'GET', null, [], 'radu');
+$rBun = $postare('/my-account/', ['actiune' => 'logare', '_jeton' => $jetonIntrare, 'username' => 'raduvechi', 'password' => 'Parola-Wp-1'], 'radu');
+$hashDupa = (string) $db->query("SELECT password_hash FROM users WHERE email = 'radu@exemplu.ro'")->fetchColumn();
+$rPanouRadu = $cerere($port, '/my-account/', 'GET', null, [], 'radu');
+$verifica('intrarea în cont (pagina nouă, taburile, fără logarea capturată); parola greșită: mesajul, numele rămas în câmp; cu numele de utilizator WordPress și parola '
+    . 'WordPress 6.8: în cont, parola trecută pe bcrypt',
+    $rIntrare['cod'] === 200 && str_contains($rIntrare['corp'], 'Intră în cont') && str_contains($rIntrare['corp'], 'Cont nou') && !str_contains($rIntrare['corp'], 'Logarea capturată')
+    && str_contains($rPaginaGresit['corp'], 'Datele de intrare nu sunt corecte.') && str_contains($rPaginaGresit['corp'], 'value="raduvechi"')
+    && $rBun['cod'] === 302 && str_starts_with($hashDupa, '$2y$') && password_verify('Parola-Wp-1', $hashDupa) && str_contains($rPanouRadu['corp'], 'Bună, Radu!'),
+    json_encode([$rIntrare['cod'], $rBun['cod'], substr($hashDupa, 0, 4)]));
+
+// Contul nou din cont; adresa deja folosită: mesajul. „Ai uitat parola?”: același răspuns cu sau fără cont, emailul doar pentru cont.
+$rInreg = $cerere($port, '/my-account/?inregistrare', 'GET', null, [], 'sorin');
+$jetonInreg = $jetonDin($rInreg['corp']);
+$rCreeaza = $postare('/my-account/', ['actiune' => 'inregistrare', '_jeton' => $jetonInreg, 'first_name' => 'Sorin', 'last_name' => 'Nou', 'email' => 'sorin@exemplu.ro',
+    'phone' => '', 'password' => 'ParolaSorin1', 'password_confirm' => 'ParolaSorin1', 'site_web' => ''], 'sorin');
+$rPanouSorin = $cerere($port, '/my-account/', 'GET', null, [], 'sorin');
+$rDublu = $postare('/my-account/', ['actiune' => 'inregistrare', '_jeton' => $jetonDin($cerere($port, '/my-account/?inregistrare', 'GET', null, [], 'tudor')['corp']),
+    'first_name' => 'Tudor', 'last_name' => 'Dublu', 'email' => 'SORIN@exemplu.ro', 'phone' => '', 'password' => 'ParolaTudor1', 'password_confirm' => 'ParolaTudor1',
+    'site_web' => ''], 'tudor');
+$rPaginaDublu = $cerere($port, '/my-account/?inregistrare', 'GET', null, [], 'tudor');
+$mailuriInainte = count($mailuri());
+$rUitata = $cerere($port, '/my-account/lost-password/', 'GET', null, [], 'victor');
+$rCereFara = $postare('/my-account/lost-password/', ['actiune' => 'parola_uitata', '_jeton' => $jetonDin($rUitata['corp']), 'user_login' => 'nimeni@exemplu.ro'], 'victor');
+$mailuriFara = count($mailuri());
+$rCereCu = $postare('/my-account/lost-password/', ['actiune' => 'parola_uitata', '_jeton' => $jetonDin($rUitata['corp']), 'user_login' => 'sorin@exemplu.ro'], 'victor');
+$mailuriCu = count($mailuri());
+$verifica('contul nou din cont: creat și logat; o adresă deja folosită (altfel scrisă): mesajul, niciun cont; „Ai uitat parola?”: aceeași redirecționare cu sau fără '
+    . 'cont, emailul doar pentru cont',
+    $rCreeaza['cod'] === 302 && str_contains($rPanouSorin['corp'], 'Bună, Sorin!') && str_contains($rPaginaDublu['corp'], 'Există deja un cont cu această adresă.')
+    && (int) $db->query("SELECT COUNT(*) FROM users WHERE email = 'sorin@exemplu.ro'")->fetchColumn() === 1
+    && $rCereFara['cod'] === 302 && ($rCereFara['antete']['location'] ?? '') === '/my-account/lost-password/?trimis'
+    && ($rCereCu['antete']['location'] ?? '') === '/my-account/lost-password/?trimis' && $mailuriFara === $mailuriInainte && $mailuriCu === $mailuriInainte + 1,
+    json_encode([$rCreeaza['cod'], $rCereFara['cod'], $mailuriInainte, $mailuriFara, $mailuriCu]));
+
+// Review: cuponul unic se folosește o dată; stocul ținut de comenzile neplătite; plata unei comenzi fără cont din alt browser (fără
+// datele ei), a altui cont (404); linkurile parolei anulate la schimbarea ei; un cod de țară care e și al unui județ.
+$adaugaCupon(['code' => 'unic', 'type' => 'percent', 'value' => 10, 'wc_tip' => 'percent']);
+$db->exec("UPDATE coupons SET is_unique = 1 WHERE code = 'unic'");
+$facturareGigel = ['billing_email' => 'gigel@exemplu.ro', 'billing_first_name' => 'Gigel'] + $facturare;
+$cerere($port, '/product/ceai-proba/', 'POST', ['add-to-cart' => '501', 'quantity' => '1'], [], 'gigel');
+$rCkG = $cerere($port, '/checkout/', 'GET', null, [], 'gigel');
+$postare('/api/wc/checkout', ['actiune' => 'cupon', '_jeton' => $jetonDin($rCkG['corp']), 'coupon_code' => 'unic'], 'gigel');
+$rCkG2 = $cerere($port, '/checkout/', 'GET', null, [], 'gigel');
+$rGigel = $postare('/api/wc/checkout', ['actiune' => 'comanda', '_jeton' => $jetonDin($rCkG2['corp'])] + $facturareGigel, 'gigel');
+$cG = $db->query("SELECT * FROM orders WHERE billing_email = 'gigel@exemplu.ro' ORDER BY id DESC LIMIT 1")->fetch();
+$unicFolosit = $db->query("SELECT used_at FROM coupons WHERE code = 'unic'")->fetchColumn();
+$cerere($port, '/product/ceai-proba/', 'POST', ['add-to-cart' => '501', 'quantity' => '1'], [], 'hanna');
+$rCkH = $cerere($port, '/checkout/', 'GET', null, [], 'hanna');
+$postare('/api/wc/checkout', ['actiune' => 'cupon', '_jeton' => $jetonDin($rCkH['corp']), 'coupon_code' => 'unic'], 'hanna');
+$rCkH2 = $cerere($port, '/checkout/', 'GET', null, [], 'hanna');
+$plataGigel = (string) ($rGigel['antete']['location'] ?? '');
+$rPlataStrain = $cerere($port, $plataGigel, 'GET', null, [], 'strain2');
+$rPlataAltCont = $cerere($port, $plataCale, 'GET', null, [], 'radu');
+$stocCeai = (int) $db->query('SELECT stock FROM products WHERE wc_id = 501')->fetchColumn();
+$rezervat = \App\Support\MagazinWc\Checkout::rezervat($db, [$idCeai]);
+$liber = $stocCeai - ($rezervat[$idCeai] ?? 0);
+$cerere($port, '/product/ceai-proba/', 'POST', ['add-to-cart' => '501', 'quantity' => (string) $stocCeai], [], 'ilie');
+$rCkI = $cerere($port, '/checkout/', 'GET', null, [], 'ilie');
+$rIlie = $postare('/api/wc/checkout', ['actiune' => 'comanda', '_jeton' => $jetonDin($rCkI['corp'])] + ['billing_email' => 'ilie@exemplu.ro'] + $facturare, 'ilie');
+$rCkI2 = $cerere($port, '/checkout/', 'GET', null, [], 'ilie');
+$jetonIoana = \App\Support\MagazinWc\Conturi::jetonNou($db, (int) $cont1['id'], 24);
+$schimbata = \App\Support\MagazinWc\Conturi::schimbaParola($db, (int) $cont1['id'], 'ParolaIoanei1', 'ParolaIoanei2');
+$verifica('cuponul unic: folosit o dată (used_at), refuzat apoi altcuiva; plata unei comenzi fără cont din alt browser: suma, fără emailul și adresa ei; a altui cont: '
+    . '404; stocul ținut de comenzile neplătite (o cantitate peste ce a rămas liber: refuzată, nicio comandă); linkurile parolei anulate la schimbarea ei; „GR” e Grecia',
+    $rGigel['cod'] === 302 && is_array($cG) && $unicFolosit !== null && $unicFolosit !== false && str_contains((string) $cG['coupon_code'], 'unic')
+    && str_contains($rCkH2['corp'], 'Limita de utilizare a cuponului a fost atinsă.') && !str_contains($rCkH2['corp'], 'Cupon UNIC')
+    && $rPlataStrain['cod'] === 200 && str_contains($rPlataStrain['corp'], 'De plată') && !str_contains($rPlataStrain['corp'], 'gigel@exemplu.ro')
+    && !str_contains($rPlataStrain['corp'], 'Strada Probei 1') && $rPlataAltCont['cod'] === 404
+    && ($rezervat[$idCeai] ?? 0) >= 2 && $liber < $stocCeai && $rIlie['cod'] === 302 && str_contains($rCkI2['corp'], 'nu avem suficient stoc')
+    && (int) $db->query("SELECT COUNT(*) FROM orders WHERE billing_email = 'ilie@exemplu.ro'")->fetchColumn() === 0
+    && $schimbata && \App\Support\MagazinWc\Conturi::jetonValid($db, (int) $cont1['id'], $jetonIoana) === null
+    && \App\Support\MagazinWc\Tari::dinJudet('GR') === ['GR', ''] && \App\Support\MagazinWc\Tari::dinJudet('Giurgiu') === ['RO', 'GR'],
+    json_encode([$rGigel['cod'], $unicFolosit, $rPlataStrain['cod'], $rPlataAltCont['cod'], $stocCeai, $rezervat, $rIlie['cod'], $schimbata]));
+
+// Randatorul la dovadă și fără vedere: octeții capturați; nuanțele culorii temei.
+$ctxCont = (new ContextRegiune($db, 'x', '/my-account/', [], 'GET', ['cos' => []]))->pentru('wc:cont', 0, 'sesiune', 'interior', null, '<p>capturat</p>');
+$ctxFara = (new ContextRegiune($db, 'x', '/my-account/', [], 'GET', null))->pentru('wc:cont', 0, 'sesiune', 'interior', null, '<p>capturat</p>');
+$culori = RandareCont::culori('#fe8a35');
+$verifica('wc:cont la dovadă și fără vedere pregătită: octeții capturați; culorile paginilor din culoarea temei (cea mai închisă, cea deschisă, umbra), una greșită: implicita',
+    (new RandareCont())->randeaza($ctxCont) === '<p>capturat</p>' && (new RandareCont())->randeaza($ctxFara) === '<p>capturat</p>'
+    && $culori['accent'] === '#fe8a35' && $culori['inchis'] === '#d0712b' && $culori['deschis'] === '#fff3eb' && $culori['umbra'] === 'rgba(254,138,53,.16)'
+    && RandareCont::culori('rosu')['accent'] === '#2f8d5b' && RandareCont::culori('#abc')['accent'] === '#aabbcc',
+    json_encode($culori));
 
 $scrie('');
 $scrie('Rezultat: ' . $trecute . ' verificări trecute, ' . $esuate . ' eșuate.');

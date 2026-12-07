@@ -209,11 +209,22 @@ final class Cupon
         return $cache[$produs];
     }
 
+    /**
+     * Condiția SQL a unei folosiri care contează (alias `f` pe `cupoane_folosiri`): cele importate (fără comandă: le numără
+     * `wc_utilizari` la limita totală, rândul lor la limita pe client) și ale comenzilor plasate aici, afară de cele anulate, eșuate
+     * sau lăsate neplătite mai mult de o oră (ca stocul ținut de WooCommerce pentru o comandă în așteptarea plății; pista L).
+     */
+    public static function folosireActiva(): string
+    {
+        return "(f.order_id IS NULL OR EXISTS (SELECT 1 FROM orders o WHERE o.id = f.order_id AND o.status NOT IN ('cancelled', 'failed')"
+            . " AND NOT (o.status = 'pending_payment' AND o.created_at < '" . date('Y-m-d H:i:s', time() - 3600) . "')))";
+    }
+
     /** @return array{toate: int} */
     private static function folosiri(PDO $db, int $cupon): array
     {
         try {
-            $q = $db->prepare('SELECT COUNT(*) FROM cupoane_folosiri WHERE coupon_id = ? AND order_id IS NOT NULL');
+            $q = $db->prepare('SELECT COUNT(*) FROM cupoane_folosiri f WHERE f.coupon_id = ? AND f.order_id IS NOT NULL AND ' . self::folosireActiva());
             $q->execute([$cupon]);
             return ['toate' => (int) $q->fetchColumn()];
         } catch (\Throwable) {
@@ -224,7 +235,7 @@ final class Cupon
     private static function folosiriCont(PDO $db, int $cupon, int $cont): int
     {
         try {
-            $q = $db->prepare('SELECT COUNT(*) FROM cupoane_folosiri WHERE coupon_id = ? AND user_id = ?');
+            $q = $db->prepare('SELECT COUNT(*) FROM cupoane_folosiri f WHERE f.coupon_id = ? AND f.user_id = ? AND ' . self::folosireActiva());
             $q->execute([$cupon, $cont]);
             return (int) $q->fetchColumn();
         } catch (\Throwable) {

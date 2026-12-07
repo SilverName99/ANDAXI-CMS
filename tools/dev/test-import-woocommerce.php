@@ -197,7 +197,8 @@ $idCamere = (int) $wp->query("SELECT ID FROM wp_posts WHERE post_type = 'page' A
 $optiuniAfisare = ['woocommerce_price_num_decimals' => '0', 'woocommerce_price_thousand_sep' => '.', 'woocommerce_price_decimal_sep' => ',',
     'woocommerce_currency_pos' => 'right_space', 'woocommerce_thumbnail_image_width' => '400', 'woocommerce_thumbnail_cropping' => 'custom',
     'woocommerce_thumbnail_cropping_custom_width' => '4', 'woocommerce_thumbnail_cropping_custom_height' => '3', 'woocommerce_shop_page_id' => (string) $idCamere,
-    'woocommerce_cart_page_id' => '999999', 'woocommerce_cart_redirect_after_add' => 'yes', 'woocommerce_enable_coupons' => 'no'];
+    'woocommerce_cart_page_id' => '999999', 'woocommerce_cart_redirect_after_add' => 'yes', 'woocommerce_enable_coupons' => 'no',
+    'woocommerce_terms_page_id' => (string) $idCamere];
 $insOptiune = $wp->prepare('INSERT INTO wp_options (option_name, option_value) VALUES (?, ?)');
 foreach ($optiuniAfisare as $n => $v) {
     $insOptiune->execute([$n, $v]);
@@ -211,11 +212,13 @@ try {
 }
 $verifica('afișarea magazinului (magazin_wc): fără opțiuni, cele implicite ale WooCommerce; cu ele, prețul (0 zecimale, „.” la mii, simbolul la dreapta cu spațiu), '
     . 'miniaturile (400, 4:3), pagina magazinului din id-ul ei (/camere/), coșul unei pagini inexistente la adresa implicită, redirecționarea, cupoanele oprite; '
-    . 'menu_order → sort_position',
-    $idCamere > 0 && $pl->afisare === \App\Support\MagazinWc\Setari::IMPLICITE && ($dupaWc($pl->produse, 5001)['sort_position'] ?? null) === 0
+    . 'pagina termenilor din id-ul ei și a politicii de confidențialitate (opțiunea WordPress; pista L); menu_order → sort_position',
+    $idCamere > 0 && $pl->afisare === array_merge(\App\Support\MagazinWc\Setari::IMPLICITE, ['pagina_confidentialitate' => '/politica-de-confidentialitate/'])
+    && ($dupaWc($pl->produse, 5001)['sort_position'] ?? null) === 0
     && $plAfisare->afisare === ['zecimale' => 0, 'sep_zecimale' => ',', 'sep_mii' => '.', 'pozitie' => 'right_space', 'simbol' => 'lei', 'miniatura_latime' => 400,
         'miniatura_decupare' => 'custom', 'miniatura_raport' => [4, 3], 'pagina_magazin' => '/camere/', 'pagina_cos' => '/cos/', 'pagina_checkout' => '/checkout/',
-        'pagina_cont' => '/my-account/', 'redirect_dupa_adaugare' => true, 'cupoane' => false]
+        'pagina_cont' => '/my-account/', 'pagina_termeni' => '/camere/', 'pagina_confidentialitate' => '/politica-de-confidentialitate/',
+        'redirect_dupa_adaugare' => true, 'cupoane' => false]
     && ($dupaWc($plAfisare->produse, 5001)['sort_position'] ?? null) === 3,
     json_encode([$idCamere, $pl->afisare, $plAfisare->afisare, $dupaWc($plAfisare->produse, 5001)['sort_position'] ?? null]));
 $insOptiune->execute(['woocommerce_cart_page_id', (string) $idCamere]);

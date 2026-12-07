@@ -52,6 +52,22 @@ WooCommerce, aceleași legături). Abaterile:
 | VC-MAG-19 | Datele structurate ale produsului (JSON-LD) | Prețul și disponibilitatea din ele rămân cele capturate până la regula lor (nu se poate încă alege scriptul fără clasă al WooCommerce); pagina, formularul și lista arată prețul de acum. | Se rezolvă la importul de pe server, cu regula decisă atunci. |
 | VC-MAG-20 | Adăugarea în coș fără JavaScript, refuzată (de exemplu peste stoc) | Duce la pagina coșului, unde se arată eroarea (WooCommerce o arăta pe pagina produsului). Cu JavaScript, eroarea apare în panoul coșului, ca azi. | Pagina produsului stă în cache și nu are mesajele coșului. |
 
+## Finalizarea comenzii, pagina de mulțumire, contul (pista L)
+
+Proprietarul a ales ca aceste pagini să fie noi, în forma paginilor CMS-ului, între antetul și subsolul de azi (care rămân exact ca acum,
+ca și stilul și celelalte pagini). Coșul rămâne cel de azi.
+
+| ID | Unde | Ce se schimbă | De ce |
+|---|---|---|---|
+| VC-L-01 | Finalizarea comenzii (`/checkout/`) | Pagină nouă: formularul de facturare în stânga (aceleași câmpuri ca azi), rezumatul în dreapta (produsele, cuponul, totalul, bifa newsletterului, acordul cu termenii, butonul), în culoarea butoanelor site-ului. Plata cu cardul se face pe pagina următoare (pista H). | Decizia proprietarului (pagini în forma CMS-ului). |
+| VC-L-02 | Pagina de mulțumire (`/checkout/order-received/…`) | Pagină nouă: bifa, numărul, data, emailul și totalul, apoi produsele și adresa. În alt browser decât cel care a plasat comanda (fără cont) se văd doar numărul, data și starea. | Decizia proprietarului; datele personale doar pentru cine a plasat comanda. |
+| VC-L-03 | Contul (`/my-account/…`) | Pagini noi: intrarea și contul nou pe taburi; în cont, cardul cu numele, meniul (panou, comenzi, adresa de facturare, detaliile contului) și ieșirea. Adresele de azi rămân (inclusiv linkurile vechi din emailuri). Descărcările și cardurile salvate vin cu pistele lor. | Decizia proprietarului. |
+| VC-L-04 | Intrarea în cont | Fără reCAPTCHA (Google); în locul lui, limitele de încercări și capcana pentru roboți ale CMS-ului. Parolele de azi merg (se trec pe un format nou la prima intrare). | Fără un script Google pe pagini; aceeași protecție. |
+| VC-L-05 | Contul nou | Din cont: cu parolă aleasă pe loc (ca în CMS). Din finalizarea comenzii: bifa „Creează-mi un cont”, cu linkul de setare a parolei pe email (ca azi). | Forma CMS-ului. |
+| VC-L-06 | Emailurile contului (linkul de setare a parolei, resetarea parolei) | În forma emailurilor CMS-ului (culorile și logo-ul din setările emailurilor). | Decizia proprietarului. |
+| VC-L-07 | Emailul contului | Nu se schimbă din „Detaliile contului” (se cere scriind site-ului). | O adresă nouă ar trebui confirmată întâi. |
+| VC-L-08 | Comanda fără nimic de plătit (de pildă un cupon de 100%) | Se confirmă pe loc (în procesare), fără pagina de plată. | Ca WooCommerce. |
+
 ## Blogul: articolele (pista B)
 
 Articolele trec în blogul site-ului nou și se editează din panou; paginile lor arată ca azi. Abaterile:

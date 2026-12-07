@@ -417,11 +417,11 @@ $verifica('documentele regulilor: calea (decodată), 404, „produs:*” doar pe
     && count(Regiuni::pentruDocument([['document' => '/c%C4%83/']], 'pagina', '/că/')) === 1);
 // Randatorii construiți de pistele care i-au livrat (pista G: produsul, lista magazinului, coșul; pista E: mailpoet:pagina; pista B:
 // articolul, listele, căutarea), în ordinea catalogului; ceilalți încă nu există.
-$construite = ['wc:adauga_in_cos', 'wc:jsonld_produs', 'wc:magazin_lista', 'wc:cos_notificari', 'wc:cos_produse', 'wc:cos_totaluri', 'wc:cos_gol',
+$construite = ['wc:adauga_in_cos', 'wc:jsonld_produs', 'wc:magazin_lista', 'wc:cos_notificari', 'wc:cos_produse', 'wc:cos_totaluri', 'wc:cos_gol', 'wc:cont',
     'mailpoet:pagina', 'articol:titlu', 'articol:imagine', 'articol:meta', 'articol:continut', 'blog:lista', 'blog:categorii',
     'categorie:nume', 'cautare:rezultate'];
 $verifica('catalogul randatorilor: fiecare id din forma <familie>:<nume>, cu cache pagina|sesiune, moduri, pista și clasa lui (App\\Support\\…); '
-    . 'construiți doar cei ai pistelor livrate (cei 7 ai pistei G, mailpoet:pagina al pistei E, cei 4 ai articolului, cei 3 ai listelor și căutarea din pista B), '
+    . 'construiți doar cei ai pistelor livrate (cei 7 ai pistei G, wc:cont al pistei L, mailpoet:pagina al pistei E, cei 4 ai articolului, cei 3 ai listelor și căutarea din pista B), '
     . 'ceilalți încă nu',
     array_filter(array_keys(Regiuni::CATALOG), static fn (string $id): bool => preg_match(Regiuni::RE_ID, $id) !== 1) === []
     && array_filter(Regiuni::CATALOG, static fn (array $d, string $id): bool => !in_array($d['cache'], ['pagina', 'sesiune'], true) || $d['moduri'] === []
@@ -597,8 +597,8 @@ $verifica('SEC-A5: Regiuni::jsonScript codează „<”, „>”, „&”, ghili
     . 'regiunea JSON-LD importată are octeții lui',
     !str_contains($jsonCapturat, '<') && !str_contains($jsonCapturat, '>') && !str_contains($jsonCapturat, '&') && str_contains($jsonCapturat, '\\u003C/script\\u003E')
     && json_decode($jsonCapturat, true) === RegiuneProbaJsonLd::PRODUS && ($taieri['/jsonld-proba/']->regiuni[0]['octeti'] ?? '') === $jsonCapturat, $jsonCapturat);
-$verifica('dovada unui randator neconstruit (wc:checkout_facturare, pista L) și a unuia necunoscut: NU, cu motivul',
-    str_contains((string) Regiuni::dovada('wc:checkout_facturare', 'x', $ctxD('wc:checkout_facturare', []), $norm), 'nu e încă construit (pista L)')
+$verifica('dovada unui randator neconstruit (wcpc:evenimente, pista K) și a unuia necunoscut: NU, cu motivul',
+    str_contains((string) Regiuni::dovada('wcpc:evenimente', 'x', $ctxD('wcpc:evenimente', []), $norm), 'nu e încă construit (pista K)')
     && str_contains((string) Regiuni::dovada('wc:nimic', 'x', $ctxD('wc:nimic', []), $norm), 'lista închisă'));
 
 // Un singur octet schimbat în captură (12,50 → 12,51 în lista capturată): randatorul, cu starea capturii, nu mai dă aceiași octeți.
@@ -632,8 +632,8 @@ $refuz = static function (array $reguli, string $cale = '/lista/') use ($planifi
 };
 $verifica('un randator necunoscut în reguli: NU la import pe fiecare document cu reguli (regulile nu se ignoră în tăcere)',
     str_contains($refuz([['document' => '/lista/', 'selector' => 'div.proba-regiune-lista', 'regiune' => 'wc:inexistent']]), 'lista închisă'));
-$verifica('un randator al catalogului încă neconstruit (wc:checkout_facturare): NU la import, cu pista lui',
-    str_contains($refuz([['document' => '/lista/', 'selector' => 'div.proba-regiune-lista', 'regiune' => 'wc:checkout_facturare']]), 'n-are încă randatorul construit (pista L)'));
+$verifica('un randator al catalogului încă neconstruit (wcpc:categorii): NU la import, cu pista lui',
+    str_contains($refuz([['document' => '/lista/', 'selector' => 'div.proba-regiune-lista', 'regiune' => 'wcpc:categorii']]), 'n-are încă randatorul construit (pista K)'));
 $verifica('o formă de selector necunoscută în reguli: NU la import',
     str_contains($refuz([['document' => '/lista/', 'selector' => 'div[class]', 'regiune' => 'proba:lista']]), 'selector nepermis'));
 $verifica('un selector care nu găsește nimic: NU', str_contains($refuz([['document' => '/lista/', 'selector' => 'div.nu-exista', 'regiune' => 'proba:lista']]), 'nu găsește niciun element'));

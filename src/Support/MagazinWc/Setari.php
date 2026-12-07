@@ -10,7 +10,8 @@ use Throwable;
 
 /**
  * Setările magazinului în forma WooCommerce (pista G; docs/MAGAZIN-WC.md, „G. Magazinul, partea 1”): formatul prețului, mărimea
- * miniaturilor, adresele paginilor magazinului, coșului și checkout-ului, redirecționarea după adăugare. Le scrie importul
+ * miniaturilor, adresele paginilor magazinului, coșului și checkout-ului (și ale termenilor și confidențialității, pista L),
+ * redirecționarea după adăugare. Le scrie importul
  * WordPress din opțiunile WooCommerce (ScriereWooCommerce, setarea `magazin_wc`, JSON); un site fără ele are valorile
  * implicite ale WooCommerce. Citite o dată pe cerere.
  */
@@ -35,6 +36,9 @@ final class Setari
         'pagina_cos' => '/cos/',
         'pagina_checkout' => '/checkout/',
         'pagina_cont' => '/my-account/',
+        // Paginile termenilor și a politicii de confidențialitate (linkurile din finalizarea comenzii, pista L); goale fără ele.
+        'pagina_termeni' => '',
+        'pagina_confidentialitate' => '',
         'redirect_dupa_adaugare' => false,
         'cupoane' => true,
     ];
@@ -99,6 +103,10 @@ final class Setari
             $v = (string) ($s[$k] ?? self::IMPLICITE[$k]);
             // O cale locală, fără segmente „.” sau „..”.
             $r[$k] = preg_match('#^/(?:[A-Za-z0-9._~%-]+/)*$#', $v) === 1 && preg_match('#/\.\.?/#', $v) !== 1 ? $v : self::IMPLICITE[$k];
+        }
+        foreach (['pagina_termeni', 'pagina_confidentialitate'] as $k) {
+            $v = (string) ($s[$k] ?? '');
+            $r[$k] = $v === '/' || (preg_match('#^/(?:[A-Za-z0-9._~%-]+/)+$#', $v) === 1 && preg_match('#/\.\.?/#', $v) !== 1) ? $v : '';
         }
         $r['redirect_dupa_adaugare'] = (bool) ($s['redirect_dupa_adaugare'] ?? false);
         $r['cupoane'] = (bool) ($s['cupoane'] ?? true);

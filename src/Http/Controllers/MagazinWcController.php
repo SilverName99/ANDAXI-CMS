@@ -5,7 +5,12 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Support\CadruCapturat;
+use App\Support\CustomerAuth;
 use App\Support\GardaOrigine;
+use App\Support\LimitaCereri;
+use App\Support\MagazinWc\Cadru;
+use App\Support\MagazinWc\Checkout;
+use App\Support\MagazinWc\Comenzi;
 use App\Support\MagazinWc\Cos;
 use App\Support\MagazinWc\Cupon;
 use App\Support\MagazinWc\Jeton;
@@ -162,22 +167,114 @@ final class MagazinWcController
         $this->redirect($catreCos);
     }
 
-    /** `GET /checkout`: checkout-ul în documentul capturat (pista L). */
+    /**
+     * `GET /checkout`: finalizarea comenzii (pista L), pagina nouă în forma checkout-ului CMS-ului, în cadrul paginii capturate a
+     * contului (Cadru, RandareCont): coșul pistei G cu totalurile lui, formularul de facturare (cu valorile trimise înainte, ale contului
+     * sau goale), mesajele. Cu coșul gol, la coș (ca WooCommerce). Fără documentul contului, 404-ul site-ului.
+     */
     public function checkout(): void
     {
-        $this->paginaNeconstruita();
+        $db = $this->db();
+        if (!$db instanceof PDO || Cadru::document($db) === null) {
+            $this->paginaNeconstruita();
+            return;
+        }
+        SesiuneLaNevoie::porneste();
+        $cos = Cos::din();
+        $contId = CustomerAuth::id();
+        $l = Cos::linii($db, $cos);
+        $t = Cos::totaluri($db, $cos, $l['linii'], $contId);
+        foreach (array_merge($l['scoase'], $t['scoase']) as $m) {
+            Notificari::adauga($cos, 'error', $m);
+        }
+        if ($l['linii'] === []) {
+            Cos::salveaza($cos);
+            $this->redirect((string) Setari::get($db, 'pagina_cos'));
+            return;
+        }
+        $mesaje = array_merge(Cadru::dinNotificari($cos), Cadru::mesaje());
+        Cos::salveaza($cos);
+        $optin = json_decode((string) (\App\Support\Settings::all($db)['mailpoet_optin_checkout'] ?? ''), true);
+        $newsletter = WpCompat::mailpoet() && is_array($optin) && ($optin['activ'] ?? false) === true
+            ? (trim((string) ($optin['eticheta'] ?? '')) !== '' ? trim((string) $optin['eticheta']) : 'Vreau să primesc noutăți pe email') : null;
+        $vechi = session_status() === PHP_SESSION_ACTIVE && is_array($_SESSION['wc_checkout_bife'] ?? null) ? $_SESSION['wc_checkout_bife'] : [];
+        unset($_SESSION['wc_checkout_bife']);
+        $s = Setari::toate($db);
+        Cadru::raspunde($db, ['sablon' => 'checkout', 'titlu' => 'Finalizare comandă',
+            'clase' => ['scoate' => ['woocommerce-account'], 'adauga' => array_merge(['woocommerce-checkout'], $contId !== null ? ['logged-in'] : [])],
+            'date' => ['db' => $db, 'v' => Checkout::valoriInitiale($db, $contId), 'erori' => Cadru::iaEroriCampuri(), 'mesaje' => $mesaje, 'linii' => $l['linii'],
+                't' => $t, 'o' => ['jeton' => Jeton::wp('checkout'), 'logat' => $contId !== null, 'contNou' => !empty($vechi['cont_nou']),
+                    'newsletterBifat' => !empty($vechi['newsletter']), 'paginaCont' => (string) $s['pagina_cont'], 'paginaCos' => (string) $s['pagina_cos'],
+                    'termeni' => (string) $s['pagina_termeni'], 'confidentialitate' => (string) $s['pagina_confidentialitate'], 'newsletter' => $newsletter,
+                    'cupoane' => (bool) $s['cupoane']]]]);
     }
 
-    /** `GET /checkout/order-received/{comanda}`: comanda primită, după cheia comenzii (pista L). */
+    /**
+     * `GET /checkout/order-received/{comanda}?key=…`: pagina de mulțumire (pista L), după cheia comenzii și numărul ei (al comenzii, sau
+     * id-ul WooCommerce al uneia importate). Întreagă pentru sesiunea care a plasat-o și pentru contul ei; altfel fără date personale.
+     * O cheie greșită: 404.
+     */
     public function comandaPrimita(array $params): void
     {
-        $this->paginaNeconstruita();
+        $db = $this->db();
+        $c = $db instanceof PDO ? Comenzi::dupaCheie($db, (string) ($_GET['key'] ?? '')) : null;
+        if (!$db instanceof PDO || $c === null || !Comenzi::areNumarul($c, rawurldecode((string) ($params['comanda'] ?? '')))) {
+            $this->paginaNeconstruita();
+            return;
+        }
+        SesiuneLaNevoie::porneste();
+        $contId = CustomerAuth::id();
+        $intreaga = Comenzi::aSesiunii(session_status() === PHP_SESSION_ACTIVE ? $_SESSION : [], (int) $c['id'])
+            || ($contId !== null && (int) ($c['user_id'] ?? 0) === $contId);
+        $ok = Cadru::raspunde($db, ['sablon' => 'comanda-primita', 'titlu' => 'Comanda a fost primită',
+            'clase' => ['scoate' => ['woocommerce-account'], 'adauga' => array_merge(['woocommerce-checkout', 'woocommerce-order-received'], $contId !== null ? ['logged-in'] : [])],
+            'date' => ['db' => $db, 'comanda' => $c, 'liniiComanda' => $intreaga ? Comenzi::linii($db, (int) $c['id']) : [], 'intreaga' => $intreaga,
+                'logat' => $contId !== null && (int) ($c['user_id'] ?? 0) === $contId, 'paginaCont' => (string) Setari::get($db, 'pagina_cont')]]);
+        if (!$ok) {
+            $this->paginaNeconstruita();
+        }
     }
 
-    /** `GET /checkout/order-pay/{comanda}`: plata unei comenzi (pista L). */
+    /**
+     * `GET /checkout/order-pay/{comanda}?pay_for_order=true&key=…`: plata unei comenzi (pista L): rezumatul și locul plății, pe care
+     * îl umple pista H. Doar o comandă care încă așteaptă plata; una plătită (sau anulată) duce la pagina ei de mulțumire. Comanda unui
+     * cont: doar contul ei (fără logare, la intrare; alt cont: 404). Una fără cont: oricine are linkul o poate plăti, dar detaliile ei
+     * (adresa, emailul, produsele) le vede doar sesiunea care a plasat-o.
+     */
     public function comandaPlata(array $params): void
     {
-        $this->paginaNeconstruita();
+        $db = $this->db();
+        $c = $db instanceof PDO ? Comenzi::dupaCheie($db, (string) ($_GET['key'] ?? '')) : null;
+        if (!$db instanceof PDO || $c === null || !Comenzi::areNumarul($c, rawurldecode((string) ($params['comanda'] ?? '')))) {
+            $this->paginaNeconstruita();
+            return;
+        }
+        SesiuneLaNevoie::porneste();
+        if (!Comenzi::dePlata($c)) {
+            $this->redirect(Comenzi::adresaPrimita($db, $c));
+            return;
+        }
+        $contId = CustomerAuth::id();
+        $alCui = (int) ($c['user_id'] ?? 0);
+        $intreaga = ($contId !== null && $alCui === $contId) || Comenzi::aSesiunii(session_status() === PHP_SESSION_ACTIVE ? $_SESSION : [], (int) $c['id']);
+        if (!$intreaga && $alCui > 0) {
+            // Comanda unui cont: doar contul ei o plătește (ca WooCommerce); fără logare, la intrare; alt cont: 404.
+            if ($contId === null) {
+                Cadru::mesaj('info', 'Intră în cont ca să plătești comanda ' . $c['order_number'] . '.');
+                $this->redirect((string) Setari::get($db, 'pagina_cont'));
+                return;
+            }
+            $this->paginaNeconstruita();
+            return;
+        }
+        // O comandă fără cont, cerută din alt browser (cu linkul): se poate plăti, dar fără datele ei personale (doar numărul și suma).
+        $ok = Cadru::raspunde($db, ['sablon' => 'comanda-plata', 'titlu' => 'Plata comenzii',
+            'clase' => ['scoate' => ['woocommerce-account'], 'adauga' => array_merge(['woocommerce-checkout', 'woocommerce-order-pay'], $contId !== null ? ['logged-in'] : [])],
+            'date' => ['db' => $db, 'comanda' => $c, 'liniiComanda' => $intreaga ? Comenzi::linii($db, (int) $c['id']) : [], 'intreaga' => $intreaga, 'plata' => '',
+                'mesaje' => Cadru::mesaje()]]);
+        if (!$ok) {
+            $this->paginaNeconstruita();
+        }
     }
 
     /** `GET /api/wc/jeton`: jetonul cererilor scripturilor din paginile capturate (pista G; pornește sesiunea). */
@@ -275,10 +372,76 @@ final class MagazinWcController
         $this->json(['success' => true, 'data' => $date]);
     }
 
-    /** `POST /api/wc/checkout`: plasarea comenzii (pista L). */
+    /**
+     * `POST /api/wc/checkout`: formularele paginii de finalizare (pista L), cu jetonul paginii și originea site-ului: `actiune` =
+     * `comanda` (plasarea: câmpurile, acordul cu termenii, apoi Checkout::plaseaza; la succes, la plata comenzii sau, fără nimic de
+     * plătit, la pagina de mulțumire), `cupon` (`coupon_code`), `cupon-sterge`. După o eroare, înapoi la finalizare, cu valorile
+     * trimise și mesajele. Plasările au o limită pe adresă (20 în 15 minute).
+     */
     public function checkoutApi(): void
     {
-        $this->jsonNeconstruit();
+        $db = $this->db();
+        if (!$db instanceof PDO || Cadru::document($db) === null) {
+            $this->jsonNeconstruit();
+            return;
+        }
+        SesiuneLaNevoie::porneste();
+        $checkout = (string) Setari::get($db, 'pagina_checkout');
+        if ($this->origineStraina() || !Jeton::verificaWp('checkout', $_POST['_jeton'] ?? null)) {
+            Cadru::mesaj('eroare', 'Sesiunea ta a expirat. Te rog încearcă din nou.');
+            $this->redirect($checkout);
+            return;
+        }
+        $cos = Cos::din();
+        $actiune = (string) ($_POST['actiune'] ?? '');
+        if ($actiune === 'cupon' || $actiune === 'cupon-sterge') {
+            if ($actiune === 'cupon') {
+                $eroare = $this->aplicaCupon($db, $cos, (string) ($_POST['coupon_code'] ?? ''), false);
+                Cadru::mesaj($eroare === null ? 'succes' : 'eroare', $eroare === null ? 'Cuponul a fost aplicat.' : Checkout::text($eroare));
+            } else {
+                $cod = mb_strtolower(trim((string) ($_POST['coupon_code'] ?? '')));
+                $cos['cupoane'] = array_values(array_filter($cos['cupoane'], static fn (string $c): bool => mb_strtolower($c) !== $cod));
+                Cadru::mesaj('succes', 'Cuponul a fost scos.');
+            }
+            Cos::salveaza($cos);
+            $this->redirect($checkout);
+            return;
+        }
+        if ($actiune !== 'comanda') {
+            $this->redirect($checkout);
+            return;
+        }
+        $v = Checkout::dinCerere($_POST);
+        $bife = ['cont_nou' => !empty($_POST['createaccount']) && CustomerAuth::id() === null, 'newsletter' => !empty($_POST['mailpoet_woocommerce_checkout_optin'])];
+        $erori = Checkout::erori($v);
+        if (empty($_POST['terms'])) {
+            $erori['termeni'] = 'Bifează acordul cu termenii și condițiile ca să plasezi comanda.';
+        }
+        $inapoi = function (array $erori, array $mesaje) use ($v, $bife, $checkout): void {
+            Checkout::tineValori($v);
+            $_SESSION['wc_checkout_bife'] = $bife;
+            Cadru::eroriCampuri($erori);
+            foreach ($mesaje as $m) {
+                Cadru::mesaj('eroare', $m);
+            }
+            $this->redirect($checkout);
+        };
+        if ($erori !== []) {
+            $inapoi($erori, [isset($erori['termeni']) && count($erori) === 1 ? $erori['termeni'] : 'Verifică datele marcate mai jos.']);
+            return;
+        }
+        if (!LimitaCereri::incearca($db, 'checkout_wc', 20, 15)) {
+            $inapoi([], ['Prea multe încercări de plasare. Așteaptă câteva minute și încearcă din nou.']);
+            return;
+        }
+        $rez = Checkout::plaseaza($db, $cos, $v, CustomerAuth::id(), $bife);
+        Cos::salveaza($cos);
+        if (!$rez['ok']) {
+            $inapoi($rez['campuri'] ?? [], $rez['erori']);
+            return;
+        }
+        $c = $rez['comanda'];
+        $this->redirect(Comenzi::dePlata($c) ? Comenzi::adresaPlata($db, $c) : Comenzi::adresaPrimita($db, $c));
     }
 
     /** `POST /api/wc/stripe/{actiune}`: sesiunea Stripe Checkout, metodele de plată salvate (pista H). */
