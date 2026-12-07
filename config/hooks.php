@@ -9,6 +9,7 @@ use App\Support\Automatizari\Declansatoare;
 use App\Support\Automatizari\DeclansatoareServicii;
 use App\Support\Automatizari\Servicii;
 use App\Support\Campanii;
+use App\Support\Descarcari\Permisiuni as DescarcariPermisiuni;
 use App\Support\Statistici;
 
 /**
@@ -62,6 +63,10 @@ return [
     ['punct' => 'admin.utilizatori.coloane', 'plugin' => 'membri', 'fn' => [MembriController::class, 'coloaneUtilizatori']],
     // Etapa 4 (vertij): donațiile.
     ['punct' => 'cont.taburi', 'plugin' => 'donatii', 'fn' => [DonatiiController::class, 'tabCont']],
+    // Pluginul descarcari (pista I): accesul la fișiere după plată și la comanda finalizată; tab-ul „Descărcări” din cont.
+    ['punct' => 'comanda.platita', 'plugin' => 'descarcari', 'fn' => [DescarcariPermisiuni::class, 'laComandaPlatita']],
+    ['punct' => 'comanda.status', 'plugin' => 'descarcari', 'fn' => [DescarcariPermisiuni::class, 'laSchimbareStatus']],
+    ['punct' => 'cont.taburi', 'plugin' => 'descarcari', 'fn' => [DescarcariPermisiuni::class, 'tabCont']],
     ['punct' => 'layout.final_body', 'plugin' => 'donatii', 'fn' => [DonatiiController::class, 'sertar']],
     // Ștergerea unui cont oprește donațiile lui lunare în Stripe (decizia proprietarului, 9 nov 2026).
     ['punct' => 'utilizator.sters', 'plugin' => 'donatii', 'fn' => [DonatiiController::class, 'utilizatorSters']],

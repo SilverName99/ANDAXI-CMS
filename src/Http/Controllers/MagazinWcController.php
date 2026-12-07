@@ -23,6 +23,7 @@ use App\Support\MagazinWc\RandareCos;
 use App\Support\MagazinWc\Setari;
 use App\Support\SesiuneLaNevoie;
 use App\Support\Tema;
+use App\Support\Urmarire;
 use App\Support\WpCompat;
 use PDO;
 use RuntimeException;
@@ -123,7 +124,8 @@ final class MagazinWcController
         $vedere = $this->vedereCos($db, $cos);
         Cos::salveaza($cos);
         RandareCos::pregateste($vedere);
-        CadruCapturat::raspunde($db, $doc, $this->cerere(), 200, null, true);
+        // Pista F: evenimentele magazinului din sesiune (o adăugare fără JavaScript, de pe o adresă `?add-to-cart=`), pe pagina coșului (fără cache).
+        CadruCapturat::raspunde($db, $doc, $this->cerere() + ['urmarire_evenimente' => Urmarire::iaEvenimente()], 200, null, true);
         RandareCos::pregateste(null);
     }
 
@@ -246,6 +248,11 @@ final class MagazinWcController
         $contId = CustomerAuth::id();
         $intreaga = Comenzi::aSesiunii(session_status() === PHP_SESSION_ACTIVE ? $_SESSION : [], (int) $c['id'])
             || ($contId !== null && (int) ($c['user_id'] ?? 0) === $contId);
+        // Pista F: evenimentul „purchase” (ca Site Kit pe pagina de mulțumire), o dată pe comandă și browser, doar pentru cine a
+        // plasat-o și doar plătită; pleacă după acordul pentru cookie-uri (urmarire.js).
+        if ($intreaga && (string) ($c['payment_status'] ?? '') === 'paid') {
+            $this->evenimentCumparare($db, $c);
+        }
         $ok = Cadru::raspunde($db, ['sablon' => 'comanda-primita', 'titlu' => 'Comanda a fost primită',
             'clase' => ['scoate' => ['woocommerce-account'], 'adauga' => array_merge(['woocommerce-checkout', 'woocommerce-order-received'], $contId !== null ? ['logged-in'] : [])],
             'date' => ['db' => $db, 'comanda' => $c, 'liniiComanda' => $intreaga ? Comenzi::linii($db, (int) $c['id']) : [], 'intreaga' => $intreaga,
@@ -354,6 +361,7 @@ final class MagazinWcController
             case 'adauga':
                 [$ok, $rez] = Cos::adauga($db, $cos, (int) ($in['product_id'] ?? 0), (int) ($in['quantity'] ?? 1));
                 $eroare = $ok ? null : $rez;
+                $evAdaugare = $ok ? $this->evenimentAdaugare($db, (int) ($in['product_id'] ?? 0), max(1, (int) ($in['quantity'] ?? 1))) : null;
                 break;
             case 'cantitate':
                 $inainte = $cos['randuri'][$cheie] ?? null;
@@ -391,6 +399,10 @@ final class MagazinWcController
         if ($eliminat !== null) {
             $p = Produse::dupaWc($db, (int) $eliminat['id']);
             $date['removed_item'] = ['cart_item_key' => $cheie, 'product_name' => (string) ($p['name'] ?? '')];
+        }
+        // Pista F: „add_to_cart” pentru încărcătorul trackerelor (îl trimite doar după acord), doar cu un `gtag` activ pe site.
+        if (isset($evAdaugare) && $evAdaugare !== null) {
+            $date['ax_eveniment'] = ['name' => 'add_to_cart', 'params' => $evAdaugare];
         }
         $this->json(['success' => true, 'data' => $date]);
     }
@@ -707,6 +719,48 @@ final class MagazinWcController
     }
 
     /** Cererea pentru CadruCapturat::raspunde (calea, nonce-ul zilei, anul, SEO-ul documentului). @return array<string, mixed> */
+    /**
+     * Parametrii evenimentului „add_to_cart” (pista F, ca Site Kit: moneda, valoarea, produsul cu id-ul WooCommerce), sau null fără un
+     * `gtag` activ pe site ori fără produs.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function evenimentAdaugare(PDO $db, int $wcId, int $cant): ?array
+    {
+        if (!Urmarire::areGtag()) {
+            return null;
+        }
+        $p = Produse::dupaWc($db, $wcId);
+        if ($p === null) {
+            return null;
+        }
+        $pret = Produse::pret($p);
+        return ['currency' => 'RON', 'value' => round($pret * $cant, 2), 'items' => [Urmarire::articol($p, $pret, $cant)]];
+    }
+
+    /** Evenimentul „purchase” al unei comenzi plătite, o dată pe comandă și sesiune. @param array<string, mixed> $c */
+    private function evenimentCumparare(PDO $db, array $c): void
+    {
+        if (session_status() !== PHP_SESSION_ACTIVE || !Urmarire::areGtag() || !empty($_SESSION['ax_urmarire_cumparari'][(int) $c['id']])) {
+            return;
+        }
+        $articole = [];
+        $q = $db->prepare('SELECT i.quantity, i.unit_price, i.product_name, p.id, p.wc_id, p.name, p.category FROM order_items i
+            LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = ? ORDER BY i.id');
+        $q->execute([(int) $c['id']]);
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $l) {
+            $articole[] = Urmarire::articol(['id' => $l['id'], 'wc_id' => $l['wc_id'], 'name' => $l['name'] ?? $l['product_name'], 'category' => $l['category']],
+                (float) $l['unit_price'], (int) $l['quantity']);
+        }
+        if ($articole === []) {
+            return;
+        }
+        Urmarire::eveniment('purchase', ['transaction_id' => (string) $c['order_number'], 'currency' => 'RON', 'value' => round((float) $c['total'], 2),
+            'shipping' => round((float) ($c['shipping_cost'] ?? 0), 2), 'items' => $articole]);
+        $_SESSION['ax_urmarire_cumparari'][(int) $c['id']] = true;
+        $_SESSION['ax_urmarire_cumparari'] = array_slice((array) $_SESSION['ax_urmarire_cumparari'], -20, null, true);
+    }
+
     private function cerere(): array
     {
         return ['cale' => $this->caleCerere(), 'nonce' => CadruCapturat::nonceZi(), 'an' => date('Y'), 'seo' => []];
@@ -740,6 +794,10 @@ final class MagazinWcController
         $cos = Cos::din();
         [$ok, $rez] = Cos::adauga($db, $cos, $id, $cant);
         if ($ok) {
+            $ev = $this->evenimentAdaugare($db, $id, $cant);
+            if ($ev !== null) {
+                Urmarire::eveniment('add_to_cart', $ev);
+            }
             $p = Produse::dupaWc($db, $id);
             $titlu = ($cant > 1 ? $cant . ' &times; ' : '') . '&bdquo;' . Pret::titlu((string) ($p['name'] ?? '')) . '&rdquo;';
             $s = Setari::toate($db);

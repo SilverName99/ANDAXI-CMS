@@ -81,7 +81,8 @@
         "conturi_clienti/0086_ultima_logare": "a2d11c9d551111eb2de061062a80b44f5e1433c804a37716c74897b28733adba",
         "cadouri_checkout/0087_cadouri": "03aeae12727e469ffc9e09d8232eecd441b0bea17e52b0f6390dcf1292719a48",
         "pachete_produse/0088_stoc_din_componente": "4a1059e9de96578778b726169871e01ef9e87bc74c2ef3539c4951c728f84474",
-        "cadouri_checkout/0089_cadouri_variante": "e95c06a743351117f283a52bd96aada86f55fa41da9789b3e86d0aa1a34c843f"
+        "cadouri_checkout/0089_cadouri_variante": "e95c06a743351117f283a52bd96aada86f55fa41da9789b3e86d0aa1a34c843f",
+        "descarcari/0090_descarcari_magazin": "98ebd3e318b1313e16f9543bc0fd998e2d2030e4998dfbde427a8976bb4d9927"
     },
     "retrase": {}
 }

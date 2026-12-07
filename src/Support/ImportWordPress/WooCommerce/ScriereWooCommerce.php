@@ -44,6 +44,12 @@ final class ScriereWooCommerce
                 ->execute([\App\Support\MagazinWc\Setari::CHEIE, (string) json_encode($p->afisare, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
         }
 
+        // ── Setările site-ului nou scrise doar dacă lipsesc (pista I: descărcările, destinatarii emailului „Comandă nouă”) ──
+        $setareNoua = $db->prepare('INSERT IGNORE INTO settings (`key`, `value`) VALUES (?, ?)');
+        foreach ($p->setariNoi as $cheie => $valoare) {
+            $setareNoua->execute([$cheie, $valoare]);
+        }
+
         // ── Categoriile (după slug) ──
         $categorie = [];
         $cauta = $db->prepare('SELECT id FROM product_categories WHERE slug = ? LIMIT 1');
@@ -67,7 +73,8 @@ final class ScriereWooCommerce
 
         // ── Produsele ──
         $coloane = ['name', 'slug', 'description', 'short_description', 'price', 'sale_price', 'sale_price_periods_json', 'sku', 'stock', 'out_of_stock', 'vat_percent',
-            'vat_included', 'weight_grams', 'image_url', 'gallery_images_json', 'is_active', 'hidden_in_catalog', 'sort_position', 'wc_tip', 'wc_virtual', 'wc_descarcabil'];
+            'vat_included', 'weight_grams', 'image_url', 'gallery_images_json', 'is_active', 'hidden_in_catalog', 'sort_position', 'wc_tip', 'wc_virtual', 'wc_descarcabil',
+            'descarcari_limita', 'descarcari_zile'];
         $produs = self::cheie($db, 'products', 'wc_id');
         $numeCategorie = [];
         foreach ($p->categorii as $c) {
@@ -92,10 +99,30 @@ final class ScriereWooCommerce
         $rez['produse_inactive'] = self::dezactiveaza($db, 'products', array_column($p->produse, 'wc_id'));
         $fisier = $db->prepare('INSERT INTO produse_fisiere (product_id, wc_download_id, nume, cale, ordine, created_at) VALUES (?, ?, ?, ?, ?, COALESCE(?, NOW()))
             ON DUPLICATE KEY UPDATE nume = VALUES(nume), cale = VALUES(cale), ordine = VALUES(ordine)');
+        $existent = $db->prepare('SELECT fisier, marime FROM produse_fisiere WHERE product_id = ? AND wc_download_id = ?');
+        $privat = $db->prepare('UPDATE produse_fisiere SET fisier = ?, marime = ? WHERE product_id = ? AND wc_download_id = ?');
+        $rez['fisiere_private'] = 0;
         foreach ($p->fisiere as $f) {
             if (isset($produs[$f['wc_produs']])) {
                 $fisier->execute([$produs[$f['wc_produs']], $f['wc_download_id'], $f['nume'], $f['cale'], $f['ordine'], $f['created_at']]);
                 $rez['fisiere']++;
+                // Pista I: un fișier din dosarul protejat al WooCommerce, copiat (o dată; la un reimport, doar dacă s-a schimbat) în
+                // dosarul privat al site-ului (Descarcari\Fisiere).
+                if (isset($f['sursa'])) {
+                    $existent->execute([$produs[$f['wc_produs']], $f['wc_download_id']]);
+                    $e = $existent->fetch(PDO::FETCH_ASSOC) ?: [];
+                    $marime = (int) @filesize((string) $f['sursa']);
+                    $laZi = (string) ($e['fisier'] ?? '') !== '' && (int) ($e['marime'] ?? -1) === $marime
+                        && \App\Support\Descarcari\Fisiere::cale(['fisier' => $e['fisier']]) !== null;
+                    if (!$laZi) {
+                        $rel = \App\Support\Descarcari\Fisiere::puneInDosar((string) $f['sursa'], basename((string) $f['sursa']), true);
+                        $privat->execute([$rel, $marime, $produs[$f['wc_produs']], $f['wc_download_id']]);
+                        if ((string) ($e['fisier'] ?? '') !== '') {
+                            \App\Support\Descarcari\Fisiere::stergeDeLaDisc($db, (string) $e['fisier']);
+                        }
+                    }
+                    $rez['fisiere_private']++;
+                }
             }
         }
 

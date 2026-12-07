@@ -2,12 +2,12 @@
     "format": 1,
     "site": "ateliere",
     "fisiere": {
-        "README.md": "11604b1558ed92f18866e292b1cec3eff403d8d0477c07bf379b9f092edb2030",
-        "ce-se-schimba.md": "24792161f06ee119fc6d78cbf4724c69e5f37e9a34cfdb0db9271a8d383c01d6",
+        "README.md": "fffafd356f566b658d137a7b7a4d80c264cfb5640237e32a08f75f6a6732bbb5",
+        "ce-se-schimba.md": "18c7dc4147324b64adadfa025d9ffa6ffd1d4ca91d66b0a0878df09aa8ef8a91",
         "import-wordpress.json": "a3770db13e013f9b26f9137ec187a45988cabfd446ad09a58fa4149b9fad2f9c",
         "seo.json": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
         "stripe-aspect.json": "6e3314fd26c84103316246dfc530e92aadfec31511a7939f22cb86393f45d1c0",
-        "tema/tema.json": "53cbb4e3f4af9e6b109e1484d85e05f3acbd981f18ca5a0d846c55b8afd51145",
+        "tema/tema.json": "5a16b4330272ffd529b9381e830c2b5b6aa2fd105f526ff99a0fe86d27dbcc49",
         "wp-compat.json": "4e56c8899709c546a7380c5b935d424e31f2d4db4c59c3f2b36466616780ddf6"
     },
     "obligatorii": [

@@ -50,8 +50,10 @@ final class Cadru
         RandareCont::titluCapturat(is_array($valori) && is_string($valori['titlu'] ?? null) ? $valori['titlu'] : null);
         RandareCont::pregateste($vedere);
         try {
+            // Evenimentele magazinului din sesiune (pista F: „purchase” pe pagina de mulțumire), pe aceste pagini fără cache.
             CadruCapturat::raspunde($db, $doc, ['cale' => (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/'),
-                'nonce' => CadruCapturat::nonceZi(), 'an' => date('Y'), 'seo' => []], $status, null, true);
+                'nonce' => CadruCapturat::nonceZi(), 'an' => date('Y'), 'seo' => [], 'urmarire_evenimente' => \App\Support\Urmarire::iaEvenimente()],
+                $status, null, true);
         } finally {
             RandareCont::pregateste(null);
             RandareCont::titluCapturat(null);

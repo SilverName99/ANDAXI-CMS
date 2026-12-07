@@ -154,7 +154,7 @@ adaugă nimic, deci nici dispecerul nu se amestecă.
 |---|---|---|---|---|---|
 | `wc-api` (`/?wc-api=wc_stripe`, adresa webhook-ului Stripe a site-ului WooCommerce; doar POST, alt `wc-api`: 404) | `magazin_wc` | `plata_stripe` | da | `MagazinWcController::wcApi` → `SiteController::stripeWebhook` | H |
 | `wc-ajax` | `magazin_wc` | — | — | 404 în JSON (endpointurile AJAX ale WooCommerce nu se portează; scripturile noastre au `/api/wc/*`) | — |
-| `download_file` | `magazin_wc` | `descarcari` | nu | `DescarcariController::descarca` | I |
+| `download_file` | `magazin_wc` | `descarcari` | da (clienții au plătit fișierele) | `DescarcariController::descarca` | I |
 | `mailpoet_router`, `mailpoet_page` | `mailpoet` | `newsletter` | da | `MailPoetCompat\Router::raspunde($cheie)` (statică) | E |
 | `add-to-cart` (pe orice cale, cu un id numeric) | `magazin_wc` | `magazin` | nu | `MagazinWcController::adaugaDinAdresa($cale)`: 302 la `/cos/` după o adăugare reușită, altfel pagina cerută | G |
 
@@ -216,6 +216,7 @@ pluginurilor existente sunt și ele în catalog (`order_item_meta`, `order_notes
 | 0073 | `catalog/0073_produse_wc` (făcută, „D. Datele magazinului”) | D |
 | 0074 | `magazin/0074_comenzi_wc` (făcută) | D |
 | 0075 | `descarcari/0075_descarcari` (făcută: schema și datele importate; descărcarea însăși e a pistei I) | D (schema), I |
+| 0090 | `descarcari/0090_descarcari_magazin` (pista I: limita și expirarea pe produs, fișierele private; primul număr liber după 0089) | I |
 | 0076 | `conturi_clienti/0076_conturi_wp` (făcută) | D |
 | 0077 | `newsletter/0077_mailpoet` | E |
 | 0078 | `automatizari/0078_automatizari` (făcută: pluginul general al automatizărilor, 26 nov 2026) | J (declanșatorii) |
@@ -694,8 +695,9 @@ urmează sesiunea: `https://js.stripe.com/dahlia/stripe.js` pentru `embedded_pag
 numărul comenzii), pe suma și în moneda comenzii; altfel nimic (o sumă diferită: un rând în jurnalul de erori, comanda rămâne
 neplătită, de verificat în Stripe). Comanda trece pe `processing`, `paid`, `stripe`, `wc-processing`, cu data și suma plății, sesiunea
 și PaymentIntent-ul, o singură dată și niciodată după o rambursare (`payment_status` nu e `paid` ori `refunded` și `wc_rambursat` = 0:
-un eveniment întârziat nu readuce pe „plătită” o comandă rambursată), cu nota `sistem:stripe`; apoi `DupaPlata::ruleaza` (stocul și,
-de la pista I, emailurile și descărcările; fiecare efect o dată). O a doua plată a unei comenzi deja plătite (alt PaymentIntent decât
+un eveniment întârziat nu readuce pe „plătită” o comandă rambursată), cu nota `sistem:stripe`; apoi `DupaPlata::ruleaza` (stocul, accesul la fișiere, finalizarea pe loc a unei comenzi doar cu produse
+virtuale și descărcabile, emailul de confirmare; fiecare o dată, „I. Descărcările și emailurile”); o rambursare notată (`wc_rambursat`
+crește) trimite emailul „Comandă rambursată”. O a doua plată a unei comenzi deja plătite (alt PaymentIntent decât
 cel socotit) se semnalează în comandă, ca la magazinul CMS-ului (`PaymentLink::semnaleazaPlataComandaDubla`: `payment_error`, jurnalul
 adminului), de rambursat din Stripe. O cheamă trei drumuri, oricare primul: pagina de mulțumire (`session_id` din adresă, doar dacă e
 chiar sesiunea ținută pe comandă; citită de la Stripe cu cheia secretă: plata e a sesiunii, nu a adresei; altă valoare nu ajunge la
@@ -734,9 +736,84 @@ opțional `stripe_api_version` = `2026-03-25.dahlia`. Evenimentele cerute de end
 browser fără JavaScript, cu butonul de rezervă până la pagina Stripe);
 grupul `tools/dev/porti.sh --wp=MAGAZIN-WC-H` (aceeași poartă). CSP-ul și rutele: G-regiuni.
 
+## F. Cookie-urile și urmărirea vizitatorilor
+
+**Deciziile proprietarului (decembrie 2026):** trackerele de pe live rămân, cu aceleași identificatoare, dar pornesc doar după acordul
+categoriei lor (regula VC-TRACKING a site-urilor adoptate), cu semnalele de acord Google; evenimentele magazinului („adăugat în coș”,
+„cumpărare”) se trimit și de pe paginile noi, doar după acord; pagina „Politica cookie” se refă ca ciornă în afara repo-ului, aprobată
+înainte de mutare; reCAPTCHA nu mai e (ca la contul de la pista L).
+
+**Ce e pe live** (din capturi): eticheta Google a Site Kit (`GT-…`, pornită înainte de orice alegere, cu Consent Mode „denied” în UE),
+Google Ads (`AW-…`, în Site Kit și în containerul GTM), Google Analytics 4 din MonsterInsights (`G-…`) și Google Tag Manager (`GTM-…`),
+ultimele două blocate de Complianz până la acordul pentru statistici; evenimentele WooCommerce ale Site Kit (`add_to_cart`, `purchase`);
+atribuirea comenzilor WooCommerce (sourcebuster, `sbjs_*`); reCAPTCHA v3 pe formulare.
+
+**Pe site-ul nou** (`App\Support\Urmarire`, `comun/v1/urmarire.js`; [DEPLOY.md](DEPLOY.md), „Adoptarea unui site WordPress”):
+
+- **Declarația**, în pachet (`site-uri/ateliere/tema/tema.json` → `urmarire`): patru trackere, fiecare cu `cheie` lui (un site poate avea
+  acum mai multe `gtag`): `gtag` (eticheta Google, statistici), `gtag_ga4` (GA4, statistici), `gtag_ads` (Google Ads, marketing),
+  `gtm` (statistici), cu sursele CSP exacte ale fiecăruia (Google Analytics: googletagmanager.com, google-analytics.com și gazdele
+  regionale; Google Ads: googleadservices.com, googleads.g.doubleclick.net, www.google.com, www.google.ro, pagead2.googlesyndication.com,
+  td.doubleclick.net în `frame-src`). Identificatorii stau în `privat/urmarire.json` (`{"gtag", "gtag_ga4", "gtag_ads", "gtm"}`),
+  puși la mutare. Un tracker fără id nu e activ și nu lărgește CSP-ul.
+- **Pornirea**: nimic înainte de o alegere. După ea, înaintea primului tracker Google, `gtag('consent', 'default', …)` (totul refuzat),
+  apoi `gtag('consent', 'update', …)` la fiecare alegere (statistici → `analytics_storage`; marketing → `ad_storage`, `ad_user_data`,
+  `ad_personalization`; preferințe → `personalization_storage`; funcționale → mereu acordate). Un singur gtag.js pentru toate `gtag`-urile
+  (`config` pentru fiecare, pe categoria lui), GTM o dată. Retragerea unei categorii șterge cookie-urile trackerelor ei și reîncarcă pagina.
+  Containerul GTM poate avea etichete noi: orice gazdă care nu e în declarație o oprește CSP-ul (raportată la `/_andaxi/raport`), până
+  o adăugăm în pachet.
+- **Evenimentele magazinului** (ca Site Kit; `Urmarire::eveniment`, `ax-date` → `ax_urmarire_ev`): `add_to_cart` (moneda, valoarea,
+  produsul cu id-ul WooCommerce, prețul, cantitatea, categoria) în răspunsul coșului plutitor (`ax_eveniment`, trimis de
+  `wc/v1/cos-plutitor.js` la încărcător) și, după o adăugare fără JavaScript sau de pe o adresă `?add-to-cart=`, pe pagina coșului;
+  `purchase` (`transaction_id` = numărul comenzii, valoarea, transportul, produsele) pe pagina de mulțumire a unei comenzi plătite,
+  pentru cine a plasat-o, o dată pe comandă și browser. Doar cu un `gtag` activ; doar pe pagini fără cache; încărcătorul le trimite
+  doar după ce un `gtag` a pornit (deci după acord), altfel nu pleacă niciodată.
+- **Acordul pe server**: pe un site capturat, bannerul e cel Complianz, deci `CookieConsent::permite` citește și cookie-urile lui
+  (`cmplz_statistics`, `cmplz_marketing`; aceleași ca pe WordPress): sursa comenzii (`ax_sursa`), clicul pe reclamă (`bv_gclid`) și
+  campania de newsletter (`nl_cid`) se notează doar cu acordul pentru statistici, ca pe celelalte site-uri. Cookie-ul bannerului
+  nucleului, dacă există, are întâietate. Cheia cache-ului de pagini nu se schimbă.
+- **reCAPTCHA**: scripturile lui (Google și cel al temei) le scoate deja importul (dialectul `divi4`, `SchemaDivi4::scriptAruncat`);
+  formularele au limitele și capcana CMS-ului.
+- **Politica cookie**: ciorna (doar cookie-urile pe care le pune site-ul nou: sesiunea `PHPSESSID`, `cmplz_*`, Stripe pe pagina plății,
+  `ax_sursa`, `bv_gclid`, `nl_cid`, `_ga`, `_ga_*`, `_gcl_au`, cu ce s-a scos și ce s-a adăugat față de azi) stă în afara repo-ului
+  (are datele site-ului); pagina se schimbă la mutare, după aprobare.
+
+**Poarta**: G-compat (`tools/dev/compat-browser.cjs`, „urmarire”: semnalele de acord înaintea primului tracker, al doilea `gtag` pe
+marketing fără alt gtag.js, evenimentele după acord și niciunul cu „Respinge”), G-capturat (`tools/dev/test-capturat.php`: declarațiile
+cu chei, `ax_urmarire_ev` doar cu trackere active și cerut de pagină, acordul Complianz pe server), G-wc-cos (partea 5: evenimentele pe
+server, cu un tracker activ și fără).
+
 ## I. Descărcările și emailurile WooCommerce
 
-Rezervat pistei I.
+**Deciziile proprietarului (decembrie 2026):** emailurile comenzilor sunt ale CMS-ului (șabloanele din Email-uri, în culorile site-ului,
+editabile), ca emailurile contului de la pista L; fișierele de descărcat sunt un plugin general, „Descărcări”, pentru orice magazin al
+CMS-ului (magazinul obișnuit și cel WooCommerce), cu fișierele încărcate la produs și accesul văzut la comandă.
+
+**Descărcările**: pluginul `descarcari`, descris întreg în [PLUGINURI.md](PLUGINURI.md), „Descărcări”. Pe un site mutat de pe WooCommerce:
+linkurile emailurilor trimise de WooCommerce (`/?download_file=…`, cu `uid` sau `email`) merg, ca și linkurile noi, semnate
+(`/descarcare/<id>/<semnătura>`); accesul se dă după plată (`DupaPlata` → `comanda.platita`), ca WooCommerce (limita produsului ×
+cantitatea, expirarea de la plată, permisă cât comanda e plătită sau finalizată); fișierele apar pe pagina de mulțumire, în comanda
+din cont și la `/my-account/downloads/` (meniul contului, „Descărcări”); importul aduce fișierele din dosarul protejat al WooCommerce în
+dosarul privat al site-ului, limitele produselor și setarea „cere contul”.
+
+**Emailurile comenzii** (`OrderMailer`, `EmailAutomation`):
+
+| Momentul | Emailul (Email-uri) | Ca WooCommerce |
+|---|---|---|
+| plata (Stripe, sau o comandă fără nimic de plătit) | „Comandă nouă” (`new_order`), cu caseta fișierelor; o singură dată (jurnalul emailurilor), după accesul la fișiere | „Comanda ta a fost primită” (`customer_processing_order`) |
+| la fel, pentru administrator | același email, cu destinatarii din WooCommerce (`woocommerce_new_order_settings` → `recipient`, altfel adresa administratorului WordPress; importul îi scrie doar dacă lipsesc: `email_template_new_order_recipient_mode` = `client_admin`), fără linkurile de descărcare | „Comandă nouă” (`new_order`, la admin) |
+| comanda doar cu produse virtuale și descărcabile | finalizată pe loc (`completed`, `wc-completed`, nota `sistem:finalizare`), fără al doilea email | finalizarea automată (`needs_processing`) |
+| „Finalizată” din panou | „Comandă livrată/finalizată” (`delivered`), nu „Comandă expediată”; starea WooCommerce urmează starea din panou | „Comanda ta e finalizată” (`customer_completed_order`) |
+| „Anulată” din panou | „Comandă anulată” (`cancelled`) | — (WooCommerce anunță doar adminul) |
+| o rambursare (din panou, din contul Stripe prin webhook), întreagă sau parțială | „Comandă rambursată” (`refunded`, nou): suma de acum și totalul rambursat, la fiecare rambursare | „Comanda ta a fost rambursată” (`customer_refunded_order`) |
+| accesul la fișiere venit după confirmare (de pildă din panou) | „Fișierele comenzii” (`downloads`, nou, doar cu pluginul `descarcari`; și „Trimite clientului emailul cu fișierele” din fișa comenzii) | — |
+
+Datele unei linii (`order_item_meta`, de pildă data aleasă a unui atelier) apar după numele produsului, în toate emailurile comenzii.
+
+**Poarta**: G-wc-cos (`tools/dev/test-magazin-wc.php`, partea 5: fișierul încărcat din panou, accesul după plată, emailul de
+confirmare cu fișierul, pagina de mulțumire, linkul vechi și cel semnat, bucata cerută cu `Range`, ora unei descărcări, limita, semnătura greșită,
+„Oprește” care rămâne după finalizare, fișa comenzii, finalizarea pe loc, contul, emailul rambursării), G-import-wc (`tools/dev/test-import-woocommerce.php`: limitele, setările,
+fișierele protejate copiate o dată).
 
 ## L. Magazinul, partea 2: checkout-ul, comanda, contul
 
@@ -794,7 +871,9 @@ detaliile ei (adresa, emailul, produsele) le vede doar sesiunea care a plasat-o 
 
 **După plată** (`MagazinWc\DupaPlata::ruleaza`, contractul din „Rutele”): fiecare efect sub un lacăt pe comandă (`GET_LOCK`), o singură
 dată, păzit de nota lui (`order_notes.autor` = `sistem:<efect>`, scrisă în aceeași tranzacție). Efectul pistei L: `stoc` (stocul
-gestionat scade cu cantitatea comandată; la 0, produsul e epuizat). Pista I adaugă emailurile și descărcările.
+gestionat scade cu cantitatea comandată; la 0, produsul e epuizat). Pista I adaugă comanda plătită anunțată pluginurilor (`comanda.platita`:
+accesul la fișiere), finalizarea pe loc a unei comenzi doar cu produse virtuale și descărcabile (`finalizare`) și emailul de confirmare
+(„I. Descărcările și emailurile”).
 
 **Contul** (`GET`/`POST /my-account/…`, `ContWcController`, `MagazinWc\Conturi`), la adresele WooCommerce, ca linkurile vechi să meargă:
 
@@ -808,7 +887,8 @@ gestionat scade cu cantitatea comandată; la 0, produsul e epuizat). Pista I ada
 | `/my-account/edit-address/`, `/edit-address/billing/` | adresa de facturare (`user_addresses`, eticheta „Facturare”) |
 | `/my-account/edit-account/` | numele, telefonul și parola (cu cea de acum; linkurile de setare a parolei încă nefolosite nu mai sunt bune, celelalte sesiuni ies); emailul nu se schimbă de aici |
 | `/my-account/customer-logout/` | ieșirea: cu jetonul ei, direct; fără, o pagină de confirmare (ieșirea e un POST) |
-| alt endpoint (descărcările: pista I; metodele de plată: nefolosite, decizia pistei H) | 404 |
+| `/my-account/downloads/` | descărcările contului (pista I; doar cu pluginul `descarcari`, altfel 404) |
+| alt endpoint (metodele de plată: nefolosite, decizia pistei H) | 404 |
 
 Formularele contului au jetonul paginii și originea site-ului; intrarea (10 în 15 minute), „Ai uitat parola?” (5 pe oră), parola nouă
 și schimbarea parolei au limite pe adresă. reCAPTCHA de pe formularele de azi nu mai e (formularele au limitele și capcana CMS-ului).

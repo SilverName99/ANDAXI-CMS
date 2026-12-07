@@ -14,7 +14,12 @@ namespace App\Support;
  *    `gtag`, parametrii lui `config` și valorile `set`. O sursă cu `*.` (subdomenii dinamice) se poate doar în `connect-src` și
  *    `img-src` și doar cu motivul ei scris în `csp_motiv` (cel puțin 20 de caractere); `script-src` primește doar gazde exacte;
  *  - **identificatorii, în privat** (`privat/urmarire.json`, git-ignorat, lângă pachet: identifică site-ul):
- *    `{"<fel>": "<id>"}`.
+ *    `{"<cheie>": "<id>"}`. Cheia unui tracker e `cheie` din declarație, altfel felul; un site poate avea mai multe `gtag`
+ *    (Google Analytics din două pluginuri, Google Ads), fiecare cu cheia și categoria lui; `gtm` și `clarity` câte unul.
+ *
+ * Evenimentele magazinului (pista F: `add_to_cart`, `purchase`, ca Site Kit pe live): `eveniment()` le pune în sesiune, iar paginile
+ * fără cache ale coșului și ale comenzii le iau (`iaEvenimente()`) în `ax-date` → `ax_urmarire_ev`; încărcătorul le trimite doar după
+ * acord, prin `gtag`. Coșul plutitor primește evenimentul în răspunsul JSON al adăugării (`parametriProdus`).
  *
  * Un tracker e activ doar cu declarația validă și cu identificatorul lui. Doar trackerele active lărgesc politica CSP
  * (CspSite) și ajung în pagină (`ax-date` → `ax_urmarire`, pus de cadrul capturat la randare); fără niciunul, politica și
@@ -30,8 +35,13 @@ final class Urmarire
     public const FISIER_PRIVAT = 'privat/urmarire.json';
     /** Cheia din `ax-date` (pusă doar la randare, niciodată din import). */
     public const CHEIE_DATE = 'ax_urmarire';
+    /** Cheia evenimentelor din `ax-date` (puse doar la randarea unei pagini fără cache). */
+    public const CHEIE_EVENIMENTE = 'ax_urmarire_ev';
+    /** Evenimentele magazinului știute de încărcător. */
+    public const EVENIMENTE = ['add_to_cart', 'purchase'];
+    private const SESIUNE_EV = 'ax_urmarire_ev';
 
-    private const CHEI = ['fel', 'categorie', 'src', 'csp', 'csp_motiv', 'cookie_retragere', 'parametri', 'seturi', 'motiv'];
+    private const CHEI = ['fel', 'cheie', 'categorie', 'src', 'csp', 'csp_motiv', 'cookie_retragere', 'parametri', 'seturi', 'motiv'];
     private const SURSA = '#^https://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$#D';
     private const SURSA_STEA = '#^https://\*(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?){2,}$#D';
     private const ID = '/^[A-Za-z0-9_-]{4,40}$/D';
@@ -59,11 +69,16 @@ final class Urmarire
                 $probleme[] = $p . ': ' . $pb;
                 continue;
             }
-            if (isset($vazute[$pb['fel']])) {
-                $probleme[] = $p . ': felul „' . $pb['fel'] . '” e declarat de două ori';
+            if (isset($vazute[$pb['cheie']])) {
+                $probleme[] = $p . ': cheia „' . $pb['cheie'] . '” e declarată de două ori (mai multe `gtag` au nevoie de chei diferite)';
                 continue;
             }
-            $vazute[$pb['fel']] = true;
+            if ($pb['fel'] !== 'gtag' && isset($vazute['fel:' . $pb['fel']])) {
+                $probleme[] = $p . ': felul „' . $pb['fel'] . '” e declarat de două ori (doar `gtag` poate fi de mai multe ori)';
+                continue;
+            }
+            $vazute[$pb['cheie']] = true;
+            $vazute['fel:' . $pb['fel']] = true;
             $rez[] = $pb;
         }
         return [$rez, $probleme];
@@ -82,6 +97,10 @@ final class Urmarire
         $fel = $t['fel'] ?? null;
         if (!is_string($fel) || !in_array($fel, self::FELURI, true)) {
             return 'fel trebuie să fie unul din ' . implode(', ', self::FELURI);
+        }
+        $cheie = $t['cheie'] ?? $fel;
+        if (!is_string($cheie) || preg_match('/^[a-z][a-z0-9_]{0,29}$/D', $cheie) !== 1) {
+            return 'cheie trebuie să fie un nume simplu (litere mici, cifre, _; cel mult 30)';
         }
         $cat = $t['categorie'] ?? null;
         if (!is_string($cat) || !in_array($cat, self::CATEGORII, true)) {
@@ -151,7 +170,7 @@ final class Urmarire
                 }
             }
         }
-        return ['fel' => $fel, 'categorie' => $cat, 'src' => $src, 'csp' => $cspBun, 'cookie_retragere' => array_values($cookie),
+        return ['fel' => $fel, 'cheie' => $cheie, 'categorie' => $cat, 'src' => $src, 'csp' => $cspBun, 'cookie_retragere' => array_values($cookie),
             'parametri' => $param, 'seturi' => $seturi];
     }
 
@@ -168,7 +187,7 @@ final class Urmarire
         $iduri ??= self::$iduriProba ?? DateSite::json(self::FISIER_PRIVAT);
         $rez = [];
         foreach ($declarate as $t) {
-            $id = $iduri[$t['fel']] ?? null;
+            $id = $iduri[(string) ($t['cheie'] ?? $t['fel'])] ?? null;
             if (!is_string($id) || preg_match(self::ID, $id) !== 1) {
                 continue;
             }
@@ -208,7 +227,8 @@ final class Urmarire
     {
         $rez = [];
         foreach ($active ?? self::active() as $t) {
-            $x = ['fel' => $t['fel'], 'categorie' => $t['categorie'], 'id' => $t['id'], 'src' => $t['adresa'], 'cookie_retragere' => $t['cookie_retragere']];
+            $x = ['fel' => $t['fel'], 'cheie' => (string) ($t['cheie'] ?? $t['fel']), 'categorie' => $t['categorie'], 'id' => $t['id'], 'src' => $t['adresa'],
+                'cookie_retragere' => $t['cookie_retragere']];
             if ($t['fel'] === 'gtag') {
                 $x['parametri'] = (object) $t['parametri'];
                 $x['seturi'] = (object) $t['seturi'];
@@ -216,6 +236,61 @@ final class Urmarire
             $rez[] = $x;
         }
         return $rez === [] ? null : $rez;
+    }
+
+    /** Măcar un `gtag` activ (deci evenimentele magazinului au unde pleca)? */
+    public static function areGtag(?array $active = null): bool
+    {
+        foreach ($active ?? self::active() as $t) {
+            if ($t['fel'] === 'gtag') {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Pune un eveniment al magazinului în sesiune (cel mult 10), pentru pagina următoare fără cache (coșul, comanda primită). Fără
+     * sesiune pornită sau fără un `gtag` activ, nimic.
+     *
+     * @param array<string, mixed> $parametri
+     */
+    public static function eveniment(string $nume, array $parametri): void
+    {
+        if (!in_array($nume, self::EVENIMENTE, true) || session_status() !== PHP_SESSION_ACTIVE || !self::areGtag()) {
+            return;
+        }
+        $coada = is_array($_SESSION[self::SESIUNE_EV] ?? null) ? $_SESSION[self::SESIUNE_EV] : [];
+        $coada[] = ['name' => $nume, 'params' => $parametri];
+        $_SESSION[self::SESIUNE_EV] = array_slice($coada, -10);
+    }
+
+    /** @return list<array{name: string, params: array<string, mixed>}> evenimentele din sesiune, scoase (se arată o dată) */
+    public static function iaEvenimente(): array
+    {
+        if (session_status() !== PHP_SESSION_ACTIVE || !isset($_SESSION[self::SESIUNE_EV])) {
+            return [];
+        }
+        $coada = is_array($_SESSION[self::SESIUNE_EV]) ? array_values($_SESSION[self::SESIUNE_EV]) : [];
+        unset($_SESSION[self::SESIUNE_EV]);
+        return self::areGtag() ? $coada : [];
+    }
+
+    /**
+     * Un produs în forma evenimentelor (ca Site Kit: id-ul WooCommerce, numele, prețul, cantitatea).
+     *
+     * @param array<string, mixed> $produs rândul produsului (`id`, `wc_id`, `name`, `category`)
+     * @return array<string, mixed>
+     */
+    public static function articol(array $produs, float $pret, int $cantitate): array
+    {
+        $a = ['item_id' => ($produs['wc_id'] ?? null) !== null ? (string) $produs['wc_id'] : 'cms-' . (int) ($produs['id'] ?? 0),
+            'item_name' => mb_substr(trim((string) ($produs['name'] ?? '')), 0, 200), 'price' => round($pret, 2), 'quantity' => max(1, $cantitate)];
+        $categorie = trim((string) ($produs['category'] ?? ''));
+        if ($categorie !== '') {
+            $a['item_category'] = mb_substr($categorie, 0, 100);
+        }
+        return $a;
     }
 
     /** Doar pentru teste: identificatorii în locul fișierului privat (null: fișierul). */

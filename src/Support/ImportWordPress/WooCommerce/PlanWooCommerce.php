@@ -70,8 +70,20 @@ final class PlanWooCommerce
     public array $categorii = [];
     /** @var list<array<string, mixed>> */
     public array $produse = [];
-    /** @var list<array<string, mixed>> */
+    /**
+     * Fișierele de descărcat ale produselor; unul din dosarul protejat al WooCommerce (`uploads/woocommerce_uploads/`) are și `sursa`:
+     * calea lui pe disc, de unde importul îl copiază în dosarul privat al site-ului nou (pista I).
+     *
+     * @var list<array<string, mixed>>
+     */
     public array $fisiere = [];
+    /**
+     * Setările site-ului nou scrise doar dacă lipsesc (pista I: descărcarea cere contul, destinatarii emailului „Comandă nouă”), ca o
+     * schimbare făcută apoi în panou să rămână la un reimport.
+     *
+     * @var array<string, string>
+     */
+    public array $setariNoi = [];
     /** @var list<array<string, mixed>> */
     public array $conturi = [];
     /** @var list<array<string, mixed>> */
@@ -86,7 +98,7 @@ final class PlanWooCommerce
     public array $jurnal = [];
 
     /** Adaugă planul WooCommerce la planul importului (problemele, avertismentele și informațiile lui; datele în `$plan->magazin`). */
-    public static function adauga(Plan $plan, SursaWooCommerce $w, array $fara): void
+    public static function adauga(Plan $plan, SursaWooCommerce $w, array $fara, string $dosarUploads = '', string $siteUrl = ''): void
     {
         if (in_array('magazin', $fara, true)) {
             $plan->avertismente[] = 'NU se importă (ai ales --fara-magazin): produsele, conturile, comenzile și cupoanele WooCommerce';
@@ -103,6 +115,7 @@ final class PlanWooCommerce
             return;
         }
         $p = self::fa($w);
+        $p->planificaFisierePrivate($dosarUploads, $siteUrl);
         foreach ($p->probleme as $t) {
             $plan->probleme[] = 'magazin (WooCommerce): ' . $t;
         }
@@ -123,6 +136,14 @@ final class PlanWooCommerce
             $p->probleme[] = 'moneda magazinului e ' . $optiuniWc['moneda'] . ': codul comun vinde doar în lei';
         }
         $p->afisare = \App\Support\MagazinWc\Setari::curata($w->afisare());
+        // Pista I: descărcarea cere contul; emailul „Comandă nouă” merge și la adresele administratorului din WooCommerce.
+        $de = $w->setariDescarcariEmail();
+        $p->setariNoi[\App\Support\Descarcari\Descarcari::SETARE_CERE_CONT] = $de['cere_cont'] ? '1' : '0';
+        $adrese = \App\Support\OrderMailer::parseRecipientEmails($de['destinatari_comanda_noua']);
+        if ($adrese !== []) {
+            $p->setariNoi['email_template_new_order_recipient_mode'] = 'client_admin';
+            $p->setariNoi['email_template_new_order_admin_recipients'] = implode(', ', $adrese);
+        }
         // Rutele magazinului (pista A) sunt fixe: coșul, checkout-ul și contul la adresele implicite ale unui WooCommerce românesc.
         foreach (['pagina_cos' => ['/cos/', 'coșului'], 'pagina_checkout' => ['/checkout/', 'checkout-ului'], 'pagina_cont' => ['/my-account/', 'contului']]
             as $k => [$asteptat, $nume]) {
@@ -223,6 +244,9 @@ final class PlanWooCommerce
                 'wc_tip' => $pr['tip'],
                 'wc_virtual' => (string) ($m['_virtual'] ?? 'no') === 'yes' ? 1 : 0,
                 'wc_descarcabil' => (string) ($m['_downloadable'] ?? 'no') === 'yes' ? 1 : 0,
+                // Limita și expirarea descărcărilor (pista I): -1 sau gol = oricât / nu expiră (NULL), ca WooCommerce; 0 zile = nu expiră.
+                'descarcari_limita' => self::intreg($m['_download_limit'] ?? null, false),
+                'descarcari_zile' => self::intreg($m['_download_expiry'] ?? null, true),
                 'categorii' => $categoriiProdus,
             ];
             $ordine = 0;
@@ -667,6 +691,66 @@ final class PlanWooCommerce
     }
 
     /** Raportul planului: doar numere. @return array<string, int> */
+    /** Un număr întreg din meta WooCommerce; -1, gol sau nenumeric = NULL (oricât / nu expiră); cu `$zeroNul`, și 0. */
+    private static function intreg(mixed $v, bool $zeroNul): ?int
+    {
+        $t = trim((string) $v);
+        if (preg_match('/^\d{1,9}$/D', $t) !== 1) {
+            return null;
+        }
+        $n = (int) $t;
+        return $zeroNul && $n === 0 ? null : $n;
+    }
+
+    /**
+     * Fișierele din dosarul protejat al WooCommerce (pista I): adresa sau calea lui (`https://<site>/wp-content/uploads/woocommerce_uploads/…`,
+     * `/wp-content/uploads/woocommerce_uploads/…`, calea absolută de pe server) devine `sursa`, fișierul de copiat în dosarul privat.
+     * Doar fișiere obișnuite din `woocommerce_uploads/` (fără legături simbolice pe drum, fără ieșiri prin `realpath`), cu o extensie
+     * primită de pluginul `descarcari`; altfel un avertisment (fișierul rămâne o adresă, care pe site-ul nou nu răspunde).
+     */
+    public function planificaFisierePrivate(string $dosarUploads, string $siteUrl): void
+    {
+        $dosarUploads = rtrim($dosarUploads, '/');
+        $privat = $dosarUploads !== '' ? realpath($dosarUploads . '/woocommerce_uploads') : false;
+        $gazda = strtolower((string) parse_url($siteUrl, PHP_URL_HOST));
+        foreach ($this->fisiere as $i => $f) {
+            $cale = trim((string) $f['cale']);
+            $rel = null;
+            if (preg_match('#^(?:https?://([^/]+))?/wp-content/uploads/woocommerce_uploads/(.+)$#iD', $cale, $m) === 1) {
+                $alSite = ($m[1] ?? '') === '' || ($gazda !== '' && preg_replace('/^www\./', '', strtolower($m[1])) === preg_replace('/^www\./', '', $gazda));
+                $rel = $alSite ? rawurldecode((string) preg_replace('/[?#].*$/', '', $m[2])) : null;
+            } elseif ($dosarUploads !== '' && str_starts_with($cale, $dosarUploads . '/woocommerce_uploads/')) {
+                $rel = substr($cale, strlen($dosarUploads . '/woocommerce_uploads/'));
+            }
+            if ($rel === null) {
+                continue;
+            }
+            $motiv = null;
+            $sursa = $privat !== false ? $privat . '/' . $rel : '';
+            if ($privat === false) {
+                $motiv = 'dosarul uploads/woocommerce_uploads lipsește';
+            } elseif (str_contains($rel, '..') || str_contains($rel, "\0")) {
+                $motiv = 'calea iese din dosar';
+            } elseif (!is_file($sursa)) {
+                $motiv = 'fișierul lipsește';
+            } elseif (is_link($sursa) || realpath($sursa) === false || !str_starts_with((string) realpath($sursa), $privat . '/')) {
+                $motiv = 'e o legătură simbolică sau iese din dosar';
+            } elseif (!isset(\App\Support\Descarcari\Descarcari::TIPURI[\App\Support\Descarcari\Descarcari::extensie(basename($rel))])) {
+                $motiv = 'tipul fișierului nu e primit de pluginul Descărcări (' . \App\Support\Descarcari\Descarcari::extensie(basename($rel)) . ')';
+            }
+            if ($motiv !== null) {
+                $this->avertismente[] = 'fișierul de descărcat „' . $f['nume'] . '” (produsul ' . $f['wc_produs'] . ') nu se copiază: ' . $motiv
+                    . '; clienții nu-l vor putea descărca până nu-l încarci din nou la produs';
+                continue;
+            }
+            $this->fisiere[$i]['sursa'] = (string) realpath($sursa);
+        }
+        $n = count(array_filter($this->fisiere, static fn (array $f): bool => isset($f['sursa'])));
+        if ($n > 0) {
+            $this->info[] = 'fișiere de descărcat din dosarul protejat al WooCommerce, copiate în dosarul privat al site-ului: ' . $n;
+        }
+    }
+
     public function raport(): array
     {
         return ['produse' => count($this->produse), 'categorii' => count($this->categorii), 'fisiere' => count($this->fisiere), 'conturi' => count($this->conturi),

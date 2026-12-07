@@ -408,7 +408,9 @@ final class Settings
         // WP-R din 30 oct (newsletterul, codul vechi 9aae46a, fd07fc3): cheia de semnare a linkurilor din newslettere (un secret
         // generat, secretGenerat) și pragul cheii vechi (JSON-ul scris o dată de NewsletterService::limitaCheieVeche și de migrarea
         // newsletter/0040; nu e un secret, dar nici o setare: nu se arată și nu se scrie din formulare).
-        'newsletter_cheie_semnare', 'newsletter_cheie_limita'];
+        'newsletter_cheie_semnare', 'newsletter_cheie_limita',
+        // Pluginul descarcari (pista I): cheia de semnare a linkurilor de descărcare (un secret generat, secretGenerat).
+        'descarcari_cheie_semnare'];
 
     public static function all(?PDO $db): array
     {

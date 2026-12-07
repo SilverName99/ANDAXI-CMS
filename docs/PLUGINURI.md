@@ -462,7 +462,7 @@ din datele de azi. Codul: `App\Support\EmailContinut`, `App\Http\Controllers\Ist
 `views/admin/emails/istoric-vezi.php`, migrarea `nucleu/0067`; testul: `tools/dev/test-emailuri-trimise.php` (și în testul de fum).
 
 - **Ce se păstrează.** Fiecare rând nou din `email_send_history` scris de `OrderMailer` (singurul loc care trimite emailuri:
-  comenzile — comandă nouă, OP, procesare, expediere/AWB, livrare, anulare, ridicare —, linkul de plată, contul, resetarea
+  comenzile — comandă nouă, OP, procesare, expediere/AWB, livrare, anulare, ridicare, rambursare, fișierele comenzii —, linkul de plată, contul, resetarea
   parolei, confirmarea adresei, formularul de contact, cererile de ofertă, donațiile, membrii, coșul abandonat, confirmările și
   linkurile de dezabonare ale newsletterului, testele), trimis sau eșuat, primește în `email_send_bodies` HTML-ul exact dat
   furnizorului (SMTP, SendGrid, `mail()`), **comprimat** cu `gzcompress` (nivelul 6; un email de comandă de ~30 KB ajunge la
@@ -3248,16 +3248,55 @@ donații lunare, evenimentele Stripe noi, rambursările, ștergerea contului, me
 
 ### Descărcări (`descarcari`)
 
-- **Conține** (mutarea unui site WooCommerce, [MAGAZIN-WC.md](MAGAZIN-WC.md)): fișierele produselor descărcabile, păstrate în afara
-  docroot-ului și date după plată, cu limite și expirare, în contul clientului și în emailuri; cheia `/?download_file=` a
-  adreselor WooCommerce vechi (`DescarcariController::descarca`, pe un site cu `wp-compat.json` → `magazin_wc`). Tabelele
-  migrării `descarcari/0075` (schema, făcută de pista D): `produse_fisiere`, `permisiuni_descarcare`, `jurnal_descarcari`; importul
-  WordPress le umple din WooCommerce (fișierele produselor, permisiunile comenzilor, jurnalul fără IP; [MAGAZIN-WC.md](MAGAZIN-WC.md),
-  „D. Datele magazinului”). În rest doar înregistrarea (pista A): nicio rută, niciun meniu, niciun cron; cheia răspunde 404 până la
-  pista I, care scrie aici restul. Neportat
-  (`'portat' => false`) până atunci: nu apare pe pagina „Pluginuri” (are deja categoria „Produse și vânzare” și textele ei).
+Construit de pista I a mutării unui site WooCommerce ([MAGAZIN-WC.md](MAGAZIN-WC.md), „I. Descărcările și emailurile”), pentru orice
+magazin al CMS-ului: magazinul obișnuit și cel al unui site mutat de pe WooCommerce. Cod: `App\Support\Descarcari\{Descarcari,
+Fisiere, Permisiuni, Livrare}`, `DescarcariController`, `App\Support\ComandaPlatita`.
+
+- **Fișierele** (`produse_fisiere`): la produs, din Produse → butonul 📥 „Fișiere” al produsului (`/admin/products/{id}/fisiere`):
+  - încarci un fișier (pdf, epub, zip, rar, 7z, audio, video, imagini, documente Office/OpenDocument, txt, csv; nimic executabil, nici
+    HTML sau SVG; cel mult cât primește serverul, arătat pe pagină) sau pui o adresă https a unui fișier găzduit altundeva;
+  - îl redenumești, îl înlocuiești (aceeași cheie: clienții cu acces primesc fișierul nou, cu același link) sau îl scoți;
+  - cu „Îl primesc și clienții care au cumpărat deja produsul” (bifat implicit), comenzile deja plătite primesc și ele fișierul, ca
+    WooCommerce;
+  - limita de descărcări pe bucată cumpărată (`products.descarcari_limita`, gol = oricât) și expirarea în zile de la plată
+    (`products.descarcari_zile`, gol = nu expiră), pentru comenzile de acum înainte.
+  Fișierele încărcate stau în dosarul privat al site-ului (`storage/descarcari/<32 hex>/<numele fișierului>`, cu gardul `.htaccess`; în
+  Etapa 2 în afara docroot-ului), deci nimeni nu le deschide fără un link de descărcare.
+- **Accesul** (`permisiuni_descarcare`): un rând pe fișier și comandă, dat o singură dată, sub un lacăt pe comandă: după plată
+  (punctul `comanda.platita`, din fiecare drum al plății: checkout-ul cu cardul EuPlătesc, BT, Stripe; linkul de plată; „Marchează
+  plătită”; plata Stripe a magazinului WooCommerce și comanda fără nimic de plătit) și la comanda finalizată (`comanda.status`, de pildă
+  plata la livrare). Limita produsului × cantitatea; expirarea de la acordare. Descărcarea merge cât comanda e plătită sau finalizată și
+  nu e anulată, rambursată întreg, eșuată sau returnată.
+- **Descărcarea**: linkul semnat al CMS-ului, `/descarcare/<id>/<semnătura>` (HMAC cu secretul `descarcari_cheie_semnare`, din
+  `Settings::secretGenerat`), mereu deschis (clienții au plătit fișierele, oricare ar fi starea pluginului); pe un site mutat de pe
+  WooCommerce și linkurile vechi `/?download_file=<produs>&order=<cheia comenzii>&uid=<sha256 adresei>|email=…&key=<fișier>`. Fișierul
+  privat pleacă ca atașament, cu tipul lui, `nosniff`, fără cache și fără indexare, citit bucată cu bucată; o bucată cerută cu `Range`
+  dă 206; o adresă trimite acolo (302). Fiecare descărcare scade din cele rămase și se notează în `jurnal_descarcari`; cererile din
+  ora de după o descărcare socotită (reluarea ei, bucățile cu `Range`, sonda unui manager de descărcări, încă o cerere) fac parte din
+  ea și nu se mai socotesc, chiar dacă ea a atins limita (`Permisiuni::FEREASTRA_MINUTE`). „Oprește” din panou lasă rândul fără
+  descărcări și expirat, ca acordarea automată de mai târziu (comanda finalizată) să nu-l refacă; doar „Dă din nou” îl repornește. Un link greșit: 404; unul bun fără acces acum (comanda neplătită, limita atinsă, expirat): o pagină
+  scurtă cu motivul. Cu setarea „Descărcarea cere intrarea în cont” (Produse → Descărcări, `descarcari_cere_cont`), o comandă făcută
+  dintr-un cont se descarcă doar din acel cont (comenzile fără cont doar cu linkul).
+- **Unde le vede clientul**: în emailul de confirmare a comenzii (caseta `{{descarcari}}`, pusă singură sub produse; doar la client,
+  nu și în copia adminului), în emailul nou „Fișierele comenzii” (Email-uri; pleacă singur când accesul vine după confirmare, de pildă
+  la o comandă cu plata la livrare marcată plătită, sau din panou), pe pagina de mulțumire (doar pentru cine a plasat comanda), în
+  contul clientului (magazinul CMS-ului: tab-ul „Descărcări”, agățarea `cont.taburi`; magazinul WooCommerce: `/my-account/downloads/`
+  și cardul „Descărcări” al comenzii). În istoricul emailurilor (Rapoarte → Emailuri trimise) linkurile apar cu semnătura ascunsă
+  (`EmailContinut::faraLinkuriDescarcare`): un link bun e cheia fișierului plătit, iar istoricul îl văd și rolurile fără comenzi.
+- **În panou**: Produse → Descărcări (`/admin/descarcari`): setarea, produsele cu fișiere și ultimele 30 de descărcări; la o comandă,
+  butonul 📥 din Comenzi (`/admin/orders/{id}/descarcari`): fiecare fișier, descărcările făcute și rămase, expirarea, ultima descărcare,
+  linkul clientului, „Dă din nou” (descărcările și expirarea de la capăt), „Oprește”, „Dă accesul la fișierele lipsă” și „Trimite
+  clientului emailul cu fișierele”.
+- **Importul WordPress** (pista D, completat de pista I): fișierele și permisiunile WooCommerce; limita și expirarea din meta produsului
+  (`_download_limit`, `_download_expiry`); fișierele din dosarul protejat `uploads/woocommerce_uploads/` copiate în dosarul privat (o
+  dată; fără legături simbolice, fără ieșiri din dosar, doar tipurile primite; altfel un avertisment); setarea „cere contul” din
+  `woocommerce_downloads_require_login`, scrisă doar dacă lipsește.
+- **Tabele**: `produse_fisiere`, `permisiuni_descarcare`, `jurnal_descarcari` (migrarea `descarcari/0075`), `products.descarcari_*`,
+  `produse_fisiere.fisier`, `produse_fisiere.marime` (migrarea `descarcari/0090`).
 - **Are nevoie de**: `magazin`.
-- **Oprit pe orice site** până îl pune CRM-ul în licență; în licența de dezvoltare `ateliere`.
+- **Oprit pe orice site** până îl pune CRM-ul în licență; în licența de dezvoltare `ateliere`. Ajunge pe celelalte site-uri odată cu
+  codul pistelor GT în codul comun.
+- **Poarta**: G-wc-cos (`tools/dev/test-magazin-wc.php`, partea 5) și G-import-wc (`tools/dev/test-import-woocommerce.php`).
 
 ### Date pentru evenimente (`date_evenimente`)
 

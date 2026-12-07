@@ -538,12 +538,26 @@ final class PlataStripe
             return;
         }
         $total = $platit > 0 && $rambursat >= $platit;
+        // Valoarea de dinainte, citită și pusă în condiție (comparare și scriere): două apeluri deodată (webhook-ul și panoul) nu
+        // scriu amândouă, iar emailul rambursării spune exact cât s-a rambursat acum.
+        $q = $db->prepare('SELECT COALESCE(wc_rambursat, 0) FROM orders WHERE id = ?');
+        $q->execute([(int) $c['id']]);
+        $vechi = (string) $q->fetchColumn();
         $u = $db->prepare('UPDATE orders SET wc_rambursat = ?' . ($total ? ", status = 'refunded', payment_status = 'refunded', wc_status = 'wc-refunded'" : '')
-            . ' WHERE id = ? AND COALESCE(wc_rambursat, 0) < ?');
-        $u->execute([$suma, (int) $c['id'], $suma]);
+            . ' WHERE id = ? AND COALESCE(wc_rambursat, 0) = ? AND COALESCE(wc_rambursat, 0) < ?');
+        $u->execute([$suma, (int) $c['id'], $vechi, $suma]);
         if ($u->rowCount() === 1) {
             self::nota($db, (int) $c['id'], 'Rambursat prin Stripe, în total: ' . number_format($suma, 2, ',', '.') . ' lei'
                 . ($total ? ' (toată plata)' : '') . '.', 'sistem:stripe');
+            // Pista I: emailul „Comandă rambursată” (ca `customer_refunded_order` al WooCommerce), la fiecare rambursare.
+            try {
+                \App\Support\EmailAutomation::sendOrderTemplateById($db, Settings::all($db), (int) $c['id'], 'refunded', true, [
+                    'refund_amount' => number_format(max(0.0, $suma - (float) $vechi), 2, ',', '.') . ' lei',
+                    'refund_total' => number_format($suma, 2, ',', '.') . ' lei',
+                ]);
+            } catch (\Throwable $e) {
+                error_log('ANDAXI-CMS: emailul rambursării comenzii ' . (int) $c['id'] . ' a eșuat (' . $e->getMessage() . ')');
+            }
         }
     }
 

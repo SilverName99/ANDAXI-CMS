@@ -1805,6 +1805,8 @@ final class BtIpayPayments
             AdminActivityLog::log($db, 'order_platita_link_integral', ['order_id' => $orderId, 'plata_bt' => (string) ($tx['bt_order_number'] ?? '')]);
         }
         if ($efecte['prima_plata']) {
+            // Comanda e plătită acum: pluginurile își fac partea (de pildă accesul la fișiere), înaintea emailului de confirmare.
+            ComandaPlatita::anunta($db, $orderId, 'bt_ipay');
             try {
                 EmailAutomation::sendOrderTemplateById($db, Settings::all($db), $orderId, 'new_order');
             } catch (Throwable) {

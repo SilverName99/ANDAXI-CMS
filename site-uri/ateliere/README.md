@@ -24,7 +24,7 @@ Tot ce ține de site-ul real stă **doar** în `privat/`, ignorat de git și cop
 |---|---|---|
 | `import-wordpress.json` | `scripturi_aruncate` (sha256 cu motivul), `captura.nonce`, `regiuni` pe paginile al căror nume e al site-ului (magazinul, calendarul), `sabloane` (adresele capturate ale unui articol, ale unei categorii, un termen de căutare, o comandă primită) | `ImportWordPress::reguli()` |
 | `captura-structura.json` | `{"<cale>": {"et-last-child": [...]}}` | `ImportWordPress::reguli()` → `captura.structura` |
-| `urmarire.json` | identificatorii trackerelor (pista F) | `Urmarire` |
+| `urmarire.json` | identificatorii trackerelor (pista F), după cheia lor din `tema.json` → `urmarire`: `{"gtag": "GT-…", "gtag_ga4": "G-…", "gtag_ads": "AW-…", "gtm": "GTM-…"}`; un tracker fără id nu pornește | `Urmarire` |
 | `paritate.json` | referința și pragurile harness-ului de paritate | `tools/dev/paritate-wp/` |
 | `lista-neagra.txt` | termenii care nu au voie în git: numele în ambele ordini, domeniul și domeniile temporare, contul găzduirii, firma și înregistrarea ei, telefoanele, adresele, id-urile WordPress ale paginilor, articolelor și produselor, prefixul claselor antetului, căile și numele produselor, listele MailPoet, trackerele, cheia publică Stripe (lista canonică stă în afara repo-ului, cu rândul `# site: ateliere`, dată prin `CMS_DEV_LISTA_NEAGRA`; fără ea G-rute pică) | verificarea 11b din `tools/dev/verifica-rute.php` |
 

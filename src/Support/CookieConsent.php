@@ -135,8 +135,39 @@ final class CookieConsent
         if ($categorie === self::NECESARE) {
             return true;
         }
-        $alegere = self::alegere();
+        $alegere = self::alegere() ?? self::alegereCapturata();
         return $alegere !== null && in_array($categorie, $alegere['acceptate'], true);
+    }
+
+    /** Prefixul cookie-urilor bannerului Complianz capturat (`complianz.prefix` din consimtamant.js; cel implicit al pluginului). */
+    public const PREFIX_CMPLZ = 'cmplz_';
+
+    /**
+     * Alegerea făcută în bannerul capturat (pista F a mutării unui site WooCommerce): pe un site mutat pe drumul capturat (tema →
+     * `cadru` = `capturat`), bannerul nucleului e oprit, iar alegerea stă în cookie-urile bannerului Complianz (consimtamant.js:
+     * `cmplz_statistics`, `cmplz_marketing` = `allow` / `deny`; aceleași ca pe WordPress, deci și alegerile de dinainte de mutare
+     * rămân). statistics → `statistici`; marketing → `marketing` și `extern` (Complianz ține hărțile și video-urile la marketing).
+     * Doar pentru `permite()` (sursa comenzii, clicul pe reclamă, campania de newsletter); cheia cache-ului de pagini rămâne a
+     * bannerului nucleului (paginile capturate nu se schimbă cu alegerea: trackerele pornesc în browser).
+     *
+     * @return array{oferite: list<string>, acceptate: list<string>}|null
+     */
+    private static function alegereCapturata(): ?array
+    {
+        $st = $_COOKIE[self::PREFIX_CMPLZ . 'statistics'] ?? null;
+        $mk = $_COOKIE[self::PREFIX_CMPLZ . 'marketing'] ?? null;
+        if ((!is_string($st) && !is_string($mk)) || Tema::cadru() !== 'capturat') {
+            return null;
+        }
+        $acceptate = [];
+        if ($st === 'allow') {
+            $acceptate[] = 'statistici';
+        }
+        if ($mk === 'allow') {
+            $acceptate[] = 'marketing';
+            $acceptate[] = 'extern';
+        }
+        return ['oferite' => array_keys(self::LITERE), 'acceptate' => self::inOrdine($acceptate)];
     }
 
     /**

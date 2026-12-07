@@ -239,7 +239,12 @@ const URMARIRE = [
     cookie_retragere: ['_ga', '_ga_*'], parametri: { googlesitekit_post_type: 'page' }, seturi: { 'developer_id.proba': true } },
   { fel: 'gtm', categorie: 'statistics', id: 'GTM-PROBA45', src: 'https://www.googletagmanager.com/gtm.js?id=GTM-PROBA45', cookie_retragere: [] },
   { fel: 'clarity', categorie: 'statistics', id: 'proba6789', src: 'https://www.clarity.ms/tag/proba6789?ref=wordpress', cookie_retragere: ['_clck', '_clsk'] },
+  // Pista F: un al doilea gtag (Google Ads), pe marketing, cu cheia lui; același gtag.js.
+  { fel: 'gtag', cheie: 'gtag_ads', categorie: 'marketing', id: 'AW-PROBA9', src: 'https://www.googletagmanager.com/gtag/js?id=AW-PROBA9', cookie_retragere: ['_gcl_*'] },
 ];
+// Evenimentele magazinului (pista F): „purchase” pus de server în ax-date, pe pagina comenzii.
+const EV_CUMPARARE = { name: 'purchase', params: { transaction_id: '1001', currency: 'RON', value: 150, shipping: 0,
+  items: [{ item_id: '77', item_name: 'Atelier de probă', price: 150, quantity: 1, item_category: 'Ateliere' }] } };
 const CSP_URMARIRE = politica("script-src 'self' 'inline-speculation-rules' https://www.googletagmanager.com https://www.clarity.ms");
 const BANNER_CMPLZ = CORP_CMPLZ.slice(CORP_CMPLZ.indexOf('<div id="cmplz-cookiebanner-container">'), CORP_CMPLZ.indexOf('<div id="cmplz-manage-consent"'));
 const CORP_MANAGER = '<div id="page-container"><div id="et-main-area"><h3>Gestionați consimțământul – Pensiunea Probă</h3>'
@@ -609,6 +614,8 @@ const PAGINI = {
   formular: { corp: CORP_FORMULAR, stil: STIL_FORMULAR, date: Object.assign({}, DATE_IMPLICITE, { et_pb_custom: Object.assign({}, DATE_IMPLICITE.et_pb_custom, TEXTE_FORMULAR) }) },
   derulare: { corp: CORP_DERULARE, stil: STIL_DERULARE, date: Object.assign({}, DATE_IMPLICITE, { et_pb_sticky_elements: CONFIG_STICKY }) },
   urmarire: { corp: CORP_CMPLZ, stil: STIL_CMPLZ, csp: CSP_URMARIRE, date: Object.assign({}, DATE_IMPLICITE, { complianz: CONFIG_CMPLZ, ax_urmarire: URMARIRE }) },
+  'urmarire-ev': { corp: CORP_CMPLZ, stil: STIL_CMPLZ, csp: CSP_URMARIRE,
+    date: Object.assign({}, DATE_IMPLICITE, { complianz: CONFIG_CMPLZ, ax_urmarire: URMARIRE, ax_urmarire_ev: [EV_CUMPARARE] }) },
   manager: { corp: CORP_MANAGER, stil: STIL_CMPLZ, csp: CSP_URMARIRE, coada: '<template id="ax-cmplz-sablon">' + BANNER_CMPLZ + '</template>\n',
     date: Object.assign({}, DATE_IMPLICITE, { complianz: CONFIG_CMPLZ, ax_urmarire: URMARIRE }) },
   // Pluginul statistici: scriptul lui la sfârșitul slotului final (cum îl pune cadrul cu pluginul pornit), configurația în ax-date.
@@ -2076,12 +2083,20 @@ async function verificaUrmarirea(browser) {
   await p.page.waitForTimeout(300);
   const c1 = await coada(f);
   const t1 = tr(p.ev.straine);
-  verifica('Acceptă: câte o cerere spre fiecare tracker (gtag, clarity, GTM o dată), cu id-urile din configurație; scripturile înaintea primului script',
-    egal(t1.slice().sort(), TRACKERE.slice().sort()) && egal(c1.pornite, ['clarity', 'gtag', 'gtm'])
+  verifica('Acceptă: câte o cerere spre fiecare tracker (gtag, clarity, GTM o dată; al doilea gtag, Ads, fără alt gtag.js), cu id-urile din configurație; '
+    + 'scripturile înaintea primului script',
+    egal(t1.slice().sort(), TRACKERE.slice().sort()) && egal(c1.pornite, ['clarity', 'gtag', 'gtag_ads', 'gtm'])
     && c1.scripturi.filter((x) => TRACKERE.includes(x)).length === 3, { t1, c1 });
-  verifica('coada gtag ca pe live: set linker (gazda), js, set din seturi, config cu parametrii; apoi gtm.start; clarity: consentv2 cu ambele acordate',
-    egal(c1.dl.slice(0, 4), [['args', 'set', 'linker', { domains: ['127.0.0.1'] }], ['args', 'js', 'data'], ['args', 'set', 'developer_id.proba', true],
-      ['args', 'config', 'GT-PROBA123', { googlesitekit_post_type: 'page' }]]) && c1.dl[4].event === 'gtm.js' && typeof c1.dl[4]['gtm.start'] === 'number'
+  const ACORD_TOT = { ad_personalization: 'granted', ad_storage: 'granted', ad_user_data: 'granted', analytics_storage: 'granted',
+    functionality_storage: 'granted', personalization_storage: 'granted', security_storage: 'granted' };
+  const ACORD_IMPLICIT = { ad_personalization: 'denied', ad_storage: 'denied', ad_user_data: 'denied', analytics_storage: 'denied',
+    functionality_storage: 'denied', personalization_storage: 'denied', security_storage: 'denied', wait_for_update: 500 };
+  verifica('coada gtag: întâi semnalele de acord Google (consent default totul refuzat, apoi update cu ce s-a acceptat, Consent Mode v2), apoi ca pe live: '
+    + 'set linker (gazda), js, set din seturi, config cu parametrii; gtm.start; config-ul al doilea gtag (Ads); clarity: consentv2 cu ambele acordate',
+    egal(c1.dl.slice(0, 6), [['args', 'consent', 'default', ACORD_IMPLICIT], ['args', 'consent', 'update', ACORD_TOT],
+      ['args', 'set', 'linker', { domains: ['127.0.0.1'] }], ['args', 'js', 'data'], ['args', 'set', 'developer_id.proba', true],
+      ['args', 'config', 'GT-PROBA123', { googlesitekit_post_type: 'page' }]]) && c1.dl[6].event === 'gtm.js' && typeof c1.dl[6]['gtm.start'] === 'number'
+    && egal(c1.dl.slice(7), [['args', 'config', 'AW-PROBA9', {}]])
     && egal(c1.cl, [['consentv2', { analytics_Storage: 'granted', ad_Storage: 'granted' }]]), c1);
   // 3. Reîncărcarea: pornesc la încărcare, o singură dată
   const n1 = p.ev.straine.length;
@@ -2103,7 +2118,35 @@ async function verificaUrmarirea(browser) {
   const re = await fara((g) => clic(g, '.cmplz-deny'));
   verifica('Respinge: nicio cerere spre trackere, nimic pornit', re.straine.length === 0 && re.c.pornite.length === 0 && re.c.dl === null, re);
   const mk = await fara(async (g) => { await clic(g, '.cmplz-view-preferences'); await g.evaluate(() => { document.getElementById('cmplz-marketing-optin').checked = true; }); await clic(g, '.cmplz-save-preferences'); });
-  verifica('doar marketing (trackerele sunt pe statistics): nicio cerere spre trackere', mk.straine.length === 0 && mk.c.pornite.length === 0, mk);
+  verifica('doar marketing: pornește doar gtag-ul de marketing (Ads), cu gtag.js-ul lui; semnalele de acord cu reclamele acordate și statisticile refuzate',
+    egal(mk.straine, ['https://www.googletagmanager.com/gtag/js?id=AW-PROBA9']) && egal(mk.c.pornite, ['gtag_ads'])
+    && egal(mk.c.dl, [['args', 'consent', 'default', ACORD_IMPLICIT], ['args', 'consent', 'update', Object.assign({}, ACORD_TOT, { analytics_storage: 'denied',
+      personalization_storage: 'denied' })], ['args', 'set', 'linker', { domains: ['127.0.0.1'] }], ['args', 'js', 'data'], ['args', 'config', 'AW-PROBA9', {}]]), mk);
+  // Evenimentele magazinului: din ax-date (purchase) și din axCompat.urmarire.eveniment (add_to_cart), doar după acord, o dată.
+  const ADAUGARE = { currency: 'RON', value: 75, items: [{ item_id: '78', item_name: 'Curs online', price: 75, quantity: 1 }] };
+  const evenimente = (dl) => (dl || []).filter((x) => Array.isArray(x) && x[1] === 'event');
+  const qe = await deschide(browser, { cale: '/pagina/urmarire-ev', straineJs: true });
+  const ge = qe.page.mainFrame();
+  await qe.page.waitForTimeout(300);
+  const inainte = await ge.evaluate((a) => [window.axCompat.urmarire.eveniment('add_to_cart', a), window.axCompat.urmarire.eveniment('pixel', a),
+    window.axCompat.urmarire.eveniment('add_to_cart', { currency: 'RON', items: [{ item_id: '<x>', item_name: 'x' }] }),
+    window.axCompat.urmarire.eveniment('purchase', { currency: 'RON', items: [{ item_id: '1', item_name: 'x' }] })], ADAUGARE);
+  const ce0 = await coada(ge);
+  await clic(ge, '.cmplz-accept');
+  await qe.page.waitForTimeout(300);
+  const ce1 = await coada(ge);
+  await ge.evaluate((a) => window.axCompat.urmarire.eveniment('add_to_cart', a), ADAUGARE);
+  const ce2 = await coada(ge);
+  await qe.context.close();
+  verifica('evenimentele: înainte de acord nimic în dataLayer (un nume necunoscut, un id cu „<” și un purchase fără transaction_id refuzate); după Acceptă, '
+    + 'purchase din ax-date și add_to_cart din coadă, după config-uri, o dată; unul nou după acord pleacă pe loc',
+    egal(inainte, [true, false, false, false]) && ce0.dl === null
+    && egal(evenimente(ce1.dl), [['args', 'event', 'purchase', EV_CUMPARARE.params], ['args', 'event', 'add_to_cart', ADAUGARE]])
+    && ce1.dl.findIndex((x) => Array.isArray(x) && x[1] === 'event') > ce1.dl.findIndex((x) => Array.isArray(x) && x[1] === 'config' && x[2] === 'AW-PROBA9')
+    && evenimente(ce2.dl).length === 3, { inainte, ce1, ce2 });
+  const re2 = await fara(async (g) => { await g.evaluate(() => { window.__ev = window.axCompat.urmarire.eveniment('add_to_cart',
+    { currency: 'RON', value: 1, items: [{ item_id: '1', item_name: 'x', price: 1, quantity: 1 }] }); }); await clic(g, '.cmplz-deny'); });
+  verifica('evenimentele cu Respinge: niciunul nu pleacă (nimic în dataLayer, nicio cerere)', re2.c.dl === null && re2.straine.length === 0, re2);
   // 5. Managerul din Cookie Policy
   const m = await deschide(browser, { cale: '/pagina/manager', straineJs: true });
   const fm = m.page.mainFrame();

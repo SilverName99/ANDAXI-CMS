@@ -358,13 +358,63 @@ $dateU = Urmarire::date(Urmarire::active($vu, ['gtag' => 'GT-PROBA123']));
 $htmlU = CadruCapturat::randeaza(['html_atribute' => '', 'cap_html' => '<script type="application/json" id="ax-date">{{ax:date}}</script>', 'body_atribute' => '',
     'inainte' => '', 'dupa' => '</body>', 'date_pagina' => (object) ['file' => []], 'date_reteta' => ['file' => ['lista', ['pagina']]]], '', [],
     ['cale' => '/', 'nonce' => 'abcdef0123', 'an' => '2026', 'urmarire' => $dateU]);
-$verifica('ax-date: ax_urmarire pus la randare (felul, categoria, id-ul, adresa, parametrii); fără trackere, cheia lipsește',
-    str_contains($htmlU, '"ax_urmarire":[{"fel":"gtag","categorie":"statistics","id":"GT-PROBA123","src":"https://www.googletagmanager.com/gtag/js?id=GT-PROBA123"')
+$verifica('ax-date: ax_urmarire pus la randare (felul, cheia, categoria, id-ul, adresa, parametrii); fără trackere, cheia lipsește',
+    str_contains($htmlU, '"ax_urmarire":[{"fel":"gtag","cheie":"gtag","categorie":"statistics","id":"GT-PROBA123","src":"https://www.googletagmanager.com/gtag/js?id=GT-PROBA123"')
     && str_contains($htmlU, '"parametri":{"googlesitekit_post_type":"page"}')
     && !str_contains(CadruCapturat::randeaza(['html_atribute' => '', 'cap_html' => '<script type="application/json" id="ax-date">{{ax:date}}</script>', 'body_atribute' => '',
         'inainte' => '', 'dupa' => '</body>', 'date_pagina' => (object) ['file' => []], 'date_reteta' => ['file' => ['lista', ['pagina']]]], '', [],
         ['cale' => '/', 'nonce' => 'abcdef0123', 'an' => '2026', 'urmarire' => []]), 'ax_urmarire'), substr($htmlU, 0, 400));
 $verifica('import: cheia ax_urmarire nu e o cheie a capturii (importul nu o poate scrie)', !in_array(Urmarire::CHEIE_DATE, \App\Support\HtmlCapturat\SchemaDivi4::CHEI_AX_DATE, true));
+// Pista F: mai multe `gtag` pe un site (Google Analytics din două pluginuri, Google Ads), fiecare cu cheia lui; id-urile după cheie.
+$gtagCu = static fn (string $cheie, string $cat): array => ['fel' => 'gtag', 'cheie' => $cheie, 'categorie' => $cat, 'src' => 'https://www.googletagmanager.com/gtag/js?id={id}',
+    'csp' => ['script-src' => ['https://www.googletagmanager.com']]];
+$gtmCu = static fn (string $cheie): array => ['fel' => 'gtm', 'cheie' => $cheie, 'categorie' => 'statistics', 'src' => 'https://www.googletagmanager.com/gtm.js?id={id}',
+    'csp' => ['script-src' => ['https://www.googletagmanager.com']]];
+[$vm, $pm] = Urmarire::valideaza([$gtagCu('gtag', 'statistics'), $gtagCu('gtag_ga4', 'statistics'), $gtagCu('gtag_ads', 'marketing'), $gtmCu('gtm')]);
+[$vm2, $pm2] = Urmarire::valideaza([$gtagCu('gtag', 'statistics'), $gtagCu('gtag', 'marketing'), $gtmCu('gtm'), $gtmCu('gtm2'), ['cheie' => 'Rau-x'] + $gtagCu('x', 'statistics')]);
+$activeM = Urmarire::active($vm, ['gtag' => 'GT-PROBA1', 'gtag_ads' => 'AW-12345', 'gtm' => 'GTM-PROBA3']);
+$verifica('urmarire, mai multe gtag: trei gtag cu chei diferite și un gtm trec; aceeași cheie de două ori, al doilea gtm și o cheie greșită: scoase, cu problema lor; '
+    . 'id-urile după cheie (fără id în privat: inactiv); cheia în ax-date',
+    count($vm) === 4 && $pm === [] && count($vm2) === 2 && count($pm2) === 3 && count($activeM) === 3
+    && array_column($activeM, 'id') === ['GT-PROBA1', 'AW-12345', 'GTM-PROBA3'] && array_column((array) Urmarire::date($activeM), 'cheie') === ['gtag', 'gtag_ads', 'gtm']
+    && Urmarire::areGtag($activeM) && !Urmarire::areGtag(Urmarire::active($vm, ['gtm' => 'GTM-PROBA3'])), json_encode([$pm, $pm2, $activeM]));
+// Evenimentele magazinului (pista F): în ax-date doar cu trackere active și doar când cererea le dă (paginile fără cache).
+$ev = [['name' => 'purchase', 'params' => ['transaction_id' => '1001', 'currency' => 'RON', 'value' => 150, 'items' => [['item_id' => '77', 'item_name' => 'Atelier <probă>', 'price' => 150, 'quantity' => 1]]]]];
+$randeazaEv = static fn (array $cerere): string => CadruCapturat::randeaza(['html_atribute' => '', 'cap_html' => '<script type="application/json" id="ax-date">{{ax:date}}</script>',
+    'body_atribute' => '', 'inainte' => '', 'dupa' => '</body>', 'date_pagina' => (object) ['file' => []], 'date_reteta' => ['file' => ['lista', ['pagina']]]], '', [],
+    ['cale' => '/', 'nonce' => 'abcdef0123', 'an' => '2026'] + $cerere);
+$cuEv = $randeazaEv(['urmarire' => $dateU, 'urmarire_evenimente' => $ev]);
+$verifica('ax-date: ax_urmarire_ev (evenimentele magazinului) doar cu trackere active și doar când cererea le dă; numele produsului scăpat în JSON (fără „<”)',
+    str_contains($cuEv, '"ax_urmarire_ev":[{"name":"purchase"') && !str_contains($cuEv, 'Atelier <probă>')
+    && !str_contains($randeazaEv(['urmarire' => [], 'urmarire_evenimente' => $ev]), 'ax_urmarire_ev')
+    && !str_contains($randeazaEv(['urmarire' => $dateU]), 'ax_urmarire_ev'), substr($cuEv, 0, 600));
+$verifica('import: cheia ax_urmarire_ev nu e o cheie a capturii', !in_array(Urmarire::CHEIE_EVENIMENTE, \App\Support\HtmlCapturat\SchemaDivi4::CHEI_AX_DATE, true));
+// Pista F: acordul din bannerul Complianz capturat ajunge și la server (sursa comenzii, clicul pe reclamă), doar pe un site capturat.
+$cookieInainte = $_COOKIE;
+\App\Support\DateSite::reseteaza(dirname(__DIR__, 2) . '/site-uri/pensiune');
+Tema::reseteaza();
+$_COOKIE = ['cmplz_statistics' => 'allow', 'cmplz_marketing' => 'deny'];
+$cmplzSt = [\App\Support\CookieConsent::permite('statistici'), \App\Support\CookieConsent::permite('marketing'), \App\Support\CookieConsent::permite('extern')];
+$_COOKIE = ['cmplz_statistics' => 'deny', 'cmplz_marketing' => 'allow'];
+$cmplzMk = [\App\Support\CookieConsent::permite('statistici'), \App\Support\CookieConsent::permite('marketing'), \App\Support\CookieConsent::permite('extern')];
+$_COOKIE = [];
+$cmplzNimic = \App\Support\CookieConsent::permite('statistici');
+$_COOKIE = ['cmplz_statistics' => 'allow', \App\Support\CookieConsent::nume() => \App\Support\CookieConsent::valoare([])];
+$cmplzNucleu = \App\Support\CookieConsent::permite('statistici');
+$faraCadru = $lucru . '/pachet-necapturat';
+@mkdir($faraCadru . '/tema', 0777, true);
+file_put_contents($faraCadru . '/tema/tema.json', '{"cadru": ""}');
+\App\Support\DateSite::reseteaza($faraCadru);
+Tema::reseteaza();
+$_COOKIE = ['cmplz_statistics' => 'allow'];
+$cmplzNecapturat = \App\Support\CookieConsent::permite('statistici');
+$_COOKIE = $cookieInainte;
+\App\Support\DateSite::reseteaza(null);
+Tema::reseteaza();
+$verifica('consimțământul pe server pe un site capturat: cmplz_statistics=allow → statistici; cmplz_marketing=allow → marketing și extern; fără alegere: nimic; '
+    . 'cookie-ul bannerului nucleului are întâietate; pe un site necapturat, cookie-urile Complianz nu contează',
+    $cmplzSt === [true, false, false] && $cmplzMk === [false, true, true] && $cmplzNimic === false && $cmplzNucleu === false && $cmplzNecapturat === false,
+    json_encode([$cmplzSt, $cmplzMk, $cmplzNimic, $cmplzNucleu, $cmplzNecapturat]));
 $cuManager = '<body><div id="cmplz-manage-consent-container" class="cmplz-manage-consent-container"></div></body>';
 $verifica('șablonul managerului: bannerul într-un <template> înainte de </body>, doar pe pagina cu containerul; niciodată cu „</template” în el',
     CadruCapturat::puneSablonManager($cuManager, '<div id="cmplz-cookiebanner-container">B</div>')

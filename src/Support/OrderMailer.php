@@ -132,6 +132,32 @@ final class OrderMailer
                 'default_subject' => 'Comanda {{order_number}} te așteaptă la sediu',
                 'default_body' => self::pickupReadyAdvancedDefaultBody(),
             ],
+            // Pluginul descarcari (pista I): fișierele unei comenzi, când accesul vine după confirmarea comenzii (o comandă cu plata
+            // la livrare, marcată plătită sau finalizată mai târziu) sau când îl retrimite adminul din fișa comenzii.
+            'downloads' => [
+                'label' => 'Fișierele comenzii (descărcări)',
+                'subject_key' => 'email_template_downloads_subject',
+                'body_key' => 'email_template_downloads_body',
+                'active_key' => 'email_template_downloads_active',
+                'recipient_mode_key' => 'email_template_downloads_recipient_mode',
+                'admin_recipients_key' => 'email_template_downloads_admin_recipients',
+                'default_recipient_mode' => 'client',
+                'default_subject' => 'Fișierele comenzii {{order_number}}',
+                'default_body' => self::downloadsAdvancedDefaultBody(),
+            ],
+            // O rambursare (întreagă sau parțială) a unei plăți cu cardul (pista I: rambursarea Stripe din panou și cea venită prin
+            // webhook, pe magazinul WooCommerce).
+            'refunded' => [
+                'label' => 'Comandă rambursată',
+                'subject_key' => 'email_template_refunded_subject',
+                'body_key' => 'email_template_refunded_body',
+                'active_key' => 'email_template_refunded_active',
+                'recipient_mode_key' => 'email_template_refunded_recipient_mode',
+                'admin_recipients_key' => 'email_template_refunded_admin_recipients',
+                'default_recipient_mode' => 'client',
+                'default_subject' => 'Rambursare pentru comanda {{order_number}}',
+                'default_body' => self::refundedAdvancedDefaultBody(),
+            ],
             'account_created' => [
                 'label' => 'Bun venit (cont nou)',
                 'subject_key' => 'email_template_account_created_subject',
@@ -486,11 +512,31 @@ final class OrderMailer
             }
         }
 
+        // Fișierele comenzii (pluginul descarcari): stau unde le pune șablonul ({{descarcari}}); altfel sub totaluri ori sub produse,
+        // iar dacă șablonul n-are niciuna, la final. Fără fișiere de descărcat, șablonul rămâne exact cum e.
+        $blocDescarcari = trim((string) ($context['descarcari_html'] ?? ''));
+        $descarcariLaFinal = '';
+        if ($blocDescarcari !== '') {
+            $vars['{{descarcari}}'] = $blocDescarcari;
+            if (!str_contains($sablonCorp, '{{descarcari}}')) {
+                $descarcariLaFinal = $blocDescarcari;
+                foreach (['{{order_totals_html}}', '{{order_total}}', '{{order_items_html}}', '{{order_summary_rows}}'] as $ancora) {
+                    $pozitie = strrpos($sablonCorp, $ancora);
+                    if ($pozitie !== false) {
+                        $dupa = self::sfarsitBloc($sablonCorp, $pozitie + strlen($ancora));
+                        $sablonCorp = substr($sablonCorp, 0, $dupa) . '{{descarcari}}' . substr($sablonCorp, $dupa);
+                        $descarcariLaFinal = '';
+                        break;
+                    }
+                }
+            }
+        }
+
         $bodyHtml = self::applyTemplate($sablonCorp, $vars);
         if (!str_contains($bodyHtml, '<')) {
             $bodyHtml = nl2br(htmlspecialchars($bodyHtml, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'));
         }
-        $bodyHtml .= $avertismenteLaFinal . $ridicareLaFinal;
+        $bodyHtml .= $avertismenteLaFinal . $ridicareLaFinal . $descarcariLaFinal;
 
         // Datele de plată prin OP trebuie să ajungă la client chiar dacă
         // șablonul de email n-a fost editat să conțină {{payment_instructions}}:
@@ -1379,6 +1425,11 @@ HTML;
             )),
             // Avertismentele confirmate la plasare (vezi sendTemplate); gol la restul comenzilor.
             '{{avertismente_produse}}' => '',
+            // Pluginul descarcari: caseta fișierelor comenzii (vezi sendTemplate); goală fără fișiere de descărcat.
+            '{{descarcari}}' => '',
+            // Rambursarea (șablonul „Comandă rambursată”): suma rambursată acum și cât s-a rambursat în total din comandă.
+            '{{refund_amount}}' => htmlspecialchars(trim((string) ($context['refund_amount'] ?? '')), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+            '{{refund_total}}' => htmlspecialchars(trim((string) ($context['refund_total'] ?? '')), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
             // Ridicare personală de la sediu: caseta (vezi sendTemplate), adresa și programul; goale la restul comenzilor.
             '{{ridicare_personala}}' => '',
             '{{pickup_address}}' => htmlspecialchars(trim((string) ($context['pickup_address'] ?? '')), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
@@ -2037,6 +2088,59 @@ HTML;
 <p style="margin:0 0 24px;text-align:center;">
   <a href="{{order_action_url}}" style="display:inline-block;min-width:260px;padding:14px 22px;border-radius:14px;background:#ef4444;color:#ffffff;text-decoration:none;font-weight:700;font-size:18px;line-height:1.2;">Contactează-ne →</a>
 </p>
+
+<hr style="border:none;border-top:1px solid #e5e7eb;margin:18px 0 16px;">
+<p style="margin:0 0 6px;text-align:center;color:#5b6f69;font-size:14px;line-height:1.5;">© {{year}} {{store_name}}. Toate drepturile rezervate.</p>
+<p style="margin:0;text-align:center;color:#7b8b86;font-size:14px;line-height:1.5;">Acest email a fost trimis la {{customer_email}}</p>
+HTML;
+    }
+
+    private static function downloadsAdvancedDefaultBody(): string
+    {
+        return <<<'HTML'
+<div style="text-align:center;padding-top:8px;">
+  <div style="margin:0 auto 14px;width:92px;height:92px;border-radius:999px;border:3px solid #16a34a;color:#16a34a;font-size:52px;line-height:86px;font-weight:700;">↓</div>
+  <h2 style="margin:0;font-family:'Playfair Display',Georgia,serif;font-size:42px;line-height:1.05;color:#0f172a;font-weight:700;">{{store_name}}</h2>
+</div>
+
+<p style="margin:28px 0 10px;font-size:38px;line-height:1.08;color:#0f172a;font-weight:700;">Bună, {{customer_name}}!</p>
+<p style="margin:0 0 20px;color:#4f6b66;font-size:16px;line-height:1.55;">Fișierele comenzii #{{order_number}} sunt gata de descărcat. Le găsești mai jos și oricând în contul tău.</p>
+
+<div style="margin:0 0 18px;">
+  {{descarcari}}
+</div>
+
+<hr style="border:none;border-top:1px solid #e5e7eb;margin:18px 0 16px;">
+<p style="margin:0 0 6px;text-align:center;color:#5b6f69;font-size:14px;line-height:1.5;">© {{year}} {{store_name}}. Toate drepturile rezervate.</p>
+<p style="margin:0;text-align:center;color:#7b8b86;font-size:14px;line-height:1.5;">Acest email a fost trimis la {{customer_email}}</p>
+HTML;
+    }
+
+    private static function refundedAdvancedDefaultBody(): string
+    {
+        return <<<'HTML'
+<div style="text-align:center;padding-top:8px;">
+  <div style="margin:0 auto 14px;width:92px;height:92px;border-radius:999px;border:3px solid #2563eb;color:#2563eb;font-size:52px;line-height:86px;font-weight:700;">↺</div>
+  <h2 style="margin:0;font-family:'Playfair Display',Georgia,serif;font-size:42px;line-height:1.05;color:#0f172a;font-weight:700;">{{store_name}}</h2>
+</div>
+
+<p style="margin:28px 0 10px;font-size:38px;line-height:1.08;color:#0f172a;font-weight:700;">Bună, {{customer_name}},</p>
+<p style="margin:0 0 20px;color:#4f6b66;font-size:16px;line-height:1.55;">Ți-am rambursat {{refund_amount}} pentru comanda #{{order_number}}. Banii ajung pe card în câteva zile lucrătoare, după banca ta.</p>
+
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:separate;border-spacing:0;background:#f4f6f8;border-radius:14px;padding:18px 18px 14px;margin:0 0 22px;">
+  <tr>
+    <td style="padding:7px 8px;color:#536f69;font-size:17px;line-height:1.35;">Nr. comandă</td>
+    <td style="padding:7px 8px;color:#0f172a;font-size:28px;line-height:1.05;font-weight:700;text-align:right;">#{{order_number}}</td>
+  </tr>
+  <tr>
+    <td style="padding:7px 8px;color:#536f69;font-size:17px;line-height:1.35;">Rambursat acum</td>
+    <td style="padding:7px 8px;color:#0f172a;font-size:17px;line-height:1.35;font-weight:600;text-align:right;">{{refund_amount}}</td>
+  </tr>
+  <tr>
+    <td style="padding:7px 8px;color:#536f69;font-size:17px;line-height:1.35;">Rambursat în total</td>
+    <td style="padding:7px 8px;color:#0f172a;font-size:17px;line-height:1.35;font-weight:600;text-align:right;">{{refund_total}} din {{order_total}}</td>
+  </tr>
+</table>
 
 <hr style="border:none;border-top:1px solid #e5e7eb;margin:18px 0 16px;">
 <p style="margin:0 0 6px;text-align:center;color:#5b6f69;font-size:14px;line-height:1.5;">© {{year}} {{store_name}}. Toate drepturile rezervate.</p>

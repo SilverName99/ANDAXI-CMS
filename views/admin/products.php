@@ -150,6 +150,9 @@ admin_componenta('antet-pagina', [
                         data-product='<?= htmlspecialchars(json_encode($product, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), ENT_QUOTES) ?>'
                         title="Editează"
                     >✎</button>
+                    <?php if (\App\Support\Plugins::vizibil('descarcari')): ?>
+                        <a class="icon-btn" href="/admin/products/<?= (int) $product['id'] ?>/fisiere" title="Fișiere de descărcat">📥</a>
+                    <?php endif; ?>
                     <form method="post" action="/admin/products/<?= (int) $product['id'] ?>/delete" onsubmit="return confirm('Ștergi produsul?');">
                         <button type="submit" class="icon-btn danger" title="Șterge">🗑</button>
                     </form>

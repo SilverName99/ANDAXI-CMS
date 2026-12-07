@@ -127,7 +127,11 @@ final class EmailAutomation
         }
     }
 
-    public static function sendOrderTemplateById(PDO $db, array $settings, int $orderId, string $templateType): void
+    /**
+     * @param bool $fortat trimite și dacă emailul acestei comenzi a mai plecat (retrimiterea din panou, fiecare rambursare)
+     * @param array<string, mixed> $extra date în plus pentru șablon (de pildă `refund_amount`, `refund_total`)
+     */
+    public static function sendOrderTemplateById(PDO $db, array $settings, int $orderId, string $templateType, bool $fortat = false, array $extra = []): void
     {
         if ($orderId <= 0) {
             return;
@@ -137,7 +141,7 @@ final class EmailAutomation
         // Garantează coloana fan_awb_list (comenzile care pleacă în mai multe colete).
         ErpSync::ensureSchema($db);
         $stmt = $db->prepare(
-            'SELECT id, order_number, status, payment_method, billing_first_name, billing_last_name, billing_email,
+            'SELECT id, order_number, status, payment_status, payment_method, billing_first_name, billing_last_name, billing_email,
                     fan_awb, fan_awb_list, fan_tracking_url, created_at, total,
                     subtotal, shipping_cost, discount_total, loyalty_points_discount, manual_discount
              FROM orders
@@ -157,10 +161,26 @@ final class EmailAutomation
         // Oferta campaniei (campanii/0058), citită separat, ca o bază încă fără migrare să trimită emailurile ca înainte.
         $order += self::ofertaComenzii($db, $orderId);
 
-        self::sendOrderTemplate($db, $settings, $order, $templateType);
+        self::sendOrderTemplate($db, $settings, $order, $templateType, $fortat, $extra);
     }
 
-    public static function sendOrderTemplate(PDO $db, array $settings, array $order, string $templateType): void
+    /**
+     * A plecat deja (cu succes) unul dintre aceste emailuri ale comenzii?
+     *
+     * @param list<string> $tipuri
+     */
+    public static function trimisDeja(PDO $db, int $orderId, array $tipuri): bool
+    {
+        foreach ($tipuri as $tip) {
+            if (self::isOrderTemplateAlreadySent($db, $orderId, $tip)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** @param array<string, mixed> $extra */
+    public static function sendOrderTemplate(PDO $db, array $settings, array $order, string $templateType, bool $fortat = false, array $extra = []): void
     {
         $orderId = (int) ($order['id'] ?? 0);
         // Emailurile comenzilor sunt ale pluginului „Magazin online”: cât se
@@ -191,7 +211,22 @@ final class EmailAutomation
             return;
         }
 
-        if (self::isOrderTemplateAlreadySent($db, $orderId, $templateType)) {
+        if (!$fortat && self::isOrderTemplateAlreadySent($db, $orderId, $templateType)) {
+            return;
+        }
+
+        // Pluginul descarcari: fișierele pe care clientul le poate descărca acum, în confirmare și în emailurile de după (caseta
+        // {{descarcari}}, așezată singură de OrderMailer). „Fișierele comenzii” fără niciun fișier de descărcat nu pleacă.
+        $blocDescarcari = '';
+        if (in_array($templateType, ['new_order', 'processing', 'shipped', 'delivered', 'downloads'], true)
+            && \App\Support\Descarcari\Descarcari::disponibil($db)) {
+            try {
+                $blocDescarcari = \App\Support\Descarcari\Permisiuni::htmlEmail(\App\Support\Descarcari\Permisiuni::pentruClient($db, $order));
+            } catch (\Throwable $e) {
+                error_log('ANDAXI-CMS: descărcări: caseta emailului comenzii ' . $orderId . ' a eșuat (' . $e->getMessage() . ')');
+            }
+        }
+        if ($templateType === 'downloads' && $blocDescarcari === '') {
             return;
         }
 
@@ -270,6 +305,14 @@ final class EmailAutomation
                 ? '/contact'
                 : (Plugins::vizibil('conturi_clienti') ? '/contul-meu?section=orders' : '/'),
         ];
+        if ($blocDescarcari !== '') {
+            $context['descarcari_html'] = $blocDescarcari;
+        }
+        foreach (['refund_amount', 'refund_total', 'order_action_url'] as $cheieExtra) {
+            if (isset($extra[$cheieExtra]) && is_string($extra[$cheieExtra])) {
+                $context[$cheieExtra] = $extra[$cheieExtra];
+            }
+        }
 
         // Datele bancare stau într-un singur loc — Setări plăți — de unde le ia
         // și pagina de checkout.
@@ -328,6 +371,14 @@ final class EmailAutomation
             $contextWithRecipient['to'] = $recipient;
             if (trim((string) $contextWithRecipient['customer_email']) === '') {
                 $contextWithRecipient['customer_email'] = $recipient;
+            }
+            // Linkurile de descărcare sunt ale clientului (fiecare clic scade din descărcările lui): copia adminului nu le are, ca la
+            // WooCommerce. „Fișierele comenzii” pleacă doar la client.
+            if (strcasecmp(trim($recipient), $customerEmail) !== 0) {
+                if ($templateType === 'downloads') {
+                    continue;
+                }
+                unset($contextWithRecipient['descarcari_html']);
             }
             try {
                 $mail = OrderMailer::sendTemplate($templateType, $contextWithRecipient, $settings, $db, [
@@ -627,6 +678,30 @@ final class EmailAutomation
             }
         } catch (Throwable) {
         }
+        // Magazinul WooCommerce mutat (pista I): datele unei linii (`order_item_meta`, de pildă data aleasă a unui atelier) stau după
+        // numele produsului, ca în emailurile WooCommerce; cheile interne (cu „_”) nu. Fără date, numele rămâne același.
+        try {
+            $meta = $db->prepare('SELECT i.id, m.cheie, m.valoare FROM order_items i JOIN order_item_meta m ON m.order_item_id = i.id
+                WHERE i.order_id = :order_id ORDER BY i.id ASC, m.id ASC');
+            $meta->execute(['order_id' => $orderId]);
+            $date = [];
+            foreach ($meta->fetchAll(PDO::FETCH_ASSOC) ?: [] as $m) {
+                $cheie = (string) $m['cheie'];
+                if ($cheie !== '' && $cheie[0] !== '_' && mb_strlen((string) $m['valoare']) <= 200) {
+                    $date[(int) $m['id']][] = $cheie . ': ' . (string) $m['valoare'];
+                }
+            }
+            if ($date !== []) {
+                $iduri = $db->prepare('SELECT id FROM order_items WHERE order_id = :order_id ORDER BY id ASC');
+                $iduri->execute(['order_id' => $orderId]);
+                foreach ($iduri->fetchAll(PDO::FETCH_COLUMN) ?: [] as $i => $idLinie) {
+                    if (isset($rows[$i], $date[(int) $idLinie])) {
+                        $rows[$i]['product_name'] = (string) $rows[$i]['product_name'] . ' (' . implode('; ', $date[(int) $idLinie]) . ')';
+                    }
+                }
+            }
+        } catch (Throwable) {
+        }
 
         return $rows;
     }
@@ -843,7 +918,17 @@ final class EmailAutomation
             'cart_summary' => self::orderItemsSummaryText($items),
             'cart_items_html' => self::orderItemsSummaryRowsHtml($items),
             'cart_total' => self::formatLei((float) $order['subtotal']),
+            // Rambursarea (pista I): exemplul șablonului „Comandă rambursată”.
+            'refund_amount' => self::formatLei(50.0),
+            'refund_total' => self::formatLei(50.0),
         ];
+    }
+
+    /** Caseta fișierelor din exemplul șablonului „Fișierele comenzii” (doar pentru el: celelalte exemple rămân cum erau). */
+    public static function exempluDescarcari(): string
+    {
+        return \App\Support\Descarcari\Permisiuni::htmlEmail([['nume' => 'Ghidul de probă.pdf', 'produs' => 'Produs de probă',
+            'link' => \App\Support\AppUrl::absolut('/'), 'ramase' => 3, 'expira' => date('Y-m-d H:i:s', time() + 30 * 86400)]]);
     }
 
     /** Cota comună a liniilor, sau null dacă se amestecă ori nu e inclusă în preţ. */

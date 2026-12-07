@@ -1,7 +1,7 @@
 <?php
 /**
  * Detaliile unei comenzi (pista L): produsele cu datele lor, totalurile, plata și adresa de facturare. Folosit de comanda primită, de
- * plata comenzii și de comanda din cont.
+ * plata comenzii și de comanda din cont. Deasupra, fișierele de descărcat ale comenzii plătite (pista I, `descarcari.php`).
  *
  * @var \PDO $db
  * @var array<string, mixed> $comanda
@@ -13,6 +13,19 @@ use App\Support\MagazinWc\Pret;
 $e = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 $reducere = (float) ($comanda['discount_total'] ?? 0);
 $rambursat = (float) ($comanda['wc_rambursat'] ?? 0);
+// Pluginul descarcari (pista I): fișierele comenzii plătite, deasupra detaliilor, ca WooCommerce.
+$fisiereDescarcari = [];
+if (\App\Support\Descarcari\Descarcari::disponibil($db)) {
+    try {
+        $fisiereDescarcari = \App\Support\Descarcari\Permisiuni::pentruClient($db, $comanda);
+    } catch (\Throwable) {
+        $fisiereDescarcari = [];
+    }
+}
+if ($fisiereDescarcari !== []) {
+    $cuComanda = false;
+    require __DIR__ . '/descarcari.php';
+}
 ?>
 <div class="ax-wc__card">
     <h2>Detaliile comenzii</h2>

@@ -132,6 +132,10 @@ final class CadruCapturat
                 $u = $cerere['urmarire'] ?? Urmarire::date();
                 if ($u !== null && $u !== []) {
                     $d[Urmarire::CHEIE_DATE] = $u;
+                    // Evenimentele magazinului (pista F), doar pe paginile fără cache care le dau (coșul, comanda primită).
+                    if (is_array($cerere['urmarire_evenimente'] ?? null) && $cerere['urmarire_evenimente'] !== []) {
+                        $d[Urmarire::CHEIE_EVENIMENTE] = array_values($cerere['urmarire_evenimente']);
+                    }
                 }
                 // Pluginul statistici: configurația scriptului, doar când răspunsul web l-a pus (raspunde).
                 if (is_array($cerere['statistici'] ?? null)) {

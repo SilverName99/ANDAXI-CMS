@@ -6286,8 +6286,22 @@ final class AdminController
         $erpTinuteDePrag = $db instanceof PDO
             ? \App\Support\ErpSync::comenziTinuteDePrag($db, $pragErp, array_map(static fn (array $o): int => (int) ($o['id'] ?? 0), $orders))
             : [];
+        // Pluginul descarcari: comenzile paginii ale căror produse au fișiere de descărcat (butonul „Descărcări” din fișă).
+        $comenziCuFisiere = [];
+        if ($db instanceof PDO && \App\Support\Descarcari\Descarcari::disponibil($db) && $orders !== []) {
+            try {
+                $iduriComenzi = array_values(array_filter(array_map(static fn (array $o): int => (int) ($o['id'] ?? 0), $orders)));
+                $qDesc = $db->prepare('SELECT DISTINCT i.order_id FROM order_items i JOIN produse_fisiere f ON f.product_id = i.product_id
+                    WHERE i.order_id IN (' . implode(',', array_fill(0, count($iduriComenzi), '?')) . ')');
+                $qDesc->execute($iduriComenzi);
+                $comenziCuFisiere = array_fill_keys(array_map('intval', $qDesc->fetchAll(PDO::FETCH_COLUMN)), true);
+            } catch (\Throwable) {
+                $comenziCuFisiere = [];
+            }
+        }
         View::render('admin/orders', [
             'title' => 'Comenzi',
+            'comenziCuFisiere' => $comenziCuFisiere,
             'arePrecomanda' => $arePrecomanda,
             'precomenziCount' => $precomenziCount,
             'orders' => $orders,
@@ -9539,12 +9553,30 @@ final class AdminController
                 'id' => $orderId,
             ]);
 
+            // O comandă a magazinului WooCommerce mutat (pista I): starea WooCommerce o urmează pe cea din panou (contul clientului,
+            // importul de mai târziu), iar „finalizată” trimite „Comandă livrată/finalizată” (produsele sunt servicii și fișiere, nu
+            // colete), nu „Comandă expediată”.
+            $comandaWc = false;
+            if (\App\Support\MagazinWc\Mod::activ()) {
+                $wcStatus = ['pending' => 'wc-on-hold', 'pending_payment' => 'wc-pending', 'processing' => 'wc-processing', 'completed' => 'wc-completed',
+                    'cancelled' => 'wc-cancelled', 'refunded' => 'wc-refunded', 'failed' => 'wc-failed'][$status] ?? null;
+                try {
+                    $qWc = $db->prepare('SELECT wc_status IS NOT NULL FROM orders WHERE id = ?');
+                    $qWc->execute([$orderId]);
+                    $comandaWc = (int) $qWc->fetchColumn() === 1;
+                    if ($comandaWc && $wcStatus !== null) {
+                        $db->prepare('UPDATE orders SET wc_status = ? WHERE id = ?')->execute([$wcStatus, $orderId]);
+                    }
+                } catch (\Throwable) {
+                    $comandaWc = false;
+                }
+            }
             if ($status === 'processing') {
                 $settings = Settings::all($db);
                 EmailAutomation::sendOrderTemplateById($db, $settings, $orderId, 'processing');
             } elseif ($status === 'completed') {
                 $settings = Settings::all($db);
-                EmailAutomation::sendOrderTemplateById($db, $settings, $orderId, 'shipped');
+                EmailAutomation::sendOrderTemplateById($db, $settings, $orderId, $comandaWc ? 'delivered' : 'shipped');
             } elseif ($status === 'cancelled') {
                 $settings = Settings::all($db);
                 EmailAutomation::sendOrderTemplateById($db, $settings, $orderId, 'cancelled');
@@ -14375,6 +14407,8 @@ final class AdminController
         )->execute(['id' => $orderId]);
         // Plătită pe alt drum: un link trimis înainte (plata întreagă, o diferență mai mare decât restul) nu se mai plătește.
         \App\Support\PaymentLink::anuleazaDepasite($db, $orderId);
+        // Comanda e plătită acum: pluginurile își fac partea (de pildă accesul la fișiere), înaintea emailului de confirmare.
+        \App\Support\ComandaPlatita::anunta($db, $orderId, 'admin');
 
         // Mailul „comandă nouă" pleacă doar dacă n-a plecat deja. La ramburs și
         // la OP a plecat din checkout; la card pleacă abia la confirmarea
@@ -15620,7 +15654,7 @@ final class AdminController
         View::render('admin/emails', [
             'title' => 'Setări email',
             'settings' => $settings,
-            'templateKeys' => OrderMailer::templateDefinitions(),
+            'templateKeys' => array_filter(OrderMailer::templateDefinitions(), fn (string $tip): bool => $this->sablonComandaPeSite($tip), ARRAY_FILTER_USE_KEY),
             'section' => $section,
             'newsletterTab' => $newsletterTab,
             'newsletterTemplates' => $newsletterTemplates,
@@ -15954,7 +15988,7 @@ final class AdminController
 
             $definitions = OrderMailer::templateDefinitions();
             $meta = $definitions[$templateType] ?? null;
-            if (!is_array($meta)) {
+            if (!is_array($meta) || !$this->sablonComandaPeSite($templateType)) {
                 Flash::set('error', 'Template ecommerce invalid.');
                 header('Location: /admin/emails/newsletters?tab=ecommerce');
                 return;
@@ -16011,6 +16045,8 @@ final class AdminController
                     'order_date' => '6 Aprilie 2026',
                     'order_action_url' => $testOrderActionUrl,
                     'year' => date('Y'),
+                    // „Fișierele comenzii” (pluginul descarcari): caseta de exemplu, doar la el.
+                    ...($templateType === 'downloads' ? ['descarcari_html' => EmailAutomation::exempluDescarcari()] : []),
                 ], $testSettings, $db, [
                     'email_type' => 'ecommerce_test',
                     'source' => 'admin_emails_ecommerce_test',
@@ -23986,12 +24022,26 @@ HTML;
         return is_string($output) ? $output : '';
     }
 
+    /**
+     * Dacă un șablon al emailurilor comenzii are rost pe acest site (pagina Email-uri și trimiterea de test): „Gata de ridicare” e al
+     * livrării (ridicarea personală, `livrare_fan`); „Fișierele comenzii” al pluginului `descarcari` (pista I); „Comandă rambursată”
+     * pleacă doar din rambursările Stripe ale magazinului WooCommerce (pista H), deci doar acolo.
+     */
+    private function sablonComandaPeSite(string $type): bool
+    {
+        return match ($type) {
+            \App\Support\RidicarePersonala::EMAIL_GATA => \App\Support\Plugins::vizibil('livrare_fan'),
+            'downloads' => \App\Support\Plugins::vizibil('descarcari'),
+            'refunded' => \App\Support\MagazinWc\Mod::activ(),
+            default => true,
+        };
+    }
+
     private function ecommerceTemplatesFromSettings(array $settings): array
     {
         $rows = [];
         foreach (OrderMailer::templateDefinitions() as $type => $meta) {
-            // „Gata de ridicare” e al livrării (ridicarea personală de la sediu, Setări livrare): fără ea pe site, nu apare.
-            if ((string) $type === \App\Support\RidicarePersonala::EMAIL_GATA && !\App\Support\Plugins::vizibil('livrare_fan')) {
+            if (!$this->sablonComandaPeSite((string) $type)) {
                 continue;
             }
             $subjectKey = (string) ($meta['subject_key'] ?? '');

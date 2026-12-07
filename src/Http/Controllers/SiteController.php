@@ -2464,6 +2464,22 @@ final class SiteController
             }
         }
 
+        // Pluginul descarcari: fișierele comenzii plătite, doar pentru cine a plasat-o (ca emailul întreg); lipite de nota ridicării,
+        // deci stau unde stă ea. Fără fișiere de descărcat, nimic (pagina rămâne cea de dinainte).
+        if ($db instanceof PDO && $orderNumber !== '' && \App\Support\Descarcari\Descarcari::disponibil($db)
+            && $this->confirmareaEsteAClientului($db, $orderNumber, false)) {
+            try {
+                $stmtDesc = $db->prepare('SELECT id, status, payment_status FROM orders WHERE order_number = :nr AND deleted_at IS NULL LIMIT 1');
+                $stmtDesc->execute(['nr' => $orderNumber]);
+                $rowDesc = $stmtDesc->fetch() ?: null;
+                if (is_array($rowDesc)) {
+                    $blocDesc = \App\Support\Descarcari\Permisiuni::htmlEmail(\App\Support\Descarcari\Permisiuni::pentruClient($db, $rowDesc));
+                    $notaRidicare .= $blocDesc !== '' ? '<div style="text-align:left;margin-top:18px;" data-descarcari-comanda>' . $blocDesc . '</div>' : '';
+                }
+            } catch (Throwable) {
+            }
+        }
+
         if ($db instanceof PDO) {
             $successPage = $this->findPublishedPageBySlug('checkout/succes');
             if (is_array($successPage)) {
@@ -10014,6 +10030,8 @@ CSS;
         if ($stmt->rowCount() > 0) {
             // Plata comenzii s-a confirmat: linkurile neplătite mai mari decât restul (plata întreagă) nu se mai plătesc.
             \App\Support\PaymentLink::anuleazaDepasite($db, $orderId);
+            // Comanda e plătită acum: pluginurile își fac partea (de pildă accesul la fișiere), înaintea emailului de confirmare.
+            \App\Support\ComandaPlatita::anunta($db, $orderId, 'euplatesc');
             EmailAutomation::sendOrderTemplateById($db, $settings, $orderId, 'new_order');
             // Comanda pleacă spre ERP abia acum, după confirmarea încasării.
             \App\Support\ErpSync::push($db, $orderId);
@@ -10290,6 +10308,7 @@ CSS;
                     return;
                 }
                 \App\Support\PaymentLink::anuleazaDepasite($db, $targetOrderId);
+                \App\Support\ComandaPlatita::anunta($db, $targetOrderId, 'stripe');
                 EmailAutomation::sendOrderTemplateById($db, $settings, $targetOrderId, 'new_order');
                 \App\Support\ErpSync::push($db, $targetOrderId);
             }
@@ -10362,6 +10381,7 @@ CSS;
             }
             $settings = Settings::all($db);
             \App\Support\PaymentLink::anuleazaDepasite($db, $targetOrderId);
+            \App\Support\ComandaPlatita::anunta($db, $targetOrderId, 'stripe');
             EmailAutomation::sendOrderTemplateById($db, $settings, $targetOrderId, 'new_order');
             \App\Support\ErpSync::push($db, $targetOrderId);
             return;

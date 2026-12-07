@@ -1182,7 +1182,7 @@ $catalog = Plugins::catalog();
 $def = static fn (string $k): array => (array) ($catalog['pluginuri'][$k] ?? []);
 $verifica('pluginurile noi: descarcari (cere magazin), automatizari (cere newsletter), date_evenimente (cere catalog), cu tabelele migrărilor rezervate',
     ($def('descarcari')['necesita'] ?? null) === ['magazin'] && ($def('automatizari')['necesita'] ?? null) === ['newsletter']
-    && ($def('date_evenimente')['necesita'] ?? null) === ['catalog'] && ($def('descarcari')['tabele'] ?? null) === ['produse_fisiere', 'permisiuni_descarcare', 'jurnal_descarcari']
+    && ($def('date_evenimente')['necesita'] ?? null) === ['catalog'] && ($def('descarcari')['tabele'] ?? null) === ['produse_fisiere', 'permisiuni_descarcare', 'jurnal_descarcari', 'products.descarcari_*']
     && in_array('produse_date', (array) ($def('date_evenimente')['tabele'] ?? []), true) && array_diff(['automatizari', 'automatizari_pasi', 'automatizari_emailuri', 'automatizari_rulari', 'automatizari_jurnal'], (array) ($def('automatizari')['tabele'] ?? [])) === []
     && in_array('regiuni_capturate', (array) $catalog['nucleu']['tabele'], true) && in_array('order_notes', (array) $def('magazin')['tabele'], true)
     && in_array('parole_setare', (array) $def('conturi_clienti')['tabele'], true) && in_array('buget_trimitere', (array) $def('newsletter')['tabele'], true));

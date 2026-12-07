@@ -345,13 +345,16 @@ return [
             // 32 (catalog/0073): id-ul și tipul produsului în WooCommerce, virtual, descărcabil.
             'wc_id', 'wc_tip', 'wc_virtual', 'wc_descarcabil',
             // 30 (pachete_produse/0088, campanii/0066): bifa pachetului și „arată și ascuns” al campaniei.
-            'bundle_stock_from_components', 'campanie_arata_ascuns'],
+            'bundle_stock_from_components', 'campanie_arata_ascuns',
+            // 32 (descarcari/0090, pista I): limita și expirarea descărcărilor produsului (numere ale magazinului).
+            'descarcari_limita', 'descarcari_zile'],
             'motive' => ['name' => 'numele produsului',
             'preview_token' => 'cheia linkului de ciornă al unui produs inactiv (WP-19): a produsului, nu a unui client; copia e privată'],
             'emailuri_publice' => 'descrierile produselor pot avea adresa magazinului'],
         'product_category_links' => ['mod' => 'copiaza', 'pastreaza' => ['id', 'product_id', 'category_id']],
         // 32 (descarcari/0075): fișierele produselor descărcabile (numele arătat și adresa fișierului, ale magazinului).
-        'produse_fisiere' => ['mod' => 'copiaza', 'pastreaza' => ['id', 'product_id', 'wc_download_id', 'nume', 'cale', 'ordine', 'created_at'],
+        // 32 (descarcari/0090, pista I): calea fișierului în dosarul privat și mărimea lui (fișierul însuși nu e în bază).
+        'produse_fisiere' => ['mod' => 'copiaza', 'pastreaza' => ['id', 'product_id', 'wc_download_id', 'nume', 'cale', 'ordine', 'created_at', 'fisier', 'marime'],
             'motive' => ['nume' => 'numele fișierului unui produs (de exemplu „Materialul atelierului”), dat de magazin']],
         'product_extra_fields' => ['mod' => 'copiaza', 'pastreaza' => ['id', 'name', 'field_key', 'field_type', 'placeholder', 'default_value',
             'is_required', 'sort_order', 'is_active', 'created_at', 'updated_at', 'template_only'], 'motive' => ['name' => 'numele unui câmp al produselor']],

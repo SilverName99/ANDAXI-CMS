@@ -21,7 +21,12 @@ use Throwable;
  * Efectele pistei L:
  *  - `stoc`: stocul gestionat al fiecărui produs scade cu cantitatea comandată (ca `wc_maybe_reduce_stock_levels`), iar un produs
  *    ajuns la 0 e epuizat; nota spune ce s-a scăzut (ca nota „Stock levels reduced” a WooCommerce).
- * Pista I adaugă aici emailurile stărilor și permisiunile de descărcare.
+ * Pista I:
+ *  - comanda plătită, anunțată pluginurilor (`comanda.platita`, ComandaPlatita::anunta; `descarcari` dă accesul la fișiere), la
+ *    fiecare apel (agățările sunt idempotente);
+ *  - `finalizare`: o comandă doar cu produse virtuale și descărcabile trece în „finalizată” (`completed`, `wc-completed`), ca
+ *    WooCommerce, și anunță schimbarea (`comanda.status`, de pildă automatizările „comandă finalizată”);
+ *  - emailul de confirmare (șablonul „Comandă nouă” din Email-uri, cu fișierele de descărcat), păzit de jurnalul emailurilor.
  */
 final class DupaPlata
 {
@@ -44,6 +49,29 @@ final class DupaPlata
         }
         try {
             self::efect($db, $comanda, 'stoc', static fn (): string => self::scadeStocul($db, $comanda));
+            // Pista I. Comanda plătită, anunțată pluginurilor (`comanda.platita`; `descarcari`: accesul la fișiere), înaintea emailului,
+            // ca el să aibă deja linkurile. Agățările sunt idempotente (un al doilea apel nu dă nimic nou), deci fără notă.
+            \App\Support\ComandaPlatita::anunta($db, $comanda, 'magazin_wc:' . $sursa);
+            // Doar produse virtuale și descărcabile: comanda se finalizează pe loc (ca `needs_processing` al WooCommerce).
+            $finalizata = false;
+            self::efect($db, $comanda, 'finalizare', static function () use ($db, $comanda, &$finalizata): string {
+                [$nota, $finalizata] = self::finalizeazaVirtuala($db, $comanda);
+                return $nota;
+            });
+            if ($finalizata) {
+                try {
+                    \App\Support\Hooks::ruleaza('comanda.status', $db, $comanda, 'processing', 'completed');
+                } catch (Throwable $e) {
+                    error_log('ANDAXI-CMS: după plată: comanda.status al comenzii ' . $comanda . ': ' . $e->getMessage());
+                }
+            }
+            // Emailul de confirmare (șablonul „Comandă nouă” din Email-uri, cu fișierele de descărcat), o singură dată: îl păzește
+            // jurnalul emailurilor (unul trimis nu mai pleacă; unul picat se reîncearcă la apelul următor).
+            try {
+                \App\Support\EmailAutomation::sendOrderTemplateById($db, \App\Support\Settings::all($db), $comanda, 'new_order');
+            } catch (Throwable $e) {
+                error_log('ANDAXI-CMS: după plată: emailul comenzii ' . $comanda . ' a eșuat (' . $e->getMessage() . ')');
+            }
         } finally {
             try {
                 $db->prepare('SELECT RELEASE_LOCK(?)')->execute([$lacat]);
@@ -73,6 +101,34 @@ final class DupaPlata
             }
             error_log('ANDAXI-CMS: după plată: efectul „' . $nume . '” al comenzii ' . $comanda . ' a eșuat (' . get_class($e) . ': ' . $e->getMessage() . ')');
         }
+    }
+
+    /**
+     * Comanda are doar produse virtuale și descărcabile (fișiere la produs sau „descărcabil” din WooCommerce)? Atunci „finalizată”
+     * pe loc. Întoarce nota și dacă s-a finalizat acum.
+     *
+     * @return array{0: string, 1: bool}
+     */
+    private static function finalizeazaVirtuala(PDO $db, int $comanda): array
+    {
+        $cuFisiere = '0';
+        try {
+            $db->query('SELECT 1 FROM produse_fisiere LIMIT 0');
+            $cuFisiere = 'EXISTS (SELECT 1 FROM produse_fisiere f WHERE f.product_id = p.id)';
+        } catch (Throwable) {
+        }
+        $q = $db->prepare('SELECT COUNT(*) AS toate, COALESCE(SUM(p.id IS NOT NULL AND p.wc_virtual = 1 AND (p.wc_descarcabil = 1 OR ' . $cuFisiere . ')), 0) AS virtuale
+            FROM order_items i LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = ?');
+        $q->execute([$comanda]);
+        $r = $q->fetch(PDO::FETCH_ASSOC) ?: ['toate' => 0, 'virtuale' => 0];
+        if ((int) $r['toate'] === 0 || (int) $r['virtuale'] !== (int) $r['toate']) {
+            return ['Comanda rămâne „în procesare”: are produse care nu sunt virtuale și descărcabile.', false];
+        }
+        $u = $db->prepare("UPDATE orders SET status = 'completed', wc_status = 'wc-completed' WHERE id = ? AND status = 'processing'");
+        $u->execute([$comanda]);
+        return $u->rowCount() === 1
+            ? ['Comanda are doar produse virtuale și descărcabile: finalizată pe loc (ca WooCommerce).', true]
+            : ['Comanda are doar produse virtuale și descărcabile, dar nu mai era „în procesare”: starea ei rămâne.', false];
     }
 
     /** Scade stocul gestionat al produselor comenzii; întoarce nota (ce s-a scăzut). */

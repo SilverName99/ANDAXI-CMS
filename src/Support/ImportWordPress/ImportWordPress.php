@@ -363,7 +363,8 @@ final class ImportWordPress
         $planificate = array_merge($mailpoet ? ['newsletter'] : [], $woocommerce ? ['magazin'] : []);
         $plan = Plan::fa($inventar, $context, $optiuni + ['planificate' => $planificate]);
         if ($woocommerce) {
-            WooCommerce\PlanWooCommerce::adauga($plan, new WooCommerce\SursaWooCommerce($sursa), (array) ($optiuni['fara'] ?? []));
+            WooCommerce\PlanWooCommerce::adauga($plan, new WooCommerce\SursaWooCommerce($sursa), (array) ($optiuni['fara'] ?? []),
+                $config->dosarUploads(), $inventar->site['url'] !== '' ? $inventar->site['url'] : $url);
         }
         if ($mailpoet) {
             $export = isset($optiuni['export_mailpoet']) && is_string($optiuni['export_mailpoet']) ? $optiuni['export_mailpoet'] : null;

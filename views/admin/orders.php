@@ -716,6 +716,9 @@ admin_componenta('bara-actiuni-masa', [
                                             <button type="submit" class="order-action-btn" title="Rambursează prin Stripe (au rămas <?= $wcRamasText ?> lei)">↩️</button>
                                         </form>
                                     <?php endif; ?>
+                                    <?php if (isset($comenziCuFisiere[(int) $orderId])): ?>
+                                        <a class="order-action-btn" href="/admin/orders/<?= (int) $orderId ?>/descarcari" title="Descărcări: fișierele comenzii și accesul clientului">📥</a>
+                                    <?php endif; ?>
                                     <?php if ($ePrecomandaInAsteptare && !$isCancelled): ?>
                                         <form method="post" action="/admin/orders/<?= $orderId ?>/precomanda-elibereaza"
                                               onsubmit="return confirm('Eliberezi precomanda <?= htmlspecialchars((string) ($order['order_number'] ?? ''), ENT_QUOTES) ?>?\n\n<?= $cuErp('Pleacă acum în „Comenzi site” din ERP — marfa', 'Marfa') ?> trebuie să fie disponibilă.');">

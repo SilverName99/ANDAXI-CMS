@@ -1,8 +1,64 @@
 {
-    "_despre": "Cadrul capturat (pasul 6): paginile ies din documentele capturate, cu runtime-ul compat divi4@1 pe sloturi și CSP-ul site-ului. runtime_seturi: modulele în plus ale magazinului în forma WooCommerce (docs/MAGAZIN-WC.md): comportamentul paginilor (pista C), coșul, checkout-ul, contul și plata (pistele G, H, L; culoare_principala: culoarea butoanelor site-ului, pentru paginile noi ale finalizării comenzii și ale contului, pista L), calendarul (pista K); până la pistele lor, locuri rezervate care nu fac nimic. Trackerele (urmarire) le declară pista F; identificatorii stau în privat/urmarire.json.",
+    "_despre": "Cadrul capturat (pasul 6): paginile ies din documentele capturate, cu runtime-ul compat divi4@1 pe sloturi și CSP-ul site-ului. runtime_seturi: modulele în plus ale magazinului în forma WooCommerce (docs/MAGAZIN-WC.md): comportamentul paginilor (pista C), coșul, checkout-ul, contul și plata (pistele G, H, L; culoare_principala: culoarea butoanelor site-ului, pentru paginile noi ale finalizării comenzii și ale contului, pista L), calendarul (pista K); până la pistele lor, locuri rezervate care nu fac nimic. Trackerele (urmarire, pista F): eticheta Google și Google Analytics (Site Kit și MonsterInsights pe live), Google Ads și Google Tag Manager, pornite doar după acordul categoriei lor, cu semnalele de acord Google; identificatorii stau în privat/urmarire.json ({\"gtag\", \"gtag_ga4\", \"gtag_ads\", \"gtm\"}).",
     "cadru": "capturat",
     "runtime": "divi4@1",
     "runtime_seturi": ["comportament", "magazin_wc", "calendar"],
     "previzualizare": [390, 820, 1440],
-    "culoare_principala": "#fe8a35"
+    "culoare_principala": "#fe8a35",
+    "urmarire": [
+        {
+            "fel": "gtag",
+            "cheie": "gtag",
+            "categorie": "statistics",
+            "motiv": "Google Site Kit pe live: gtag.js cu eticheta Google (GT-…), cu evenimentele magazinului (add_to_cart, purchase); colectarea GA4 merge la google-analytics.com, pe gazda globală sau pe cea regională a UE",
+            "src": "https://www.googletagmanager.com/gtag/js?id={id}",
+            "csp": {
+                "script-src": ["https://www.googletagmanager.com"],
+                "connect-src": ["https://www.googletagmanager.com", "https://www.google-analytics.com", "https://region1.google-analytics.com", "https://analytics.google.com", "https://region1.analytics.google.com"],
+                "img-src": ["https://www.googletagmanager.com", "https://www.google-analytics.com"]
+            },
+            "cookie_retragere": ["_ga", "_ga_*", "_gid", "_gat*"]
+        },
+        {
+            "fel": "gtag",
+            "cheie": "gtag_ga4",
+            "categorie": "statistics",
+            "motiv": "MonsterInsights pe live: proprietatea Google Analytics 4 (G-…), configurată în același gtag.js",
+            "src": "https://www.googletagmanager.com/gtag/js?id={id}",
+            "csp": {
+                "script-src": ["https://www.googletagmanager.com"],
+                "connect-src": ["https://www.googletagmanager.com", "https://www.google-analytics.com", "https://region1.google-analytics.com", "https://analytics.google.com", "https://region1.analytics.google.com"],
+                "img-src": ["https://www.googletagmanager.com", "https://www.google-analytics.com"]
+            },
+            "cookie_retragere": ["_ga", "_ga_*", "_gid", "_gat*"]
+        },
+        {
+            "fel": "gtag",
+            "cheie": "gtag_ads",
+            "categorie": "marketing",
+            "motiv": "Google Ads pe live (AW-…, în Site Kit și în containerul GTM): conversiile și remarketingul, doar cu acordul pentru marketing",
+            "src": "https://www.googletagmanager.com/gtag/js?id={id}",
+            "csp": {
+                "script-src": ["https://www.googletagmanager.com", "https://www.googleadservices.com", "https://googleads.g.doubleclick.net", "https://www.google.com"],
+                "connect-src": ["https://www.googleadservices.com", "https://googleads.g.doubleclick.net", "https://www.google.com", "https://www.google.ro", "https://pagead2.googlesyndication.com"],
+                "img-src": ["https://googleads.g.doubleclick.net", "https://www.google.com", "https://www.google.ro", "https://www.googletagmanager.com"],
+                "frame-src": ["https://td.doubleclick.net", "https://www.googletagmanager.com"]
+            },
+            "cookie_retragere": ["_gcl_*"]
+        },
+        {
+            "fel": "gtm",
+            "cheie": "gtm",
+            "categorie": "statistics",
+            "motiv": "containerul Google Tag Manager de pe live (GTM-…), blocat de Complianz până la acordul pentru statistici, pornit o singură dată",
+            "src": "https://www.googletagmanager.com/gtm.js?id={id}",
+            "csp": {
+                "script-src": ["https://www.googletagmanager.com"],
+                "connect-src": ["https://www.googletagmanager.com"],
+                "img-src": ["https://www.googletagmanager.com"],
+                "frame-src": ["https://www.googletagmanager.com"]
+            },
+            "cookie_retragere": ["_ga", "_ga_*", "_gid", "_gat*"]
+        }
+    ]
 }

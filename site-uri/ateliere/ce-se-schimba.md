@@ -81,6 +81,27 @@ rambursarea din fișa comenzii și aceeași adresă a webhook-ului.
 | VC-H-04 | Rambursarea | Din panou, din lista comenzilor (butonul ↩️, toată suma sau o parte), și pentru comenzile importate plătite prin Stripe; una făcută din contul Stripe se vede și ea în comandă. | Decizia proprietarului. |
 | VC-H-05 | Webhook-ul Stripe | Același endpoint (`/?wc-api=wc_stripe`) și aceeași cheie de semnătură, puse în Setări plăți la mutare; nimic de schimbat în contul Stripe. | Decizia proprietarului: comutare fără pași în Stripe. |
 
+## Descărcările și emailurile comenzilor (pista I)
+
+| ID | Unde | Ce se schimbă | De ce |
+|---|---|---|---|
+| VC-I-01 | Fișierele produselor (materialele atelierelor) | Se pun din panou, la produs (butonul „Fișiere”): încărcate, înlocuite, scoase, cu limita de descărcări și expirarea. Stau ascunse pe server. Fișierele de azi trec la mutare, cu limitele lor. | Pluginul „Descărcări” al CMS-ului, decizia proprietarului. |
+| VC-I-02 | Linkurile de descărcare | Cele din emailurile trimise de WooCommerce merg mai departe; cele noi sunt linkuri semnate ale site-ului (nu se pot ghici). Fiecare descărcare se numără; cererile din ora de după ea (reluarea unei descărcări mari, managerele de descărcări) nu se mai numără. | Aceleași reguli ca azi (limita, expirarea, doar comenzile plătite); WooCommerce număra fiecare cerere care începea de la primul octet. |
+| VC-I-03 | Unde găsește clientul fișierele | În emailul de confirmare a comenzii, pe pagina de mulțumire, în comanda din cont și în „Contul meu → Descărcări”. | Ca azi. |
+| VC-I-04 | Emailurile comenzilor | Sunt emailurile CMS-ului (în culorile site-ului, textele editabile din panou, Email-uri): confirmarea după plată (cu fișierele), comanda finalizată, anulată, rambursată (la fiecare rambursare, cu suma); anunțul „comandă nouă” merge și la adresele administratorului din WooCommerce. Data aleasă a unui atelier apare lângă produs. | Decizia proprietarului (ca emailurile contului, pista L). |
+| VC-I-05 | Comenzile doar cu produse virtuale și descărcabile | Se finalizează singure după plată, ca azi; clientul primește un singur email (confirmarea, cu fișierele). | WooCommerce trimitea doar „comanda finalizată”. |
+
+## Cookie-urile și urmărirea vizitatorilor (pista F)
+
+| ID | Unde | Ce se schimbă | De ce |
+|---|---|---|---|
+| VC-F-01 | Google Analytics, Google Ads, Google Tag Manager | Aceleași coduri ca azi, pornite doar după „Accept” în bannerul de cookie-uri (statistici: Analytics și Tag Manager; marketing: Ads), cu semnalele de acord Google (Consent Mode v2). Azi eticheta Google pornea înainte de orice alegere. | Legea cere acordul înainte; Google primește alegerea vizitatorului. |
+| VC-F-02 | Evenimentele magazinului pentru Google („adăugat în coș”, „cumpărare” cu suma) | Se trimit ca azi, și de pe paginile noi de plată și mulțumire, doar după acord. | Decizia proprietarului: reclamele numără vânzările mai departe. |
+| VC-F-03 | Sursa comenzilor | Atribuirea WooCommerce (`sbjs_*`) nu mai e; sursa vizitei și a comenzii o notează site-ul (`ax_sursa`, clicul pe reclamă), doar cu acordul pentru statistici. | Același rezultat în panou (Rapoarte → Sursa comenzilor), cu acord. |
+| VC-F-04 | reCAPTCHA pe formulare | Nu mai e (nici scriptul Google pe pagini, nici cookie-ul lui); formularele au limitele și capcana CMS-ului. | Ca la intrarea în cont (VC-L-04). |
+| VC-F-05 | Pagina „Politica cookie” | Lista cookie-urilor se refă după cele pe care le pune site-ul nou (fără WordPress, WooCommerce, MailPoet, reCAPTCHA; cu sesiunea site-ului și sursa comenzii), după aprobarea ciornei, la mutare. | Lista trebuie să fie exactă. |
+| VC-F-06 | Etichetele noi din containerul Google Tag Manager | O etichetă spre un server Google necunoscut încă site-ului e oprită de politica de securitate până o adăugăm (se vede în rapoartele site-ului). | Politica de securitate a site-ului (CSP) permite doar gazdele declarate. |
+
 ## Blogul: articolele (pista B)
 
 Articolele trec în blogul site-ului nou și se editează din panou; paginile lor arată ca azi. Abaterile:

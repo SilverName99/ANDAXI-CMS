@@ -587,6 +587,8 @@ final class PaymentLink
             return;
         }
         if ($confirmare['tip'] === self::TIP_INTEGRALA) {
+            // Comanda e plătită acum: pluginurile își fac partea (de pildă accesul la fișiere), înaintea emailului de confirmare.
+            ComandaPlatita::anunta($db, $orderId, 'link_plata');
             try {
                 EmailAutomation::sendOrderTemplateById($db, Settings::all($db), $orderId, 'new_order');
             } catch (Throwable) {

@@ -9406,6 +9406,18 @@
                     "null": true,
                     "tip": "datetime"
                 },
+                "descarcari_limita": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "int"
+                },
+                "descarcari_zile": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "int"
+                },
                 "description": {
                     "extra": "",
                     "implicit": null,
@@ -9680,11 +9692,23 @@
                     "null": false,
                     "tip": "datetime"
                 },
+                "fisier": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "varchar(255)"
+                },
                 "id": {
                     "extra": "auto_increment",
                     "implicit": null,
                     "null": false,
                     "tip": "int unsigned"
+                },
+                "marime": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "bigint unsigned"
                 },
                 "nume": {
                     "extra": "",

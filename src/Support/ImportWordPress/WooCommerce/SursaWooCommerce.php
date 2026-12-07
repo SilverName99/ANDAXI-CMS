@@ -94,6 +94,27 @@ final class SursaWooCommerce
     }
 
     /**
+     * Descărcările și emailurile (pista I): descărcarea cere logarea (`woocommerce_downloads_require_login`) și destinatarii emailului
+     * „Comandă nouă” al administratorului (`woocommerce_new_order_settings` → `recipient`, doar cu emailul pornit), separați prin virgulă.
+     *
+     * @return array{cere_cont: bool, destinatari_comanda_noua: string}
+     */
+    public function setariDescarcariEmail(): array
+    {
+        $comandaNoua = $this->s->optiune('woocommerce_new_order_settings', []);
+        $comandaNoua = is_array($comandaNoua) ? $comandaNoua : [];
+        $pornit = (string) ($comandaNoua['enabled'] ?? 'yes') !== 'no';
+        $destinatari = $pornit ? trim((string) ($comandaNoua['recipient'] ?? '')) : '';
+        if ($pornit && $destinatari === '') {
+            $destinatari = trim((string) $this->s->optiune('admin_email', '')); // implicitul WooCommerce: adresa administratorului
+        }
+        return [
+            'cere_cont' => (string) $this->s->optiune('woocommerce_downloads_require_login', 'no') === 'yes',
+            'destinatari_comanda_noua' => $destinatari,
+        ];
+    }
+
+    /**
      * Afișarea magazinului (pista G, setarea `magazin_wc` a site-ului nou, MagazinWc\Setari): formatul prețului, miniaturile,
      * adresele paginilor magazinului, coșului, checkout-ului și contului, redirecționarea după adăugare, cupoanele.
      *

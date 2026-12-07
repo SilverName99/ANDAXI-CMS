@@ -172,7 +172,10 @@ $mereuDeschiseFixe = ['POST /webhook/stripe', 'POST /webhook/euplatesc', 'POST /
     // (semnate cu cheia newsletterului; cu pluginul oprit nu se numără nimic, iar un link nesemnat dă pagina 404).
     'GET /automatizari/d/{trimitere}/{token}', 'GET /automatizari/c/{trimitere}/{token}',
     // 30 nov 2026: linkul „Nu mai vreau aceste emailuri” al emailurilor de serviciu (semnat, fără logare), pagina și POST-ul.
-    'GET /automatizari/oprire/{tip}/{amprenta}/{token}', 'POST /automatizari/oprire/{tip}/{amprenta}/{token}'];
+    'GET /automatizari/oprire/{tip}/{amprenta}/{token}', 'POST /automatizari/oprire/{tip}/{amprenta}/{token}',
+    // Pluginul descarcari (pista I, decembrie 2026): linkul semnat al unui fișier cumpărat, din emailurile trimise și din contul
+    // clientului; clienții au plătit fișierele, deci merge oricare ar fi starea pluginului (un link greșit: pagina 404).
+    'GET /descarcare/{id}/{semnatura}'];
 $mereuDeschiseFixeNorm = [];
 foreach ($mereuDeschiseFixe as $adresa) {
     [$metodaFixa, $tiparFix] = explode(' ', $adresa, 2);

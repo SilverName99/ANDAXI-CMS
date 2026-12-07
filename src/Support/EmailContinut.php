@@ -68,6 +68,7 @@ final class EmailContinut
         if (in_array($emailType, self::TIPURI_CU_LINK_SECRET, true)) {
             $html = self::faraJetoane($html);
         }
+        $html = self::faraLinkuriDescarcare($html);
         try {
             $marime = strlen($html);
             $comprimat = $marime <= self::MARIME_MAXIMA ? gzcompress($html, 6) : false;
@@ -302,6 +303,19 @@ final class EmailContinut
      * unul relativ), orice șir de cel puțin 20 de litere, cifre, „-” și „_” (cu bucățile lui legate prin „.”, ca jetonul
      * semnat al newsletterului) devine JETON_ASCUNS.
      */
+    /**
+     * Semnătura linkurilor de descărcare (`/descarcare/<id>/<semnătura>`, pluginul `descarcari`) înlocuită cu `JETON_ASCUNS`: un link
+     * bun e cheia fișierului plătit și fiecare folosire scade din descărcările clientului, iar istoricul emailurilor îl văd și rolurile
+     * fără acces la comenzi. Oricare ar fi tipul emailului (caseta stă în confirmare, „Fișierele comenzii” și celelalte).
+     */
+    public static function faraLinkuriDescarcare(string $html): string
+    {
+        if (!str_contains($html, '/descarcare/')) {
+            return $html;
+        }
+        return (string) preg_replace('#(/descarcare/\d+/)[a-f0-9]{32}(?![a-f0-9])#i', '$1' . self::JETON_ASCUNS, $html);
+    }
+
     public static function faraJetoane(string $html): string
     {
         return (string) preg_replace_callback(

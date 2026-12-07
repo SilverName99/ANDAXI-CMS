@@ -69,6 +69,10 @@ namespace App\Support;
  *    următoare, o singură dată pe rând), `donatii.luna_esuata($db, $idDonatie, $urlFactura)` (`invoice.payment_failed`, doar
  *    pe un rând nou), `donatii.abonament_oprit($db, $idAbonament, 'cerere'|'plata')` (oprirea din cont sau încheierea în
  *    Stripe, doar când abonamentul trece în „oprit”; nu și la ștergerea contului).
+ *  - `comanda.platita($db, $idComanda, $sursa)` (pluginul `descarcari`, pista I; App\Support\ComandaPlatita::anunta): o comandă tocmai
+ *    a fost plătită, chemat o dată pe plată din fiecare drum al ei (checkout-ul cu cardul: EuPlătesc, BT, Stripe; linkul de plată;
+ *    „Marchează plătită”; plata Stripe a magazinului WooCommerce și comanda fără nimic de plătit, prin MagazinWc\DupaPlata),
+ *    înaintea emailului de confirmare (ca el să aibă deja fișierele). Învelit la chemare într-un try/catch.
  */
 final class Hooks
 {
@@ -93,6 +97,8 @@ final class Hooks
         'membri.decizie', 'membri.cotizatie', 'donatii.platita', 'donatii.luna_esuata', 'donatii.abonament_oprit',
         // Newsletterul (pista E a mutării unui site WooCommerce): o abonare confirmată pe o listă (NewsletterService::abonareConfirmata).
         'abonare.confirmata',
+        // Pluginul descarcari (pista I): o comandă tocmai a fost plătită (ComandaPlatita::anunta).
+        'comanda.platita',
     ];
 
     /** @var array<string, list<array{plugin: string, fn: callable, stare: string}>>|null */

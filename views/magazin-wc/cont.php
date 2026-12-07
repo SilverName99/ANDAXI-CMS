@@ -6,7 +6,7 @@
  * `/view-order/<n>/`, `/edit-address/`, `/edit-account/`), deci linkurile vechi din emailuri merg.
  *
  * @var \PDO $db
- * @var string $panou panou | comenzi | comanda | adresa | detalii
+ * @var string $panou panou | comenzi | comanda | descarcari | adresa | detalii
  * @var array<string, mixed> $cont
  * @var list<array{0: string, 1: string}> $mesaje
  * @var array<string, mixed> $o paginaCont, jeton, plus datele panoului (comenzi, pagina, pagini, total, bucati, comanda, liniiComanda, adresa, erori)
@@ -24,9 +24,14 @@ $iconite = [
     'comenzi' => '<path d="M6 7h12l-1 13H7L6 7Z"/><path d="M9 7a3 3 0 0 1 6 0"/>',
     'adresa' => '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/>',
     'detalii' => '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
+    'descarcari' => '<path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/>',
 ];
-$meniu = ['panou' => ['Panou', $c], 'comenzi' => ['Comenzi', $c . 'orders/'], 'adresa' => ['Adresa de facturare', $c . 'edit-address/'],
-    'detalii' => ['Detaliile contului', $c . 'edit-account/']];
+$meniu = ['panou' => ['Panou', $c], 'comenzi' => ['Comenzi', $c . 'orders/']];
+// Pluginul descarcari (pista I): „Descărcări” între comenzi și adresă, ca meniul WooCommerce.
+if (\App\Support\Descarcari\Descarcari::disponibil($db)) {
+    $meniu['descarcari'] = ['Descărcări', $c . 'downloads/'];
+}
+$meniu += ['adresa' => ['Adresa de facturare', $c . 'edit-address/'], 'detalii' => ['Detaliile contului', $c . 'edit-account/']];
 $activ = $panou === 'comanda' ? 'comenzi' : $panou;
 $stareHtml = static function (array $comanda) use ($e): string {
     [$eticheta, $clasa] = Comenzi::stare($comanda);
@@ -119,6 +124,15 @@ $erori = (array) ($o['erori'] ?? []);
             </div>
 <?php require __DIR__ . '/comanda-detalii.php'; ?>
             <p><a href="<?= $e($c) ?>orders/">&larr; Înapoi la comenzi</a></p>
+<?php elseif ($panou === 'descarcari'): ?>
+<?php if ($o['descarcari'] === []): ?>
+            <div class="ax-wc__card">
+                <h2>Descărcări</h2>
+                <p style="margin:0;">Nu ai încă fișiere de descărcat.</p>
+            </div>
+<?php else: ?>
+<?php $fisiereDescarcari = $o['descarcari']; $cuComanda = true; require __DIR__ . '/descarcari.php'; ?>
+<?php endif; ?>
 <?php elseif ($panou === 'adresa'): ?>
 <?php $v = $o['valori']; ?>
             <div class="ax-wc__card">

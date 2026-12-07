@@ -240,6 +240,39 @@ $verifica('reducerea doar cu „până la”: perioada de oricând până la cap
 $verifica('fișierul descărcabil: id-ul WooCommerce, numele, adresa', $pl->fisiere === [['wc_produs' => 5001, 'wc_download_id' => '0f1e2d3c-4b5a-4968-8777-a6b5c4d3e2f1',
     'nume' => 'Materialul probă', 'cale' => 'https://ateliere-proba.example.invalid/fisiere/material.pdf', 'ordine' => 0, 'created_at' => '2024-06-02 10:00:00']],
     json_encode($pl->fisiere, JSON_UNESCAPED_UNICODE));
+// Pista I: limita și expirarea descărcărilor din meta produsului; setările scrise doar dacă lipsesc; fișierele din dosarul protejat al WooCommerce.
+$pr5001 = $dupaWc($pl->produse, 5001);
+$verifica('pista I: limita și expirarea descărcărilor (produsul fără ele: oricât, nu expiră = NULL); setările noi: descărcarea cere contul (0/1, din opțiunea '
+    . 'WooCommerce) și, cu destinatari, emailul „Comandă nouă” și la administrator',
+    $pr5001 !== null && array_key_exists('descarcari_limita', $pr5001) && $pr5001['descarcari_limita'] === null && $pr5001['descarcari_zile'] === null
+    && in_array($pl->setariNoi['descarcari_cere_cont'] ?? null, ['0', '1'], true)
+    && (!isset($pl->setariNoi['email_template_new_order_admin_recipients']) || $pl->setariNoi['email_template_new_order_recipient_mode'] === 'client_admin'),
+    json_encode([$pr5001['descarcari_limita'] ?? 'lipsa', $pl->setariNoi], JSON_UNESCAPED_UNICODE));
+$upProba = $lucru . '/uploads-proba';
+@mkdir($upProba . '/woocommerce_uploads/2024/06', 0770, true);
+file_put_contents($upProba . '/woocommerce_uploads/2024/06/material.pdf', "%PDF-1.4\n% materialul de proba\n");
+symlink($upProba . '/woocommerce_uploads/2024/06/material.pdf', $upProba . '/woocommerce_uploads/2024/06/legatura.pdf');
+file_put_contents($upProba . '/woocommerce_uploads/2024/06/rau.phtml', 'x');
+$plPrivat = clone $pl;
+$fisierProba = static fn (string $cheie, string $cale): array => ['wc_produs' => 5001, 'wc_download_id' => $cheie, 'nume' => 'Fișier ' . $cheie, 'cale' => $cale,
+    'ordine' => 0, 'created_at' => '2024-06-02 10:00:00'];
+$plPrivat->fisiere = [
+    $fisierProba('a1', 'https://www.ateliere-proba.example.invalid/wp-content/uploads/woocommerce_uploads/2024/06/material.pdf'),
+    $fisierProba('a2', 'https://ateliere-proba.example.invalid/wp-content/uploads/woocommerce_uploads/2024/06/legatura.pdf'),
+    $fisierProba('a3', '/wp-content/uploads/woocommerce_uploads/2024/06/rau.phtml'),
+    $fisierProba('a4', 'https://alt.example.invalid/wp-content/uploads/woocommerce_uploads/2024/06/material.pdf'),
+    $fisierProba('a5', 'https://ateliere-proba.example.invalid/wp-content/uploads/woocommerce_uploads/2024/06/lipsa.pdf'),
+    $fisierProba('a6', 'https://ateliere-proba.example.invalid/wp-content/uploads/woocommerce_uploads/../../material.pdf'),
+];
+$plPrivat->avertismente = [];
+$plPrivat->info = [];
+$plPrivat->planificaFisierePrivate($upProba, 'https://ateliere-proba.example.invalid');
+$verifica('pista I: fișierele din dosarul protejat al WooCommerce: cel al site-ului (și cu www) are sursa de copiat; o legătură simbolică, un tip neprimit (.phtml), '
+    . 'unul lipsă și o cale cu „..”: avertismente (rămân adrese); al altui site: neatins',
+    ($plPrivat->fisiere[0]['sursa'] ?? '') === realpath($upProba . '/woocommerce_uploads/2024/06/material.pdf')
+    && array_filter(array_slice($plPrivat->fisiere, 1), static fn (array $f): bool => isset($f['sursa'])) === [] && count($plPrivat->avertismente) === 4
+    && count(array_filter($plPrivat->avertismente, static fn (string $a): bool => str_contains($a, 'Fișier a4'))) === 0,
+    json_encode([$plPrivat->fisiere, $plPrivat->avertismente], JSON_UNESCAPED_UNICODE));
 $c10 = $dupaWc($pl->conturi, 10);
 $c11 = $dupaWc($pl->conturi, 11);
 $verifica('clienta: numele, telefonul, hash-ul phpass, clientul Stripe, data înregistrării în ora site-ului, două adrese (facturarea implicită, județul scris)',
@@ -370,6 +403,23 @@ $verifica('aplicarea: 3 produse noi, 3 categorii noi, 1 fișier, 3 conturi noi (
     $facut['produse_noi'] === 3 && $facut['categorii'] === 3 && $facut['fisiere'] === 1 && $facut['conturi_noi'] === 3 && $facut['adrese'] === 3 && $facut['carduri'] === 1
     && $facut['comenzi_noi'] === 3 && $facut['linii'] === 3 && $facut['note'] === 2 && $facut['cupoane'] === 2 && $facut['permisiuni'] === 1 && $facut['descarcari'] === 1
     && $facut['permisiuni_sarite'] === 0 && $facut['carduri_sarite'] === 0, json_encode($facut));
+// Pista I: un fișier din dosarul protejat, copiat în dosarul privat al site-ului (o dată; un reimport cu același fișier nu-l copiază din nou). Într-o
+// tranzacție anulată apoi, ca restul testului să vadă baza de mai sus.
+$plDoarFisier = clone $plPrivat;
+$plDoarFisier->fisiere = [$plPrivat->fisiere[0]];
+$db->beginTransaction();
+$fp1 = ScriereWooCommerce::aplica($db, $plDoarFisier);
+$randPrivat = $db->query("SELECT f.fisier, f.marime FROM produse_fisiere f JOIN products p ON p.id = f.product_id WHERE p.wc_id = 5001 AND f.wc_download_id = 'a1'")->fetch();
+$fp2 = ScriereWooCommerce::aplica($db, $plDoarFisier);
+$randPrivat2 = $db->query("SELECT f.fisier FROM produse_fisiere f JOIN products p ON p.id = f.product_id WHERE p.wc_id = 5001 AND f.wc_download_id = 'a1'")->fetchColumn();
+$db->rollBack();
+$copiat = $lucru . '/site/storage/descarcari/' . (string) ($randPrivat['fisier'] ?? 'x');
+$verifica('pista I: fișierul protejat copiat în storage/descarcari/<32 hex>/material.pdf (aceiași octeți, mărimea notată); la al doilea import, același fișier '
+    . 'nu se copiază din nou; sursa din WordPress rămâne',
+    ($fp1['fisiere_private'] ?? 0) === 1 && is_array($randPrivat) && preg_match('#^[a-f0-9]{32}/material\.pdf$#', (string) $randPrivat['fisier']) === 1
+    && is_file($copiat) && sha1_file($copiat) === sha1_file($upProba . '/woocommerce_uploads/2024/06/material.pdf')
+    && (int) $randPrivat['marime'] === filesize($copiat) && $randPrivat2 === $randPrivat['fisier'] && ($fp2['fisiere_private'] ?? 0) === 1
+    && is_file($upProba . '/woocommerce_uploads/2024/06/material.pdf'), json_encode([$fp1['fisiere_private'] ?? null, $randPrivat, $randPrivat2]));
 $unu = static fn (string $sql, array $p = []): mixed => (static function () use ($db, $sql, $p): mixed {
     $q = $db->prepare($sql);
     $q->execute($p);

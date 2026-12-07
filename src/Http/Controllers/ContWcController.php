@@ -25,7 +25,8 @@ use PDO;
  *    (`/lost-password/`) și parola nouă din linkul primit (`/lost-password/?key=…&id=…`);
  *  - cu logare: panoul, comenzile (`/orders/`, `/orders/<n>/`), o comandă (`/view-order/<n>/`), adresa de facturare
  *    (`/edit-address/`, `/edit-address/billing/`), detaliile contului (`/edit-account/`), ieșirea (`/customer-logout/`: cu jetonul,
- *    altfel confirmată). Descărcările (pista I) și metodele de plată (pista H) vin cu pistele lor (până atunci 404).
+ *    altfel confirmată), descărcările (`/downloads/`, pista I: doar cu pluginul `descarcari`, altfel 404). Metodele de plată salvate
+ *    nu se folosesc (decizia pistei H): 404.
  *
  * Formularele (POST, cu jetonul paginii și originea site-ului) întorc la o pagină (PRG), cu mesajul lor. Logarea și „Ai uitat
  * parola?” au limite pe adresă; contul nou are capcana pentru roboți. Rutele lui sunt condiționate de `wp-compat.json` → `magazin_wc`.
@@ -36,14 +37,15 @@ final class ContWcController
     use Comun;
 
     /** Endpointurile cu pagină (cu logare, afară de cele de intrare). */
-    private const ENDPOINTURI = ['', 'orders', 'view-order', 'edit-address', 'edit-account', 'lost-password', 'customer-logout'];
+    private const ENDPOINTURI = ['', 'orders', 'view-order', 'downloads', 'edit-address', 'edit-account', 'lost-password', 'customer-logout'];
 
     /** `GET /my-account` și `GET /my-account/{endpoint*}`. */
     public function cont(array $params = []): void
     {
         $db = $this->db();
         [$endpoint, $arg] = self::endpoint((string) ($params['endpoint'] ?? ''));
-        if (!$db instanceof PDO || $endpoint === null || Cadru::document($db) === null) {
+        if (!$db instanceof PDO || $endpoint === null || Cadru::document($db) === null
+            || ($endpoint === 'downloads' && !\App\Support\Descarcari\Descarcari::disponibil($db))) {
             $this->paginaNeconstruita();
             return;
         }
@@ -81,10 +83,13 @@ final class ContWcController
         }
         $o = ['paginaCont' => $c, 'jeton' => Jeton::wp('cont')];
         $panou = match ($endpoint) {
-            '' => 'panou', 'orders' => 'comenzi', 'view-order' => 'comanda', 'edit-address' => 'adresa', 'edit-account' => 'detalii',
+            '' => 'panou', 'orders' => 'comenzi', 'view-order' => 'comanda', 'downloads' => 'descarcari', 'edit-address' => 'adresa',
+            'edit-account' => 'detalii',
         };
-        $titlu = ['panou' => 'Contul meu', 'comenzi' => 'Comenzile mele', 'comanda' => 'Comanda', 'adresa' => 'Adresa de facturare', 'detalii' => 'Detaliile contului'][$panou];
-        $clasa = ['comenzi' => 'woocommerce-orders', 'comanda' => 'woocommerce-view-order', 'adresa' => 'woocommerce-edit-address', 'detalii' => 'woocommerce-edit-account'][$panou] ?? null;
+        $titlu = ['panou' => 'Contul meu', 'comenzi' => 'Comenzile mele', 'comanda' => 'Comanda', 'descarcari' => 'Descărcări', 'adresa' => 'Adresa de facturare',
+            'detalii' => 'Detaliile contului'][$panou];
+        $clasa = ['comenzi' => 'woocommerce-orders', 'comanda' => 'woocommerce-view-order', 'descarcari' => 'woocommerce-downloads', 'adresa' => 'woocommerce-edit-address',
+            'detalii' => 'woocommerce-edit-account'][$panou] ?? null;
         if ($panou === 'panou' || $panou === 'comenzi') {
             $pagina = $panou === 'comenzi' && $arg !== '' ? (int) $arg : 1;
             $l = Comenzi::aleContului($db, (int) $cont['id'], $pagina, $panou === 'panou' ? 3 : 10);
@@ -102,6 +107,8 @@ final class ContWcController
             }
             $titlu = 'Comanda ' . $comanda['order_number'];
             $o += ['comanda' => $comanda, 'liniiComanda' => Comenzi::linii($db, (int) $comanda['id'])];
+        } elseif ($panou === 'descarcari') {
+            $o += ['descarcari' => \App\Support\Descarcari\Permisiuni::aleContului($db, (int) $cont['id'])];
         } elseif ($panou === 'adresa') {
             $o += ['valori' => self::valoriAdresa($db, $cont), 'erori' => Cadru::iaEroriCampuri()];
         } else {
@@ -383,7 +390,7 @@ final class ContWcController
             return [null, ''];
         }
         $bun = match ($e) {
-            '', 'edit-account', 'customer-logout', 'lost-password' => count($parti) <= 1,
+            '', 'edit-account', 'customer-logout', 'lost-password', 'downloads' => count($parti) <= 1,
             'orders' => $arg === '' || preg_match('/^[1-9][0-9]{0,5}$/', $arg) === 1,
             'view-order' => preg_match('/^[A-Za-z0-9_-]{1,50}$/', $arg) === 1,
             'edit-address' => $arg === '' || $arg === 'billing',

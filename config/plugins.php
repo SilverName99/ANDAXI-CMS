@@ -1076,10 +1076,12 @@ return [
         ],
 
         // Mutarea unui site WooCommerce (docs/MAGAZIN-WC.md): două pluginuri noi, scrise o singură dată de pista A, cu dependențele și
-        // tabelele lor (migrările rezervate 0075, 0079). Nu au încă nicio rută, niciun meniu și niciun cron: le aduc pistele lor (I, K),
-        // odată cu codul. Oprite pe orice site până le pune CRM-ul în licență; în licența de dezvoltare „ateliere”. Neportate
-        // (`portat` => false) până la pista lor: nu apar pe pagina „Pluginuri” și nu ascund nimic. Al treilea plugin rezervat de
-        // pista A, `automatizari` (migrarea 0078), e acum pluginul general al automatizărilor newsletterului (mai sus).
+        // tabelele lor (migrările rezervate 0075, 0079). Oprite pe orice site până le pune CRM-ul în licență; în licența de dezvoltare
+        // „ateliere”. `descarcari` e construit (pista I, decembrie 2026): merge în orice magazin al CMS-ului (magazinul obișnuit și cel
+        // al unui site mutat de pe WooCommerce; App\Support\Descarcari, DescarcariController; docs/PLUGINURI.md, „Descărcări”).
+        // `date_evenimente` e încă neportat (`portat` => false) până la pista lui (K): nu apare pe pagina „Pluginuri” și nu ascunde
+        // nimic. Al treilea plugin rezervat de pista A, `automatizari` (migrarea 0078), e acum pluginul general al automatizărilor
+        // newsletterului (mai sus).
         'descarcari' => [
             'nume' => 'Descărcări',
             'descriere' => 'Fișierele produselor descărcabile: păstrate în afara site-ului, date după plată, cu limite și expirare, '
@@ -1092,8 +1094,15 @@ return [
                 'Stabilești de câte ori se poate descărca și până când.',
             ],
             'necesita' => ['magazin'],
-            'portat' => false,
-            'tabele' => ['produse_fisiere', 'permisiuni_descarcare', 'jurnal_descarcari'],
+            'bani' => true,
+            'rute_admin' => ['/admin/descarcari', '/admin/products/{id}/fisiere', '/admin/orders/{id}/descarcari'],
+            // Clienții au plătit fișierele: linkurile din emailurile trimise merg oricare ar fi starea pluginului.
+            'rute_mereu_deschise' => ['GET /descarcare/{id}/{semnatura}'],
+            'meniu' => [
+                ['grup' => 'produse', 'ordine' => 12, 'eticheta' => 'Descărcări', 'href' => '/admin/descarcari', 'icon' => 'download',
+                    'activ' => ['/admin/descarcari']],
+            ],
+            'tabele' => ['produse_fisiere', 'permisiuni_descarcare', 'jurnal_descarcari', 'products.descarcari_*'],
         ],
 
         'date_evenimente' => [

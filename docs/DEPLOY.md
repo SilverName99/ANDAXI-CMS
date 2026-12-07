@@ -1480,8 +1480,11 @@ containerul mutat primul în body, documentele din `page_links`, butoanele Accep
 și înălțimea după raport, iar `src` se pune doar după acordul categoriei și doar pentru o adresă https trecută prin `adresaSigura()`;
 nicio cerere spre altă gazdă înainte de acord; managerul din pagina Cookie Policy: categoriile bannerului copiate din șablonul
 inert pus de cadru, `<template id="ax-cmplz-sablon">`, bifarea scrie acordul pe loc) și `comun/v1/urmarire.js` (trackerele din
-`ax-date` → `ax_urmarire`, pornite doar după acordul categoriei lor, o dată pe pagină; la retragere cookie-urile lor se șterg și
-pagina se reîncarcă o dată); `divi4/v1/carusel-dg.js` (caruselele dg, scrise de noi, fără biblioteca furnizorului: slide-urile pe
+`ax-date` → `ax_urmarire`, pornite doar după acordul categoriei lor, o dată pe pagină, cu semnalele de acord Google înaintea primului
+tracker Google — Consent Mode v2: `consent default` totul refuzat, apoi `consent update` cu categoriile acceptate —, mai multe `gtag`
+pe un singur gtag.js, fiecare cu `cheie` și categoria lui; evenimentele magazinului, `add_to_cart` și `purchase`, din `ax-date` →
+`ax_urmarire_ev` sau din `axCompat.urmarire.eveniment`, trimise doar după acord; la retragere cookie-urile lor se șterg și
+pagina se reîncarcă o dată; [MAGAZIN-WC.md](MAGAZIN-WC.md), „F. Cookie-urile și urmărirea”); `divi4/v1/carusel-dg.js` (caruselele dg, scrise de noi, fără biblioteca furnizorului: slide-urile pe
 ecran, spațiul, viteza, bucla și bulinele din `data-props`, pe punctele de rupere 981/768; duplicatele buclei, lățimile, poziția
 benzii, clasele `swiper-*`, săgețile și bulinele cu atributele lor, anunțul `swiper-notification`; săgețile, bulinele, tragerea cu
 mouse-ul și glisarea cu degetul, prag 15 px; un carusel ascuns ca pe live, așezat la primul resize; lightbox-ul dg al pozelor:

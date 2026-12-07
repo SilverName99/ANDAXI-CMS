@@ -978,9 +978,9 @@ $db->prepare('INSERT INTO orders (order_number, user_id, status, payment_status,
     billing_phone, billing_email, billing_address_line1, billing_city, billing_county, billing_postcode, created_at) VALUES (?, NULL, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?, ?, ?, ?, NOW())')
     ->execute(['9001', 'completed', 'paid', 'stripe', 'fara', 'Alt', 'Client', '0700', 'alt@exemplu.ro', 'Str', 'Oraș', 'Cluj', '400001']);
 $rComandaAlta = $cerere($port, '/my-account/view-order/9001/', 'GET', null, [], 'ioana');
-$rNecunoscut = $cerere($port, '/my-account/downloads/', 'GET', null, [], 'ioana');
+$rNecunoscut = $cerere($port, '/my-account/payment-methods/', 'GET', null, [], 'ioana');
 $verifica('contul (logat după comanda cu cont nou): panoul (numele, comenzile recente, logged-in), comenzile, o comandă a lui (produsul, adresa); comanda altui cont: 404; '
-    . 'un endpoint fără pagină încă (descărcările, pista I): 404',
+    . 'un endpoint fără pagină (metodele de plată, nefolosite): 404',
     $rPanou['cod'] === 200 && str_contains($rPanou['corp'], 'Bună, Ioana!') && str_contains($rPanou['corp'], 'Comanda ' . $c1['order_number'])
     && preg_match('/<body class="[^"]*logged-in[^"]*"/', $rPanou['corp']) === 1 && str_contains($rPanou['corp'], '<title>Contul meu – ' . WP_PROBA_SITE . '</title>')
     && $rComenzi['cod'] === 200 && str_contains($rComenzi['corp'], 'Comenzile mele') && str_contains($rComenzi['corp'], 'Comanda ' . $c2['order_number'])
@@ -1555,6 +1555,219 @@ $verifica('POST /admin/orders/<id>/rambursare-stripe fără admin logat: la /adm
     in_array($rRambAnonim['cod'], [302, 303], true) && ($rRambAnonim['antete']['location'] ?? '') === '/admin/login' && $cereriStripe() === []
     && (float) $comandaAcum((int) $cC['id'])['wc_rambursat'] === 50.0 && $rMetodePlata['cod'] === 404 && $rAdaugaMetoda['cod'] === 404,
     json_encode([$rRambAnonim['cod'], $rRambAnonim['antete']['location'] ?? null, $rMetodePlata['cod'], $rAdaugaMetoda['cod']]));
+
+// ---------------------------------------------------------------------------------------------------------------------
+$scrie('');
+$scrie('== 5. Pista I: descărcările (pluginul descarcari) și emailurile comenzilor; pista F: evenimentele magazinului pentru Google');
+
+$emailuri = static fn (int $comanda, string $tip): array => $db->query('SELECT status FROM email_logs WHERE order_id = ' . $comanda . ' AND email_type = '
+    . $db->quote($tip))->fetchAll(PDO::FETCH_COLUMN);
+$dinMail = static function (string $caut) use ($lucru): string {
+    $ultim = '';
+    foreach (glob($lucru . '/mail/*') ?: [] as $f) {
+        $t = (string) @file_get_contents($f);
+        if (str_contains($t, $caut)) {
+            $ultim = $t;
+        }
+    }
+    return quoted_printable_decode($ultim);
+};
+$mailuri = static function (string ...$caut) use ($lucru): int {
+    $n = 0;
+    foreach (glob($lucru . '/mail/*') ?: [] as $f) {
+        $t = quoted_printable_decode((string) @file_get_contents($f));
+        $n += array_filter($caut, static fn (string $c): bool => !str_contains($t, $c)) === [] ? 1 : 0;
+    }
+    return $n;
+};
+// Rambursările pistei H (comanda A: 30, apoi tot; comanda C: 50): emailul „Comandă rambursată” la fiecare, cu suma de acum.
+// (Rambursările comenzii A s-au făcut în procesul testului, deci emailurile ei nu ajung în dosarul serverului: doar jurnalul.)
+$verifica('emailul „Comandă rambursată” (pista I): la fiecare rambursare din partea 4, trimis (jurnalul emailurilor); cel al webhook-ului (comanda C) cu suma '
+    . 'rambursată acum (50 lei) și totalul',
+    $emailuri((int) $cA['id'], 'refunded') === ['sent'] && $emailuri((int) $cC['id'], 'refunded') === ['sent']
+    && $mailuri('Ți-am rambursat 50,00 lei pentru comanda #' . $cC['order_number'], '50,00 lei din') === 1,
+    json_encode([$emailuri((int) $cA['id'], 'refunded'), $mailuri('rambursat', (string) $cA['order_number']), $mailuri('rambursat', (string) $cC['order_number'])]));
+
+// Adminul: fișierele produsului „Ceai de probă” (încărcare, un tip refuzat, limita și expirarea).
+$db->prepare('INSERT INTO admins (email, password_hash, role) VALUES (?, ?, ?)')
+    ->execute(['admin-i@exemplu.ro', password_hash('Parola-de-proba-1', PASSWORD_BCRYPT), 'administrator_general']);
+$cerere($port, '/admin/login', 'GET', null, [], 'i-admin');
+$cerere($port, '/admin/login', 'POST', ['email' => 'admin-i@exemplu.ro', 'password' => 'Parola-de-proba-1'], ['Origin: ' . $origine], 'i-admin');
+$idCeai = (int) $db->query('SELECT id FROM products WHERE wc_id = 501')->fetchColumn();
+$pagFisiere = '/admin/products/' . $idCeai . '/fisiere';
+$rFis = $cerere($port, $pagFisiere, 'GET', null, [], 'i-admin');
+$csrf = $extrage($rFis['corp'], '/name="_csrf" value="([0-9a-f]{64})"/');
+$incarca = static function (string $cale, array $campuri, string $fisier, string $nume) use ($port, $lucru, $origine): array {
+    $c = curl_init('http://127.0.0.1:' . $port . $cale);
+    curl_setopt_array($c, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_NOPROXY => '*', CURLOPT_PROXY => '', CURLOPT_TIMEOUT => 60,
+        CURLOPT_COOKIEFILE => $lucru . '/borcan-i-admin.txt', CURLOPT_COOKIEJAR => $lucru . '/borcan-i-admin.txt', CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => $campuri + ['fisier_nou' => new CURLFile($fisier, 'application/octet-stream', $nume)], CURLOPT_HTTPHEADER => ['Origin: ' . $origine]]);
+    $r = (string) curl_exec($c);
+    $cod = (int) curl_getinfo($c, CURLINFO_RESPONSE_CODE);
+    curl_close($c);
+    return ['cod' => $cod, 'corp' => $r];
+};
+$pdf = $lucru . '/materiale-proba.pdf';
+file_put_contents($pdf, "%PDF-1.4\n% fisier de proba al descarcarilor\n" . str_repeat("0123456789abcdef\n", 200));
+$rUp = $incarca($pagFisiere, ['_csrf' => $csrf, 'actiune' => 'incarca', 'nume' => 'Materialele atelierului', 'pentru_cumparatori' => '1'], $pdf, 'materiale atelier.pdf');
+$rUpRau = $incarca($pagFisiere, ['_csrf' => $csrf, 'actiune' => 'incarca', 'nume' => 'rău'], $pdf, 'scurt.php.pdf');
+$rUpFaraCsrf = $incarca($pagFisiere, ['actiune' => 'incarca', 'nume' => 'fără jeton'], $pdf, 'altul.pdf');
+$cerere($port, $pagFisiere, 'POST', ['_csrf' => $csrf, 'actiune' => 'limite', 'limita' => '2', 'zile' => '30'], ['Origin: ' . $origine], 'i-admin');
+$fisRand = $db->query('SELECT * FROM produse_fisiere WHERE product_id = ' . $idCeai)->fetchAll();
+$caleDisc = $lucru . '/site/storage/descarcari/' . (string) ($fisRand[0]['fisier'] ?? 'x');
+$limiteCeai = $db->query('SELECT descarcari_limita, descarcari_zile FROM products WHERE id = ' . $idCeai)->fetch();
+// Comenzile deja plătite cu ceaiul primesc fișierul nou („Îl primesc și clienții care au cumpărat deja”): B și C da, A (rambursată) nu.
+$acces = static fn (int $comanda): array => $db->query('SELECT * FROM permisiuni_descarcare WHERE order_id = ' . $comanda . ' ORDER BY id')->fetchAll();
+$verifica('panoul: fișierul încărcat în dosarul privat (storage/descarcari/<32 hex>/<nume sigur>, aceiași octeți), cu cheia lui; un nume cu .php refuzat, fără jetonul '
+    . 'formularului nimic; limita (2) și expirarea (30 de zile) salvate; comenzile plătite cu produsul primesc fișierul nou, cea rambursată nu',
+    $rUp['cod'] === 303 && count($fisRand) === 1 && preg_match('#^[a-f0-9]{32}/materiale-atelier\.pdf$#', (string) $fisRand[0]['fisier']) === 1
+    && is_file($caleDisc) && sha1_file($caleDisc) === sha1_file($pdf) && (int) $fisRand[0]['marime'] === filesize($pdf)
+    && $fisRand[0]['nume'] === 'Materialele atelierului' && preg_match('/^[0-9a-f-]{36}$/', (string) $fisRand[0]['wc_download_id']) === 1
+    && $rUpRau['cod'] === 303 && in_array($rUpFaraCsrf['cod'], [302, 303], true) && (int) $limiteCeai['descarcari_limita'] === 2 && (int) $limiteCeai['descarcari_zile'] === 30
+    && count($acces((int) $cB['id'])) === 1 && count($acces((int) $cC['id'])) === 1 && $acces((int) $cA['id']) === [],
+    json_encode([$rUp['cod'], $rUpRau['cod'], $rUpFaraCsrf['cod'], $fisRand, $limiteCeai, count($acces((int) $cB['id'])), count($acces((int) $cA['id']))]));
+
+// O comandă nouă cu ceaiul, plătită (webhook-ul Stripe): accesul (limita × cantitatea, expirarea), emailul de confirmare cu fișierul, pagina de mulțumire.
+[$cI] = $comandaNoua('i-ion', 'i-ion@exemplu.ro');
+[$evI, $corpI] = $eveniment('checkout.session.completed', $sesiuneFalsa('cs_test_proba_i1', 'embedded_page', $cI, ['status' => 'complete', 'payment_status' => 'paid',
+    'payment_intent' => 'pi_test_i1', 'amount_total' => (int) round((float) $cI['total'] * 100)]));
+$rI = $trimite('/webhook/stripe', $corpI);
+$accesI = $acces((int) $cI['id']);
+$mailI = $dinMail((string) $cI['order_number']);
+$rPrimitaI = $cerere($port, '/checkout/order-received/' . $cI['order_number'] . '/?key=' . $cI['wc_order_key'], 'GET', null, [], 'i-ion');
+$linkI = $extrage($rPrimitaI['corp'], '#href="(http://127\.0\.0\.1:\d+/descarcare/\d+/[a-f0-9]{32})"#');
+$verifica('plata unei comenzi cu fișier: accesul dat (2 descărcări, expiră peste 30 de zile), emailul de confirmare trimis cu caseta „Fișierele tale” și linkul semnat; '
+    . 'pagina de mulțumire (sesiunea care a plasat-o): cardul „Descărcări” cu același link',
+    $rI['cod'] === 200 && $rezultatEv($evI) === 'platita' && count($accesI) === 1 && (int) $accesI[0]['descarcari_ramase'] === 2
+    && abs(strtotime((string) $accesI[0]['acces_pana']) - (time() + 30 * 86400)) < 600 && $emailuri((int) $cI['id'], 'new_order') === ['sent']
+    && str_contains($mailI, 'Fișierele tale') && $linkI !== '' && str_contains($mailI, $linkI) && str_contains($rPrimitaI['corp'], 'data-wc-descarcari'),
+    json_encode([$rI['cod'], $rezultatEv($evI), $accesI, $emailuri((int) $cI['id'], 'new_order'), $linkI, substr($mailI, 0, 300)], JSON_UNESCAPED_UNICODE));
+
+// Descărcarea: linkul WooCommerce vechi (socotit), apoi, în ora ei, o bucată și o cerere de la octetul 1 (nesocotite); după o oră, linkul semnat
+// (socotit, limita atinsă) și, în ora lui, încă o bucată; după încă o oră: 403, și pentru o bucată. O semnătură greșită: 404.
+$idAccesI = (int) ($accesI[0]['id'] ?? 0);
+$imbatraneste = static function () use ($db, $idAccesI): void {
+    $db->exec('UPDATE jurnal_descarcari SET created_at = created_at - INTERVAL 2 HOUR WHERE permisiune_id = ' . $idAccesI);
+};
+$legacy = '/?download_file=501&order=' . rawurlencode((string) $cI['wc_order_key']) . '&uid=' . hash('sha256', 'i-ion@exemplu.ro') . '&key='
+    . rawurlencode((string) $fisRand[0]['wc_download_id']);
+$caleI = (string) parse_url($linkI, PHP_URL_PATH);
+$rD1 = $cerere($port, $legacy);
+$rBucata = $cerere($port, $caleI, 'GET', null, ['Range: bytes=100-199']);
+$rFaraPrimul = $cerere($port, $caleI, 'GET', null, ['Range: bytes=1-']);
+$dupaOra1 = $acces((int) $cI['id'])[0] ?? [];
+$imbatraneste();
+$rD2 = $cerere($port, $caleI);
+$rD2Bucata = $cerere($port, $caleI, 'GET', null, ['Range: bytes=1-']);
+$imbatraneste();
+$rD3 = $cerere($port, $caleI);
+$rD3Bucata = $cerere($port, $caleI, 'GET', null, ['Range: bytes=1-']);
+$rRau = $cerere($port, (string) preg_replace('#/[a-f0-9]{32}$#', '/' . str_repeat('0', 32), $caleI));
+$rEmailGresit = $cerere($port, str_replace('uid=' . hash('sha256', 'i-ion@exemplu.ro'), 'uid=' . hash('sha256', 'altcineva@exemplu.ro'), $legacy));
+$dupaD = $acces((int) $cI['id'])[0] ?? [];
+$jurnalI = (int) $db->query('SELECT COUNT(*) FROM jurnal_descarcari WHERE permisiune_id = ' . $idAccesI)->fetchColumn();
+$continutPdf = (string) file_get_contents($pdf);
+$verifica('descărcarea: linkul WooCommerce vechi (uid = sha256 adresei) dă fișierul întreg, ca atașament, nosniff, fără cache, și se socotește; în ora '
+    . 'ei, o bucată (Range 100-199: 206 cu 100 de octeți) și o cerere de la octetul 1 nu se socotesc; după o oră, linkul semnat: socotit (limita atinsă), '
+    . 'iar o bucată în ora lui încă merge; după încă o oră: 403 „de câte ori se putea”, și pentru o bucată; semnătura sau adresa greșită: 404; jurnalul: 2',
+    $rD1['cod'] === 200 && $rD1['corp'] === $continutPdf && str_contains($rD1['antete']['content-disposition'] ?? '', 'attachment; filename="materiale-atelier.pdf"')
+    && ($rD1['antete']['x-content-type-options'] ?? '') === 'nosniff' && str_contains($rD1['antete']['cache-control'] ?? '', 'no-store')
+    && ($rD1['antete']['content-type'] ?? '') === 'application/pdf'
+    && $rBucata['cod'] === 206 && strlen($rBucata['corp']) === 100 && $rBucata['corp'] === substr($continutPdf, 100, 100)
+    && $rFaraPrimul['cod'] === 206 && $rFaraPrimul['corp'] === substr($continutPdf, 1) && (int) $dupaOra1['descarcari_ramase'] === 1
+    && $rD2['cod'] === 200 && $rD2['corp'] === $continutPdf && $rD2Bucata['cod'] === 206
+    && $rD3['cod'] === 403 && str_contains($rD3['corp'], 'de câte ori se putea') && $rD3Bucata['cod'] === 403
+    && $rRau['cod'] === 404 && $rEmailGresit['cod'] === 404 && (int) $dupaD['descarcari_ramase'] === 0 && (int) $dupaD['descarcari_facute'] === 2 && $jurnalI === 2,
+    json_encode([$rD1['cod'], $rD1['antete'], $rBucata['cod'], strlen($rBucata['corp']), $rFaraPrimul['cod'], $dupaOra1['descarcari_ramase'] ?? null, $rD2['cod'],
+        $rD2Bucata['cod'], $rD3['cod'], $rD3Bucata['cod'], $rRau['cod'], $rEmailGresit['cod'], $dupaD, $jurnalI]));
+
+// Istoricul emailurilor: confirmarea păstrată are linkul cu semnătura ascunsă (cheia fișierului nu stă în Rapoarte → Emailuri trimise).
+$corpIstoric = $db->query("SELECT b.html_gz FROM email_send_bodies b JOIN email_send_history h ON h.id = b.history_id
+    WHERE h.order_id = " . (int) $cI['id'] . " AND h.email_type = 'new_order' AND h.recipient = 'i-ion@exemplu.ro' ORDER BY h.id DESC LIMIT 1")->fetchColumn();
+$corpIstoric = is_string($corpIstoric) ? (string) @gzuncompress($corpIstoric) : '';
+$verifica('istoricul emailurilor: confirmarea păstrată are linkul de descărcare cu semnătura înlocuită (JETON-ASCUNS), nu linkul bun',
+    $corpIstoric !== '' && !str_contains($corpIstoric, $caleI) && str_contains($corpIstoric, '/descarcare/' . $idAccesI . '/JETON-ASCUNS'),
+    substr($corpIstoric, 0, 200));
+
+// Panoul comenzii: accesul, „Dă din nou”, retrimiterea emailului; o comandă fără plată nu dă acces.
+$pagComanda = '/admin/orders/' . (int) $cI['id'] . '/descarcari';
+$rAdmC = $cerere($port, $pagComanda, 'GET', null, [], 'i-admin');
+$csrfC = $extrage($rAdmC['corp'], '/name="_csrf" value="([0-9a-f]{64})"/');
+$cerere($port, $pagComanda, 'POST', ['_csrf' => $csrfC, 'actiune' => 'reacorda', 'acces' => (string) $accesI[0]['id']], ['Origin: ' . $origine], 'i-admin');
+$dupaReacorda = $acces((int) $cI['id'])[0] ?? [];
+$cerere($port, $pagComanda, 'POST', ['_csrf' => $csrfC, 'actiune' => 'email'], ['Origin: ' . $origine], 'i-admin');
+$rD4 = $cerere($port, $caleI);
+$rAdmAnonim = $cerere($port, $pagComanda);
+// „Oprește”, apoi comanda finalizată din panou (acordarea automată): accesul rămâne oprit și nu pleacă alt email cu fișierele.
+$trimiseFisiere = static fn (): int => (int) $db->query("SELECT COUNT(*) FROM email_send_history WHERE order_id = " . (int) $cI['id']
+    . " AND email_type = 'downloads'")->fetchColumn();
+$fisiereInainte = $trimiseFisiere();
+$cerere($port, $pagComanda, 'POST', ['_csrf' => $csrfC, 'actiune' => 'opreste', 'acces' => (string) $idAccesI], ['Origin: ' . $origine], 'i-admin');
+$acordateDupaOprire = \App\Support\Descarcari\Permisiuni::acordaComenzii($db, (int) $cI['id']);
+\App\Support\Descarcari\Permisiuni::laSchimbareStatus($db, (int) $cI['id'], 'processing', 'completed');
+$dupaOprire = $acces((int) $cI['id']);
+$rD5 = $cerere($port, $caleI);
+$verifica('panoul comenzii: lista accesului (fișierul, descărcările); „Dă din nou”: 2 descărcări iar; „Trimite clientului emailul”: „Fișierele comenzii” trimis; '
+    . 'linkul merge din nou; fără admin logat: la /admin/login',
+    $rAdmC['cod'] === 200 && str_contains($rAdmC['corp'], 'Materialele atelierului') && (int) $dupaReacorda['descarcari_ramase'] === 2
+    && $emailuri((int) $cI['id'], 'downloads') === ['sent'] && $rD4['cod'] === 200 && in_array($rAdmAnonim['cod'], [302, 303], true),
+    json_encode([$rAdmC['cod'], $dupaReacorda, $emailuri((int) $cI['id'], 'downloads'), $rD4['cod'], $rAdmAnonim['cod']]));
+$verifica('„Oprește” din panou ține: rândul rămâne (fără descărcări, expirat), acordarea automată de după (comanda finalizată) nu-l reface și nu '
+    . 'trimite alt email cu fișierele; linkul, chiar în ora descărcării de dinainte: 403 „a expirat”',
+    count($dupaOprire) === 1 && (int) $dupaOprire[0]['descarcari_ramase'] === 0 && \App\Support\Descarcari\Permisiuni::expirat($dupaOprire[0])
+    && $acordateDupaOprire === 0 && $fisiereInainte >= 1 && $trimiseFisiere() === $fisiereInainte && $rD5['cod'] === 403 && str_contains($rD5['corp'], 'a expirat'),
+    json_encode([$dupaOprire, $acordateDupaOprire, $fisiereInainte, $trimiseFisiere(), $rD5['cod']]));
+
+// Doar produse virtuale și descărcabile: comanda se finalizează pe loc (ca WooCommerce). Contul: „Descărcări” în meniu.
+$db->exec('UPDATE products SET wc_virtual = 1 WHERE id = ' . $idCeai);
+[$cJ] = $comandaNoua('i-jo', 'i-jo@exemplu.ro');
+[$evJ, $corpJ] = $eveniment('checkout.session.completed', $sesiuneFalsa('cs_test_proba_j1', 'embedded_page', $cJ, ['status' => 'complete', 'payment_status' => 'paid',
+    'payment_intent' => 'pi_test_j1', 'amount_total' => (int) round((float) $cJ['total'] * 100)]));
+$trimite('/webhook/stripe', $corpJ);
+$dupaJ = $comandaAcum((int) $cJ['id']);
+$db->exec('UPDATE products SET wc_virtual = 0 WHERE id = ' . $idCeai);
+$rDescCont = $cerere($port, '/my-account/downloads/', 'GET', null, [], 'sorin');
+$verifica('o comandă doar cu produse virtuale și descărcabile, plătită: finalizată pe loc (completed, wc-completed, nota sistem:finalizare), cu acces la fișier; '
+    . '/my-account/downloads/ al unui client logat: pagina „Descărcări” din cont, cu linkul în meniu',
+    $dupaJ['status'] === 'completed' && $dupaJ['wc_status'] === 'wc-completed' && $note((int) $cJ['id'], 'sistem:finalizare') === 1 && count($acces((int) $cJ['id'])) === 1
+    && $rDescCont['cod'] === 200 && str_contains($rDescCont['corp'], 'downloads/"') && str_contains($rDescCont['corp'], '<h2>Descărcări</h2>'),
+    json_encode([$dupaJ['status'] ?? null, $dupaJ['wc_status'] ?? null, $note((int) $cJ['id'], 'sistem:finalizare'), $rDescCont['cod']]));
+
+// Pista F: cu un gtag activ (declarat în pachet, id-ul în privat), evenimentele magazinului: add_to_cart în răspunsul coșului plutitor și pe pagina coșului
+// (după o adăugare fără JavaScript, o dată), purchase pe pagina de mulțumire (o dată); CSP-ul cu gazda Google. Fără id: nimic.
+$temaProba = json_decode((string) file_get_contents($lucru . '/pachet/tema/tema.json'), true);
+file_put_contents($lucru . '/pachet/tema/tema.json', json_encode($temaProba + ['urmarire' => [['fel' => 'gtag', 'cheie' => 'gtag', 'categorie' => 'statistics',
+    'src' => 'https://www.googletagmanager.com/gtag/js?id={id}', 'csp' => ['script-src' => ['https://www.googletagmanager.com']]]]], JSON_UNESCAPED_SLASHES));
+@mkdir($lucru . '/pachet/privat', 0770, true);
+file_put_contents($lucru . '/pachet/privat/urmarire.json', '{"gtag": "GT-PROBA77"}');
+$rJ5 = $cerere($port, '/api/wc/jeton', 'GET', null, [], 'i-ev');
+$jeton5 = (string) (json_decode($rJ5['corp'], true)['data']['jeton'] ?? '');
+$rAdaugaEv = json_decode($cerere($port, '/api/wc/cos/adauga', 'POST', ['product_id' => '501', 'quantity' => '2'], ['X-WC-Jeton: ' . $jeton5, 'Origin: ' . $origine], 'i-ev')['corp'], true);
+$evAd = $rAdaugaEv['data']['ax_eveniment'] ?? null;
+$cerere($port, '/?add-to-cart=501', 'GET', null, [], 'i-ev2');
+$rCosEv = $cerere($port, '/cos/', 'GET', null, [], 'i-ev2');
+$rCosEv2 = $cerere($port, '/cos/', 'GET', null, [], 'i-ev2');
+[$cK] = $comandaNoua('i-ev3', 'i-ev3@exemplu.ro');
+[$evK, $corpK] = $eveniment('checkout.session.completed', $sesiuneFalsa('cs_test_proba_k1', 'embedded_page', $cK, ['status' => 'complete', 'payment_status' => 'paid',
+    'payment_intent' => 'pi_test_k1', 'amount_total' => (int) round((float) $cK['total'] * 100)]));
+$trimite('/webhook/stripe', $corpK);
+$adresaK = '/checkout/order-received/' . $cK['order_number'] . '/?key=' . $cK['wc_order_key'];
+$rPrimitaK = $cerere($port, $adresaK, 'GET', null, [], 'i-ev3');
+$rPrimitaK2 = $cerere($port, $adresaK, 'GET', null, [], 'i-ev3');
+unlink($lucru . '/pachet/privat/urmarire.json');
+$rFaraId = json_decode($cerere($port, '/api/wc/cos/adauga', 'POST', ['product_id' => '501', 'quantity' => '1'], ['X-WC-Jeton: ' . $jeton5, 'Origin: ' . $origine], 'i-ev')['corp'], true);
+file_put_contents($lucru . '/pachet/tema/tema.json', json_encode($temaProba));
+$verifica('evenimentele (pista F): add_to_cart în răspunsul coșului plutitor (RON, valoarea = prețul × 2, articolul cu id-ul WooCommerce 501); după o adăugare '
+    . 'fără JavaScript, pe pagina coșului (ax_urmarire_ev, o singură dată), cu CSP-ul gazdei Google; purchase pe pagina de mulțumire (transaction_id = numărul comenzii, '
+    . 'o singură dată); fără id-ul trackerului în privat: niciun eveniment',
+    is_array($evAd) && $evAd['name'] === 'add_to_cart' && $evAd['params']['currency'] === 'RON' && $evAd['params']['items'][0]['item_id'] === '501'
+    && (int) $evAd['params']['items'][0]['quantity'] === 2 && abs((float) $evAd['params']['value'] - 2 * (float) $evAd['params']['items'][0]['price']) < 0.01
+    && str_contains($rCosEv['corp'], '"ax_urmarire_ev":[{"name":"add_to_cart"') && !str_contains($rCosEv2['corp'], 'ax_urmarire_ev')
+    && str_contains($rCosEv['antete']['content-security-policy'] ?? '', 'https://www.googletagmanager.com')
+    && str_contains($rPrimitaK['corp'], '"ax_urmarire_ev":[{"name":"purchase","params":{"transaction_id":"' . $cK['order_number'] . '"')
+    && !str_contains($rPrimitaK2['corp'], 'ax_urmarire_ev') && is_array($rFaraId) && !isset($rFaraId['data']['ax_eveniment']),
+    json_encode([$evAd, substr($rCosEv['corp'], 0, 0), str_contains($rCosEv['corp'], 'ax_urmarire_ev'), str_contains($rPrimitaK['corp'], 'ax_urmarire_ev'),
+        $rFaraId['data']['ax_eveniment'] ?? null], JSON_UNESCAPED_UNICODE));
 
 $scrie('');
 $scrie('Rezultat: ' . $trecute . ' verificări trecute, ' . $esuate . ' eșuate.');

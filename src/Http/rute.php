@@ -30,6 +30,7 @@ use App\Http\Controllers\ComponenteAdminController;
 use App\Http\Controllers\ConcurentaController;
 use App\Http\Controllers\ConfirmareEmailController;
 use App\Http\Controllers\ContWcController;
+use App\Http\Controllers\DescarcariController;
 use App\Http\Controllers\DesktopApiController;
 use App\Http\Controllers\DonatiiController;
 use App\Http\Controllers\FisiereCloudController;
@@ -113,6 +114,8 @@ return static function (Router $router): void {
     $router->get('/checkout', [MagazinWcController::class, 'checkout'], 'magazin_wc');
     $router->get('/checkout/order-received/{comanda}', [MagazinWcController::class, 'comandaPrimita'], 'magazin_wc');
     $router->get('/checkout/order-pay/{comanda}', [MagazinWcController::class, 'comandaPlata'], 'magazin_wc');
+    // Pluginul descarcari (pista I): linkul semnat al unui fișier cumpărat, pe orice magazin (mereu deschis).
+    $router->get('/descarcare/{id}/{semnatura}', [DescarcariController::class, 'descarcaNativ']);
     $router->get('/my-account', [ContWcController::class, 'cont'], 'magazin_wc');
     $router->post('/my-account', [ContWcController::class, 'contTrimis'], 'magazin_wc');
     $router->get('/my-account/{endpoint*}', [ContWcController::class, 'cont'], 'magazin_wc');
@@ -278,6 +281,13 @@ return static function (Router $router): void {
     $router->post('/admin/products/{id}/restore', [AdminController::class, 'restoreProduct']);
     $router->post('/admin/products/{id}/force-delete', [AdminController::class, 'forceDeleteProduct']);
     $router->post('/admin/products/image-upload', [AdminController::class, 'productImageUpload']);
+    // Pluginul descarcari (pista I): fișierele de descărcat ale unui produs, accesul unei comenzi, pagina Produse → Descărcări.
+    $router->get('/admin/products/{id}/fisiere', [DescarcariController::class, 'produs']);
+    $router->post('/admin/products/{id}/fisiere', [DescarcariController::class, 'produsTrimis']);
+    $router->get('/admin/orders/{id}/descarcari', [DescarcariController::class, 'comanda']);
+    $router->post('/admin/orders/{id}/descarcari', [DescarcariController::class, 'comandaTrimisa']);
+    $router->get('/admin/descarcari', [DescarcariController::class, 'lista']);
+    $router->post('/admin/descarcari', [DescarcariController::class, 'setari']);
     $router->get('/admin/orders', [AdminController::class, 'orders']);
     $router->get('/admin/orders/export', [AdminController::class, 'ordersExport']);
     // WP-40 (B9): Rapoarte → Sursa comenzilor (pluginul magazin; App\Support\SursaComenzii).

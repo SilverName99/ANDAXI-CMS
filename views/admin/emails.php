@@ -250,6 +250,7 @@ if (count($taburiEmail) > 1) {
                             match ($rand['key']) {
                                 'account_created' => 'conturi_clienti',
                                 \App\Support\RidicarePersonala::EMAIL_GATA => 'livrare_fan',
+                                'downloads' => 'descarcari',
                                 default => 'magazin',
                             }
                         )) as $row): ?>

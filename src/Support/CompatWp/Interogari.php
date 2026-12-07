@@ -46,7 +46,7 @@ final class Interogari
     public const CHEI = [
         'wc-api' => ['magazin_wc', 'plata_stripe', true, [MagazinWcController::class, 'wcApi', 'instanta']],
         'wc-ajax' => ['magazin_wc', null, false, null],
-        'download_file' => ['magazin_wc', 'descarcari', false, [DescarcariController::class, 'descarca', 'instanta']],
+        'download_file' => ['magazin_wc', 'descarcari', true, [DescarcariController::class, 'descarca', 'instanta']],
         'mailpoet_router' => ['mailpoet', 'newsletter', true, ['App\\Support\\MailPoetCompat\\Router', 'raspunde', 'static']],
         'mailpoet_page' => ['mailpoet', 'newsletter', true, ['App\\Support\\MailPoetCompat\\Router', 'raspunde', 'static']],
         'add-to-cart' => ['magazin_wc', 'magazin', false, [MagazinWcController::class, 'adaugaDinAdresa', 'cale']],

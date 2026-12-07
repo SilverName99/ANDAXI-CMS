@@ -12,7 +12,9 @@
  *  - `.fcwc-remove-item` scoate rândul (răspunsul are rândul scos: mesajul „Ai eliminat din cos "…", revii?” cu butonul
  *    `.fcwc-undo-link`, 9 secunde), `.fcwc-qty-btn` și `.fcwc-qty-input` schimbă cantitatea (0 = scos);
  *  - trimiterea unui `form.cart` (în afara celor grupate și externe) adaugă prin cerere, fără reîncărcare, și deschide panoul (cu
- *    `openOnAdd` din configurație); numărul crește cu animația lui (`fcwc-count-bump`, `fcwc-attention`);
+ *    `openOnAdd` din configurație); numărul crește cu animația lui (`fcwc-count-bump`, `fcwc-attention`); evenimentul „add_to_cart”
+ *    din răspuns (`ax_eveniment`, pista F) merge la încărcătorul trackerelor (`axCompat.urmarire.eveniment`), care îl trimite doar
+ *    după acord;
  *  - o eroare a serverului apare 3,5 secunde în `.fcwc-error-message`, sub antetul panoului.
  * Configurația vine din `fcwcData` (ax-date; doar textele, `openOnAdd`, `panelDuration`); adresa și nonce-ul pluginului nu se folosesc.
  * Cererile care schimbă coșul poartă jetonul sesiunii (`X-WC-Jeton`, luat o dată și luat din nou după un refuz). Numele, prețurile
@@ -463,7 +465,11 @@
                 return;
             }
             e.preventDefault();
-            actiune(cos, 'adauga', date, function () {
+            actiune(cos, 'adauga', date, function (r) {
+                // Pista F: „add_to_cart” pentru Google (încărcătorul trackerelor îl trimite doar după acordul pentru cookie-uri).
+                if (r && r.ax_eveniment && ax.urmarire && typeof ax.urmarire.eveniment === 'function') {
+                    ax.urmarire.eveniment(r.ax_eveniment.name, r.ax_eveniment.params);
+                }
                 ascundeAnulare(cos);
                 if (String(config().openOnAdd) === '1' || config().openOnAdd === true) {
                     deschide(cos, true);
