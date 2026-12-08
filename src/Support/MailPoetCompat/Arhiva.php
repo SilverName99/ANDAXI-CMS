@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Support\MailPoetCompat;
 
+use App\Support\Automatizari\Trimitere;
 use App\Support\NewsletterService;
+use App\Support\Settings;
 use PDO;
 use Throwable;
 
@@ -23,6 +25,11 @@ use Throwable;
  * pixelul de deschidere se scoate (sau duce la adresa de deschidere, pentru un abonat găsit care nu a refuzat urmărirea). Fără bara
  * de partajare și fără niciun script (VC-MP-13), cu o politică CSP proprie: doar imagini, stiluri inline și, dacă le are arhiva,
  * fonturile și foile gazdelor permise la import (setarea `mailpoet_arhiva_gazde`), fără fonturile Google (GAZDE_FONTURI_GOOGLE).
+ *
+ * Emailurile automatizărilor MailPoet importate (pista J, VC-MP-19): un `newsletter` care nu e o campanie arhivată se caută printre
+ * emailurile automatizărilor (`automatizari_emailuri.mailpoet_id` și `mailpoet_hash`), cu aceleași reguli. Se arată randarea MailPoet
+ * din export (cu codurile ei, ca la o campanie), iar fără ea emailul din builder (fără subsol: linkurile abonatului rămân în emailul
+ * primit). Adresele linkurilor: ale cozii din cerere, altfel ale ultimei cozi a emailului.
  */
 final class Arhiva
 {
@@ -45,7 +52,7 @@ final class Arhiva
             Router::gol(404);
             return;
         }
-        $campanie = self::campanie($db, $d['newsletter_id']);
+        $campanie = self::campanie($db, $d['newsletter_id']) ?? self::emailAutomatizare($db, $d['newsletter_id']);
         if ($campanie === null || !is_string($d['newsletter_hash']) || $d['newsletter_hash'] !== (string) $campanie['mailpoet_hash']) {
             Router::gol(404);
             return;
@@ -70,6 +77,10 @@ final class Arhiva
             if ($coada !== null && (int) $coada['newsletter_mailpoet_id'] !== (int) $campanie['mailpoet_id']) {
                 Router::gol(404);
                 return;
+            }
+            if ($coada !== null && (int) $campanie['id'] === 0) {
+                // Un email de automatizare pleacă la fiecare rulare: data codurilor `date:` e a trimiterii din coadă.
+                $campanie['sent_at'] = $coada['trimis_la'] ?? null;
             }
         }
         if (!$previzualizare && $coada !== null && $abonat !== null && !Abonati::procesat($db, $coada, (int) $abonat['id'])) {
@@ -96,7 +107,7 @@ final class Arhiva
     public static function randeaza(PDO $db, array $campanie, ?array $abonat, string $jeton, ?array $coada, bool $previzualizare): string
     {
         $html = self::faraFonturiGoogle((string) $campanie['html_content']);
-        $coadaLinkuri = $coada ?? self::coadaCampaniei($db, (int) $campanie['id']);
+        $coadaLinkuri = $coada ?? self::coadaCampaniei($db, $campanie);
         $linkuri = $coadaLinkuri !== null ? self::linkuri($db, (int) $coadaLinkuri['coada_id']) : [];
         $urmarit = $abonat !== null && $coada !== null && (int) ($abonat['mailpoet_id'] ?? 0) > 0;
         $html = (string) preg_replace_callback('/\[mailpoet_click_data\]-(\w+)/', static function (array $m) use ($db, $urmarit, $abonat, $jeton, $coada, $linkuri): string {
@@ -182,12 +193,58 @@ final class Arhiva
         return is_array($r) ? $r : null;
     }
 
-    /** Coada campaniei (o campanie standard MailPoet are una), pentru adresele importate ale linkurilor. @return array<string, mixed>|null */
-    private static function coadaCampaniei(PDO $db, int $campanie): ?array
+    /**
+     * Emailul unei automatizări MailPoet importate (pista J), în forma unei campanii (`subject`, `sent_at`, `mailpoet_id`, `mailpoet_hash`,
+     * `html_content`), cu `id` 0 (nu e o campanie) și `email_automatizare_id`: randarea MailPoet din export, sau, fără ea, emailul din
+     * builder, cu codurile goale (fără rulare nu are valorile lor) și fără subsol. `$coloana`: `mailpoet_id` (adresele vechi) sau `id`
+     * (legătura cozii, newsletter_mailpoet_cozi.email_automatizare_id). Null: niciun email importat cu hash.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function emailAutomatizare(PDO $db, mixed $id, string $coloana = 'mailpoet_id'): ?array
+    {
+        $id = is_int($id) || (is_string($id) && $id !== '' && ctype_digit($id)) ? (int) $id : 0;
+        if ($id <= 0 || !in_array($coloana, ['mailpoet_id', 'id'], true)) {
+            return null;
+        }
+        try {
+            $q = $db->prepare('SELECT id, subiect, blocks_json, html_content, mailpoet_id, mailpoet_hash, mailpoet_html, mailpoet_text
+                FROM automatizari_emailuri WHERE ' . $coloana . ' = ? AND mailpoet_id IS NOT NULL AND mailpoet_hash IS NOT NULL LIMIT 1');
+            $q->execute([$id]);
+            $e = $q->fetch(PDO::FETCH_ASSOC);
+        } catch (Throwable) {
+            return null;
+        }
+        if (!is_array($e)) {
+            return null;
+        }
+        $html = (string) ($e['mailpoet_html'] ?? '');
+        if ($html === '') {
+            $blocuri = json_decode((string) ($e['blocks_json'] ?? ''), true);
+            $html = is_array($blocuri) && $blocuri !== []
+                ? NewsletterService::renderHtmlFromBlocks($blocuri, (string) $e['subiect'], false)
+                : (string) ($e['html_content'] ?? '');
+            $html = Trimitere::faraCoduriRamase(Trimitere::inlocuiesteCodurile($html, Trimitere::valoriCoduri([], '', Settings::all($db)), true));
+        }
+        return ['id' => 0, 'email_automatizare_id' => (int) $e['id'], 'subject' => (string) $e['subiect'], 'sent_at' => null,
+            'mailpoet_id' => (int) $e['mailpoet_id'], 'mailpoet_hash' => (string) $e['mailpoet_hash'], 'html_content' => $html,
+            'text_content' => $e['mailpoet_text'] ?? null];
+    }
+
+    /**
+     * Coada campaniei (o campanie standard MailPoet are una), sau, la un email de automatizare, ultima lui coadă: pentru adresele
+     * importate ale linkurilor.
+     *
+     * @param array<string, mixed> $campanie
+     * @return array<string, mixed>|null
+     */
+    private static function coadaCampaniei(PDO $db, array $campanie): ?array
     {
         try {
-            $q = $db->prepare("SELECT * FROM newsletter_mailpoet_cozi WHERE campanie_id = ? AND tip = 'campanie' ORDER BY coada_id LIMIT 1");
-            $q->execute([$campanie]);
+            $q = (int) ($campanie['id'] ?? 0) > 0
+                ? $db->prepare("SELECT * FROM newsletter_mailpoet_cozi WHERE campanie_id = ? AND tip = 'campanie' ORDER BY coada_id LIMIT 1")
+                : $db->prepare("SELECT * FROM newsletter_mailpoet_cozi WHERE newsletter_mailpoet_id = ? AND tip = 'automatizare' ORDER BY coada_id DESC LIMIT 1");
+            $q->execute([(int) ($campanie['id'] ?? 0) > 0 ? (int) $campanie['id'] : (int) ($campanie['mailpoet_id'] ?? 0)]);
             $r = $q->fetch(PDO::FETCH_ASSOC);
         } catch (Throwable) {
             return null;

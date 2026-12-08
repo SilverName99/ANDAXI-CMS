@@ -15,7 +15,9 @@ use Throwable;
  *    intră (INSERT IGNORE pe UNIQUE(automatizare_id, cheie_unica)). Cu „Permite reintrarea” cheia e adresa + evenimentul
  *    (comanda, coșul, confirmarea), deci același eveniment tot nu intră de două ori, dar unul nou da.
  *  - **Doar abonații activi intră**: o adresă care nu e abonată (sau e dezabonată, respinsă, pe lista „nu trimite”) nu
- *    primește nimic de la un flux de newsletter; verificarea se repetă la fiecare email (Motor).
+ *    primește nimic de la un flux de newsletter; verificarea se repetă la fiecare email (Motor). Excepțiile: fluxurile de serviciu
+ *    (intraServiciu) și fluxurile comenzilor cu un email de serviciu după cumpărare (intraCumparator, pista J), în care intră orice
+ *    cumpărător; emailurile lor de marketing tot doar abonaților activi pleacă.
  *  - **Revendicarea**: cronul ia o rulare scadentă (`activa` → `in_lucru`, cu un jeton), o duce cât poate și o lasă. O
  *    rulare rămasă `in_lucru` peste 15 minute (procesul a murit) se reia; pașii sunt idempotenți (emailul e rezervat înaintea
  *    trimiterii, codul de reducere e același la a doua încercare), deci nimic nu pleacă de două ori.
@@ -61,14 +63,18 @@ final class Rulari
     public static function intra(PDO $db, array $automatizare, string $email, array $context, string $eveniment,
         ?int $utilizatorId = null, ?int $comandaId = null): ?int
     {
-        if (Catalog::eServiciu((string) ($automatizare['declansator'] ?? ''))) {
+        $declansator = (string) ($automatizare['declansator'] ?? '');
+        if (Catalog::eServiciu($declansator)) {
             return self::intraServiciu($db, $automatizare, $email, $context, $eveniment, $utilizatorId);
+        }
+        $pasi = Flux::pasi($db, (int) $automatizare['id']);
+        if (Flux::areEmailServiciu($declansator, $pasi)) {
+            return self::intraCumparator($db, $automatizare, $pasi, $email, $context, $eveniment, $utilizatorId, $comandaId);
         }
         $abonat = self::abonatActiv($db, $email);
         if ($abonat === null) {
             return null;
         }
-        $pasi = Flux::pasi($db, (int) $automatizare['id']);
         $primul = Flux::primul($pasi);
         if ($primul === null) {
             return null;
@@ -143,6 +149,71 @@ final class Rulari
         self::jurnal($db, (int) $automatizare['id'], $id, null, 'intrat', $declansator);
         self::jurnal($db, (int) $automatizare['id'], $id, $primul, 'pas');
         return $id;
+    }
+
+    /**
+     * Intrarea într-un flux al comenzilor cu un email de serviciu după cumpărare (Flux::areEmailServiciu; pista J, emailurile
+     * `automation_transactional` ale MailPoet): orice cumpărător, abonat sau nu, ca la MailPoet, cu adresa validă și fără oprirea
+     * emailurilor acestui declanșator (Servicii::verificaAdresa, fără contul comenzii: emailul pleacă la adresa de facturare). Cheia ca
+     * la marketing (adresa, cu reintrarea și evenimentul); `abonat_id` = abonatul activ cu aceeași adresă, dacă e unul. Emailurile de
+     * marketing ale fluxului își verifică abonatul la trimitere (Motor::pasEmail: cine nu e abonat activ iese, `neabonat`).
+     *
+     * @param array<string, array<string, mixed>> $pasi
+     */
+    private static function intraCumparator(PDO $db, array $automatizare, array $pasi, string $email, array $context, string $eveniment,
+        ?int $utilizatorId, ?int $comandaId): ?int
+    {
+        $email = strtolower(trim($email));
+        $declansator = (string) $automatizare['declansator'];
+        if (Servicii::verificaAdresa($db, $declansator, $email, null) !== null) {
+            return null;
+        }
+        $primul = Flux::primul($pasi);
+        if ($primul === null) {
+            return null;
+        }
+        $cheie = self::amprenta($email, !empty($automatizare['permite_reintrarea']) ? $eveniment : null);
+        $abonat = self::abonatActiv($db, $email);
+        if (!isset($context['prenume']) || trim((string) $context['prenume']) === '') {
+            $context['prenume'] = trim((string) strtok(trim((string) ($abonat['name'] ?? '')), ' '));
+        }
+        $acum = Ceas::sql();
+        $insert = $db->prepare(
+            'INSERT IGNORE INTO automatizari_rulari
+                (automatizare_id, cheie_unica, email, abonat_id, utilizator_id, comanda_id, context_json, stare, pas_curent,
+                 pas_inceput_la, urmatoarea_la, intrata_la)
+             VALUES (:a, :c, :e, :ab, :u, :co, :ctx, \'activa\', :p, :acum, :acum2, :acum3)'
+        );
+        $insert->execute([
+            'a' => (int) $automatizare['id'], 'c' => $cheie, 'e' => $email, 'ab' => $abonat['id'] ?? null,
+            'u' => $utilizatorId !== null && $utilizatorId > 0 ? $utilizatorId : null, 'co' => $comandaId,
+            'ctx' => (string) json_encode($context, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            'p' => $primul, 'acum' => $acum, 'acum2' => $acum, 'acum3' => $acum,
+        ]);
+        if ($insert->rowCount() !== 1) {
+            return null;
+        }
+        $id = (int) $db->lastInsertId();
+        self::jurnal($db, (int) $automatizare['id'], $id, null, 'intrat', $declansator);
+        self::jurnal($db, (int) $automatizare['id'], $id, $primul, 'pas');
+        return $id;
+    }
+
+    /**
+     * Abonatul e încă pe lista care a pornit fluxul (rândul ei `subscribed`)? Ca MailPoet, care la fiecare email al unui flux pornit de
+     * o abonare cere ca abonatul să fie încă abonat la lista (segmentul) declanșatorului.
+     */
+    public static function peLista(PDO $db, int $abonatId, int $listaId): bool
+    {
+        $stmt = $db->prepare("SELECT 1 FROM newsletter_list_subscribers WHERE list_id = :l AND subscriber_id = :s AND status = 'subscribed' LIMIT 1");
+        try {
+            $stmt->execute(['l' => $listaId, 's' => $abonatId]);
+        } catch (Throwable) {
+            // O bază fără starea pe listă (migrarea newsletter/0077): rândul însuși e apartenența.
+            $stmt = $db->prepare('SELECT 1 FROM newsletter_list_subscribers WHERE list_id = :l AND subscriber_id = :s LIMIT 1');
+            $stmt->execute(['l' => $listaId, 's' => $abonatId]);
+        }
+        return (bool) $stmt->fetchColumn();
     }
 
     /** Un rând în jurnal (fără adrese de email: doar id-uri, pași și motive). */

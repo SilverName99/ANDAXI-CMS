@@ -189,11 +189,16 @@ $pcCadre->documente['r'] = ['valori_import' => ['cale' => '/?mailpoet_page=subsc
     'taiere' => $tCadru([['regiune' => 'mailpoet:pagina', 'n' => 0, 'octeti' => 'Administrează-ți abonamentul'], ['regiune' => 'mailpoet:pagina', 'n' => 1,
         'octeti' => '<form>' . $formR . '</form>']], ['titlu' => 'Administrează-ți abonamentul | Pensiunea Probă'])];
 $sursa = new SursaMailPoet(SursaWordPress::deschide(ConfigWordPress::citeste($dosarWp)), __DIR__ . '/fixturi-wp/mailpoet-export.json');
-$planMp = PlanMailPoet::fa($sursa, $pcCadre, true, ['automatizari']);
+// Cu automatizările MailPoet (pista J): cozile lor vechi duc la trimiterile și emailurile automatizărilor (clicurile, deschiderile,
+// „vezi în browser”, dezabonarea; partea J din runda 2). Produsul declanșatorului fluxului 3 e pe site; licența, cu pluginurile lor.
+$db->exec("INSERT INTO products (name, slug, price, wc_id, is_active) VALUES ('Atelier de probă', 'atelier-de-proba-j', 100, 501, 1)");
+Plugins::folosesteStari(array_fill_keys(Plugins::chei(), Plugins::PORNIT));
+$planMp = PlanMailPoet::fa($sursa, $pcCadre, true, []);
 $sursa = null;
 $db->beginTransaction();
 ScriereMailPoet::aplica($db, $planMp);
 $db->commit();
+Plugins::reseteaza();
 $verifica('fixtura MailPoet importată (9 abonați, 5 liste, 2 campanii)', $planMp->probleme === [] && (int) $db->query('SELECT COUNT(*) FROM newsletter_subscribers'
     . ' WHERE mailpoet_id IS NOT NULL')->fetchColumn() === 9, implode(' | ', $planMp->probleme));
 $id = static fn (int $mp): int => (int) $db->query('SELECT id FROM newsletter_subscribers WHERE mailpoet_id = ' . $mp)->fetchColumn();
@@ -1150,6 +1155,63 @@ foreach (['pornit', 'oprit'] as $runda) {
     $verifica($e . 'vezi în browser, un email cu font Google: legătura scoasă, CSP-ul fără fonts.googleapis.com și fonts.gstatic.com (nicio cerere la Google)',
         $r['cod'] === 200 && !str_contains($r['corp'], 'fonts.googleapis.com') && str_contains($r['corp'], '<title>Scrisoarea doi</title></head>')
         && $csp32 !== '' && !str_contains($csp32, 'googleapis') && !str_contains($csp32, 'gstatic'), $csp32);
+    // Cozile emailurilor de automatizare (pista J): clicul și deschiderea în statisticile automatizării (nu ale campaniilor), linkul și
+    // pagina „vezi în browser” ale emailului automatizării (randarea MailPoet din export; fără ea, emailul din builder), dezabonarea.
+    $trimitereCoada = static fn (int $coada): array => (array) $db->query('SELECT t.* FROM automatizari_trimiteri t INNER JOIN newsletter_mailpoet_cozi c'
+        . ' ON c.trimitere_automatizare_id = t.id WHERE c.coada_id = ' . $coada)->fetch(PDO::FETCH_ASSOC);
+    $flux3 = (int) $db->query('SELECT id FROM automatizari WHERE mailpoet_id = 3')->fetchColumn();
+    $t46 = $trimitereCoada(46);
+    $clicuriCampanii = (int) $db->query('SELECT COUNT(*) FROM newsletter_campaign_clicks')->fetchColumn();
+    $r = $cerere($router('track', 'click', ['11', $jeton11, '46', 'b5c6d7e8f9a0', false]));
+    $t46b = $trimitereCoada(46);
+    $rez3 = \App\Support\Automatizari\Statistici::rezumat($db, $flux3, []);
+    $verifica($e . 'J: clicul pe linkul unei cozi de automatizare → 302 la adresa păstrată, numărat pe trimiterea ei (clicul și prima deschidere, fără încă o '
+        . 'deschidere), deci în statisticile fluxului; nimic în clicurile campaniilor', $r['cod'] === 302
+        && ($r['antete']['location'] ?? '') === 'https://pensiune-proba.test/ateliere/' && $t46 !== [] && (int) $t46b['clicuri'] === (int) $t46['clicuri'] + 1
+        && $t46b['clic_la'] !== null && $t46b['deschis_la'] !== null && (int) $t46b['deschideri'] === (int) $t46['deschideri'] && $rez3['clicuri'] >= 1
+        && $rez3['deschise'] >= 1 && (int) $db->query('SELECT COUNT(*) FROM newsletter_campaign_clicks')->fetchColumn() === $clicuriCampanii,
+        json_encode([$r['cod'], $r['antete']['location'] ?? null, $t46, $t46b, $rez3]));
+    $t43 = $trimitereCoada(43);
+    $r = $cerere($router('track', 'open', ['11', $jeton11, '43', null, false]));
+    $t43b = $trimitereCoada(43);
+    $verifica($e . 'J: deschiderea pe o coadă de automatizare → GIF-ul, numărată pe trimiterea ei', $r['cod'] === 200 && $t43 !== []
+        && (int) $t43b['deschideri'] === (int) $t43['deschideri'] + 1 && $t43b['deschis_la'] !== null, json_encode([$r['cod'], $t43, $t43b]));
+    $r = $cerere($router('track', 'click', ['11', $jeton11, '43', 'a4b5c6d7e8f9', false]));
+    parse_str((string) parse_url((string) ($r['antete']['location'] ?? ''), PHP_URL_QUERY), $qVb);
+    $dVb = Date::decodeaza($qVb['data'] ?? '');
+    $verifica($e . 'J: linkul „vezi în browser” al cozii de automatizare → 302 la pagina emailului automatizării (35, hash-ul lui, abonatul, coada)',
+        $r['cod'] === 302 && ($qVb['endpoint'] ?? '') === 'view_in_browser' && (int) ($dVb[0] ?? $dVb['newsletter_id'] ?? 0) === 35
+        && ($dVb[1] ?? $dVb['newsletter_hash'] ?? '') === 'ab12cd34ef56' && (int) ($dVb[4] ?? $dVb['queue_id'] ?? 0) === 43, json_encode([$r['cod'], $qVb, $dVb]));
+    $r = $cerere($router('view_in_browser', 'view', [35, 'ab12cd34ef56', 0, 0, 43, 0]));
+    $verifica($e . 'J (VC-MP-19): vezi în browser, anonim, un email de automatizare: 200, randarea MailPoet, linkurile adresele cozii, pixelul scos, '
+        . 'prenumele implicit, CSP-ul arhivei', $r['cod'] === 200 && str_contains($r['corp'], 'Bun venit, prieten!')
+        && str_contains($r['corp'], 'href="https://pensiune-proba.test/"') && !str_contains($r['corp'], 'mailpoet_open_data')
+        && !str_contains($r['corp'], 'mailpoet_click_data') && str_starts_with((string) ($r['antete']['content-security-policy'] ?? ''), "default-src 'none'"),
+        mb_substr($r['corp'], 0, 600));
+    $r = $cerere($router('view_in_browser', 'view', [35, 'ab12cd34ef56', 11, $jeton11, 43, 0]));
+    $verifica($e . 'J: vezi în browser, abonatul cozii: personalizat (prenumele lui) și urmărit (adresele de clic ale cozii, cu jetonul lui)', $r['cod'] === 200
+        && str_contains($r['corp'], 'Bun venit, Ana!') && str_contains($r['corp'], 'endpoint=track&amp;action=click'), mb_substr($r['corp'], 0, 600));
+    $r1 = $cerere($router('view_in_browser', 'view', [35, 'ab12cd34ef5', 0, 0, 43, 0]));
+    $r2 = $cerere($router('view_in_browser', 'view', [35, 'ab12cd34ef56', 0, 0, 46, 0]));
+    $r3 = $cerere($router('view_in_browser', 'view', [35, 'ab12cd34ef56', 11, 'gresit', 43, 0]));
+    $verifica($e . 'J: email de automatizare cu hash-ul diferit, coada altui email sau jetonul greșit → 404 gol', $r1['cod'] === 404 && $r1['corp'] === ''
+        && $r2['cod'] === 404 && $r3['cod'] === 404 && $r3['corp'] === '');
+    $r = $cerere($router('view_in_browser', 'view', [39, 'ef56ab78cd90', 0, 0, 48, 0]));
+    $verifica($e . 'J: vezi în browser al unui email de automatizare fără randarea MailPoet: emailul din builder, fără subsolul MailPoet', $r['cod'] === 200
+        && str_contains($r['corp'], 'Bun venit pe lista ascunsă de probă.') && !str_contains($r['corp'], 'Strada Probei') && !str_contains($r['corp'], '[link:'),
+        mb_substr($r['corp'], 0, 600));
+    $r = $cerere($router('track', 'click', ['11', $jeton11, '46', 'c6d7e8f9a0b1', false]));
+    parse_str((string) parse_url((string) ($r['antete']['location'] ?? ''), PHP_URL_QUERY), $qDz);
+    $verifica($e . 'J: linkul de dezabonare al cozii de automatizare → 302 la confirmarea dezabonării', $r['cod'] === 302
+        && ($qDz['action'] ?? '') === 'confirm_unsubscribe', json_encode([$r['cod'], $qDz]));
+    $db->exec("UPDATE newsletter_subscribers SET status = 'active' WHERE mailpoet_id = 17");
+    $date17 = ['queueId' => 47, 'token' => $jeton17, 'email' => 'cont@example.invalid'];
+    $r = $cerere($abonare('unsubscribe', $date17, '&request_method=POST'), 'POST', ['type' => 'confirmation']);
+    $email36 = (int) $db->query('SELECT id FROM automatizari_emailuri WHERE mailpoet_id = 36')->fetchColumn();
+    $verifica($e . 'J: dezabonarea din coada unui email de automatizare: dezabonat, rândul din newsletter_dezabonari cu emailul automatizării și coada',
+        $r['cod'] === 303 && $ab(17)['status'] === 'unsubscribed' && $email36 > 0 && (int) $db->query('SELECT COUNT(*) FROM newsletter_dezabonari WHERE abonat_id = '
+            . $id(17) . ' AND email_automatizare_id = ' . $email36 . " AND coada_mailpoet_id = 47 AND created_at > NOW() - INTERVAL 1 HOUR")->fetchColumn() === 1,
+        json_encode([$r['cod'], $ab(17)['status'], $email36]));
     if ($runda === 'pornit') {
         // E-LEG-02 în admin: constructorul campaniei și pagina newsletterului fără lista internă „Toți abonații” (nu e o țintă, nu e aleasă
         // dinainte ca primă opțiune), cu listele MailPoet.

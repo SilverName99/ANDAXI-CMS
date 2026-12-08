@@ -7,6 +7,7 @@ namespace App\Support\Automatizari;
 use App\Support\NewsletterService;
 use App\Support\Plugins;
 use App\Support\Settings;
+use App\Support\WpCompat;
 use PDO;
 use Throwable;
 
@@ -44,13 +45,16 @@ final class Declansatoare
     }
 
     /**
-     * „Abonat nou (confirmat)”. `$inainte` (NewsletterService::confirmaAbonare): rândul abonatului chiar înaintea clicului,
-     * `{status, confirmed_at, suprimat}`; fără el (o chemare directă) contează doar urmele din bază (abonareAnterioara).
+     * „Abonat nou (confirmat)”, pe un site obișnuit (punctul `newsletter.abonare_confirmata`, după dubla confirmare a CMS-ului).
+     * `$inainte` (NewsletterService::confirmaAbonare): rândul abonatului chiar înaintea clicului, `{status, confirmed_at, suprimat}`;
+     * fără el (o chemare directă) contează doar urmele din bază (abonareAnterioara). Pe un site mutat de pe MailPoet declanșatorul
+     * vine doar din punctul `abonare.confirmata` (laAbonareLista), pe toate drumurile abonării, deci aici nu face nimic: un singur
+     * drum, fără o a doua intrare pentru aceeași confirmare.
      */
     public static function laAbonareConfirmata(PDO $db, int $abonatId, string $email, array $inainte = []): void
     {
         self::sigur(static function () use ($db, $abonatId, $email, $inainte): void {
-            if (!Flux::disponibil($db)) {
+            if (WpCompat::mailpoet() || !Flux::disponibil($db)) {
                 return;
             }
             $confirmat = $db->prepare('SELECT confirmed_at FROM newsletter_subscribers WHERE id = :id LIMIT 1');
@@ -67,14 +71,74 @@ final class Declansatoare
                 }
             }
             foreach ($automatizari as $a) {
-                $lista = (int) ($a['setari']['lista_id'] ?? 0);
-                if ($lista > 0 && !self::inLista($db, $abonatId, $lista)) {
-                    continue;
+                // Listele alese (gol = oricare): prima pe care e abonatul e lista fluxului (emailurile o cer încă la trimitere).
+                $context = [];
+                $liste = Catalog::iduri($a['setari']['liste'] ?? []);
+                if ($liste !== []) {
+                    foreach ($liste as $lista) {
+                        if (self::inLista($db, $abonatId, $lista)) {
+                            $context['lista_id'] = $lista;
+                            break;
+                        }
+                    }
+                    if ($context === []) {
+                        continue;
+                    }
                 }
                 if (!empty($a['setari']['doar_noi']) && $anterioara !== null) {
                     continue;
                 }
-                Rulari::intra($db, $a, $email, [], 'abonare:' . $moment);
+                Rulari::intra($db, $a, $email, $context, 'abonare:' . $moment);
+            }
+        });
+    }
+
+    /**
+     * „Abonat nou (confirmat)” pe un site mutat de pe MailPoet (pista J): punctul `abonare.confirmata` (NewsletterService::abonareConfirmata),
+     * chemat pentru fiecare listă care tocmai a devenit `subscribed` a unui abonat activ, pe orice drum (confirmarea MailPoet sau a
+     * CMS-ului, administrarea abonamentului, formularele unui abonat deja activ, contul nou, bifa din checkout), ca declanșatorul
+     * `mailpoet:someone-subscribes` (evenimentul `mailpoet_segment_subscribed`). Intră fluxurile active cu lista în setări (sau fără nicio
+     * listă: oricare), cu lista în context (emailurile de marketing o cer încă, la trimitere). Evenimentul (cheia reintrării) e lista și
+     * momentul abonării pe ea, deci aceeași abonare nu intră de două ori. Pe orice alt site nu face nimic (acolo e
+     * laAbonareConfirmata, din `newsletter.abonare_confirmata`).
+     */
+    public static function laAbonareLista(PDO $db, int $abonatId, int $listaId, string $sursa = ''): void
+    {
+        self::sigur(static function () use ($db, $abonatId, $listaId): void {
+            if (!WpCompat::mailpoet() || $abonatId <= 0 || $listaId <= 0 || !Flux::disponibil($db)) {
+                return;
+            }
+            $automatizari = array_values(array_filter(Flux::activeCu($db, 'abonat_confirmat'), static function (array $a) use ($listaId): bool {
+                $liste = Catalog::iduri($a['setari']['liste'] ?? []);
+                return $liste === [] || in_array($listaId, $liste, true);
+            }));
+            if ($automatizari === []) {
+                return;
+            }
+            $email = self::emailAbonat($db, $abonatId);
+            if ($email === '') {
+                return;
+            }
+            $q = $db->prepare('SELECT ls.updated_at, s.confirmed_at FROM newsletter_subscribers s LEFT JOIN newsletter_list_subscribers ls
+                ON ls.subscriber_id = s.id AND ls.list_id = :l WHERE s.id = :s LIMIT 1');
+            $q->execute(['l' => $listaId, 's' => $abonatId]);
+            $r = $q->fetch(\PDO::FETCH_ASSOC) ?: [];
+            $moment = (string) (($r['updated_at'] ?? null) ?: (($r['confirmed_at'] ?? null) ?: Ceas::sql()));
+            // „Doar adresele abonate prima dată”: rândul de dinaintea confirmării (NewsletterService::stareInainteConfirmare); fără el
+            // (o listă nouă a unui abonat deja activ), starea de acum, „active”: nu e o abonare nouă.
+            $anterioara = null;
+            foreach ($automatizari as $a) {
+                if (!empty($a['setari']['doar_noi'])) {
+                    $inainte = NewsletterService::stareInainteConfirmare($abonatId) ?? ['status' => 'active'];
+                    $anterioara = self::abonareAnterioara($db, $email, $inainte);
+                    break;
+                }
+            }
+            foreach ($automatizari as $a) {
+                if (!empty($a['setari']['doar_noi']) && $anterioara !== null) {
+                    continue;
+                }
+                Rulari::intra($db, $a, $email, ['lista_id' => $listaId], 'abonare:' . $listaId . ':' . $moment);
             }
         });
     }

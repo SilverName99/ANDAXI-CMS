@@ -773,7 +773,10 @@ return [
             'tabele' => ['automatizari', 'automatizari_pasi', 'automatizari_emailuri', 'automatizari_rulari',
                 'automatizari_trimiteri', 'automatizari_jurnal',
                 // 30 nov 2026 (automatizari/0085): opririle emailurilor de serviciu (amprenta adresei + declanșatorul).
-                'automatizari_opriri'],
+                'automatizari_opriri',
+                // Pista J (automatizari/0091): trimiterea unei cozi vechi a unui email de automatizare MailPoet (deschiderile și
+                // clicurile din emailurile vechi intră în statisticile automatizării).
+                'newsletter_mailpoet_cozi.trimitere_automatizare_id'],
         ],
 
         'chat_live' => [

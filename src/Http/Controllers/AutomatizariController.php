@@ -222,6 +222,8 @@ final class AutomatizariController
                 'grup' => $d['grup'], 'public' => $d['public']], Catalog::declansatoareDisponibile()),
             'grupuri_declansatoare' => Catalog::GRUPURI_DECLANSATOARE,
             'reintrare_mereu' => Catalog::REINTRARE_MEREU,
+            // Declanșatorii la care un email poate fi de serviciu după cumpărare (pista J).
+            'email_serviciu' => Catalog::DECLANSATOARE_EMAIL_SERVICIU,
             'pasi_tipuri' => array_map(static fn (array $p): array => ['eticheta' => $p['eticheta'], 'grup' => $p['grup']], Catalog::pasiDisponibili()),
             'grupuri' => Catalog::GRUPURI,
             'conditii' => Catalog::conditiiDisponibile(),
@@ -515,7 +517,7 @@ final class AutomatizariController
         }
         $automatizare = Flux::citeste($db, $id);
         $compus = Trimitere::compune($email, ['id' => 0, 'email' => 'abonat@exemplu.ro'], Servicii::exemple(), Settings::all($db), true,
-            $automatizare !== null ? (string) $automatizare['declansator'] : null);
+            $automatizare !== null ? (string) $automatizare['declansator'] : null, 0, Trimitere::emailDeServiciu($db, $email, $automatizare));
         header('Content-Type: text/html; charset=utf-8');
         header('Cache-Control: no-store');
         header('X-Robots-Tag: noindex');

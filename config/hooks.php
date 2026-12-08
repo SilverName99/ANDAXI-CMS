@@ -73,6 +73,10 @@ return [
     // Automatizările newsletterului (26 nov 2026): evenimentele care pornesc un flux. Doar cu pluginul pornit (o intrare într-un
     // flux e „ceva nou”); cât se oprește, fluxurile în curs se termină din cron, fără intrări noi.
     ['punct' => 'newsletter.abonare_confirmata', 'plugin' => 'automatizari', 'fn' => [Declansatoare::class, 'laAbonareConfirmata'], 'stare' => 'activ'],
+    // Pista J (site-ul mutat de pe MailPoet): „Abonat nou” vine din abonarea pe o listă, pe toate drumurile ei (confirmarea MailPoet sau a
+    // CMS-ului, administrarea, contul nou, checkout-ul); acolo agățarea de mai sus nu face nimic (un singur drum), pe celelalte site-uri
+    // aceasta nu face nimic.
+    ['punct' => 'abonare.confirmata', 'plugin' => 'automatizari', 'fn' => [Declansatoare::class, 'laAbonareLista'], 'stare' => 'activ'],
     ['punct' => 'newsletter.eticheta_adaugata', 'plugin' => 'automatizari', 'fn' => [Declansatoare::class, 'laEtichetaAdaugata'], 'stare' => 'activ'],
     ['punct' => 'cont.creat', 'plugin' => 'automatizari', 'fn' => [Declansatoare::class, 'laContCreat'], 'stare' => 'activ'],
     ['punct' => 'comanda.plasata', 'plugin' => 'automatizari', 'fn' => [Declansatoare::class, 'laComandaPlasata'], 'stare' => 'activ'],

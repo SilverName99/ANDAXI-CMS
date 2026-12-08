@@ -28,6 +28,17 @@ final class Importator
     public const DOSAR_GALERIE = ['nume' => 'WordPress', 'slug' => 'wordpress'];
 
     /**
+     * Automatizările MailPoet (pista J) și emailurile lor editate pe site după importul de dinainte (MailPoet\ScriereAutomatizari::conflicte).
+     *
+     * @return list<array{fel: string, cheie: string, motiv: string}>
+     */
+    public static function conflicteAutomatizari(PDO $db, Plan $plan, bool $blocheaza): array
+    {
+        $p = $plan->newsletter;
+        return $p instanceof MailPoet\PlanMailPoet && $p->automatizari !== null ? MailPoet\ScriereAutomatizari::conflicte($db, $p->automatizari, $blocheaza) : [];
+    }
+
+    /**
      * @param string|null $tintaMedia unde se copiază mediile (implicit `<docroot>/wp-content/uploads`, Paths::public)
      * @return array<string, mixed> ce s-a făcut (pentru raport)
      */
@@ -69,7 +80,8 @@ final class Importator
             throw new EroareImport('baza site-ului n-are tabelul ' . Amprente::TABEL . ' (migrarea nucleu/0068): php scripts/migreaza.php --aplica');
         }
         // Corectura 1.9: rândurile editate de om de la importul de dinainte (și ale capturii: hash_import pe fiecare rând).
-        $editate = array_merge(Amprente::conflicte($db, $plan, $harta, $plan->capturat), $plan->capturat ? ScriereCapturata::conflicte($db) : []);
+        $editate = array_merge(Amprente::conflicte($db, $plan, $harta, $plan->capturat), $plan->capturat ? ScriereCapturata::conflicte($db) : [],
+            self::conflicteAutomatizari($db, $plan, false));
         if ($editate !== [] && !$suprascrie) {
             throw new EroareImport(count($editate) . ' rânduri au fost editate după importul de dinainte (' . implode('; ', array_column(array_slice($editate, 0, 5), 'motiv'))
                 . (count($editate) > 5 ? '; …' : '') . '); nu le scriu peste: --suprascrie, dacă vrei totuși conținutul din WordPress');
@@ -95,7 +107,8 @@ final class Importator
                 throw new EroareImport('între verificare și scriere au apărut pagini cu adresele: ' . implode(', ', $conflicteAcum)
                     . '; nu sunt din import, nu le scriu peste' . $nota);
             }
-            $editateAcum = array_merge(Amprente::conflicte($db, $plan, $harta, $plan->capturat, true), $plan->capturat ? ScriereCapturata::conflicte($db, true) : []);
+            $editateAcum = array_merge(Amprente::conflicte($db, $plan, $harta, $plan->capturat, true), $plan->capturat ? ScriereCapturata::conflicte($db, true) : [],
+                self::conflicteAutomatizari($db, $plan, true));
             if ($editateAcum !== [] && !$suprascrie) {
                 throw new EroareImport(count($editateAcum) . ' rânduri au fost editate în timpul importului ('
                     . implode('; ', array_column(array_slice($editateAcum, 0, 5), 'motiv')) . (count($editateAcum) > 5 ? '; …' : '')
@@ -129,7 +142,7 @@ final class Importator
             if ($plan->newsletter !== null) {
                 // Newsletter-ul MailPoet (pista E), înaintea documentelor capturate: dovada regiunii mailpoet:pagina (cadrul R) citește
                 // listele și setările MailPoet scrise aici, în aceeași tranzacție.
-                $rez['newsletter'] = MailPoet\ScriereMailPoet::aplica($db, $plan->newsletter);
+                $rez['newsletter'] = MailPoet\ScriereMailPoet::aplica($db, $plan->newsletter, $suprascrie);
             }
             if ($plan->capturat && $plan->capturata !== null) {
                 // Pasul 5a: documentele tăiate, fragmentele, răspunsurile înghețate, formularele, galeriile; apoi P1 la import (o

@@ -9,6 +9,7 @@ use App\Support\LimitaSmtp;
 use App\Support\NewsletterEtichete;
 use App\Support\NewsletterService;
 use App\Support\Plugins;
+use App\Support\RitmTrimitere;
 use App\Support\TrimitereNeconfirmata;
 use PDO;
 use Throwable;
@@ -25,7 +26,8 @@ use Throwable;
  * Fiecare pas e idempotent: un email se rezervă („pending”, unic pe rulare și pas) înaintea trimiterii, deci o rulare reluată
  * după o cădere nu-l mai trimite (un „pending” rămas e tratat ca „unknown”: poate a plecat, nu se retrimite, ca la campanii);
  * codul de reducere e același la a doua încercare (din semnătura rulării); etichetele și listele sunt operații care se pot
- * repeta. Cu bugetul terminat, rularea rămâne la pasul ei, scadentă, pentru trecerea următoare. Cu limita zilnică a SMTP-ului
+ * repeta. Cu bugetul terminat, rularea rămâne la pasul ei, scadentă, pentru trecerea următoare; la fel fără un jeton al ritmului
+ * trimiterilor (App\Support\RitmTrimitere, limita importată din MailPoet; pista J), care oprește și lotul. Cu limita zilnică a SMTP-ului
  * atinsă (App\Support\LimitaSmtp), doar rulările ajunse la un email așteaptă ziua de mâine (neatinse, în ordinea lor);
  * celelalte merg mai departe, iar „Anunță-mă” pleacă oricum (un anunț către administrator).
  *
@@ -210,6 +212,12 @@ final class Motor
                 case 'reincearca':
                     Rulari::lasaPana($db, $rulare, (string) $rezultat[1], $jeton, true);
                     return;
+                case 'ritm':
+                    // Ritmul trimiterilor (RitmTrimitere, limita de trimitere importată din MailPoet) n-are niciun jeton acum: rularea
+                    // rămâne la pasul ei, scadentă, iar lotul se oprește aici și se reia la trecerea următoare a cronului (ca la campanii).
+                    Rulari::lasaPana($db, $rulare, Ceas::sql(), $jeton);
+                    self::$opreste = true;
+                    return;
                 case 'buget':
                     if (!$buget->trecereTerminata()) {
                         // Doar ziua e plină (limita zilnică a SMTP-ului): emailul rulării așteaptă ziua de mâine, cu scadența
@@ -252,7 +260,7 @@ final class Motor
     }
 
     /**
-     * Un pas. Întoarce ['urmator', ?cheie], ['asteapta', ora], ['reincearca', ora], ['buget'] sau ['iese', motiv].
+     * Un pas. Întoarce ['urmator', ?cheie], ['asteapta', ora], ['reincearca', ora], ['buget'], ['ritm'] sau ['iese', motiv].
      *
      * @return array{0: string, 1?: mixed}
      */
@@ -410,13 +418,23 @@ final class Motor
     private static function pasEmail(PDO $db, array $automatizare, array $rulare, array $pas, array $setari, BugetTrimitere $buget,
         array &$raport, array $optiuni): array
     {
-        if (Catalog::eServiciu((string) $automatizare['declansator'])) {
+        // Un flux de serviciu sau un email de serviciu după cumpărare (pista J): oricui e în cauză, abonat sau nu.
+        if (Catalog::emailDeServiciu((string) $automatizare['declansator'], (array) $pas['setari'])) {
             return self::pasEmailServiciu($db, $automatizare, $rulare, $pas, $setari, $buget, $raport, $optiuni);
         }
         // La fiecare email: abonatul trebuie să fie încă activ (nu dezabonat, respins, șters, pe lista „nu trimite”).
         $abonat = Rulari::abonatActiv($db, (string) $rulare['email']);
         if ($abonat === null) {
             return ['iese', 'neabonat'];
+        }
+        // Și încă abonat pe lista care a pornit fluxul (o abonare pe o listă: `lista_id` din context; pista J, ca MailPoet).
+        $listaFlux = (int) ($rulare['context']['lista_id'] ?? 0);
+        if ($listaFlux > 0 && !Rulari::peLista($db, $abonat['id'], $listaFlux)) {
+            return ['iese', 'dezabonat_lista'];
+        }
+        // Nivelul „basic” al urmăririi MailPoet: fără pixel și fără linkuri rescrise pentru nimeni (ca la campanii).
+        if (!$abonat['fara_urmarire'] && Trimitere::faraUrmarire($db, $abonat['id'])) {
+            $abonat['fara_urmarire'] = true;
         }
         // Coș abandonat: dacă între timp a cumpărat (coșul s-a finalizat sau a plasat o comandă), fluxul se oprește.
         if ((string) $automatizare['declansator'] === 'cos_abandonat' && Conditii::aCumparatDeLaIntrare($db, $rulare)) {
@@ -431,6 +449,10 @@ final class Motor
         // fără loc, rularea rămâne la pasul ei, scadentă, iar o trecere de mai târziu (de mâine, la limita zilnică) o ia de aici.
         if (!$buget->rezerva($db, $setari)) {
             return ['buget'];
+        }
+        if (!RitmTrimitere::ia($db)) {
+            $buget->elibereaza($db);
+            return ['ritm'];
         }
         $rezervare = self::rezerva($db, $rulare, $pas['cheie'], (int) $email['id'], $abonat['id']);
         if ($rezervare[0] !== 'trimite') {
@@ -480,6 +502,11 @@ final class Motor
         if (!$buget->rezerva($db, $setari)) {
             return ['buget'];
         }
+        // Ritmul trimiterilor (RitmTrimitere; pista J): un jeton înaintea fiecărui email, ca la cele de marketing.
+        if (!RitmTrimitere::ia($db)) {
+            $buget->elibereaza($db);
+            return ['ritm'];
+        }
         $rezervare = self::rezerva($db, $rulare, $pas['cheie'], (int) $email['id'], (int) $dest['id'] > 0 ? (int) $dest['id'] : null);
         if ($rezervare[0] !== 'trimite') {
             $buget->elibereaza($db);
@@ -491,7 +518,7 @@ final class Motor
         }
         $rulare['context'] = array_merge((array) $rulare['context'], Servicii::valoriCoduri($db, $automatizare, $rulare));
         try {
-            Trimitere::trimite($db, $email, $dest, $rulare, $pas['cheie'], $trimitereId, $setari, true, (string) $automatizare['declansator']);
+            Trimitere::trimite($db, $email, $dest, $rulare, $pas['cheie'], $trimitereId, $setari, true, (string) $automatizare['declansator'], true);
         } catch (Throwable $e) {
             $dupa = self::dupaEsec($db, $trimitereId, $e, $raport);
             return $dupa[0] === 'gata' ? ['urmator', $pas['urmator']] : $dupa;

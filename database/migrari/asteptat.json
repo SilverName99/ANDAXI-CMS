@@ -576,6 +576,12 @@
                     "null": false,
                     "tip": "int unsigned"
                 },
+                "mailpoet_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "int unsigned"
+                },
                 "nume": {
                     "extra": "",
                     "implicit": null,
@@ -633,6 +639,12 @@
                         "declansator"
                     ],
                     "unic": false
+                },
+                "uniq_automatizari_mailpoet": {
+                    "coloane": [
+                        "mailpoet_id"
+                    ],
+                    "unic": true
                 }
             },
             "motor": "InnoDB"
@@ -670,6 +682,30 @@
                     "null": false,
                     "tip": "int unsigned"
                 },
+                "mailpoet_hash": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "varchar(150)"
+                },
+                "mailpoet_html": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "longtext"
+                },
+                "mailpoet_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "int unsigned"
+                },
+                "mailpoet_text": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "longtext"
+                },
                 "nume": {
                     "extra": "",
                     "implicit": null,
@@ -702,6 +738,12 @@
                         "automatizare_id"
                     ],
                     "unic": false
+                },
+                "uniq_automatizari_emailuri_mailpoet": {
+                    "coloane": [
+                        "mailpoet_id"
+                    ],
+                    "unic": true
                 }
             },
             "motor": "InnoDB"
@@ -851,6 +893,12 @@
                     "null": false,
                     "tip": "int unsigned"
                 },
+                "mailpoet_pas": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "varchar(191)"
+                },
                 "nu": {
                     "extra": "",
                     "implicit": null,
@@ -957,6 +1005,12 @@
                     "null": false,
                     "tip": "datetime"
                 },
+                "mailpoet_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "int unsigned"
+                },
                 "motiv_iesire": {
                     "extra": "",
                     "implicit": null,
@@ -1045,6 +1099,12 @@
                     "coloane": [
                         "automatizare_id",
                         "cheie_unica"
+                    ],
+                    "unic": true
+                },
+                "uniq_automatizari_rulari_mailpoet": {
+                    "coloane": [
+                        "mailpoet_id"
                     ],
                     "unic": true
                 }
@@ -6502,6 +6562,12 @@
                     "implicit": null,
                     "null": true,
                     "tip": "datetime"
+                },
+                "trimitere_automatizare_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "int unsigned"
                 }
             },
             "fk": [],
@@ -6521,6 +6587,12 @@
                 "idx_campanie": {
                     "coloane": [
                         "campanie_id"
+                    ],
+                    "unic": false
+                },
+                "idx_trimitere_automatizare": {
+                    "coloane": [
+                        "trimitere_automatizare_id"
                     ],
                     "unic": false
                 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support\MailPoetCompat;
 
 use App\Http\Controllers\SiteController;
+use App\Support\Automatizari\Ceas;
 use App\Support\NewsletterService;
 use PDO;
 use Throwable;
@@ -32,6 +33,10 @@ use Throwable;
  * (E-LEG-04): nu e un semn că vrea emailuri.
  *
  * Deschiderea: mereu 200, exact GIF-ul de 43 de octeți al lui MailPoet; se notează doar o prima deschidere validă.
+ *
+ * Cozile emailurilor de automatizare (pista J): clicurile și deschiderile se numără pe trimiterea importată a cozii
+ * (`newsletter_mailpoet_cozi.trimitere_automatizare_id` → `automatizari_trimiteri`), deci în statisticile automatizării, ca ale
+ * emailurilor trimise de motor; „vezi în browser” duce la emailul automatizării (Arhiva::emailAutomatizare).
  */
 final class Urmarire
 {
@@ -260,9 +265,19 @@ final class Urmarire
         return is_string($u) && $u !== '' ? $u : null;
     }
 
-    /** Campania cozii (arhiva MailPoet), sau null (o coadă de automatizare). @param array<string, mixed> $coada @return array<string, mixed>|null */
+    /**
+     * Campania cozii (arhiva MailPoet), sau emailul automatizării importate al unei cozi de automatizare (în forma unei campanii, cu data
+     * trimiterii din coadă; pista J), sau null.
+     *
+     * @param array<string, mixed> $coada
+     * @return array<string, mixed>|null
+     */
     public static function campanie(PDO $db, array $coada): ?array
     {
+        if ((string) ($coada['tip'] ?? '') === 'automatizare') {
+            $email = Arhiva::emailAutomatizare($db, (int) ($coada['email_automatizare_id'] ?? 0), 'id');
+            return $email !== null ? ['sent_at' => $coada['trimis_la'] ?? null] + $email : null;
+        }
         $id = (int) ($coada['campanie_id'] ?? 0);
         if ($id <= 0) {
             return null;
@@ -332,7 +347,7 @@ final class Urmarire
     /**
      * Clicul unei campanii importate: `click_count` + 1 și `clicked_at` (prima dată) pe rândul trimiterii, un rând în
      * `newsletter_campaign_clicks` (adresa sau codul linkului, fără IP), totalul campaniei, apoi și deschiderea (ca MailPoet). La o coadă
-     * de automatizare, doar implicarea (statisticile lor sunt ale pistei J). Implicarea reactivează un abonat inactiv, afară de un clic
+     * de automatizare, clicul pe trimiterea ei importată (pista J), apoi implicarea. Implicarea reactivează un abonat inactiv, afară de un clic
      * pe un link al abonamentului (dezabonarea, administrarea, oprirea urmăririi; E-LEG-04).
      *
      * @param array<string, mixed> $coada
@@ -349,7 +364,14 @@ final class Urmarire
                     ->execute([$campanie, (int) $abonat['id'], (string) $abonat['email'], mb_substr($url, 0, 2048)]);
                 $db->prepare('UPDATE newsletter_campaigns SET total_clicks = COALESCE(total_clicks, 0) + 1 WHERE id = ?')->execute([$campanie]);
             }
-            self::noteazaDeschidere($db, $coada, $abonat, !in_array(self::actiuneLink($url), self::LINKURI_ABONAMENT, true));
+            $trimitere = self::trimitereAutomatizare($coada);
+            if ($trimitere > 0) {
+                // Ca Trimitere::laClic: un clic e și o deschidere (prima), fără să numere încă o deschidere.
+                $acum = Ceas::sql();
+                $db->prepare('UPDATE automatizari_trimiteri SET clic_la = COALESCE(clic_la, ?), clicuri = clicuri + 1, deschis_la = COALESCE(deschis_la, ?)
+                    WHERE id = ?')->execute([$acum, $acum, $trimitere]);
+            }
+            self::noteazaDeschidere($db, $coada, $abonat, !in_array(self::actiuneLink($url), self::LINKURI_ABONAMENT, true), false);
         } catch (Throwable $e) {
             error_log('ANDAXI-CMS: MailPoet: un clic nu s-a putut nota (' . get_class($e) . ')');
         }
@@ -378,13 +400,20 @@ final class Urmarire
      * (`last_engagement_at`) de fiecare dată, iar un abonat inactiv redevine abonat pe loc (MailPoet o face la rularea zilnică a regulii
      * inactivității, InactiveSubscribersController::activateSubscribers, care nu rulează pe site-ul mutat), cu un UPDATE simplu, ca acolo:
      * `last_subscribed_at` rămâne cel de dinainte. `$reactiveaza` false: implicarea fără reactivare (un clic pe un link al abonamentului).
+     * Pe coada unui email de automatizare, deschiderea se numără pe trimiterea lui (ca Trimitere::laDeschidere: fiecare pixel); `$numara`
+     * false: clicul a numărat-o deja.
      *
      * @param array<string, mixed> $coada
      * @param array<string, mixed> $abonat
      */
-    public static function noteazaDeschidere(PDO $db, array $coada, array $abonat, bool $reactiveaza = true): void
+    public static function noteazaDeschidere(PDO $db, array $coada, array $abonat, bool $reactiveaza = true, bool $numara = true): void
     {
         try {
+            $trimitere = $numara ? self::trimitereAutomatizare($coada) : 0;
+            if ($trimitere > 0) {
+                $db->prepare('UPDATE automatizari_trimiteri SET deschis_la = COALESCE(deschis_la, ?), deschideri = deschideri + 1 WHERE id = ?')
+                    ->execute([Ceas::sql(), $trimitere]);
+            }
             $campanie = (int) ($coada['campanie_id'] ?? 0);
             if ((string) ($coada['tip'] ?? '') === 'campanie' && $campanie > 0) {
                 $q = $db->prepare('UPDATE newsletter_campaign_sends SET opened_at = NOW(), open_count = 1 WHERE campaign_id = ? AND subscriber_id = ? AND opened_at IS NULL');
@@ -405,6 +434,12 @@ final class Urmarire
         } catch (Throwable $e) {
             error_log('ANDAXI-CMS: MailPoet: o deschidere nu s-a putut nota (' . get_class($e) . ')');
         }
+    }
+
+    /** Trimiterea automatizării legată de o coadă de automatizare la import (pista J), sau 0. @param array<string, mixed> $coada */
+    private static function trimitereAutomatizare(array $coada): int
+    {
+        return (string) ($coada['tip'] ?? '') === 'automatizare' ? max(0, (int) ($coada['trimitere_automatizare_id'] ?? 0)) : 0;
     }
 
     /** Pagina 404 a site-ului, cu antetele routerului. */

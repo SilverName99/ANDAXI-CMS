@@ -31,8 +31,11 @@ use PDO;
  *    trimiterile procesate, deschiderile, clicurile, cozile (și ale emailurilor automatizărilor) și linkurile lor;
  *  - dezabonările (`newsletter_dezabonari`) și setările MailPoet de care au nevoie paginile vechi, abonarea și bugetul trimiterilor.
  *
- * NU (importul nu poate porni): o listă dinamică, un cod MailPoet necunoscut într-un email arhivat, un pas de automatizare necunoscut,
- * automatizări cât importul lor (pista J) lipsește (afară de --fara-automatizari), un câmp personalizat, două adrese egale fără
+ * Automatizările (motorul nou al MailPoet, pista J): PlanAutomatizari, în `$automatizari` (afară de --fara-automatizari).
+ *
+ * NU (importul nu poate porni): o listă dinamică, un cod MailPoet necunoscut într-un email arhivat, NU-urile automatizărilor
+ * (PlanAutomatizari), un email de un tip vechi (bun venit, automat, notificarea articolelor, reangajarea: linkurile lor n-ar mai
+ * merge), un câmp personalizat, două adrese egale fără
  * majuscule, o stare necunoscută, câmpurile cadrului R lipsă, un email fără HTML, o pagină de abonare care nu e pagina MailPoet, dubla
  * confirmare oprită, o trimitere în curs, autorul paginilor MailPoet capturate într-o formă necunoscută (CadreMailPoet); cu baza
  * site-ului (verificaSite()), și o adresă din MailPoet care e deja a altui abonat al site-ului. MailPoet instalat, dar fără niciun
@@ -43,6 +46,9 @@ final class PlanMailPoet
     /** Cheile pașilor automatizărilor folosite pe site-ul mutat (specificația §5.1); altă cheie = NU. */
     public const CHEI_AUTOMATIZARE = ['core:root', 'mailpoet:someone-subscribes', 'mailpoet:wp-user-registered', 'woocommerce:buys-a-product', 'core:delay',
         'mailpoet:send-email'];
+
+    /** Tipurile vechi de emailuri automate ale MailPoet, pe care importul nu le aduce (decizia proprietarului: NU cu numele lor). */
+    public const TIPURI_VECHI = ['welcome', 'automatic', 'notification', 'notification_history', 're_engagement'];
 
     public const STARI = ['subscribed' => 'active', 'unconfirmed' => 'pending', 'unsubscribed' => 'unsubscribed', 'inactive' => 'inactive', 'bounced' => 'bounced'];
 
@@ -87,6 +93,8 @@ final class PlanMailPoet
     public int $numeTaiate = 0;
     /** Câte valori `subscribed_ip` / `confirmed_ip` nu erau adrese IP și nu se importă (E-LEG-10; doar numărul). */
     public int $ipuriRefuzate = 0;
+    /** Automatizările MailPoet (pista J), sau null fără ele (niciuna, sau --fara-automatizari). */
+    public ?PlanAutomatizari $automatizari = null;
     /** @var array{nume: string, adresa: string, raspuns: string} expeditorul din setările MailPoet (doar pentru comparația cu site-ul; nu se tipărește) */
     public array $expeditor = ['nume' => '', 'adresa' => '', 'raspuns' => ''];
 
@@ -101,7 +109,10 @@ final class PlanMailPoet
         foreach (CadreMailPoet::ascundeAutorul($plan->capturata) as $t) {
             $plan->probleme[] = 'newsletter (MailPoet): ' . $t;
         }
-        $p = self::fa($m, $plan->capturata, $plan->capturat, $fara);
+        // Produsele planului magazinului (pista D), pentru declanșatorii comenzilor ai automatizărilor; fără el, la verificaSite și la scriere.
+        $produseWc = $plan->magazin instanceof \App\Support\ImportWordPress\WooCommerce\PlanWooCommerce
+            ? array_fill_keys(array_map('intval', array_column($plan->magazin->produse, 'wc_id')), true) : null;
+        $p = self::fa($m, $plan->capturata, $plan->capturat, $fara, $produseWc);
         foreach ($p->probleme as $t) {
             $plan->probleme[] = 'newsletter (MailPoet): ' . $t;
         }
@@ -114,8 +125,11 @@ final class PlanMailPoet
         $plan->newsletter = in_array('newsletter', $fara, true) ? null : $p;
     }
 
-    /** @param list<string> $fara părțile lăsate deoparte de proprietar (`newsletter`, `automatizari`) */
-    public static function fa(SursaMailPoet $m, ?PlanCapturat $capturata, bool $capturat, array $fara = []): self
+    /**
+     * @param list<string> $fara părțile lăsate deoparte de proprietar (`newsletter`, `automatizari`)
+     * @param array<int, true>|null $produseWc produsele planului magazinului (wc_id), pentru declanșatorii comenzilor ai automatizărilor
+     */
+    public static function fa(SursaMailPoet $m, ?PlanCapturat $capturata, bool $capturat, array $fara = [], ?array $produseWc = null): self
     {
         $p = new self();
         $abonati = $m->abonati();
@@ -139,7 +153,8 @@ final class PlanMailPoet
         $p->planificaEmailuri($m);
         $p->planificaDezabonari($m);
         $p->planificaCadre($capturata);
-        $p->verificaAutomatizari($m, $fara);
+        $p->verificaEmailuriVechi($m);
+        $p->verificaAutomatizari($m, $fara, $produseWc);
         if ($m->campuriPersonalizate() > 0) {
             $p->probleme[] = 'MailPoet are câmpuri personalizate (' . $m->campuriPersonalizate() . '): pagina de administrare a abonamentului le-ar arăta, iar '
                 . 'codul comun nu le are';
@@ -178,7 +193,8 @@ final class PlanMailPoet
     {
         return ['abonati' => count($this->abonati), 'pe_stare' => $this->numarPeStare(), 'suprimate' => count($this->suprimate), 'liste' => count($this->liste),
             'apartenente' => count($this->apartenente), 'campanii' => count($this->campanii), 'cozi' => count($this->cozi), 'linkuri' => count($this->linkuri),
-            'dezabonari' => count($this->dezabonari), 'setari' => array_keys($this->setari), 'buget' => $this->buget];
+            'dezabonari' => count($this->dezabonari), 'setari' => array_keys($this->setari), 'buget' => $this->buget,
+            'automatizari' => $this->automatizari?->raport()];
     }
 
     private function verificaSetari(SursaMailPoet $m): void
@@ -610,35 +626,57 @@ final class PlanMailPoet
         $this->setari['mailpoet_campuri_gestionare'] = (string) json_encode($campuri, JSON_UNESCAPED_SLASHES);
     }
 
-    /** @param list<string> $fara */
-    private function verificaAutomatizari(SursaMailPoet $m, array $fara): void
+    /**
+     * Emailurile de tipurile vechi ale MailPoet (bun venit, automate WooCommerce, notificările articolelor, reangajarea): importul nu le
+     * aduce, deci linkurile lor n-ar mai merge. Oricare (neșters sau cu o coadă trimisă) e NU, cu tipurile și numărul lor (decizia
+     * proprietarului: nu se mai ignoră în tăcere).
+     */
+    private function verificaEmailuriVechi(SursaMailPoet $m): void
+    {
+        $vechi = $m->emailuriVechi();
+        if ($vechi !== []) {
+            $this->probleme[] = 'MailPoet are emailuri de tipuri vechi, pe care importul nu le aduce (linkurile lor n-ar mai merge): '
+                . implode(', ', array_map(static fn (string $t, int $n): string => $t . ' (' . $n . ')', array_keys($vechi), $vechi));
+        }
+    }
+
+    /**
+     * Automatizările motorului nou al MailPoet (pista J): planul lor (PlanAutomatizari), cu NU-urile lui; cu --fara-automatizari, doar
+     * avertismentul cu numărul lor.
+     *
+     * @param list<string> $fara
+     * @param array<int, true>|null $produseWc
+     */
+    private function verificaAutomatizari(SursaMailPoet $m, array $fara, ?array $produseWc): void
     {
         $aut = $m->automatizari();
         if ($aut === []) {
             return;
         }
-        $necunoscute = [];
-        foreach ($aut as $a) {
-            foreach (is_array($a['pasi']) ? $a['pasi'] : [] as $pas) {
-                $k = is_array($pas) ? (string) ($pas['key'] ?? '') : '';
-                if (!in_array($k, self::CHEI_AUTOMATIZARE, true)) {
-                    $necunoscute[mb_substr($k, 0, 60)] = true;
+        if (in_array('automatizari', $fara, true)) {
+            $necunoscute = [];
+            foreach ($aut as $a) {
+                foreach (is_array($a['pasi']) ? $a['pasi'] : [] as $pas) {
+                    $k = is_array($pas) ? (string) ($pas['key'] ?? '') : '';
+                    if (!in_array($k, self::CHEI_AUTOMATIZARE, true)) {
+                        $necunoscute[mb_substr($k, 0, 60)] = true;
+                    }
                 }
             }
-            if (!is_array($a['pasi'])) {
-                $necunoscute['(pași ilizibili, automatizarea ' . $a['id'] . ')'] = true;
-            }
-        }
-        if (in_array('automatizari', $fara, true)) {
             $this->avertismente[] = 'NU se importă (ai ales --fara-automatizari): ' . count($aut) . ' automatizări MailPoet'
                 . ($necunoscute !== [] ? ', cu pași necunoscuți: ' . implode(', ', array_keys($necunoscute)) : '');
             return;
         }
-        if ($necunoscute !== []) {
-            $this->probleme[] = 'automatizările MailPoet au pași pe care codul comun nu-i are: ' . implode(', ', array_keys($necunoscute));
+        $this->automatizari = PlanAutomatizari::fa($m, $this, $produseWc);
+        foreach ($this->automatizari->probleme as $t) {
+            $this->probleme[] = $t;
         }
-        $this->probleme[] = 'site-ul are ' . count($aut) . ' automatizări MailPoet, iar importul lor (pista J) nu e făcut încă; fără ele adoptarea doar cu '
-            . '--fara-automatizari';
+        foreach ($this->automatizari->avertismente as $t) {
+            $this->avertismente[] = $t;
+        }
+        foreach ($this->automatizari->info as $t) {
+            $this->info[] = $t;
+        }
     }
 
     /** Codurile MailPoet necunoscute (§4.6.3) dintr-un text arhivat: NU (doar categoria și acțiunea lor). */
@@ -755,6 +793,39 @@ final class PlanMailPoet
         }
         foreach (ScriereMailPoet::coliziuni($db, $p) as $c) {
             $plan->probleme[] = 'newsletter (MailPoet): ' . $c . '; importul nu poate scrie peste';
+        }
+        // Automatizările fără planul magazinului (--fara-magazin): produsele declanșatorilor trebuie să fie deja pe site (pista J).
+        if ($p->automatizari !== null && !$plan->magazin instanceof \App\Support\ImportWordPress\WooCommerce\PlanWooCommerce) {
+            $cauta = $db->prepare('SELECT 1 FROM products WHERE wc_id = ? AND deleted_at IS NULL LIMIT 1');
+            $lipsa = [];
+            foreach ($p->automatizari->produseCerute as $wc) {
+                $cauta->execute([$wc]);
+                if ($cauta->fetchColumn() === false) {
+                    $lipsa[] = $wc;
+                }
+            }
+            if ($lipsa !== []) {
+                $plan->probleme[] = 'newsletter (MailPoet): produsele WooCommerce ' . implode(', ', $lipsa) . ' ale automatizărilor nu sunt pe site';
+            }
+        }
+        // Fluxurile active pornesc la import: declanșatorul lor trebuie să se poată folosi pe site (pluginurile din licență).
+        if ($p->automatizari !== null && $p->automatizari->fluxuri !== []) {
+            $disponibile = \App\Support\Automatizari\Catalog::declansatoareDisponibile();
+            $lipsa = [];
+            foreach ($p->automatizari->fluxuri as $mp => $f) {
+                if (!isset($disponibile[$f['declansator']])) {
+                    $def = \App\Support\Automatizari\Catalog::DECLANSATOARE[$f['declansator']] ?? ['eticheta' => $f['declansator'], 'pluginuri' => []];
+                    $lipsa[] = 'automatizarea ' . (int) $mp . ' („' . $def['eticheta'] . '”: pluginul ' . implode(', ', $def['pluginuri']) . ')';
+                }
+            }
+            if ($lipsa !== []) {
+                $plan->probleme[] = 'newsletter (MailPoet): declanșatorul nu se poate folosi pe site, pluginul lui nu e în licență: ' . implode('; ', $lipsa)
+                    . ' (ori --fara-automatizari)';
+            }
+            if (!\App\Support\Plugins::vizibil('automatizari')) {
+                $plan->probleme[] = 'newsletter (MailPoet): pluginul „Automatizări newsletter” nu e în licența site-ului; automatizările MailPoet n-ar avea unde merge '
+                    . '(ori --fara-automatizari)';
+            }
         }
         $pastrati = ScriereMailPoet::pastrati($db, $p);
         if ($pastrati !== []) {

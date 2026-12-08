@@ -184,7 +184,7 @@ try {
     }
     if ($db !== null && Amprente::disponibil($db)) {
         $plan->conflicte = array_merge(Amprente::conflicte($db, $plan, Importator::harta(), $plan->capturat),
-            $plan->capturat ? ScriereCapturata::conflicte($db) : []);
+            $plan->capturat ? ScriereCapturata::conflicte($db) : [], Importator::conflicteAutomatizari($db, $plan, false));
         foreach ($plan->conflicte as $c) {
             if ($optiuni['suprascrie']) {
                 $plan->avertismente[] = 'scris peste (--suprascrie): ' . $c['motiv'];
@@ -302,6 +302,12 @@ try {
             $scrie('  ATENȚIE', 'newsletter (MailPoet): ' . $n['pastrati'] . ' abonați și-au păstrat starea, acordul și listele de pe site-ul nou (id MailPoet→site: '
                 . implode(', ', (array) $n['pastrati_id']) . ')' . (($n['retrageri_mailpoet'] ?? 0) > 0 ? '; ' . $n['retrageri_mailpoet']
                 . ' retrageri din MailPoet mai noi aplicate' : ''));
+        }
+        if (is_array($n['automatizari'] ?? null)) {
+            $a = $n['automatizari'];
+            $scrie('  OK', 'newsletter (MailPoet): ' . $a['automatizari'] . ' automatizări (' . $a['automatizari_noi'] . ' noi, ' . $a['active'] . ' active), '
+                . $a['pasi'] . ' pași, ' . $a['emailuri'] . ' emailuri, ' . $a['rulari'] . ' rulări' . ($a['rulari_pastrate'] > 0 ? ' (' . $a['rulari_pastrate']
+                . ' mișcate pe site, păstrate)' : '') . ', ' . $a['trimiteri'] . ' trimiteri, ' . $a['cozi'] . ' cozi legate');
         }
     }
     foreach ($facut['suprascrise'] as $t) {

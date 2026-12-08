@@ -308,6 +308,8 @@ final class Checkout
             // Contul nou în lista utilizatorilor WordPress (MailPoet), după tranzacție: poate trimite un email, iar un eșec nu strică comanda.
             static fn () => $contNou && $contId !== null ? Sincronizare::contCreat($db, $contId, $v['email'], $v['prenume'], $v['nume'], $ip) : null,
             static fn () => Sincronizare::optinCheckout($db, $v['email'], $v['prenume'], $v['nume'], $optiuni['newsletter'], $ip, $setari, $contId),
+            // Contul nou, anunțat pluginurilor (automatizările „Cont nou creat”, pista J), după lista lui MailPoet și bifa newsletterului.
+            static fn () => $contNou && $contId !== null ? Hooks::ruleaza('cont.creat', $db, $contId, $v['email']) : null,
             static fn () => SursaComenzii::salveaza($db, $id, $setari),
             static fn () => Statistici::laComanda($db, $id),
             static fn () => Hooks::ruleaza('comanda.plasata', $db, $id),

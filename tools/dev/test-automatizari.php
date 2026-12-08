@@ -35,6 +35,10 @@ declare(strict_types=1);
  *    testul, eticheta, previzualizarea izolată, builderul (type=automatizare), rolurile, scăparea textelor.
  * G3. „Statistici” (3 dec 2026): butonul din listă și din editor, cifrele unui flux cu rulări și trimiteri scrise direct, emailurile
  *    pe pași, oamenii (stare, pas, motiv, deschis, clic, codul folosit), filtrele, căutarea, paginarea, 404, rolurile, scăparea.
+ * W. Pista J (tools/dev/lib/test-automatizari-wc.php), în proces, pe pachetul unui site mutat de pe MailPoet și WooCommerce: „Abonat nou”
+ *    din confirmarea MailPoet adevărată (un singur drum, lista în context), acordul pe lista fluxului, „Cont nou” din checkout-ul
+ *    WooCommerce, „Comanda e livrată” prin DupaPlata (virtual și descărcabil) cu emailul de serviciu la cumpărătorul neabonat și cel de
+ *    marketing sărit, ritmul trimiterilor, nivelul „basic” al urmăririi.
  * H. În Chromium (tools/dev/automatizari-browser.cjs): editorul (adăugarea unui pas din „+”, panoul, salvarea), lista; fără
  *    erori JS; mișcarea redusă.
  * I. Curățenia: toată baza pusă la loc (CHECKSUM TABLE), licența „toate”, jurnalul PHP fără avertismente noi.
@@ -424,9 +428,11 @@ $verifica('jurnalul: „intrat” și „pas”, fără adresa de email în deta
 // B1b. „Doar adresele abonate prima dată” (setarea `doar_noi` a declanșatorului; Declansatoare::abonareAnterioara): fluxul
 // proprietarului (cod de reducere unic, apoi emailul) primește doar adresele care n-au mai fost niciodată abonate. Cererea
 // trece prin formular (NewsletterService::cerereAbonare), confirmarea prin linkul adevărat (POST /newsletter/confirmare).
-$verifica('„doar abonați noi”: bifa curățată ca lista, implicit oprită', Catalog::setariDeclansator('abonat_confirmat', ['lista_id' => '3', 'doar_noi' => 'on'])
-    === ['lista_id' => 3, 'doar_noi' => true] && Catalog::setariDeclansator('abonat_confirmat', []) === ['lista_id' => 0, 'doar_noi' => false]
-    && Catalog::setariDeclansator('abonat_confirmat', ['lista_id' => 0, 'doar_noi' => 'nu'])['doar_noi'] === false);
+$verifica('„doar abonați noi”: bifa curățată ca listele, implicit oprită; o listă salvată înainte (`lista_id`) se citește ca lista ei (pista J)',
+    Catalog::setariDeclansator('abonat_confirmat', ['lista_id' => '3', 'doar_noi' => 'on']) === ['liste' => [3], 'doar_noi' => true]
+    && Catalog::setariDeclansator('abonat_confirmat', []) === ['liste' => [], 'doar_noi' => false]
+    && Catalog::setariDeclansator('abonat_confirmat', ['lista_id' => 0, 'doar_noi' => 'nu'])['doar_noi'] === false
+    && Catalog::setariDeclansator('abonat_confirmat', ['liste' => ['4', 4, 'x', 2], 'lista_id' => 2]) === ['liste' => [4, 2], 'doar_noi' => false]);
 Flux::schimbaStarea($db, $aConfirmat, 'oprita');
 $pasiNoi = [['cheie' => 'p1', 'tip' => 'cod_reducere', 'setari' => ['tip' => 'percent', 'valoare' => 10, 'zile' => 14, 'prefix' => 'NOU']],
     ['cheie' => 'p2', 'tip' => 'email', 'setari' => ['email' => 'e1']]];
@@ -437,8 +443,8 @@ $aToti = $automatizare('abonat_confirmat', ['lista_id' => 0, 'doar_noi' => false
 $aVechi = $automatizare('abonat_confirmat', ['lista_id' => 0], $pasiNoi, $emailNoi, false, 'Bun venit, salvat înainte de bifă');
 $db->prepare('UPDATE automatizari SET setari_json = :s WHERE id = :a')->execute(['s' => '{"lista_id":0}', 'a' => $aVechi]);
 $verifica('„doar abonați noi”: setarea ajunge în bază; un flux de dinainte (fără cheie) se citește cu bifa oprită',
-    json_decode($unu('SELECT setari_json FROM automatizari WHERE id = :a', ['a' => $aDoarNoi]), true) === ['lista_id' => 0, 'doar_noi' => true]
-    && Flux::citeste($db, $aVechi)['setari'] === ['lista_id' => 0, 'doar_noi' => false]);
+    json_decode($unu('SELECT setari_json FROM automatizari WHERE id = :a', ['a' => $aDoarNoi]), true) === ['liste' => [], 'doar_noi' => true]
+    && Flux::citeste($db, $aVechi)['setari'] === ['liste' => [], 'doar_noi' => false]);
 $emailuriRulari = static fn (int $a): array => array_column($rulari($a), 'email');
 $ipNoi = 40;
 $idAdresa = static fn (string $email): int => (int) $unu('SELECT id FROM newsletter_subscribers WHERE email = :e', ['e' => $email]);
@@ -1439,11 +1445,11 @@ $fluxNoi['setari'] = ['lista_id' => '0', 'doar_noi' => true, 'necunoscuta' => 'x
 $r = $cerere('POST', '/admin/automatizari/' . $idNou . '/salveaza', $jarAdmin, ['_csrf' => $csrfEd, 'flux' => json_encode($fluxNoi)]);
 $listaNoi = $cerere('GET', '/admin/automatizari', $jarAdmin);
 $verifica('salvarea cu „Doar adresele abonate prima dată” bifat: setarea curățată în bază, lista arată „(doar abonați noi)”', $r['cod'] === 200
-    && json_decode($unu('SELECT setari_json FROM automatizari WHERE id = :a', ['a' => $idNou]), true) === ['lista_id' => 0, 'doar_noi' => true]
+    && json_decode($unu('SELECT setari_json FROM automatizari WHERE id = :a', ['a' => $idNou]), true) === ['liste' => [], 'doar_noi' => true]
     && str_contains($listaNoi['corp'], 'Abonat nou (confirmat) (doar abonați noi)'), $r['corp']);
 $r = $cerere('POST', '/admin/automatizari/' . $idNou . '/salveaza', $jarAdmin, ['_csrf' => $csrfEd, 'flux' => json_encode($fluxBun)]);
 $verifica('salvată din nou fără bifă: `doar_noi` oprit', $r['cod'] === 200
-    && json_decode($unu('SELECT setari_json FROM automatizari WHERE id = :a', ['a' => $idNou]), true) === ['lista_id' => 0, 'doar_noi' => false], $r['corp']);
+    && json_decode($unu('SELECT setari_json FROM automatizari WHERE id = :a', ['a' => $idNou]), true) === ['liste' => [], 'doar_noi' => false], $r['corp']);
 $fluxRau = $fluxBun;
 $fluxRau['pasi'] = [['cheie' => 'q1', 'tip' => 'daca', 'setari' => [], 'da' => [], 'nu' => []], ['cheie' => 'q2', 'tip' => 'asteapta', 'setari' => []]];
 $r = $cerere('POST', '/admin/automatizari/' . $idNou . '/salveaza', $jarAdmin, ['_csrf' => $csrfEd, 'flux' => json_encode($fluxRau)]);
@@ -1718,6 +1724,9 @@ $db->prepare('DELETE FROM newsletter_subscribers WHERE id = :s')->execute(['s' =
 // ── A2–K. Emailurile de serviciu: membri, donații, conturi (tools/dev/lib/test-automatizari-servicii.php) ─────────────
 require __DIR__ . '/lib/test-automatizari-servicii.php';
 
+// ── W. Pista J: site-ul mutat de pe MailPoet și WooCommerce (tools/dev/lib/test-automatizari-wc.php) ──────────────────
+require __DIR__ . '/lib/test-automatizari-wc.php';
+
 // ── H. Chromium ─────────────────────────────────────────────────────────────────────────────────────────────────────
 if (!$faraBrowser) {
     $scrie('');
@@ -1754,7 +1763,7 @@ if (!$faraBrowser) {
             ($membriB['declansator'] ?? '') === 'cotizatie_expira' && (int) ($membriB['setari']['zile'] ?? 0) === 21 && (int) ($membriB['permite_reintrarea'] ?? 0) === 1,
             json_encode([$membriB['declansator'] ?? null, $membriB['setari'] ?? null, $membriB['permite_reintrarea'] ?? null]));
         $noiB = Flux::citeste($db, $idNoiB);
-        $verifica('după „Salvează” din browser: „Abonat nou (confirmat)” cu „doar abonați noi” în bază', ($noiB['setari'] ?? null) === ['lista_id' => 0, 'doar_noi' => true],
+        $verifica('după „Salvează” din browser: „Abonat nou (confirmat)” cu „doar abonați noi” în bază', ($noiB['setari'] ?? null) === ['liste' => [], 'doar_noi' => true],
             json_encode($noiB['setari'] ?? null));
     }
 }

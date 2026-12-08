@@ -251,16 +251,130 @@ final class SursaMailPoet
         return $this->s->numar('mailpoet_custom_fields') + $this->s->numar('mailpoet_subscriber_custom_field');
     }
 
-    /** Automatizările care nu sunt în coș, cu pașii versiunii curente (cel mai mare id). @return list<array{id: int, status: string, pasi: mixed}> */
+    /**
+     * Automatizările care nu sunt în coș, cu pașii versiunii curente (cel mai mare id), numele, starea și meta (pista J).
+     *
+     * @return list<array{id: int, nume: string, status: string, meta: array<string, mixed>, pasi: mixed, creat: ?string, versiune: int}>
+     */
     public function automatizari(): array
     {
         if (!$this->s->areTabel('mailpoet_automations') || !$this->s->areTabel('mailpoet_automation_versions')) {
             return [];
         }
+        $v = $this->s->t('mailpoet_automation_versions');
         $rez = [];
-        foreach ($this->s->randuri('SELECT a.id, a.status, (SELECT v.steps FROM ' . $this->s->t('mailpoet_automation_versions') . ' v WHERE v.automation_id = a.id'
-            . ' ORDER BY v.id DESC LIMIT 1) AS steps FROM ' . $this->s->t('mailpoet_automations') . " a WHERE a.deleted_at IS NULL AND a.status <> 'trash' ORDER BY a.id") as $r) {
-            $rez[] = ['id' => (int) $r['id'], 'status' => (string) $r['status'], 'pasi' => json_decode((string) ($r['steps'] ?? ''), true)];
+        foreach ($this->s->randuri('SELECT a.id, a.name, a.status, a.meta, a.created_at, (SELECT v.steps FROM ' . $v . ' v WHERE v.automation_id = a.id'
+            . ' ORDER BY v.id DESC LIMIT 1) AS steps, (SELECT MAX(v2.id) FROM ' . $v . ' v2 WHERE v2.automation_id = a.id) AS versiune FROM '
+            . $this->s->t('mailpoet_automations') . " a WHERE a.deleted_at IS NULL AND a.status <> 'trash' ORDER BY a.id") as $r) {
+            $meta = json_decode((string) ($r['meta'] ?? ''), true);
+            $rez[] = ['id' => (int) $r['id'], 'nume' => (string) ($r['name'] ?? ''), 'status' => (string) $r['status'], 'meta' => is_array($meta) ? $meta : [],
+                'pasi' => json_decode((string) ($r['steps'] ?? ''), true), 'creat' => self::utc($r['created_at'] ?? null), 'versiune' => (int) ($r['versiune'] ?? 0)];
+        }
+        return $rez;
+    }
+
+    /** Pașii unei versiuni anume a unei automatizări (o rulare veche a altei versiuni), sau null. */
+    public function pasiVersiune(int $versiune): mixed
+    {
+        $v = $this->s->valoare('SELECT steps FROM ' . $this->s->t('mailpoet_automation_versions') . ' WHERE id = ?', [$versiune]);
+        return is_string($v) ? json_decode($v, true) : null;
+    }
+
+    /**
+     * Emailurile automatizărilor (`automation`, `automation_transactional`), cu corpul editorului (JSON-ul lui MailPoet, pista J), inclusiv
+     * cele șterse (o coadă veche poate fi a lor). @return list<array<string, mixed>>
+     */
+    public function emailuriAutomatizari(): array
+    {
+        return $this->s->randuri('SELECT id, hash, subject, type, status, preheader, ga_campaign, body, created_at, updated_at, deleted_at, '
+            . ($this->areColoana('mailpoet_newsletters', 'wp_post_id') ? 'wp_post_id' : 'NULL AS wp_post_id') . ' FROM ' . $this->s->t('mailpoet_newsletters')
+            . " WHERE type IN ('automation', 'automation_transactional') ORDER BY id");
+    }
+
+    /**
+     * Emailurile de tipurile vechi ale MailPoet (bun venit, automate WooCommerce, notificările articolelor, reangajarea), pe care importul nu
+     * le aduce: cele neșterse și cele cu cel puțin o coadă trimisă (linkurile lor ar rămâne fără adresă), pe tip. @return array<string, int>
+     */
+    public function emailuriVechi(): array
+    {
+        $rez = [];
+        $q = $this->s->t('mailpoet_sending_queues');
+        foreach ($this->s->randuri('SELECT n.type, COUNT(*) AS numar FROM ' . $this->s->t('mailpoet_newsletters') . " n WHERE n.type IN ('welcome', 'automatic',"
+            . " 'notification', 'notification_history', 're_engagement') AND (n.deleted_at IS NULL OR EXISTS (SELECT 1 FROM " . $q . ' q WHERE q.newsletter_id = n.id))'
+            . ' GROUP BY n.type ORDER BY n.type') as $r) {
+            $rez[(string) $r['type']] = (int) $r['numar'];
+        }
+        return $rez;
+    }
+
+    /** Rulările automatizărilor (pista J). @return list<array<string, mixed>> */
+    public function rulari(): array
+    {
+        if (!$this->s->areTabel('mailpoet_automation_runs')) {
+            return [];
+        }
+        return $this->s->randuri('SELECT id, automation_id, version_id, trigger_key, status, created_at, updated_at, next_step_id FROM '
+            . $this->s->t('mailpoet_automation_runs') . ' ORDER BY id');
+    }
+
+    /** Subiectele rulărilor (abonatul, lista, comanda…), pe rulare. @return array<int, list<array{key: string, args: array<string, mixed>}>> */
+    public function subiecteRulari(): array
+    {
+        $rez = [];
+        if ($this->s->areTabel('mailpoet_automation_run_subjects')) {
+            foreach ($this->s->randuri('SELECT automation_run_id, `key`, args FROM ' . $this->s->t('mailpoet_automation_run_subjects') . ' ORDER BY id') as $r) {
+                $args = json_decode((string) ($r['args'] ?? ''), true);
+                $rez[(int) $r['automation_run_id']][] = ['key' => (string) $r['key'], 'args' => is_array($args) ? $args : []];
+            }
+        }
+        return $rez;
+    }
+
+    /** Jurnalul pașilor rulărilor, pe rulare, în ordinea lui. @return array<int, list<array<string, mixed>>> */
+    public function jurnaleRulari(): array
+    {
+        $rez = [];
+        if ($this->s->areTabel('mailpoet_automation_run_logs')) {
+            foreach ($this->s->randuri('SELECT automation_run_id, step_id, step_type, step_key, status, started_at, updated_at FROM '
+                . $this->s->t('mailpoet_automation_run_logs') . ' ORDER BY id') as $r) {
+                $rez[(int) $r['automation_run_id']][] = $r;
+            }
+        }
+        return $rez;
+    }
+
+    /**
+     * Pașii programați ai rulărilor în curs (Action Scheduler: `mailpoet/automation/step`, `pending`): rularea → [pasul, momentul UTC].
+     * @return array<int, array{pas: string, la: ?string}>
+     */
+    public function pasiProgramati(): array
+    {
+        $rez = [];
+        if (!$this->s->areTabel('actionscheduler_actions')) {
+            return $rez;
+        }
+        foreach ($this->s->randuri('SELECT args, scheduled_date_gmt FROM ' . $this->s->t('actionscheduler_actions')
+            . " WHERE hook = 'mailpoet/automation/step' AND status = 'pending' ORDER BY action_id") as $r) {
+            $a = json_decode((string) ($r['args'] ?? ''), true);
+            $a = is_array($a) && isset($a[0]) && is_array($a[0]) ? $a[0] : $a;
+            if (is_array($a) && (int) ($a['automation_run_id'] ?? 0) > 0) {
+                $rez[(int) $a['automation_run_id']] = ['pas' => (string) ($a['step_id'] ?? ''), 'la' => self::utc($r['scheduled_date_gmt'] ?? null)];
+            }
+        }
+        return $rez;
+    }
+
+    /** Meta sarcinilor de trimitere (rularea și pasul automatizării care a trimis emailul), pe sarcină. @return array<int, array<string, mixed>> */
+    public function metaSarcini(): array
+    {
+        $rez = [];
+        if ($this->areColoana('mailpoet_scheduled_tasks', 'meta')) {
+            foreach ($this->s->randuri('SELECT id, meta FROM ' . $this->s->t('mailpoet_scheduled_tasks') . " WHERE type = 'sending' AND meta IS NOT NULL") as $r) {
+                $m = json_decode((string) $r['meta'], true);
+                if (is_array($m)) {
+                    $rez[(int) $r['id']] = $m;
+                }
+            }
         }
         return $rez;
     }

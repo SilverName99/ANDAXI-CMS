@@ -1,6 +1,6 @@
 {
     "format": "andaxi-mailpoet-export/1",
-    "_despre": "Fixtura exportului MailPoet (forma scrisă de exportator, PLAN §7.1, în site/privat/mailpoet-export.json): randările cu codurile pe loc ale emailurilor fără corp păstrat în coadă (campania 32) și ale emailurilor automatizărilor (35, 36), identificatorul adresei publice a campaniei partajabile (31; cel al campaniei 32 are alt hash, deci nu se ia), plus emailul de confirmare. Date INVENTATE.",
+    "_despre": "Fixtura exportului MailPoet (forma scrisă de exportator, PLAN §7.1, în site/privat/mailpoet-export.json): randările cu codurile pe loc ale emailurilor fără corp păstrat în coadă (campania 32) și ale emailurilor automatizărilor (35–38; 39 n-are randare: „vezi în browser” arată emailul din builder), identificatorul adresei publice a campaniei partajabile (31; cel al campaniei 32 are alt hash, deci nu se ia), plus emailul de confirmare. Date INVENTATE.",
     "newslettere": {
         "31": {
             "partajare": "aa11bb22cc33-scrisoarea-de-proba-unu"
@@ -11,12 +11,20 @@
             "partajare": "ffffffffffff-scrisoarea-de-proba-doi"
         },
         "35": {
-            "html": "<p>Bun venit, [subscriber:firstname | default:prieten]!</p>",
+            "html": "<!DOCTYPE html><html><head><title>Bun venit</title></head><body><p><a href=\"[mailpoet_click_data]-a4b5c6d7e8f9\">Vezi emailul în browser</a></p><p>Bun venit, [subscriber:firstname | default:prieten]!</p><p><a href=\"[mailpoet_click_data]-93a4b5c6d7e8\">Site</a> | <a href=\"[mailpoet_click_data]-8293a4b5c6d7\">Dezabonare</a></p><img src=\"[mailpoet_open_data]\" alt=\"\" width=\"1\" height=\"1\"></body></html>",
             "text": "Bun venit!"
         },
         "36": {
-            "html": "<p>A doua scrisoare, [subscriber:firstname | default:prieten].</p>",
-            "text": "A doua scrisoare."
+            "html": "<p>Contul tău de probă e gata, [subscriber:firstname | default:prieten].</p>",
+            "text": "Contul tău de probă e gata."
+        },
+        "37": {
+            "html": "<!DOCTYPE html><html><body><h2>Comanda ta de probă</h2><p>Mulțumim pentru comandă!</p><p><a href=\"[mailpoet_click_data]-d7e8f9a0b1c2\">Administrează abonamentul</a></p></body></html>",
+            "text": "Mulțumim pentru comandă!"
+        },
+        "38": {
+            "html": "<!DOCTYPE html><html><body><p>Poate îți place și <a href=\"[mailpoet_click_data]-b5c6d7e8f9a0\">atelierul următor</a>.</p><p><a href=\"[mailpoet_click_data]-c6d7e8f9a0b1\">Dezabonare</a></p><img src=\"[mailpoet_open_data]\" alt=\"\"></body></html>",
+            "text": "Poate îți place și atelierul următor."
         }
     },
     "confirmare": {
