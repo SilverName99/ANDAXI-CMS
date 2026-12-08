@@ -6,6 +6,7 @@ namespace App\Support\MagazinWc;
 
 use App\Support\CadruCapturat\ContextRegiune;
 use App\Support\CadruCapturat\Randator;
+use App\Support\DateEvenimente\Alegere;
 use PDO;
 
 /**
@@ -13,7 +14,9 @@ use PDO;
  * `pagina` (nu citesc sesiunea: paginile stau în cache, coșul îl arată coșul plutitor):
  *
  *  - `wc:adauga_in_cos`: formularul de adăugare în coș al produsului paginii (`single-product/add-to-cart/simple.php` în modulul Divi),
- *    cu textul butonului capturat (al site-ului); un produs epuizat are mesajul stocului, unul care nu se poate cumpăra, nimic;
+ *    cu textul butonului capturat (al site-ului); un produs epuizat are mesajul stocului, unul care nu se poate cumpăra, nimic; un
+ *    produs-eveniment cu date viitoare are deasupra lista lor (pista K, DateEvenimente\Alegere::lista; cea din `?selected_date=`
+ *    aleasă; ziua de azi din ContextRegiune::azi, la dovadă ziua capturii);
  *  - `wc:jsonld_produs`: datele structurate ale produsului (JSON-LD-ul WooCommerce), cu oferta (prețul, disponibilitatea, valabilitatea)
  *    după produsul de acum; restul (descrierea, poza, vânzătorul) rămâne cel capturat;
  *  - `wc:magazin_lista`: lista produselor (modulul Divi „Shop” sau arhiva unei categorii): numărul rezultatelor, sortarea
@@ -69,8 +72,9 @@ final class RandareProdus implements Randator
         $id = 'quantity_' . RandareCos::uniqid();
         $nume = Pret::e((string) $p['name']);
         $max = Produse::maxim($p);
+        $lista = Alegere::activ($db) ? Alegere::lista($db, $p, $ctx->get, $ctx->azi()) : '';
         return $inainte . "\n\t\n\t<form class=\"cart\" action=\"" . Pret::e(Produse::adresa($p)) . "\" method=\"post\" enctype='multipart/form-data'>\n\t\t\n"
-            . "\t\t<div class=\"quantity\">\n\t\t<label class=\"screen-reader-text\" for=\"" . $id . '">Cantitate ' . $nume . "</label>\n"
+            . $lista . "\t\t<div class=\"quantity\">\n\t\t<label class=\"screen-reader-text\" for=\"" . $id . '">Cantitate ' . $nume . "</label>\n"
             . "\t<input\n\t\ttype=\"number\"\n\t\t\t\tid=\"" . $id . "\"\n\t\tclass=\"input-text qty text\"\n\t\tname=\"quantity\"\n\t\tvalue=\"1\"\n"
             . "\t\taria-label=\"Cantitate de produse\"\n\t\t\t\tmin=\"1\"\n" . ($max !== null ? "\t\t\t\t\t\t\tmax=\"" . $max . "\"\n\t\t\t\t\t\t\t\t\t\t" : "\t\t\t\t\t\t\t")
             . "step=\"1\"\n\t\t\tplaceholder=\"\"\n\t\t\tinputmode=\"numeric\"\n\t\t\tautocomplete=\"off\"\n\t\t\t/>\n\t</div>\n\n"

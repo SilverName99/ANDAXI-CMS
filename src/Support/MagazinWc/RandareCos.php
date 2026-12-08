@@ -85,7 +85,8 @@ final class RandareCos implements Randator
         if (!$db instanceof PDO) {
             return ['linii' => [], 'totaluri' => [], 'notificari' => []];
         }
-        $l = Cos::linii($db, $cos);
+        // La dovadă, rândurile capturii au doar datele arătate (fără id-ul datei, pista K): data nu se verifică din nou.
+        $l = Cos::linii($db, $cos, null, !$ctx->laDovada());
         $t = Cos::totaluri($db, $cos, $l['linii']);
         return ['linii' => $l['linii'], 'totaluri' => $t, 'notificari' => $cos['notificari'], 'jeton' => Jeton::wp('woocommerce-cart')];
     }

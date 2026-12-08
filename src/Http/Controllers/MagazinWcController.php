@@ -6,6 +6,7 @@ namespace App\Http\Controllers;
 
 use App\Support\CadruCapturat;
 use App\Support\CustomerAuth;
+use App\Support\DateEvenimente\Alegere;
 use App\Support\GardaOrigine;
 use App\Support\LimitaCereri;
 use App\Support\MagazinWc\Cadru;
@@ -58,8 +59,8 @@ final class MagazinWcController
     /**
      * `POST /product/{slug}`: adăugarea în coș fără JavaScript (formularul `form.cart`, pista G). Ca WooCommerce: după o adăugare
      * reușită, 302 la coș (cu `redirect_dupa_adaugare`, ca pe site-ul capturat) sau înapoi la produs. Refuzată (stoc, produs care
-     * nu se poate cumpăra): 302 la coș, unde se arată eroarea (pagina produsului stă în cache, fără notificări; WooCommerce arată
-     * eroarea pe pagina produsului).
+     * nu se poate cumpăra, un produs-eveniment fără o dată viitoare aleasă, pista K): 302 la coș, unde se arată eroarea (pagina
+     * produsului stă în cache, fără notificări; WooCommerce arată eroarea pe pagina produsului).
      */
     public function produsAdauga(array $params): void
     {
@@ -71,7 +72,7 @@ final class MagazinWcController
         }
         $id = (int) ($_POST['add-to-cart'] ?? 0);
         $cant = (int) ($_POST['quantity'] ?? 1);
-        if ($this->adaugaCuNotificare($db, $id, $cant)) {
+        if ($this->adaugaCuNotificare($db, $id, $cant, self::dataAleasa($_POST[Alegere::CAMP] ?? null))) {
             $this->redirect(Setari::get($db, 'redirect_dupa_adaugare') ? (string) Setari::get($db, 'pagina_cos') : $this->caleCerere());
             return;
         }
@@ -359,7 +360,8 @@ final class MagazinWcController
         $eliminat = null;
         switch ($actiune) {
             case 'adauga':
-                [$ok, $rez] = Cos::adauga($db, $cos, (int) ($in['product_id'] ?? 0), (int) ($in['quantity'] ?? 1));
+                [$ok, $rez] = Cos::adauga($db, $cos, (int) ($in['product_id'] ?? 0), (int) ($in['quantity'] ?? 1), [],
+                    self::dataAleasa($in[Alegere::CAMP] ?? $in[Alegere::PARAMETRU] ?? null));
                 $eroare = $ok ? null : $rez;
                 $evAdaugare = $ok ? $this->evenimentAdaugare($db, (int) ($in['product_id'] ?? 0), max(1, (int) ($in['quantity'] ?? 1))) : null;
                 break;
@@ -587,7 +589,7 @@ final class MagazinWcController
             return false;
         }
         $cant = (int) ($_GET['quantity'] ?? 1);
-        if ($this->adaugaCuNotificare($db, (int) $_GET['add-to-cart'], $cant > 0 ? $cant : 1)) {
+        if ($this->adaugaCuNotificare($db, (int) $_GET['add-to-cart'], $cant > 0 ? $cant : 1, self::dataAleasa($_GET[Alegere::PARAMETRU] ?? null))) {
             header('Cache-Control: ' . WpCompat::CACHE_CONTROL_404);
             header('Expires: ' . WpCompat::EXPIRES_404);
             $this->redirect((string) Setari::get($db, 'pagina_cos'));
@@ -784,15 +786,24 @@ final class MagazinWcController
         return ['linii' => $l['linii'], 'totaluri' => $t, 'notificari' => $notificari, 'jeton' => Jeton::wp('woocommerce-cart')];
     }
 
-    /** Adaugă și pune notificarea WooCommerce (succesul cu „Continuă cumpărăturile”, sau eroarea); true la o adăugare reușită. */
-    private function adaugaCuNotificare(PDO $db, int $id, int $cant): bool
+    /** Data aleasă a unui produs-eveniment, așa cum a venit (un șir scurt), sau null (pista K; Alegere o verifică). */
+    private static function dataAleasa(mixed $v): ?string
+    {
+        return is_string($v) && strlen($v) <= 40 ? $v : null;
+    }
+
+    /**
+     * Adaugă și pune notificarea WooCommerce (succesul cu „Continuă cumpărăturile”, sau eroarea); true la o adăugare reușită. Data
+     * aleasă (pista K) merge la Cos::adauga, care o verifică.
+     */
+    private function adaugaCuNotificare(PDO $db, int $id, int $cant, ?string $dataAleasa = null): bool
     {
         SesiuneLaNevoie::porneste();
         if (session_status() !== PHP_SESSION_ACTIVE) {
             return false;
         }
         $cos = Cos::din();
-        [$ok, $rez] = Cos::adauga($db, $cos, $id, $cant);
+        [$ok, $rez] = Cos::adauga($db, $cos, $id, $cant, [], $dataAleasa);
         if ($ok) {
             $ev = $this->evenimentAdaugare($db, $id, $cant);
             if ($ev !== null) {

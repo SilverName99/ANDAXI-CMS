@@ -11,7 +11,8 @@
  *    închiderea întârziată cu durata animației din configurație); `.fcwc-close-panel`, fundalul `.fcwc-overlay` și Esc îl închid;
  *  - `.fcwc-remove-item` scoate rândul (răspunsul are rândul scos: mesajul „Ai eliminat din cos "…", revii?” cu butonul
  *    `.fcwc-undo-link`, 9 secunde), `.fcwc-qty-btn` și `.fcwc-qty-input` schimbă cantitatea (0 = scos);
- *  - trimiterea unui `form.cart` (în afara celor grupate și externe) adaugă prin cerere, fără reîncărcare, și deschide panoul (cu
+ *  - trimiterea unui `form.cart` (în afara celor grupate și externe; cu data aleasă a unui produs-eveniment, `wcpc_selected_date`,
+ *    pista K) adaugă prin cerere, fără reîncărcare, și deschide panoul (cu
  *    `openOnAdd` din configurație); numărul crește cu animația lui (`fcwc-count-bump`, `fcwc-attention`); evenimentul „add_to_cart”
  *    din răspuns (`ax_eveniment`, pista F) merge la încărcătorul trackerelor (`axCompat.urmarire.eveniment`), care îl trimite doar
  *    după acord;
@@ -366,7 +367,13 @@
             return null;
         }
         var cant = f.querySelector('input[name="quantity"]');
-        return { product_id: id, quantity: cant ? Math.max(1, intreg(cant.value, 1)) : 1 };
+        var r = { product_id: id, quantity: cant ? Math.max(1, intreg(cant.value, 1)) : 1 };
+        // Pista K: data aleasă a unui produs-eveniment (lista „wcpc_selected_date” a formularului); serverul o verifică.
+        var data = f.querySelector('select[name="wcpc_selected_date"]');
+        if (data) {
+            r.wcpc_selected_date = String(data.value || '');
+        }
+        return r;
     }
 
     function porneste() {

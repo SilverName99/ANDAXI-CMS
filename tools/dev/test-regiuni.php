@@ -598,9 +598,10 @@ $verifica('SEC-A5: Regiuni::jsonScript codează „<”, „>”, „&”, ghili
     . 'regiunea JSON-LD importată are octeții lui',
     !str_contains($jsonCapturat, '<') && !str_contains($jsonCapturat, '>') && !str_contains($jsonCapturat, '&') && str_contains($jsonCapturat, '\\u003C/script\\u003E')
     && json_decode($jsonCapturat, true) === RegiuneProbaJsonLd::PRODUS && ($taieri['/jsonld-proba/']->regiuni[0]['octeti'] ?? '') === $jsonCapturat, $jsonCapturat);
-$verifica('dovada unui randator neconstruit (wcpc:evenimente, pista K) și a unuia necunoscut: NU, cu motivul',
-    str_contains((string) Regiuni::dovada('wcpc:evenimente', 'x', $ctxD('wcpc:evenimente', []), $norm), 'nu e încă construit (pista K)')
-    && str_contains((string) Regiuni::dovada('wc:nimic', 'x', $ctxD('wc:nimic', []), $norm), 'lista închisă'));
+// Pista K a construit ultimii randatori ai catalogului (wcpc:evenimente, wcpc:categorii): fiecare id din listă are acum clasa lui.
+$neconstruiti = array_values(array_filter(array_keys(Regiuni::CATALOG), static fn (string $id): bool => Regiuni::randator($id) === null));
+$verifica('fiecare randator al catalogului e construit (ultimii, ai calendarului, de pista K); dovada unui randator necunoscut: NU, cu motivul',
+    $neconstruiti === [] && str_contains((string) Regiuni::dovada('wc:nimic', 'x', $ctxD('wc:nimic', []), $norm), 'lista închisă'), implode(', ', $neconstruiti));
 $verifica('pista K: Regiuni::jsonAttrWp ca esc_attr(wp_json_encode(…)): o referință deja în text („&#038;”) rămâne, un „&” liber devine &amp;, ghilimelele '
     . '&quot;, apostroful &#039;, „\\/” și „\\uXXXX” ale JSON-ului implicit; valoarea se poate pune între ghilimele',
     ($jw = Regiuni::jsonAttrWp(['t' => 'A &#038; B – C', 'u' => '/x/?a=1&b=2', 'q' => "o'\""])) === '{&quot;t&quot;:&quot;A &#038; B \\u2013 C&quot;,'
@@ -641,8 +642,6 @@ $refuz = static function (array $reguli, string $cale = '/lista/') use ($planifi
 };
 $verifica('un randator necunoscut în reguli: NU la import pe fiecare document cu reguli (regulile nu se ignoră în tăcere)',
     str_contains($refuz([['document' => '/lista/', 'selector' => 'div.proba-regiune-lista', 'regiune' => 'wc:inexistent']]), 'lista închisă'));
-$verifica('un randator al catalogului încă neconstruit (wcpc:categorii): NU la import, cu pista lui',
-    str_contains($refuz([['document' => '/lista/', 'selector' => 'div.proba-regiune-lista', 'regiune' => 'wcpc:categorii']]), 'n-are încă randatorul construit (pista K)'));
 $verifica('o formă de selector necunoscută în reguli: NU la import',
     str_contains($refuz([['document' => '/lista/', 'selector' => 'div[class]', 'regiune' => 'proba:lista']]), 'selector nepermis'));
 $verifica('un selector care nu găsește nimic: NU', str_contains($refuz([['document' => '/lista/', 'selector' => 'div.nu-exista', 'regiune' => 'proba:lista']]), 'nu găsește niciun element'));

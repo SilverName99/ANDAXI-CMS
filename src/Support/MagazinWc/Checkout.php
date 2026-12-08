@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support\MagazinWc;
 
 use App\Support\CustomerAuth;
+use App\Support\DateEvenimente\Alegere;
 use App\Support\Hooks;
 use App\Support\IpClient;
 use App\Support\MailPoetCompat\Sincronizare;
@@ -252,6 +253,12 @@ final class Checkout
                 foreach ($x['date'] as [$eticheta, $valoare]) {
                     $meta->execute([$idRand, mb_substr($eticheta, 0, 255), $valoare]);
                 }
+                // Pista K: data aleasă a unui produs-eveniment, și în cheile ascunse (id-ul și ziua ei: lista participanților).
+                if (is_array($x['data'] ?? null)) {
+                    foreach (Alegere::meta($x['data']) as [$cheieAscunsa, $valoare]) {
+                        $meta->execute([$idRand, $cheieAscunsa, $valoare]);
+                    }
+                }
             }
             // Folosirile cupoanelor (ca WooCommerce la o comandă în așteptare sau plătită): limita lor de acum încolo le numără.
             $folosire = $db->prepare('INSERT INTO cupoane_folosiri (coupon_id, user_id, email_hash, order_id, created_at) VALUES (?, ?, ?, ?, ?)');
@@ -328,6 +335,19 @@ final class Checkout
      */
     private static function verificaSubLacat(PDO $db, array $linii, array $t, string $email, ?int $contId): void
     {
+        // Pista K: data aleasă a fiecărui produs-eveniment, sub lacăt (o dată ascunsă, ștearsă sau trecută între timp oprește plasarea).
+        $azi = Alegere::azi();
+        foreach ($linii as $l) {
+            if (!is_array($l['data'] ?? null)) {
+                continue;
+            }
+            $q = $db->prepare('SELECT product_id, data_inceput, activ FROM produse_date WHERE id = ? FOR UPDATE');
+            $q->execute([(int) $l['data']['id']]);
+            $d = $q->fetch(PDO::FETCH_ASSOC);
+            if (!is_array($d) || (int) $d['product_id'] !== (int) $l['produs']['id'] || (int) $d['activ'] !== 1 || substr((string) $d['data_inceput'], 0, 10) < $azi) {
+                throw new \DomainException('Data aleasă pentru „' . (string) $l['produs']['name'] . '” nu mai este disponibilă. Scoate produsul din coș și alege altă dată.');
+            }
+        }
         foreach ($t['cupoane'] as $a) {
             $q = $db->prepare('SELECT * FROM coupons WHERE id = ? FOR UPDATE');
             $q->execute([(int) $a['cupon']['id']]);

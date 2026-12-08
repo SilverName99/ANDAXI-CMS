@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support\MagazinWc;
 
+use App\Support\DateEvenimente\Alegere;
 use PDO;
 
 /**
@@ -11,7 +12,8 @@ use PDO;
  * (`$_SESSION['wc_cos']`), separat de coșul CMS-ului (închis pe un site `magazin_wc`, decizia D5):
  *
  *  - rândurile, după cheia rândului (32 hexa, ca WooCommerce: md5 din id-ul produsului și datele rândului), cu id-ul WooCommerce
- *    al produsului, cantitatea și datele afișate sub nume (data aleasă a unui atelier, pista K: `date`, perechi etichetă–valoare);
+ *    al produsului, cantitatea și datele afișate sub nume (data aleasă a unui atelier, pista K: `date`, perechi etichetă–valoare,
+ *    și `data_id`, id-ul datei din `produse_date`; DateEvenimente\Alegere);
  *  - rândurile eliminate (pentru „Anulezi?” / „revii?”), cel mult 10;
  *  - cupoanele aplicate (codurile, în ordinea aplicării; Cupon);
  *  - notificările WooCommerce de arătat la următoarea pagină a coșului (Notificari).
@@ -34,13 +36,15 @@ final class Cos
         $randuri = [];
         foreach (is_array($c['randuri'] ?? null) ? $c['randuri'] : [] as $k => $r) {
             if (is_string($k) && preg_match('/^[a-f0-9]{32}$/', $k) === 1 && is_array($r) && (int) ($r['id'] ?? 0) > 0 && (int) ($r['cant'] ?? 0) > 0) {
-                $randuri[$k] = ['id' => (int) $r['id'], 'cant' => min(self::MAX_CANTITATE, (int) $r['cant']), 'date' => self::date($r['date'] ?? [])];
+                $randuri[$k] = ['id' => (int) $r['id'], 'cant' => min(self::MAX_CANTITATE, (int) $r['cant']), 'date' => self::date($r['date'] ?? []),
+                    'data_id' => self::dataId($r['data_id'] ?? null)];
             }
         }
         $eliminate = [];
         foreach (is_array($c['eliminate'] ?? null) ? $c['eliminate'] : [] as $k => $r) {
             if (is_string($k) && preg_match('/^[a-f0-9]{32}$/', $k) === 1 && is_array($r) && (int) ($r['id'] ?? 0) > 0) {
-                $eliminate[$k] = ['id' => (int) $r['id'], 'cant' => max(1, min(self::MAX_CANTITATE, (int) ($r['cant'] ?? 1))), 'date' => self::date($r['date'] ?? [])];
+                $eliminate[$k] = ['id' => (int) $r['id'], 'cant' => max(1, min(self::MAX_CANTITATE, (int) ($r['cant'] ?? 1))), 'date' => self::date($r['date'] ?? []),
+                    'data_id' => self::dataId($r['data_id'] ?? null)];
             }
         }
         $cupoane = array_values(array_filter(is_array($c['cupoane'] ?? null) ? $c['cupoane'] : [], static fn (mixed $x): bool => is_string($x) && $x !== ''));
@@ -59,9 +63,15 @@ final class Cos
         $_SESSION[self::SESIUNE] = $cos;
     }
 
-    /** Cheia rândului (ca `WC_Cart::generate_cart_id`: md5 din id și, cu date, din amprenta lor). */
-    public static function cheie(int $wcId, array $date = []): string
+    /**
+     * Cheia rândului (ca `WC_Cart::generate_cart_id`: md5 din id și, cu date, din amprenta lor; cu o dată aleasă a unui eveniment,
+     * pista K, și din id-ul ei: aceeași dată adună cantitatea, alta face un rând nou).
+     */
+    public static function cheie(int $wcId, array $date = [], ?int $dataId = null): string
     {
+        if ($dataId !== null) {
+            return md5($wcId . '_' . md5((string) json_encode(['date' => $date, 'data_id' => $dataId])));
+        }
         return md5($date === [] ? (string) $wcId : $wcId . '_' . md5((string) json_encode($date)));
     }
 
@@ -72,12 +82,14 @@ final class Cos
     }
 
     /**
-     * Adaugă un produs (după id-ul lui WooCommerce). Întoarce [true, cheia] sau [false, mesajul de eroare WooCommerce, HTML].
+     * Adaugă un produs (după id-ul lui WooCommerce). Întoarce [true, cheia] sau [false, mesajul de eroare WooCommerce, HTML]. Un
+     * produs-eveniment (pista K) cere data aleasă (`$dataAleasa`: id-ul datei sau ziua ei, din formular, din adresă sau din API),
+     * o dată viitoare a lui (DateEvenimente\Alegere::valideaza); rândul primește atunci datele ei arătate și id-ul ei.
      *
      * @param list<array{0: string, 1: string}> $date
      * @return array{0: bool, 1: string}
      */
-    public static function adauga(PDO $db, array &$cos, int $wcId, int $cant, array $date = []): array
+    public static function adauga(PDO $db, array &$cos, int $wcId, int $cant, array $date = [], ?string $dataAleasa = null): array
     {
         $p = Produse::dupaWc($db, $wcId);
         if ($p === null || !Produse::cumparabil($p)) {
@@ -89,8 +101,13 @@ final class Cos
         if (!Produse::peStoc($p)) {
             return [false, 'Nu poți adăuga &bdquo;' . Pret::titlu((string) $p['name']) . '&rdquo; în coș pentru că produsul nu mai este în stoc.'];
         }
-        $date = self::date($date);
-        $cheie = self::cheie($wcId, $date);
+        $alegere = Alegere::valideaza($db, $p, $dataAleasa);
+        if (!$alegere['ok']) {
+            return [false, (string) $alegere['mesaj']];
+        }
+        $dataId = $alegere['data'] !== null ? (int) $alegere['data']['id'] : null;
+        $date = self::date($alegere['data'] !== null ? Alegere::perechi($db, $alegere['data']) : $date);
+        $cheie = self::cheie($wcId, $date, $dataId);
         $inCos = 0;
         foreach ($cos['randuri'] as $r) {
             $inCos += $r['id'] === $wcId ? (int) $r['cant'] : 0;
@@ -102,7 +119,8 @@ final class Cos
         if (!isset($cos['randuri'][$cheie]) && count($cos['randuri']) >= self::MAX_RANDURI) {
             return [false, 'Coșul are prea multe produse.'];
         }
-        $cos['randuri'][$cheie] = ['id' => $wcId, 'cant' => min(self::MAX_CANTITATE, (int) ($cos['randuri'][$cheie]['cant'] ?? 0) + $cant), 'date' => $date];
+        $cos['randuri'][$cheie] = ['id' => $wcId, 'cant' => min(self::MAX_CANTITATE, (int) ($cos['randuri'][$cheie]['cant'] ?? 0) + $cant), 'date' => $date,
+            'data_id' => $dataId];
         unset($cos['eliminate'][$cheie]);
         return [true, $cheie];
     }
@@ -158,7 +176,8 @@ final class Cos
             return null;
         }
         unset($cos['eliminate'][$cheie]);
-        $cos['randuri'][$cheie] = ['id' => $r['id'], 'cant' => min(self::MAX_CANTITATE, (int) ($cos['randuri'][$cheie]['cant'] ?? 0) + (int) $r['cant']), 'date' => $r['date']];
+        $cos['randuri'][$cheie] = ['id' => $r['id'], 'cant' => min(self::MAX_CANTITATE, (int) ($cos['randuri'][$cheie]['cant'] ?? 0) + (int) $r['cant']), 'date' => $r['date'],
+            'data_id' => $r['data_id'] ?? null];
         return $r;
     }
 
@@ -171,11 +190,13 @@ final class Cos
 
     /**
      * Rândurile cu produsele lor, prețul plătit acum, subtotalul rândului; rândurile ale căror produse nu mai există sau nu se mai
-     * pot cumpăra sunt scoase din coș (cu mesajul WooCommerce, întors în `scoase`).
+     * pot cumpăra sunt scoase din coș (cu mesajul WooCommerce, întors în `scoase`). Pista K: data aleasă a unui produs-eveniment se
+     * verifică din nou (`$cuDate`; ștearsă, ascunsă, trecută: rândul iese din coș), iar datele arătate se iau din data de acum
+     * (`data` în linie); la dovada regiunilor coșului (starea capturii, fără id-ul datei) nu se verifică.
      *
      * @return array{linii: list<array<string, mixed>>, scoase: list<string>}
      */
-    public static function linii(PDO $db, array &$cos, ?int $acum = null): array
+    public static function linii(PDO $db, array &$cos, ?int $acum = null, bool $cuDate = true): array
     {
         $linii = [];
         $scoase = [];
@@ -187,8 +208,22 @@ final class Cos
                     : '&bdquo;' . Pret::titlu((string) $p['name']) . '&rdquo; a fost scos din coș pentru că nu mai poate fi cumpărat.';
                 continue;
             }
+            $data = null;
+            if ($cuDate) {
+                $v = Alegere::verificaRand($db, $p, $r['data_id'] ?? null);
+                if (!$v['ok']) {
+                    unset($cos['randuri'][$cheie]);
+                    $scoase[] = (string) $v['mesaj'];
+                    continue;
+                }
+                if ($v['data'] !== null) {
+                    $data = $v['data'];
+                    $r['date'] = self::date(Alegere::perechi($db, $data));
+                    $cos['randuri'][$cheie]['date'] = $r['date'];
+                }
+            }
             $pret = Produse::pret($p, $acum);
-            $linii[] = ['cheie' => $cheie, 'produs' => $p, 'cant' => (int) $r['cant'], 'date' => $r['date'], 'pret' => $pret,
+            $linii[] = ['cheie' => $cheie, 'produs' => $p, 'cant' => (int) $r['cant'], 'date' => $r['date'], 'data' => $data, 'pret' => $pret,
                 'subtotal' => round($pret * (int) $r['cant'], 2), 'redus' => $pret < (float) $p['price']];
         }
         // Stocul gestionat față de toate rândurile produsului (ca WC_Cart::check_cart_items: mesajul la fiecare citire, rândurile
@@ -250,6 +285,12 @@ final class Cos
     {
         return 'Ne pare rău, nu avem suficient stoc pentru „' . Pret::e($nume) . '” ca să-ți putem onora comanda (' . $max . ' în stoc). '
             . 'Te rog modifică coșul și încearcă din nou. Ne cerem scuze pentru orice inconveniență cauzată.';
+    }
+
+    /** Id-ul datei unui rând (pista K), sau null. */
+    private static function dataId(mixed $v): ?int
+    {
+        return (is_int($v) || (is_string($v) && preg_match('/^\d{1,10}$/D', $v) === 1)) && (int) $v > 0 ? (int) $v : null;
     }
 
     /** @return list<array{0: string, 1: string}> */

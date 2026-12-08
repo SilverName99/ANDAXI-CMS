@@ -679,7 +679,8 @@ final class EmailAutomation
         } catch (Throwable) {
         }
         // Magazinul WooCommerce mutat (pista I): datele unei linii (`order_item_meta`, de pildă data aleasă a unui atelier) stau după
-        // numele produsului, ca în emailurile WooCommerce; cheile interne (cu „_”) nu. Fără date, numele rămâne același.
+        // numele produsului, ca în emailurile WooCommerce; cheile interne (cu „_”) nu. Fără date, numele rămâne același. O valoare
+        // de până la 500 de caractere (nota unei date a evenimentului, pista K; ca pagina comenzii), una mai lungă se sare.
         try {
             $meta = $db->prepare('SELECT i.id, m.cheie, m.valoare FROM order_items i JOIN order_item_meta m ON m.order_item_id = i.id
                 WHERE i.order_id = :order_id ORDER BY i.id ASC, m.id ASC');
@@ -687,7 +688,7 @@ final class EmailAutomation
             $date = [];
             foreach ($meta->fetchAll(PDO::FETCH_ASSOC) ?: [] as $m) {
                 $cheie = (string) $m['cheie'];
-                if ($cheie !== '' && $cheie[0] !== '_' && mb_strlen((string) $m['valoare']) <= 200) {
+                if ($cheie !== '' && $cheie[0] !== '_' && mb_strlen((string) $m['valoare']) <= 500) {
                     $date[(int) $m['id']][] = $cheie . ': ' . (string) $m['valoare'];
                 }
             }
