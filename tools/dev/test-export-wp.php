@@ -468,6 +468,15 @@ $verifica('mailpoet-export.json (randatorul MailPoet al instalării) în privat/
     is_file($lucru . '/site/privat/mailpoet-export.json') && (fileperms($lucru . '/site/privat/mailpoet-export.json') & 0777) === 0600
     && (json_decode((string) file_get_contents($lucru . '/site/privat/mailpoet-export.json'), true)['format'] ?? '') === 'andaxi-mailpoet-export/1'
     && count(json_decode((string) file_get_contents($lucru . '/site/privat/mailpoet-export.json'), true)['newslettere'] ?? []) > 0);
+// Comparația datelor (N3, pista N: scripts/compara-date-wp.php --wp=<oglinda>) citește oglinda ca importul: ConfigWordPress și SursaWordPress.
+$cfgN3 = \App\Support\ImportWordPress\ConfigWordPress::citeste($oglinda);
+$sursaN3 = \App\Support\ImportWordPress\SursaWordPress::deschide($cfgN3);
+$verifica('wp-config.php al oglinzii citit ca la N3 (scripts/compara-date-wp.php --wp=<oglinda>: ConfigWordPress, SursaWordPress): baza oglinzii, socketul, '
+    . 'prefixul; posts și comenzile WooCommerce în ea', $cfgN3->constanta('DB_NAME') === 'cms_exp_oglinda' && $cfgN3->gazdaBazei()['socket'] === $socket
+    && $sursaN3->areTabel('posts') && $sursaN3->areTabel('woocommerce_order_items') && $sursaN3->numar('posts', "post_type = 'product'") > 0, $cfgN3->descriere());
+// Sursa ține o tranzacție READ ONLY pe baza oglinzii: închisă înainte de restaurarea din nou (DROP TABLE ar aștepta).
+$sursaN3 = null;
+gc_collect_cycles();
 [$cod, $out] = $restaureaza(['--export=' . $exp, '--sha-manifest=' . $sha, '--oglinda=' . $oglinda, '--baza=cms_exp_oglinda', '--aplica']);
 $verifica('a doua restaurare (parola din wp-config.php-ul oglinzii): aceleași tabele, GATA', $cod === 0 && str_contains($out, 'GATA'), $out);
 
@@ -684,6 +693,19 @@ $verifica('adrese.json: prima pagină, paginile, produsele publicate (nu ciorna)
     && array_diff($feluri, \App\Support\ImportWordPress\Captura\ListaAdrese::FELURI) === [], json_encode($cai));
 $lista = \App\Support\ImportWordPress\Captura\ListaAdrese::dinFisier($exp . '/adrese.json', WP_PROBA_URL, 'aleator');
 $verifica('captureaza-wordpress.php --lista= o primește (ListaAdrese::dinFisier)', count($lista) === count($adr['adrese']));
+// Același fișier merge la comparația HTTP (N1, pista N: tools/verificare/paritate-http.php --adrese=): citit cu forma lui (formatul, felurile
+// capturii), fiecare rând, {aleator} rezolvat, și nicio adresă refuzată de regula adreselor (deci exportul nu cere nimic nesigur de pe live).
+require_once $radacina . '/tools/verificare/lib/paritate-http.php';
+$n1 = \Unelte\Verificare\ParitateHttp::citesteAdrese($exp . '/adrese.json');
+$refuzateN1 = array_values(array_filter(array_map(static fn (array $a): ?string => ($motiv = \Unelte\Verificare\AdreseSigure::refuz($a['cale'])) !== null
+    ? $a['cale'] . ': ' . $motiv : null, $n1)));
+$caiExport = array_column($adr['adrese'], 'cale');
+$verifica('paritate-http.php (N1) primește adrese.json-ul exportului (ParitateHttp::citesteAdrese): fiecare rând, aceleași feluri și căi, {aleator} '
+    . 'rezolvat; nicio adresă refuzată de regula adreselor (AdreseSigure)', ($adr['format'] ?? '') === \Unelte\Verificare\ParitateHttp::FORMAT_ADRESE
+    && array_column($n1, 'fel') === array_column($adr['adrese'], 'fel') && count($n1) === count($adr['adrese'])
+    && array_filter($n1, static fn (array $a): bool => str_contains($a['cale'], '{aleator}')) === []
+    && array_values(array_column(array_filter($n1, static fn (array $a): bool => !in_array($a['cale'], $caiExport, true)), 'fel')) === ['cautare', '404']
+    && $refuzateN1 === [], json_encode([$refuzateN1, array_slice($n1, 0, 5)], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
 
 // ---------------------------------------------------------------------------------------------------------------------
 $scrie('');

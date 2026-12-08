@@ -242,13 +242,22 @@ $facCaptura = static function () use ($dosarCaptura, $intrariCaptura, $vechi, $p
     return hash('sha256', $textRaport);
 };
 $shaCaptura = $facCaptura();
-// adrese.json al exportului (pista M): lista capturii plus produsul, categoria, paginile WooCommerce; și adrese otrăvite.
-$adrese = ['adrese' => [['fel' => 'pagina', 'cale' => '/'], ['fel' => 'produs', 'cale' => '/produs/atelier-de-ceramica/'],
-    ['fel' => 'categorie_produs', 'cale' => '/categorie-produs/ateliere/'], ['fel' => 'pagina_wc', 'cale' => '/contul-meu/'],
-    ['fel' => 'pagina_wc', 'cale' => '/finalizare-comanda/'], ['fel' => 'pagina_wc', 'cale' => '/cos/'], ['fel' => '404', 'cale' => '/{aleator}-inexistent/'],
-    ['fel' => 'pagina', 'cale' => '/?add-to-cart=101'], ['fel' => 'pagina_wc', 'cale' => '/contul-meu/comenzi/'], ['fel' => 'pagina', 'cale' => '/wp-login.php'],
-    ['fel' => 'pagina', 'cale' => '/?mailpoet_router&endpoint=subscription'], ['fel' => 'pagina', 'cale' => '/?download_file=1&key=x']]];
+// adrese.json al exportului (pista M), în forma exportatorului deploy/gazda-veche/exporta.php (felurile capturii, cu `tip` și `wp_id`;
+// G-export-wp arată că cel scris de exportator trece prin citesteAdrese): lista capturii plus produsul, categoria, paginile
+// WooCommerce; și adrese otrăvite.
+$adrese = ['format' => 'andaxi-adrese/1', 'url' => $vechi, 'adrese' => [['fel' => 'pagina', 'cale' => '/', 'tip' => 'prima'],
+    ['fel' => 'postare', 'cale' => '/produs/atelier-de-ceramica/', 'tip' => 'product', 'wp_id' => 101],
+    ['fel' => 'arhiva', 'cale' => '/categorie-produs/ateliere/', 'tip' => 'product_cat', 'wp_id' => 7],
+    ['fel' => 'pagina', 'cale' => '/contul-meu/', 'tip' => 'woocommerce:myaccount', 'wp_id' => 9],
+    ['fel' => 'pagina', 'cale' => '/finalizare-comanda/', 'tip' => 'woocommerce:checkout', 'wp_id' => 8],
+    ['fel' => 'pagina', 'cale' => '/cos/', 'tip' => 'woocommerce:cart', 'wp_id' => 6], ['fel' => '404', 'cale' => '/{aleator}-inexistent/'],
+    ['fel' => 'pagina', 'cale' => '/?add-to-cart=101'], ['fel' => 'pagina', 'cale' => '/contul-meu/comenzi/', 'tip' => 'woocommerce:myaccount'],
+    ['fel' => 'pagina', 'cale' => '/wp-login.php'], ['fel' => 'pagina', 'cale' => '/?mailpoet_router&endpoint=subscription'],
+    ['fel' => 'pagina', 'cale' => '/?download_file=1&key=x']]];
 file_put_contents($lucru . '/adrese.json', json_encode($adrese, JSON_UNESCAPED_SLASHES));
+// Un fel pe care captura nu-l primește (ListaAdrese::FELURI) și alt format: același fișier merge și la captureaza-wordpress.php --lista=.
+file_put_contents($lucru . '/adrese-fel-strain.json', json_encode(['adrese' => [['fel' => 'produs', 'cale' => '/produs/atelier-de-ceramica/']]]));
+file_put_contents($lucru . '/adrese-alt-format.json', json_encode(['format' => 'altceva/9', 'adrese' => []]));
 $configTest = ['_despre' => 'configurația inventată a testului', 'captura' => ['pagini' => []], 'harta' => ['zone' => ['global' => ['*']]],
     'http' => ['pagini_wc' => ['/contul-meu/', '/finalizare-comanda/'], 'declarate' => [['cale' => '/', 'camp' => 'cache_control', 'motiv' => 'codul comun nu pune cache public pe prima pagină (inventat)'],
         ['cale' => '*', 'camp' => 'cookie', 'motiv' => 'sesiunea site-ului nou (inventat)']],
@@ -270,6 +279,10 @@ $refuzuri = [
     'parola porții în linia de comandă' => [array_merge($baza, ['--nou=http://127.0.0.1:' . $pN, '--parola=x', '--iesire=' . $lucru . '/r0']), 'VERIFICARE_POARTA_PAROLA'],
     '--poarta fără parola în mediu' => [array_merge($baza, ['--nou=http://127.0.0.1:' . $pN, '--poarta=verificare', '--iesire=' . $lucru . '/r0']), 'VERIFICARE_POARTA_PAROLA'],
     'fără listă de adrese' => [['--vechi=' . $vechi, '--nou=http://127.0.0.1:' . $pN, '--iesire=' . $lucru . '/r0'], 'dă lista adreselor'],
+    'adrese.json cu un fel pe care captura nu-l primește' => [array_merge(array_diff($baza, ['--adrese=' . $lucru . '/adrese.json']), ['--adrese=' . $lucru
+        . '/adrese-fel-strain.json', '--nou=http://127.0.0.1:' . $pN, '--iesire=' . $lucru . '/r0']), 'felurile capturii'],
+    'adrese.json în alt format' => [array_merge(array_diff($baza, ['--adrese=' . $lucru . '/adrese.json']), ['--adrese=' . $lucru . '/adrese-alt-format.json',
+        '--nou=http://127.0.0.1:' . $pN, '--iesire=' . $lucru . '/r0']), 'andaxi-adrese/1'],
     'o configurație cu o cheie necunoscută' => [array_merge(array_diff($baza, ['--config=' . $fisierConfig]), ['--config=' . $lucru . '/rea.json',
         '--nou=http://127.0.0.1:' . $pN, '--iesire=' . $lucru . '/r0']), 'cheie necunoscută'],
 ];

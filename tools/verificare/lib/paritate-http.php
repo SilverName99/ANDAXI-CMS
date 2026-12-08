@@ -8,9 +8,11 @@ declare(strict_types=1);
  *
  * **Lista adreselor** vine din captura verificată a site-ului vechi (scripts/captureaza-wordpress.php: dosarul și sha256-ul lui
  * raport-captura.json, deschise cu DosarCapturi::deschideVerificat, deci orice octet schimbat oprește tot) și/sau din `adrese.json`
- * al exportului (pista M: lista capturii plus produsele, categoriile de produse și paginile WooCommerce, `{"adrese": [{"fel": …,
- * "cale": "/…"}]}`). Felul `oembed` nu se compară (e o adresă `/wp-json/`). Fiecare adresă trece întâi prin AdreseSigure
- * (lib/adrese-sigure.php): una refuzată nu se cere de pe niciun site, doar se numără, cu felul refuzului.
+ * al exportului (pista M, deploy/gazda-veche/exporta.php: lista capturii plus produsele, categoriile de produse și paginile WooCommerce,
+ * în forma pe care o primește și `captureaza-wordpress.php --lista=`: `{"format": "andaxi-adrese/1", "adrese": [{"fel": …, "cale": "/…",
+ * "tip": …, "wp_id": …}]}`, felurile din ListaAdrese::FELURI). Felul `oembed` nu se compară (e o adresă `/wp-json/`). Fiecare
+ * adresă trece întâi prin AdreseSigure (lib/adrese-sigure.php): una refuzată nu se cere de pe niciun site, doar se numără, cu felul
+ * refuzului.
  *
  * **Site-ul vechi** se citește din captură; doar adresele care lipsesc din ea („golurile”: produsele, categoriile, paginile
  * WooCommerce) se cer de pe site-ul live: doar GET, fără cookie-uri, fără să urmeze redirecționările, cel mult o cerere pe secundă
@@ -66,6 +68,9 @@ final class RefuzParitateHttp extends RuntimeException
 final class ParitateHttp
 {
     public const FORMAT = 'paritate-http/1';
+
+    /** Formatul lui adrese.json al exportului (deploy/gazda-veche/exporta.php). */
+    public const FORMAT_ADRESE = 'andaxi-adrese/1';
     /** Câmpurile comparate, în ordine. */
     public const CAMPURI = ['cod', 'location', 'cache_control', 'cookie', 'tip', 'titlu', 'descriere', 'robots', 'canonical', 'og', 'jsonld', 'h1', 'text'];
     /** Pauza dintre două cereri spre site-ul vechi (secunde): cel mult o cerere pe secundă, fără opțiune care s-o micșoreze. */
@@ -345,9 +350,12 @@ final class ParitateHttp
     }
 
     /**
-     * `adrese.json` al exportului: `{"adrese": [{"fel": "<fel>", "cale": "/…"}, …]}` (forma listei capturii, ListaAdrese::dinFisier,
-     * cu felurile noi ale exportului: produsele, categoriile, paginile WooCommerce). `{aleator}` în cale: calea capturii cu același
-     * fel și aceeași formă, dacă e una, altfel o valoare aleatoare (aceeași pe ambele site-uri).
+     * `adrese.json` al exportului (deploy/gazda-veche/exporta.php): `{"format": "andaxi-adrese/1", "url": …, "adrese": [{"fel": "<fel>",
+     * "cale": "/…", "tip": …, "wp_id": …}, …]}`, forma listei capturii (ListaAdrese::dinFisier, deci aceleași feluri,
+     * ListaAdrese::FELURI: un produs e `postare` cu `tip` „product”, o categorie de produse `arhiva` cu „product_cat”, paginile
+     * WooCommerce `pagina` cu „woocommerce:cart” …; `tip` și `wp_id` nu contează aici, dovezile pe produse se aleg după cale). Un
+     * fel pe care captura nu-l primește e refuzat: același fișier merge și la `captureaza-wordpress.php --lista=`. `{aleator}` în
+     * cale: calea capturii cu același fel și aceeași formă, dacă e una, altfel o valoare aleatoare (aceeași pe ambele site-uri).
      *
      * @param list<array{fel: string, cale: string}> $dinCaptura
      * @return list<array{fel: string, cale: string, din: string}>
@@ -358,11 +366,16 @@ final class ParitateHttp
         if (!is_array($date) || !is_array($date['adrese'] ?? null) || !array_is_list($date['adrese'])) {
             throw new RefuzParitateHttp('--adrese=' . basename($fisier) . ' nu e de forma {"adrese": [{"fel": …, "cale": "/…"}]}');
         }
+        if (array_key_exists('format', $date) && $date['format'] !== self::FORMAT_ADRESE) {
+            throw new RefuzParitateHttp('--adrese=' . basename($fisier) . ': formatul ' . (is_string($date['format']) ? '„' . mb_substr($date['format'], 0, 40) . '”' : '?')
+                . ', nu ' . self::FORMAT_ADRESE . ' (al exportatorului)');
+        }
+        $feluri = \App\Support\ImportWordPress\Captura\ListaAdrese::FELURI;
         $rez = [];
         foreach ($date['adrese'] as $n => $a) {
-            if (!is_array($a) || !is_string($a['fel'] ?? null) || preg_match('/^[a-z0-9_-]{1,40}$/', $a['fel']) !== 1 || !is_string($a['cale'] ?? null)
+            if (!is_array($a) || !in_array($a['fel'] ?? null, $feluri, true) || !is_string($a['cale'] ?? null)
                 || !str_starts_with($a['cale'], '/') || str_starts_with($a['cale'], '//') || strlen($a['cale']) > 2000) {
-                throw new RefuzParitateHttp('--adrese: rândul ' . $n . ' nu e {"fel": "<fel>", "cale": "/…"}');
+                throw new RefuzParitateHttp('--adrese: rândul ' . $n . ' nu e {"fel": ' . implode('|', $feluri) . ', "cale": "/…"} (felurile capturii)');
             }
             $cale = $a['cale'];
             if (str_contains($cale, '{aleator}')) {
