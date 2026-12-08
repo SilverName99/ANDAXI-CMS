@@ -84,6 +84,22 @@ final class PlanWooCommerce
      * @var array<string, string>
      */
     public array $setariNoi = [];
+    /**
+     * Datele produselor-eveniment (pista K, pluginul `date_evenimente`): câte una pe fiecare zi din `_available_dates`, cu detaliile ei
+     * din `_available_date_details` (`wc_produs`, `wc_cheie` = ziua, `data_inceput`, `data_sfarsit`, orele, `toata_ziua`, `nota`,
+     * `ordine` = locul ei în listă).
+     *
+     * @var list<array<string, mixed>>
+     */
+    public array $date = [];
+    /** Textele pluginului calendarului (`wcpc_settings`), în forma setării `date_evenimente` → `texte`; null fără opțiune. @var array<string, string>|null */
+    public ?array $texteEvenimente = null;
+    /** Cheile știute ale detaliilor unei date (`_available_date_details`). */
+    public const CHEI_DATA = ['all_day', 'duration_type', 'end_date', 'start_time', 'end_time', 'note'];
+    /** Setările pluginului calendarului → textele setării `date_evenimente`. */
+    public const TEXTE_CALENDAR = ['dropdown_label' => 'lista_eticheta', 'dropdown_placeholder' => 'lista_gol', 'popup_add_to_cart_text' => 'buton',
+        'popup_choose_product_text' => 'alege_produs', 'popup_choose_hint_text' => 'alege_indiciu', 'popup_date_label_text' => 'eticheta_data',
+        'popup_time_label_text' => 'eticheta_ora', 'popup_price_label_text' => 'eticheta_pret'];
     /** @var list<array<string, mixed>> */
     public array $conturi = [];
     /** @var list<array<string, mixed>> */
@@ -153,6 +169,10 @@ final class PlanWooCommerce
             }
         }
         $p->planificaProduse($w, $optiuniWc);
+        $p->planificaTexteCalendar($w->setariCalendar());
+        if ($p->date !== []) {
+            $p->info[] = 'date de evenimente ' . count($p->date) . ' (produse ' . count(array_unique(array_column($p->date, 'wc_produs'))) . ')';
+        }
         $p->planificaConturi($w);
         $p->planificaComenzi($w, strtoupper($optiuniWc['moneda']));
         $p->planificaCupoane($w);
@@ -249,6 +269,7 @@ final class PlanWooCommerce
                 'descarcari_zile' => self::intreg($m['_download_expiry'] ?? null, true),
                 'categorii' => $categoriiProdus,
             ];
+            $this->planificaDate($pr['wc_id'], $m);
             $ordine = 0;
             foreach ((array) ($m['_downloadable_files'] ?? []) as $cheie => $f) {
                 if (!is_array($f) || trim((string) ($f['file'] ?? '')) === '') {
@@ -267,6 +288,116 @@ final class PlanWooCommerce
             $nume[self::cheieText($c['nume'])] = $c['wc_id'];
         }
         $this->categorii = array_values($categorii);
+    }
+
+    /**
+     * Datele unui produs-eveniment (pista K): `_available_dates` (lista zilelor de început, „Y-m-d”, fără dubluri) și
+     * `_available_date_details` (pe fiecare zi: `all_day` „0”/„1”, `duration_type` „single”/„multi”, `end_date`, `start_time`,
+     * `end_time` „HH:MM” sau goale, `note`). Doar forma știută a pluginului calendarului, verificată la import pe calendarul
+     * capturat (dovada regiunii `wcpc:evenimente`); orice altă formă (o valoare neserializată, o cheie necunoscută, o zi fără
+     * detalii, mai multe zile cu sfârșitul înaintea începutului) e NU, ca o dată să nu intre altfel decât o arăta site-ul. Detaliile unei zile
+     * care nu e în listă se sar (pluginul nu le arată), cu un avertisment.
+     *
+     * @param array<string, mixed> $m meta produsului
+     */
+    private function planificaDate(int $wcId, array $m): void
+    {
+        if (!array_key_exists('_available_dates', $m) && !array_key_exists('_available_date_details', $m)) {
+            return;
+        }
+        $nu = function (string $ce) use ($wcId): void {
+            $this->probleme[] = 'produsul ' . $wcId . ': datele evenimentului au o formă necunoscută (' . $ce . '); pluginul date_evenimente '
+                . 'importă doar forma pluginului calendarului (docs/MAGAZIN-WC.md, „K. Datele evenimentelor”)';
+        };
+        $zile = $m['_available_dates'] ?? [];
+        $detalii = $m['_available_date_details'] ?? [];
+        if ($zile === '' || $zile === null) {
+            $zile = [];
+        }
+        if ($detalii === '' || $detalii === null) {
+            $detalii = [];
+        }
+        if (!is_array($zile) || !array_is_list($zile) || !is_array($detalii)) {
+            $nu('_available_dates trebuie să fie o listă serializată, _available_date_details un tablou serializat');
+            return;
+        }
+        $ziBuna = static fn (mixed $z): bool => is_string($z) && preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $z, $x) === 1 && checkdate((int) $x[2], (int) $x[3], (int) $x[1]);
+        $oraBuna = static fn (mixed $o): bool => is_string($o) && ($o === '' || preg_match('/^([01]\d|2[0-3]):[0-5]\d$/D', $o) === 1);
+        if (count($zile) > \App\Support\DateEvenimente\Date::MAX_PE_PRODUS) {
+            $nu('peste ' . \App\Support\DateEvenimente\Date::MAX_PE_PRODUS . ' de zile');
+            return;
+        }
+        $vazute = [];
+        $plan = [];
+        foreach ($zile as $i => $zi) {
+            if (!$ziBuna($zi)) {
+                $nu('ziua ' . ($i + 1) . ' din _available_dates nu e „Y-m-d”');
+                return;
+            }
+            if (isset($vazute[$zi])) {
+                $nu('ziua ' . $zi . ' apare de două ori');
+                return;
+            }
+            $vazute[$zi] = true;
+            $d = $detalii[$zi] ?? null;
+            if (!is_array($d)) {
+                $nu('ziua ' . $zi . ' n-are detalii în _available_date_details');
+                return;
+            }
+            if (array_diff(array_keys($d), self::CHEI_DATA) !== [] || array_filter($d, static fn (mixed $v): bool => !is_string($v)) !== []) {
+                $nu('detaliile zilei ' . $zi . ' au alte chei sau valori decât ' . implode(', ', self::CHEI_DATA));
+                return;
+            }
+            $toataZiua = (string) ($d['all_day'] ?? '0');
+            $tip = (string) ($d['duration_type'] ?? 'single');
+            $sf = (string) ($d['end_date'] ?? '');
+            $oi = (string) ($d['start_time'] ?? '');
+            $os = (string) ($d['end_time'] ?? '');
+            if (!in_array($toataZiua, ['0', '1'], true) || !in_array($tip, ['single', 'multi'], true) || !$oraBuna($oi) || !$oraBuna($os)
+                || ($tip === 'multi' && !$ziBuna($sf)) || ($oi === '' && $os !== '')) {
+                $nu('detaliile zilei ' . $zi . ': all_day, duration_type, orele sau ziua de sfârșit');
+                return;
+            }
+            // O zi („single”): ziua de sfârșit nu contează (pluginul arată ziua de început); mai multe zile: sfârșitul după început.
+            if ($tip === 'multi' && $sf <= $zi) {
+                $nu('ziua ' . $zi . ' are mai multe zile, dar ziua de sfârșit nu e după ea');
+                return;
+            }
+            $nota = trim(str_replace("\r\n", "\n", (string) ($d['note'] ?? '')));
+            if (mb_strlen($nota) > \App\Support\DateEvenimente\Date::MAX_NOTA) {
+                $nu('nota zilei ' . $zi . ' are peste ' . \App\Support\DateEvenimente\Date::MAX_NOTA . ' de caractere');
+                return;
+            }
+            $toata = $toataZiua === '1';
+            $plan[] = ['wc_produs' => $wcId, 'wc_cheie' => $zi, 'data_inceput' => $zi, 'data_sfarsit' => $tip === 'multi' ? $sf : null,
+                'ora_inceput' => !$toata && $oi !== '' ? $oi . ':00' : null, 'ora_sfarsit' => !$toata && $os !== '' ? $os . ':00' : null,
+                'toata_ziua' => $toata ? 1 : 0, 'nota' => $nota !== '' ? $nota : null, 'ordine' => $i];
+        }
+        $inPlus = array_diff(array_map('strval', array_keys($detalii)), array_keys($vazute));
+        if ($inPlus !== []) {
+            $this->avertismente[] = 'produsul ' . $wcId . ': ' . count($inPlus) . ' detalii ale unor zile care nu sunt în _available_dates (pluginul nu le arată): nu se importă';
+        }
+        array_push($this->date, ...$plan);
+    }
+
+    /**
+     * Textele pluginului calendarului (`wcpc_settings`) în forma setării `date_evenimente` → `texte`. „Pregram” (greșeala de
+     * tipar a site-ului) devine „Program”, ca în calendarul nou.
+     *
+     * @param array<string, mixed>|null $s
+     */
+    private function planificaTexteCalendar(?array $s): void
+    {
+        if ($s === null) {
+            return;
+        }
+        $texte = [];
+        foreach (self::TEXTE_CALENDAR as $wp => $cheie) {
+            if (is_string($s[$wp] ?? null) && trim($s[$wp]) !== '') {
+                $texte[$cheie] = trim($s[$wp]) === 'Pregram' ? 'Program' : trim($s[$wp]);
+            }
+        }
+        $this->texteEvenimente = $texte;
     }
 
     private function planificaConturi(SursaWooCommerce $w): void

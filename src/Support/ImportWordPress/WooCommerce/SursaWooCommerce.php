@@ -144,6 +144,18 @@ final class SursaWooCommerce
         ];
     }
 
+    /**
+     * Setările pluginului calendarului de evenimente (pista K; opțiunea `wcpc_settings`, serializată), sau null fără ele: textele listei
+     * de pe pagina produsului și ale ferestrei calendarului.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function setariCalendar(): ?array
+    {
+        $v = $this->s->optiune('wcpc_settings', null);
+        return is_array($v) ? $v : null;
+    }
+
     /** Adresa unei pagini WordPress (`/parinte/copil/`; prima pagină: `/`), sau null pentru o pagină care nu există. */
     private function caleaPaginii(int $id): ?string
     {
@@ -176,7 +188,9 @@ final class SursaWooCommerce
         $iduri = array_map(static fn (array $p): int => (int) $p['ID'], $posturi);
         $meta = $this->s->meta($iduri, ['_regular_price', '_sale_price', '_price', '_sale_price_dates_from', '_sale_price_dates_to', '_sku', '_stock', '_manage_stock',
             '_stock_status', '_virtual', '_downloadable', '_downloadable_files', '_download_limit', '_download_expiry', '_thumbnail_id', '_product_image_gallery',
-            '_tax_status', '_tax_class', '_weight']);
+            '_tax_status', '_tax_class', '_weight',
+            // Pista K: datele unui produs-eveniment ale pluginului calendarului (zilele de început și detaliile fiecăreia).
+            '_available_dates', '_available_date_details']);
         $tipuri = $this->termeniPePostari('product_type', $iduri);
         $categorii = $this->termeniPePostari('product_cat', $iduri);
         $vizibilitate = $this->termeniPePostari('product_visibility', $iduri);

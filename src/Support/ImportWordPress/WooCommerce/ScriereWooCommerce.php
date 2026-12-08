@@ -126,6 +126,9 @@ final class ScriereWooCommerce
             }
         }
 
+        // ── Datele produselor-eveniment (pista K) și setarea `date_evenimente` (textele calendarului, harta categoriilor) ──
+        $rez += self::scrieDate($db, $p, $produs, $categorie);
+
         // ── Conturile ──
         $cont = self::cheie($db, 'users', 'wp_user_id');
         $areAdrese = $db->prepare('SELECT COUNT(*) FROM user_addresses WHERE user_id = ?');
@@ -273,14 +276,76 @@ final class ScriereWooCommerce
     }
 
     /**
+     * Datele produselor-eveniment (pista K, `produse_date`), după cheia lor WooCommerce (produsul + ziua de început, `wc_cheie`):
+     * una nouă se adaugă, una existentă primește din WooCommerce zilele, orele, nota și ordinea (ascunderea ei din panoul site-ului
+     * nou rămâne); o dată importată care nu mai e în WooCommerce se ascunde (comenzile o păstrează). Datele făcute în panou (fără
+     * `wc_cheie`) nu se ating. Setarea `date_evenimente`: harta categoriilor (id-ul de pe site → termenul WordPress, pentru filtrul
+     * calendarului) și textele pluginului calendarului; etichetele datelor rămân ale site-ului.
+     *
+     * @param array<int, int> $produs wc_id → id-ul produsului
+     * @param array<int, int> $categorie id-ul termenului WordPress → id-ul categoriei
+     * @return array{date: int, date_noi: int, date_ascunse: int}
+     */
+    private static function scrieDate(PDO $db, PlanWooCommerce $p, array $produs, array $categorie): array
+    {
+        $rez = ['date' => 0, 'date_noi' => 0, 'date_ascunse' => 0];
+        $acum = date('Y-m-d H:i:s');
+        $ins = $db->prepare('INSERT INTO produse_date (product_id, data_inceput, data_sfarsit, ora_inceput, ora_sfarsit, toata_ziua, nota, ordine, activ, wc_cheie,
+                created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE data_inceput = VALUES(data_inceput), data_sfarsit = VALUES(data_sfarsit), ora_inceput = VALUES(ora_inceput),
+                ora_sfarsit = VALUES(ora_sfarsit), toata_ziua = VALUES(toata_ziua), nota = VALUES(nota), ordine = VALUES(ordine), updated_at = VALUES(updated_at)');
+        $inPlan = [];
+        foreach ($p->date as $d) {
+            if (!isset($produs[$d['wc_produs']])) {
+                continue;
+            }
+            $pid = $produs[$d['wc_produs']];
+            $ins->execute([$pid, $d['data_inceput'], $d['data_sfarsit'], $d['ora_inceput'], $d['ora_sfarsit'], $d['toata_ziua'], $d['nota'], $d['ordine'],
+                $d['wc_cheie'], $acum, $acum]);
+            $rez['date']++;
+            $rez['date_noi'] += $ins->rowCount() === 1 ? 1 : 0;
+            $inPlan[$pid][] = $d['wc_cheie'];
+        }
+        // Ce a dispărut din WooCommerce, pe produsele importate: ascunsă (nu ștearsă: o comandă poate fi a ei).
+        foreach ($produs as $pid) {
+            $chei = $inPlan[$pid] ?? [];
+            $sql = 'UPDATE produse_date SET activ = 0, updated_at = ? WHERE product_id = ? AND wc_cheie IS NOT NULL AND activ = 1';
+            $valori = [$acum, $pid];
+            if ($chei !== []) {
+                $sql .= ' AND wc_cheie NOT IN (' . implode(',', array_fill(0, count($chei), '?')) . ')';
+                array_push($valori, ...$chei);
+            }
+            $u = $db->prepare($sql);
+            $u->execute($valori);
+            $rez['date_ascunse'] += $u->rowCount();
+        }
+        if ($p->date !== [] || $p->texteEvenimente !== null) {
+            $s = \App\Support\DateEvenimente\Setari::curata((array) json_decode((string) ($db->query("SELECT `value` FROM settings WHERE `key` = '"
+                . \App\Support\DateEvenimente\Setari::CHEIE . "'")->fetchColumn() ?: '[]'), true));
+            foreach ($categorie as $wp => $site) {
+                $s['categorii_wp'][(int) $site] = (int) $wp;
+            }
+            foreach ((array) $p->texteEvenimente as $k => $v) {
+                $s['texte'][$k] = $v;
+            }
+            $c = \App\Support\DateEvenimente\Setari::curata($s);
+            $db->prepare('INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)')
+                ->execute([\App\Support\DateEvenimente\Setari::CHEIE, (string) json_encode(['etichete' => $c['etichete'], 'texte' => $c['texte'],
+                    'categorii_wp' => (object) $c['categorii_wp']], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
+            \App\Support\DateEvenimente\Setari::reseteaza();
+        }
+        return $rez;
+    }
+
+    /**
      * Ce lipsește bazei site-ului din migrările pistei D (catalog/0073, magazin/0074, descarcari/0075, conturi_clienti/0076,
-     * cupoane/0080), cu comanda; null dacă are tot. Planul o spune, aplicarea se oprește la ea (nimic scris).
+     * cupoane/0080) și a pistei K (date_evenimente/0079), cu comanda; null dacă are tot. Planul o spune, aplicarea se oprește la ea (nimic scris).
      */
     public static function lipsa(PDO $db): ?string
     {
         $cerute = ['products' => 'wc_id', 'orders' => 'wc_order_key', 'order_items' => 'wc_item_id', 'users' => 'wp_user_id', 'coupons' => 'wc_emailuri_json',
             'order_item_meta' => 'cheie', 'order_notes' => 'wc_comment_id', 'produse_fisiere' => 'wc_download_id', 'permisiuni_descarcare' => 'wc_permission_id',
-            'jurnal_descarcari' => 'wc_log_id', 'metode_plata_salvate' => 'wc_token_id', 'cupoane_folosiri' => 'email_hash'];
+            'jurnal_descarcari' => 'wc_log_id', 'metode_plata_salvate' => 'wc_token_id', 'cupoane_folosiri' => 'email_hash', 'produse_date' => 'wc_cheie'];
         $lipsa = [];
         foreach ($cerute as $tabel => $coloana) {
             try {
@@ -290,7 +355,7 @@ final class ScriereWooCommerce
             }
         }
         return $lipsa === [] ? null : 'baza site-ului n-are coloanele și tabelele magazinului WooCommerce (' . implode(', ', $lipsa) . '; migrările catalog/0073, '
-            . 'magazin/0074, descarcari/0075, conturi_clienti/0076, cupoane/0080): php scripts/migreaza.php --aplica';
+            . 'magazin/0074, descarcari/0075, conturi_clienti/0076, date_evenimente/0079, cupoane/0080): php scripts/migreaza.php --aplica';
     }
 
     /** Rândurile importate (cu cheia WooCommerce) care nu mai sunt în plan devin inactive; întoarce câte au fost schimbate. @param list<int> $inPlan */

@@ -283,6 +283,10 @@ try {
         if (isset($m['numar_urmator'])) {
             $scrie('  OK', 'magazin (WooCommerce): numerotarea comenzilor noi continuă de la ' . $m['numar_urmator']);
         }
+        if (($m['date'] ?? 0) + ($m['date_ascunse'] ?? 0) > 0) {
+            $scrie('  OK', 'magazin (WooCommerce): ' . (int) $m['date'] . ' date de evenimente (' . (int) $m['date_noi'] . ' noi'
+                . (($m['date_ascunse'] ?? 0) > 0 ? ', ' . (int) $m['date_ascunse'] . ' ascunse: nu mai sunt în WooCommerce' : '') . ')');
+        }
         if ($m['permisiuni_sarite'] > 0 || $m['carduri_sarite'] > 0) {
             $scrie('  ATENȚIE', 'magazin (WooCommerce): ' . $m['permisiuni_sarite'] . ' permisiuni de descărcare fără produsul sau comanda lor, ' . $m['carduri_sarite']
                 . ' carduri fără contul lor: nescrise');
