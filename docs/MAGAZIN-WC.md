@@ -1060,11 +1060,17 @@ MailPoet). Fără jeton, rularea rămâne scadentă, trecerea cronului se opreș
   rămâne cum e; un flux sau un email editat pe site e conflict: importul se oprește, afară de `--suprascrie`.
 
 NU, numite în plan (importul nu începe): emailurile de tipuri vechi (welcome, automatic, notification, re_engagement: linkurile lor n-ar
-mai merge), emailurile editorului nou (`wp_post_id`), filtrele pașilor, `core:if-else`, declanșatorii și pașii necunoscuți, rolurile
-declanșatorului „cont nou”, altă stare a comenzii decât `wc-completed`, emailul tranzacțional care nu stă imediat după declanșatorul
-unei comenzi, blocurile `coupon` și cele necunoscute, codurile scurte necunoscute (altele decât linkurile abonamentului), produsele
-declanșatorului care nu sunt pe site (sau în importul magazinului), un declanșator al cărui plugin nu e în licență, pluginul
-`automatizari` lipsă.
+mai merge), emailurile editorului nou (`wp_post_id`, `email_wp_post_id` al pasului), filtrele pașilor, `core:if-else`, declanșatorii și
+pașii necunoscuți, un argument necunoscut al unui declanșator sau pas (`PlanAutomatizari::ARGUMENTE`; la `send-email`, în afară de
+`email_id` și `name`, sunt copia câmpurilor emailului), rolurile declanșatorului „cont nou”, altă stare a comenzii decât `wc-completed`,
+un declanșator „cumpără un produs” fără produse sau cu altceva decât id-uri în `product_ids` (în motor, fără produse ar porni la orice
+comandă, iar emailul de serviciu ar pleca oricărui cumpărător), `segment_ids` cu altceva decât id-uri (gol = orice listă, ca la MailPoet),
+mai mult de 50 de liste sau produse (cât citește motorul), o așteptare care nu e un număr întreg, emailul tranzacțional care nu stă
+imediat după declanșatorul unei comenzi, o rulare în curs la un pas care nu e în versiunea curentă a fluxului (motorul ar scoate-o fără
+emailul ei; se termină sau se anulează întâi în MailPoet), blocurile `coupon` și cele necunoscute, codurile scurte necunoscute (altele
+decât linkurile abonamentului), un link sau un buton cu o adresă care nu e http(s), mailto, tel sau o cale a site-ului (fără schemă,
+`//gazdă`, `javascript:`, `[postLink]`…; gol și „#” rămân fără destinație), produsele declanșatorului care nu sunt pe site (sau în
+importul magazinului), un declanșator al cărui plugin nu e în licență, pluginul `automatizari` lipsă.
 
 **Linkurile vechi** (`MailPoetCompat\Urmarire`, `Arhiva`): clicurile și deschiderile din cozile vechi ale emailurilor de automatizare se
 numără pe trimiterea cozii, deci în statisticile automatizării; „vezi în browser” (`view_in_browser`) găsește emailul automatizării după

@@ -590,6 +590,19 @@ $nuJ('un cod scurt necunoscut', 'coduri scurte MailPoet pe care importul nu le a
     static fn (PDO $w) => $w->prepare('UPDATE wp_mailpoet_newsletters SET body = ? WHERE id = 38')->execute([$corp38]));
 $nuJ('un produs al declanșatorului care nu e pe site', 'produsele WooCommerce 999 ale automatizărilor nu sunt pe site', $puneJ(83, str_replace('[501]', '[999]', $pasi83)),
     $puneJ(83, $pasi83));
+// Formele necunoscute, numite (nimic lăsat deoparte în tăcere): fără produse (în motor ar porni la orice comandă), un argument în plus,
+// o rulare în curs la un pas care nu e în flux, un link cu o adresă care ar putea rula cod.
+$nuJ('„cumpără un produs” fără produse', 'produsele declanșatorului „cumpără un produs” (product_ids) nu sunt o listă de 1–50 id-uri',
+    $puneJ(83, str_replace('[501]', '[]', $pasi83)), $puneJ(83, $pasi83));
+$nuJ('un argument necunoscut al declanșatorului', '„woocommerce:buys-a-product” are argumente pe care importul nu le știe: from',
+    $puneJ(83, str_replace('"to":"wc-completed"', '"to":"wc-completed","from":"wc-processing"', $pasi83)), $puneJ(83, $pasi83));
+$nuJ('o rulare în curs la un pas care nu e în flux', 'rularea în curs 72 a automatizării MailPoet 1 e la un pas care nu e în versiunea curentă',
+    static fn (PDO $w) => $w->exec("UPDATE wp_mailpoet_automation_runs SET next_step_id = 'x9' WHERE id = 72"),
+    static fn (PDO $w) => $w->exec("UPDATE wp_mailpoet_automation_runs SET next_step_id = 'e1' WHERE id = 72"));
+$nuJ('un link javascript: într-un email', 'linkuri sau butoane cu o adresă pe care importul nu o aduce (doar http, https, mailto, tel sau o cale a site-ului): javascript: (1)',
+    static fn (PDO $w) => $w->prepare('UPDATE wp_mailpoet_newsletters SET body = ? WHERE id = 38')
+    ->execute([str_replace('Poate îți place', '<a href=\"javascript:alert(1)\">Poate</a> îți place', $corp38)]),
+    static fn (PDO $w) => $w->prepare('UPDATE wp_mailpoet_newsletters SET body = ? WHERE id = 38')->execute([$corp38]));
 $toatePornite = array_fill_keys(Plugins::chei(), Plugins::PORNIT);
 $nuJ('declanșatorul „Cont nou” fără pluginul conturilor în licență', 'automatizarea 2 („Cont nou creat”: pluginul conturi_clienti)',
     static fn () => Plugins::folosesteStari(['conturi_clienti' => Plugins::OPRIT] + $toatePornite), static fn () => Plugins::folosesteStari($toatePornite));

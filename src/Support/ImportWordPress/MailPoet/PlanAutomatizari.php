@@ -35,6 +35,24 @@ final class PlanAutomatizari
     /** Unitățile pasului `core:delay` → unitățile pasului „Așteaptă”. */
     public const UNITATI = ['MINUTES' => 'minute', 'HOURS' => 'ore', 'DAYS' => 'zile', 'WEEKS' => 'saptamani'];
 
+    /**
+     * Argumentele știute ale fiecărui declanșator și pas MailPoet importat. Unul în plus e NU (un argument necunoscut ar schimba
+     * fluxul pe site-ul de azi, iar importul l-ar lăsa deoparte fără să spună). La `mailpoet:send-email`, în afară de `email_id` și
+     * `name`, argumentele sunt copia câmpurilor emailului (subiectul, expeditorul, preheader-ul, campania GA), citite din email;
+     * `email_wp_post_id` (editorul nou) doar gol.
+     */
+    public const ARGUMENTE = [
+        'mailpoet:someone-subscribes' => ['segment_ids'],
+        'mailpoet:wp-user-registered' => ['roles'],
+        'woocommerce:buys-a-product' => ['product_ids', 'to'],
+        'core:delay' => ['delay', 'delay_type'],
+        'mailpoet:send-email' => ['email_id', 'name', 'subject', 'preheader', 'sender_name', 'sender_address', 'reply_to_name', 'reply_to_address',
+            'ga_campaign', 'email_wp_post_id'],
+    ];
+
+    /** Cel mult atâtea liste sau produse într-un declanșator (cât citește motorul din setări: Catalog::iduri). */
+    public const MAX_IDURI = 50;
+
     /** @var list<string> */
     public array $probleme = [];
     /** @var list<string> */
@@ -122,10 +140,15 @@ final class PlanAutomatizari
             $nu[] = 'declanșatorul are filtre (motorul nu le are)';
         }
         $args = is_array($declansator['args'] ?? null) ? $declansator['args'] : [];
+        array_push($nu, ...self::argumenteNecunoscute($cheieMp, $declansator['args'] ?? null));
         $setari = [];
         switch ($cheieMp) {
             case 'mailpoet:someone-subscribes':
-                $liste = Catalog::iduri($args['segment_ids'] ?? []);
+                // O listă goală (sau lipsă) = oricare listă, ca la MailPoet; altfel doar id-uri, fără nimic lăsat deoparte în tăcere.
+                $liste = Catalog::iduri($args['segment_ids'] ?? [], self::MAX_IDURI);
+                if (!self::listaIduri($args['segment_ids'] ?? [], self::MAX_IDURI)) {
+                    $nu[] = 'listele declanșatorului „abonat nou” (segment_ids) nu sunt o listă de cel mult ' . self::MAX_IDURI . ' id-uri';
+                }
                 foreach ($liste as $l) {
                     if (!isset($p->liste[$l])) {
                         $nu[] = 'lista MailPoet ' . $l . ' a declanșatorului nu se importă (ștearsă, dinamică sau necunoscută)';
@@ -139,12 +162,17 @@ final class PlanAutomatizari
                 }
                 break;
             case 'woocommerce:buys-a-product':
-                $to = (string) ($args['to'] ?? '');
+                $to = is_string($args['to'] ?? null) ? $args['to'] : '';
                 if ($to !== 'wc-completed') {
                     $nu[] = 'declanșatorul „cumpără un produs” pornește la starea „' . mb_substr($to, 0, 30) . '” a comenzii (motorul are doar comanda finalizată, '
                         . 'wc-completed)';
                 }
-                $produse = Catalog::iduri($args['product_ids'] ?? [], 1000);
+                // Măcar un produs: în motor, un declanșator fără produse pornește la orice comandă (și emailul de serviciu ar pleca la
+                // orice cumpărător), nu doar la produsele alese în MailPoet.
+                $produse = Catalog::iduri($args['product_ids'] ?? [], self::MAX_IDURI);
+                if ($produse === [] || !self::listaIduri($args['product_ids'] ?? null, self::MAX_IDURI)) {
+                    $nu[] = 'produsele declanșatorului „cumpără un produs” (product_ids) nu sunt o listă de 1–' . self::MAX_IDURI . ' id-uri';
+                }
                 if ($produseWc !== null && ($lipsa = array_values(array_filter($produse, static fn (int $x): bool => !isset($produseWc[$x])))) !== []) {
                     $nu[] = 'produsele WooCommerce ' . implode(', ', $lipsa) . ' ale declanșatorului nu sunt în importul magazinului';
                 }
@@ -176,9 +204,14 @@ final class PlanAutomatizari
                 $nu[] = 'pasul „' . mb_substr($cheiePas, 0, 60) . '” are filtre (motorul nu le are)';
             }
             $ap = is_array($pas['args'] ?? null) ? $pas['args'] : [];
+            if (isset(self::ARGUMENTE[$cheiePas])) {
+                array_push($nu, ...self::argumenteNecunoscute($cheiePas, $pas['args'] ?? null));
+            }
             if ($cheiePas === 'core:delay') {
-                $unitate = self::UNITATI[strtoupper((string) ($ap['delay_type'] ?? ''))] ?? null;
-                $cat = is_numeric($ap['delay'] ?? null) ? (int) $ap['delay'] : 0;
+                $unitate = is_string($ap['delay_type'] ?? null) ? (self::UNITATI[strtoupper($ap['delay_type'])] ?? null) : null;
+                // Doar un număr întreg (o așteptare de 1,5 ore nu devine în tăcere una de o oră).
+                $d = $ap['delay'] ?? null;
+                $cat = is_int($d) || (is_string($d) && preg_match('/^\d{1,4}$/D', $d) === 1) ? (int) $d : 0;
                 if ($unitate === null || $cat < 1 || $cat > 1000) {
                     $nu[] = 'pasul „core:delay” are o așteptare pe care motorul n-o are (' . mb_substr((string) ($ap['delay'] ?? ''), 0, 10) . ' '
                         . mb_substr((string) ($ap['delay_type'] ?? ''), 0, 20) . ')';
@@ -186,7 +219,10 @@ final class PlanAutomatizari
                 $lista[] = ['cheie' => self::cheie((string) $idPas), 'mailpoet_pas' => (string) $idPas, 'tip' => 'asteapta',
                     'setari' => ['cat' => max(1, min(1000, $cat)), 'unitate' => $unitate ?? 'zile']];
             } elseif ($cheiePas === 'mailpoet:send-email') {
-                $emailId = (int) ($ap['email_id'] ?? 0);
+                $emailId = is_int($ap['email_id'] ?? null) || (is_string($ap['email_id'] ?? null) && ctype_digit($ap['email_id'])) ? (int) $ap['email_id'] : 0;
+                if (!empty($ap['email_wp_post_id'])) {
+                    $nu[] = 'emailul pasului „mailpoet:send-email” e făcut cu editorul nou (email_wp_post_id), pe care importul nu-l aduce';
+                }
                 $e = $emailuriMp[$emailId] ?? null;
                 if ($e === null || $e['deleted_at'] !== null) {
                     $nu[] = 'emailul MailPoet ' . $emailId . ' al unui pas lipsește sau e șters';
@@ -389,6 +425,13 @@ final class PlanAutomatizari
             if ($stare === 'activa') {
                 $next = trim((string) ($r['next_step_id'] ?? ''));
                 $pas = $next !== '' ? self::cheie($next) : null;
+                // O rulare în curs continuă de la pasul ei, care trebuie să fie un pas al fluxului importat (versiunea curentă): altfel
+                // motorul ar scoate-o la prima trecere a cronului („pas_sters”), fără emailul ei. Pasul lipsă (o rulare a altei
+                // versiuni, sau fără pasul următor) e NU: rularea se termină sau se anulează întâi în MailPoet.
+                if ($pas === null || !in_array($pas, array_column($flux['pasi'], 'cheie'), true)) {
+                    $this->probleme[] = 'rularea în curs ' . $id . ' a automatizării MailPoet ' . (int) $r['automation_id'] . ' e la un pas care nu e în versiunea '
+                        . 'curentă a fluxului (' . ($next !== '' ? mb_substr($next, 0, 40) : 'fără pasul următor') . '); termin-o sau anuleaz-o în MailPoet înainte de import';
+                }
                 $urmatoarea = $programati[$id]['la'] ?? date('Y-m-d H:i:s');
                 if ($pas !== null) {
                     $jurnal[] = ['pas' => $pas, 'eveniment' => 'pas', 'detalii' => '', 'la' => $ultima];
@@ -494,6 +537,38 @@ final class PlanAutomatizari
             }
         }
         return $rez;
+    }
+
+    /**
+     * NU-urile argumentelor unui declanșator sau pas: argumentele nu sunt un obiect, ori au o cheie pe care importul n-o știe (ARGUMENTE).
+     *
+     * @return list<string>
+     */
+    private static function argumenteNecunoscute(string $cheie, mixed $args): array
+    {
+        if ($args === null || $args === []) {
+            return [];
+        }
+        if (!is_array($args) || array_is_list($args)) {
+            return ['argumentele lui „' . mb_substr($cheie, 0, 60) . '” nu sunt un obiect'];
+        }
+        $necunoscute = array_diff(array_map('strval', array_keys($args)), self::ARGUMENTE[$cheie] ?? []);
+        return $necunoscute === [] ? [] : ['„' . mb_substr($cheie, 0, 60) . '” are argumente pe care importul nu le știe: '
+            . implode(', ', array_map(static fn (string $k): string => mb_substr($k, 0, 40), array_slice(array_values($necunoscute), 0, 5)))];
+    }
+
+    /** O listă (JSON) de cel mult `$max` id-uri pozitive, fără nimic altceva (Catalog::iduri ar lăsa deoparte restul în tăcere)? */
+    private static function listaIduri(mixed $v, int $max): bool
+    {
+        if (!is_array($v) || !array_is_list($v) || count($v) > $max) {
+            return false;
+        }
+        foreach ($v as $x) {
+            if (!(is_int($x) && $x > 0) && !(is_string($x) && preg_match('/^[1-9]\d{0,9}$/D', $x) === 1)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Pasul are filtre (`filters.groups` cu cel puțin un filtru)? @param array<string, mixed> $pas */

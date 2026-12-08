@@ -2327,7 +2327,10 @@ plugin e oprit e „Nu”, iar fluxul cu ea nu pornește), **Trimite email**
   automatizările MailPoet (fluxurile active dacă trec validarea, emailurile în blocurile builderului, rulările în curs la pasul lor,
   istoricul trimiterilor, deschiderilor și clicurilor), iar linkurile emailurilor lor vechi merg: clicurile și deschiderile se
   numără în statisticile automatizării, „vezi în browser” arată emailul, dezabonarea merge. Neincluse, voit (NU la import): coșul
-  abandonat MailPoet, filtrele pașilor, ramurile `core:if-else`, blocurile cuponului.
+  abandonat MailPoet, filtrele pașilor, ramurile `core:if-else`, blocurile cuponului. Tot NU (nimic lăsat deoparte în tăcere): un
+  argument necunoscut al unui declanșator sau pas, „cumpără un produs” fără produse (în motor ar porni la orice comandă), o rulare în
+  curs la un pas care nu mai e în flux, un link sau un buton cu o adresă care nu e http(s), mailto, tel sau o cale a site-ului
+  ([MAGAZIN-WC.md](MAGAZIN-WC.md), „J. Automatizările”, lista NU-urilor).
 
 ### Chat live (`chat_live`)
 

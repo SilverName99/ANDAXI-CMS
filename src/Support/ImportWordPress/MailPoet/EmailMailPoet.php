@@ -58,6 +58,8 @@ final class EmailMailPoet
     private array $coduriNecunoscute = [];
     private int $reteleSarite = 0;
     private int $pozeInText = 0;
+    /** @var array<string, int> adresele de link pe care importul nu le aduce, după felul lor (schema, sau „fără schemă”) */
+    private array $adreseNesigure = [];
 
     /** Convertește corpul unui email (textul JSON din `body`); un corp gol dă un email fără blocuri. */
     public static function converteste(mixed $corp): self
@@ -82,6 +84,11 @@ final class EmailMailPoet
         }
         if ($e->coduriNecunoscute !== []) {
             $e->probleme[] = 'coduri scurte MailPoet pe care importul nu le aduce: ' . implode(', ', array_keys($e->coduriNecunoscute));
+        }
+        if ($e->adreseNesigure !== []) {
+            // Un link sau un buton care ar pleca altfel decât azi (fără adresă, ori cu una care ar putea rula cod): NU, nu o scoatere în tăcere.
+            $e->probleme[] = 'linkuri sau butoane cu o adresă pe care importul nu o aduce (doar http, https, mailto, tel sau o cale a site-ului): '
+                . implode(', ', array_map(static fn (string $fel, int $n): string => $fel . ' (' . $n . ')', array_keys($e->adreseNesigure), $e->adreseNesigure));
         }
         if ($e->reteleSarite > 0) {
             $e->avertismente[] = $e->reteleSarite . ' iconițe sociale fără rețeaua lor în builder (email, site, personalizate) nu se aduc';
@@ -162,7 +169,9 @@ final class EmailMailPoet
                 if ($this->esteCodAbonament($url)) {
                     return [];
                 }
-                $this->verificaCoduri($url . ' ' . (string) ($b['text'] ?? ''));
+                $this->verificaCoduri((string) ($b['text'] ?? ''));
+                // Adresa butonului, ca a unui link din text (adresa()): fără ea (gol sau „#”), butonul rămâne fără destinație.
+                $url = $url === '' || $url === '#' ? '#' : $this->adresa($url);
                 $marime = self::px($stil['fontSize'] ?? '') ?: 16;
                 $inaltime = self::px($stil['lineHeight'] ?? '') ?: 40;
                 return [['type' => 'button', 'label' => trim(html_entity_decode(strip_tags((string) ($b['text'] ?? '')), ENT_QUOTES | ENT_HTML5, 'UTF-8')),
@@ -347,17 +356,26 @@ final class EmailMailPoet
         return preg_match('/^\[(link:[a-z_]+)\]$/i', trim($url), $m) === 1 && in_array(strtolower($m[1]), self::CODURI, true);
     }
 
-    /** O adresă de link păstrată: http(s), mailto, tel sau o cale; altfel (un cod scurt, alt fel de adresă) gol. */
+    /**
+     * O adresă de link păstrată: http(s), mailto, tel sau o cale a site-ului; altfel gol: un cod scurt necunoscut e NU (coduriNecunoscute),
+     * iar orice alt fel de adresă (fără schemă, `javascript:`, `data:`, `[postLink]`…) e NU cu felul ei (adreseNesigure). Gol și „#”
+     * (un link fără destinație) nu sunt NU.
+     */
     private function adresa(string $url): string
     {
         $url = trim(html_entity_decode($url, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
-        if ($url === '' || $this->esteCodAbonament($url)) {
+        if ($url === '' || $url === '#' || $this->esteCodAbonament($url)) {
             return '';
         }
-        if (preg_match('#^(https?://|mailto:|tel:|/)#i', $url) === 1 && !str_contains($url, '[')) {
+        if (preg_match('#^(https?://|mailto:|tel:|/(?!/))#i', $url) === 1 && !str_contains($url, '[')) {
             return $url;
         }
+        $inainte = count($this->coduriNecunoscute);
         $this->verificaCoduri($url);
+        if (count($this->coduriNecunoscute) === $inainte) {
+            $fel = preg_match('/^([a-z][a-z0-9+.\-]{0,19}):/i', $url, $m) === 1 ? strtolower($m[1]) . ':' : 'fără schemă';
+            $this->adreseNesigure[$fel] = ($this->adreseNesigure[$fel] ?? 0) + 1;
+        }
         return '';
     }
 
