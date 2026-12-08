@@ -53,9 +53,10 @@ final class Inventar
         'woocommerce' => ['ce' => 'magazinul (produse, comenzi, clienți)', 'cum' => 'importat de ImportWordPress\\WooCommerce (pista D, pluginul magazin; '
             . 'paginile magazinului: pistele G, H, L)', 'parte' => 'magazin'],
         'woocommerce-gateway-stripe' => ['ce' => 'plăți Stripe', 'cum' => 'setările plăților se fac în admin (pluginul plata_stripe)', 'parte' => 'magazin'],
-        // MailPoet (pista E): abonații, listele, arhiva campaniilor și setările, în pluginul newsletter (ImportWordPress\MailPoet); automatizările:
-        // pista J (până atunci NU, afară de --fara-automatizari).
-        'mailpoet' => ['ce' => 'newsletter', 'cum' => 'abonații, listele, arhiva și setările în pluginul newsletter (automatizările: încă nu)', 'parte' => 'newsletter'],
+        // MailPoet (pista E): abonații, listele, arhiva campaniilor și setările, în pluginul newsletter (ImportWordPress\MailPoet); automatizările
+        // (pista J): în pluginul automatizari, cu rulările și istoricul lor (afară de --fara-automatizari).
+        'mailpoet' => ['ce' => 'newsletter', 'cum' => 'abonații, listele, arhiva și setările în pluginul newsletter; automatizările în pluginul automatizari',
+            'parte' => 'newsletter'],
     ];
 
     /** Temele știute și ce se întâmplă cu ele (Flatsome, cu UX Builder, la pasul 17). */

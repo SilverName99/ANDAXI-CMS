@@ -36,8 +36,13 @@ final class ScriereMailPoet
     /** Stările CMS ale unei retrageri (planul le ia din MailPoet: unsubscribed, bounced). */
     private const RETRAGERI = ['unsubscribed', 'bounced'];
 
-    /** @return array<string, mixed> numerele (și `pastrati_id`: perechile „id MailPoet→id CMS” ale abonaților păstrați) */
-    public static function aplica(PDO $db, PlanMailPoet $p): array
+    /**
+     * `$suprascrie`: automatizările și emailurile lor editate pe site după importul de dinainte se scriu peste (altfel conflictul oprește
+     * scrierea; ScriereAutomatizari).
+     *
+     * @return array<string, mixed> numerele (și `pastrati_id`: perechile „id MailPoet→id CMS” ale abonaților păstrați)
+     */
+    public static function aplica(PDO $db, PlanMailPoet $p, bool $suprascrie = false): array
     {
         $rez = ['liste' => 0, 'abonati' => 0, 'abonati_noi' => 0, 'sariti_suprimati' => 0, 'suprimate' => 0, 'apartenente' => 0, 'campanii' => 0,
             'trimiteri' => 0, 'deschideri' => 0, 'clicuri' => 0, 'cozi' => 0, 'linkuri' => 0, 'dezabonari' => 0, 'setari' => 0, 'pastrati' => 0,
@@ -111,6 +116,10 @@ final class ScriereMailPoet
         $rez['setari'] = count($setari);
         if ($p->buget !== null) {
             RitmTrimitere::configureaza($db, $p->buget['capacitate'], $p->buget['perioada_s']);
+        }
+        // Automatizările MailPoet (pista J), după abonați, liste și cozi (le leagă de ele); starea abonaților nu se mai atinge.
+        if ($p->automatizari !== null) {
+            $rez['automatizari'] = ScriereAutomatizari::aplica($db, $p->automatizari, $liste, $abonati, $suprascrie);
         }
         return $rez;
     }

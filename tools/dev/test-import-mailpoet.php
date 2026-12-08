@@ -64,6 +64,7 @@ use App\Support\ImportWordPress\Plan;
 use App\Support\ImportWordPress\PlanCapturat;
 use App\Support\ImportWordPress\SursaWordPress;
 use App\Support\NewsletterService;
+use App\Support\Plugins;
 use App\Support\WpCompat;
 
 $fisierRaport = $dosarDev . '/test-import-mailpoet-raport.txt';
@@ -94,6 +95,14 @@ $bazaWp = 'cms_mpi_wp';
 $bazaSite = 'cms_mpi_site';
 register_shutdown_function(static function () use ($root, $bazaWp, $bazaSite, $lucru): void {
     foreach (['s', 'm', 'db', 'wp'] as $v) {
+        // O tranzacție lăsată deschisă de o excepție ar ține baza (și DROP DATABASE de mai jos ar aștepta-o la nesfârșit):
+        // funcțiile de test păstrează conexiunea, deci n-o închide doar null-ul de aici.
+        try {
+            if (($GLOBALS[$v] ?? null) instanceof PDO && $GLOBALS[$v]->inTransaction()) {
+                $GLOBALS[$v]->rollBack();
+            }
+        } catch (Throwable) {
+        }
         $GLOBALS[$v] = null;
     }
     gc_collect_cycles();
@@ -245,13 +254,14 @@ $scrie('== 1. Planul, aplicarea, a doua aplicare');
 $s = $sursa($export);
 $plan = PlanMailPoet::fa($s, $planCadre(), true, ['automatizari']);
 $verifica('planul: niciun NU (automatizările lăsate deoparte: --fara-automatizari)', $plan->probleme === [], implode(' | ', $plan->probleme));
-$verifica('planul: 9 abonați (3 în coș nu), 2 pe lista „nu trimite” (dezabonatul și săritul din coș), 5 liste (una în coș nu), 13 apartenențe, 2 campanii, 3 cozi, '
-    . '10 linkuri, 2 dezabonări', count($plan->abonati) === 9 && count($plan->suprimate) === 2 && count($plan->liste) === 5 && count($plan->apartenente) === 13
-    && count($plan->campanii) === 2 && count($plan->cozi) === 3 && count($plan->linkuri) === 10 && count($plan->dezabonari) === 2, json_encode($plan->raport()));
+$verifica('planul: 9 abonați (3 în coș nu), 2 pe lista „nu trimite” (dezabonatul și săritul din coș), 5 liste (una în coș nu), 13 apartenențe, 2 campanii, 8 cozi '
+    . '(2 ale campaniilor, 6 ale automatizărilor), 14 linkuri, 2 dezabonări', count($plan->abonati) === 9 && count($plan->suprimate) === 2 && count($plan->liste) === 5
+    && count($plan->apartenente) === 13 && count($plan->campanii) === 2 && count($plan->cozi) === 8 && count($plan->linkuri) === 14 && count($plan->dezabonari) === 2,
+    json_encode($plan->raport()));
 $verifica('planul: stările (active 4, pending 1, unsubscribed 2, inactive 1, bounced 1)', $plan->numarPeStare() === ['active' => 4, 'bounced' => 1, 'inactive' => 1,
     'pending' => 1, 'unsubscribed' => 2], json_encode($plan->numarPeStare()));
 $verifica('planul: avertismentul automatizărilor lăsate deoparte, cu numărul lor', count(array_filter($plan->avertismente,
-    static fn (string $a): bool => str_contains($a, '--fara-automatizari') && str_contains($a, '3 automatizări'))) === 1, implode(' | ', $plan->avertismente));
+    static fn (string $a): bool => str_contains($a, '--fara-automatizari') && str_contains($a, '4 automatizări'))) === 1, implode(' | ', $plan->avertismente));
 $verifica('planul: avertismentul linkurilor urmărite fără adresa lor în coadă (campania 31, unul), doar numărul', count(array_filter($plan->avertismente,
     static fn (string $a): bool => str_contains($a, 'campania MailPoet 31: 1 linkuri urmărite fără adresa lor'))) === 1, implode(' | ', $plan->avertismente));
 $verifica('planul: avertismentul campaniilor cu fonturi Google (campania 32: arhiva le arată cu fonturile de rezervă)', count(array_filter($plan->avertismente,
@@ -265,9 +275,9 @@ $db->beginTransaction();
 $facut = ScriereMailPoet::aplica($db, $plan);
 $db->commit();
 $dupa1 = $numere($db);
-$verifica('aplicarea: 9 abonați noi, 5 liste, 13 apartenențe, 2 campanii, 6 trimiteri, 3 cozi, 10 linkuri, 2 dezabonări, 2 adrese pe lista „nu trimite”',
+$verifica('aplicarea: 9 abonați noi, 5 liste, 13 apartenențe, 2 campanii, 6 trimiteri, 8 cozi, 14 linkuri, 2 dezabonări, 2 adrese pe lista „nu trimite”',
     $facut['abonati'] === 9 && $facut['abonati_noi'] === 9 && $facut['liste'] === 5 && $facut['apartenente'] === 13 && $facut['campanii'] === 2
-    && $facut['trimiteri'] === 6 && $facut['cozi'] === 3 && $facut['linkuri'] === 10 && $facut['dezabonari'] === 2 && $facut['suprimate'] === 2, json_encode($facut));
+    && $facut['trimiteri'] === 6 && $facut['cozi'] === 8 && $facut['linkuri'] === 14 && $facut['dezabonari'] === 2 && $facut['suprimate'] === 2, json_encode($facut));
 $db->beginTransaction();
 $facut2 = ScriereMailPoet::aplica($db, PlanMailPoet::fa($sursa($export), $planCadre(), true, ['automatizari']));
 $db->commit();
@@ -348,8 +358,9 @@ $verifica('trimiterile campaniei 31: doar cele procesate (11, 13, 14 eșuată cu
     array_column($tr, 'mailpoet_id') === [11, 13, 14, 19] && $tr[2]['status'] === 'failed' && $tr[2]['error_message'] !== null && (int) $tr[0]['open_count'] === 1
     && (int) $tr[0]['click_count'] === 3 && (int) $tr[1]['click_count'] === 1, json_encode($tr));
 $cozi = $db->query('SELECT coada_id, tip, campanie_id, abonat_id, newsletter_mailpoet_id FROM newsletter_mailpoet_cozi ORDER BY coada_id')->fetchAll();
-$verifica('cozile: două de campanie (cu campania), una de automatizare (cu abonatul ei, emailul legat de pista J)', array_column($cozi, 'coada_id') === [41, 42, 43]
-    && $cozi[0]['tip'] === 'campanie' && (int) $cozi[0]['campanie_id'] === (int) $c31['id'] && $cozi[2]['tip'] === 'automatizare'
+$verifica('cozile: două de campanie (cu campania), șase de automatizare (cu abonatul lor; emailul îl leagă importul automatizărilor, partea J)',
+    array_column($cozi, 'coada_id') === [41, 42, 43, 44, 45, 46, 47, 48]
+    && $cozi[0]['tip'] === 'campanie' && (int) $cozi[0]['campanie_id'] === (int) $c31['id'] && $cozi[2]['tip'] === 'automatizare' && $cozi[7]['tip'] === 'automatizare'
     && (int) $cozi[2]['abonat_id'] === (int) $ab[11]['id'] && (int) $cozi[2]['newsletter_mailpoet_id'] === 35, json_encode($cozi));
 $verifica('linkurile cozii 41: adresa simplă și codurile link: (și cel necunoscut, păstrat ca atare)', (int) $db->query('SELECT COUNT(*) FROM newsletter_mailpoet_linkuri WHERE coada_id = 41')->fetchColumn() === 6
     && (string) $db->query("SELECT url FROM newsletter_mailpoet_linkuri WHERE coada_id = 41 AND hash = '1b2c3d4e5f60'")->fetchColumn() === '[link:subscription_unsubscribe_url]');
@@ -382,6 +393,211 @@ $verifica('setările: pagina, grația jetoanelor, sondajul, câmpurile cadrului 
     json_encode(array_map(static fn ($v) => mb_substr((string) $v, 0, 80), $set), JSON_UNESCAPED_UNICODE));
 $buget = $db->query("SELECT capacitate, perioada_s FROM buget_trimitere WHERE nume = 'smtp'")->fetch();
 $verifica('bugetul trimiterilor: 40 de emailuri la 600 de secunde (mta.frequency, 40 la 10 minute)', is_array($buget) && (int) $buget['capacitate'] === 40 && (int) $buget['perioada_s'] === 600);
+
+// ---------------------------------------------------------------------------------------------------------------------
+$scrie('');
+$scrie('== J. Automatizările MailPoet (pista J): planul, aplicarea, a doua aplicare, conflictele, rulările în curs, NU-urile');
+// Licența site-ului, ca pe un magazin cu conturi: toate pluginurile pornite (declanșatorii „Cont nou”, „Comanda e livrată”); NU-ul
+// unui plugin lipsă e mai jos. Plugins::reseteaza() la sfârșitul părții J.
+Plugins::folosesteStari(array_fill_keys(Plugins::chei(), Plugins::PORNIT));
+// Produsul și comenzile WooCommerce ale fixturii, pe site (importul magazinului nu e în acest test: ca --fara-magazin).
+$db->exec("INSERT INTO products (name, slug, price, wc_id, is_active) VALUES ('Atelier de probă', 'atelier-de-proba-j', 100, 501, 1)");
+$produsJ = (int) $db->lastInsertId();
+$comandaJ = static function (int $wc, string $email) use ($db): int {
+    $db->prepare("INSERT INTO orders (order_number, status, payment_status, billing_first_name, billing_last_name, billing_email, billing_phone, billing_address_line1,
+        billing_city, billing_county, billing_postcode, subtotal, total, wc_id, created_at) VALUES (?, 'completed', 'paid', 'Horia', 'Client', ?, '0700000000',
+        'Strada Exemplu 1', 'Orașul Demo', 'Demo', '000000', 100, 100, ?, NOW())")->execute(['J' . $wc, $email, $wc]);
+    return (int) $db->lastInsertId();
+};
+$comandaJ1 = $comandaJ(7001, 'client@example.invalid');
+$comandaJ2 = $comandaJ(7002, 'abonat@example.invalid');
+$planJ = PlanMailPoet::fa($sursa($export), $planCadre(), true, []);
+$pa = $planJ->automatizari;
+$verifica('J: planul cu automatizările: niciun NU; 4 fluxuri active, 6 pași, 5 emailuri (tranzacționalul gol și nefolosit nu), 6 rulări (una în curs), '
+    . '6 trimiteri, 6 cozi legate', $planJ->probleme === [] && $pa !== null && count($pa->fluxuri) === 4
+    && count(array_filter($pa->fluxuri, static fn (array $f): bool => $f['stare'] === 'activa')) === 4
+    && array_sum(array_map(static fn (array $f): int => count($f['pasi']), $pa->fluxuri)) === 6 && array_keys($pa->emailuri) === [35, 36, 37, 38, 39]
+    && count($pa->rulari) === 6 && count(array_filter($pa->rulari, static fn (array $r): bool => $r['stare'] === 'activa')) === 1 && count($pa->trimiteri) === 6
+    && count($pa->coziEmail) === 6, implode(' | ', $planJ->probleme) . ' ' . json_encode($pa?->raport()));
+$f1 = $pa->fluxuri[1] ?? [];
+$f3 = $pa->fluxuri[3] ?? [];
+$verifica('J: corespondențele: abonare pe lista 104 → „Abonat nou” (lista MailPoet), așteptarea de un minut, o singură dată; cont nou → „Cont nou creat”; cumpărarea '
+    . 'produsului 501 cu comanda finalizată → „Comanda e livrată”, cu reintrare, emailul tranzacțional de serviciu urmat de cel de marketing',
+    ($f1['declansator'] ?? '') === 'abonat_confirmat' && ($f1['setari']['liste_mp'] ?? null) === [104] && $f1['permite_reintrarea'] === false
+    && array_column($f1['pasi'], 'tip') === ['asteapta', 'email'] && $f1['pasi'][0]['setari'] === ['cat' => 1, 'unitate' => 'minute']
+    && ($pa->fluxuri[2]['declansator'] ?? '') === 'cont_creat' && ($f3['declansator'] ?? '') === 'comanda_finalizata' && ($f3['setari']['produse_wc'] ?? null) === [501]
+    && $f3['permite_reintrarea'] === true && ($f3['pasi'][0]['setari'] ?? null) === ['email_mp' => 37, 'serviciu' => true]
+    && ($f3['pasi'][1]['setari'] ?? null) === ['email_mp' => 38] && $pa->fluxuri[4]['permite_reintrarea'] === true, json_encode([$f1, $f3]));
+$e35 = $pa->emailuri[35]['blocuri'] ?? [];
+$verifica('J: emailul 35 în blocurile builderului: poza, spațiul, titlul și paragrafele, butonul, linia, rețeaua (fără iconița site-ului), fără antetul și subsolul '
+    . 'MailPoet și fără niciun cod scurt; randarea MailPoet din export păstrată', array_column($e35, 'type') === ['image', 'spacer', 'text', 'text', 'text', 'button',
+    'divider', 'social'] && !str_contains((string) json_encode($e35), '[link:') && !str_contains((string) json_encode($e35), 'Dezabonare')
+    && str_contains((string) ($pa->emailuri[35]['html'] ?? ''), '[mailpoet_click_data]-a4b5c6d7e8f9') && count(array_filter($planJ->avertismente,
+        static fn (string $a): bool => str_contains($a, '1 iconițe sociale'))) === 1, json_encode(array_column($e35, 'type')));
+$iesireJ = json_encode($planJ->raport(), JSON_UNESCAPED_UNICODE) . implode("\n", array_merge($planJ->info, $planJ->avertismente, $planJ->probleme));
+$verifica('J: ieșirea planului: nicio adresă, niciun jeton, niciun nume al fixturii', array_filter($secrete, static fn (string $x): bool => str_contains($iesireJ, $x)) === [],
+    $iesireJ);
+$stariAbonati = static fn (): array => $db->query('SELECT mailpoet_id, status FROM newsletter_subscribers WHERE mailpoet_id IS NOT NULL ORDER BY mailpoet_id')->fetchAll(PDO::FETCH_KEY_PAIR);
+$stariInainteJ = $stariAbonati();
+$db->beginTransaction();
+$facutJ = ScriereMailPoet::aplica($db, $planJ);
+$db->commit();
+$aJ = $facutJ['automatizari'] ?? [];
+$verifica('J: aplicarea: 4 automatizări noi, toate active, 6 pași, 5 emailuri, 6 rulări, 6 trimiteri, 6 cozi legate; starea abonaților neschimbată',
+    ($aJ['automatizari_noi'] ?? 0) === 4 && ($aJ['active'] ?? 0) === 4 && ($aJ['pasi'] ?? 0) === 6 && ($aJ['emailuri'] ?? 0) === 5 && ($aJ['rulari'] ?? 0) === 6
+    && ($aJ['trimiteri'] ?? 0) === 6 && ($aJ['cozi'] ?? 0) === 6 && $stariAbonati() === $stariInainteJ, json_encode($aJ));
+$idFlux = static fn (int $mp): int => (int) $db->query('SELECT id FROM automatizari WHERE mailpoet_id = ' . $mp)->fetchColumn();
+$fluxJ1 = \App\Support\Automatizari\Flux::citeste($db, $idFlux(1));
+$fluxJ3 = \App\Support\Automatizari\Flux::citeste($db, $idFlux(3));
+$pasiJ3 = \App\Support\Automatizari\Flux::pasi($db, $idFlux(3));
+$lista104 = (int) $db->query('SELECT id FROM newsletter_lists WHERE mailpoet_id = 104')->fetchColumn();
+$verifica('J: fluxurile în motor: listele (id-ul CMS al listei 104), produsul (id-ul CMS al lui 501), reintrarea, pașii cu cheile din id-urile MailPoet, emailul de '
+    . 'serviciu marcat, starea activă', ($fluxJ1['stare'] ?? '') === 'activa' && ($fluxJ1['setari']['liste'] ?? null) === [$lista104] && !$fluxJ1['permite_reintrarea']
+    && ($fluxJ3['setari']['produse'] ?? null) === [$produsJ] && $fluxJ3['permite_reintrarea'] && array_keys($pasiJ3) === ['mpe1', 'mpe2']
+    && !empty($pasiJ3['mpe1']['setari']['serviciu']) && empty($pasiJ3['mpe2']['setari']['serviciu']) && $pasiJ3['mpe1']['urmator'] === 'mpe2'
+    && (string) $db->query("SELECT mailpoet_pas FROM automatizari_pasi WHERE cheie = 'mpe1' AND automatizare_id = " . $idFlux(3))->fetchColumn() === 'e1',
+    json_encode([$fluxJ1['setari'] ?? null, $fluxJ3['setari'] ?? null, $pasiJ3]));
+$emailJ35 = $db->query('SELECT * FROM automatizari_emailuri WHERE mailpoet_id = 35')->fetch();
+$verifica('J: emailul în builder (editabil, cu randarea lui), hash-ul și randarea MailPoet doar pentru „vezi în browser”', is_array($emailJ35)
+    && $emailJ35['mailpoet_hash'] === 'ab12cd34ef56' && str_contains((string) $emailJ35['mailpoet_html'], 'Vezi emailul în browser')
+    && str_contains((string) $emailJ35['html_content'], 'Bun venit, dragă abonat') && !str_contains((string) $emailJ35['html_content'], '[link:')
+    && (int) $emailJ35['automatizare_id'] === $idFlux(1));
+$rJ = [];
+foreach ($db->query('SELECT * FROM automatizari_rulari WHERE mailpoet_id IS NOT NULL ORDER BY mailpoet_id') as $r) {
+    $rJ[(int) $r['mailpoet_id']] = $r;
+}
+$verifica('J: rulările: terminate, eșuata (al doilea email al cumpărătorului neabonat, fără abonat_id), cea în curs la pasul ei programat (după așteptare), comenzile '
+    . 'legate, lista în context; cheia „o singură dată” (adresa) și cea cu reintrare (adresa și comanda)', ($rJ[71]['stare'] ?? '') === 'terminata'
+    && ($rJ[73]['stare'] ?? '') === 'iesita' && $rJ[73]['motiv_iesire'] === 'eroare_mailpoet' && $rJ[73]['abonat_id'] === null && (int) $rJ[73]['comanda_id'] === $comandaJ1
+    && ($rJ[72]['stare'] ?? '') === 'activa' && $rJ[72]['pas_curent'] === 'mpe1' && $rJ[72]['urmatoarea_la'] === SursaMailPoet::utc('2026-11-19 11:59:00')
+    && (int) (json_decode((string) $rJ[72]['context_json'], true)['lista_id'] ?? 0) === $lista104
+    && $rJ[71]['cheie_unica'] === \App\Support\Automatizari\Rulari::amprenta('abonat@example.invalid')
+    && $rJ[74]['cheie_unica'] === \App\Support\Automatizari\Rulari::amprenta('abonat@example.invalid', 'finalizata:' . $comandaJ2), json_encode($rJ));
+$tJ = $db->query('SELECT t.*, r.mailpoet_id AS rulare_mp FROM automatizari_trimiteri t INNER JOIN automatizari_rulari r ON r.id = t.rulare_id ORDER BY r.mailpoet_id, t.pas_cheie')->fetchAll();
+$t71 = array_values(array_filter($tJ, static fn (array $t): bool => (int) $t['rulare_mp'] === 71))[0] ?? [];
+$verifica('J: trimiterile vechi în statistici: 6, deschiderile și clicurile (cea a rulării 71: deschisă, 2 clicuri), cozile legate de email și de trimitere',
+    count($tJ) === 6 && ($t71['stare'] ?? '') === 'sent' && $t71['deschis_la'] !== null && (int) $t71['clicuri'] === 2 && $t71['pas_cheie'] === 'mpe1'
+    && (int) $db->query('SELECT trimitere_automatizare_id FROM newsletter_mailpoet_cozi WHERE coada_id = 43')->fetchColumn() === (int) $t71['id']
+    && (int) $db->query('SELECT email_automatizare_id FROM newsletter_mailpoet_cozi WHERE coada_id = 43')->fetchColumn() === (int) $emailJ35['id']
+    && (int) $db->query('SELECT COUNT(*) FROM newsletter_mailpoet_cozi WHERE tip = \'automatizare\' AND email_automatizare_id IS NULL')->fetchColumn() === 0,
+    json_encode($tJ));
+$numerePasiJ = \App\Support\Automatizari\Flux::numerePasi($db, $idFlux(1));
+$verifica('J: numărătorile pașilor din jurnal: emailul fluxului de bun venit — 2 intrate (una în curs), 1 trimis cu o deschidere și un clic',
+    ($numerePasiJ['mpe1']['intrate'] ?? 0) === 2 && ($numerePasiJ['mpe1']['in_procesare'] ?? 0) === 1 && ($numerePasiJ['mpe1']['trimise'] ?? 0) === 1
+    && ($numerePasiJ['mpe1']['deschise'] ?? 0) === 1 && ($numerePasiJ['mpe1']['clicuri'] ?? 0) === 1, json_encode($numerePasiJ));
+// A doua aplicare: nimic dublat.
+$numereJ = static fn (): array => array_map(static fn (string $t): int => (int) $db->query('SELECT COUNT(*) FROM ' . $t)->fetchColumn(), ['automatizari' => 'automatizari',
+    'pasi' => 'automatizari_pasi', 'emailuri' => 'automatizari_emailuri', 'rulari' => 'automatizari_rulari', 'trimiteri' => 'automatizari_trimiteri',
+    'jurnal' => 'automatizari_jurnal', 'amprente' => 'import_amprente']);
+$inainteJ2 = $numereJ();
+$db->beginTransaction();
+$facutJ2 = ScriereMailPoet::aplica($db, PlanMailPoet::fa($sursa($export), $planCadre(), true, []));
+$db->commit();
+$verifica('J: a doua aplicare: aceleași rânduri (fluxuri, pași, emailuri, rulări, trimiteri, jurnal, amprente), nicio automatizare nouă',
+    $numereJ() === $inainteJ2 && ($facutJ2['automatizari']['automatizari_noi'] ?? -1) === 0 && $stariAbonati() === $stariInainteJ, json_encode([$inainteJ2, $numereJ()]));
+// Un flux și un email editate pe site: conflict, refuzat fără --suprascrie; cu el, scrise din nou.
+$db->exec("UPDATE automatizari SET nume = 'Editat pe site' WHERE mailpoet_id = 1");
+$db->exec("UPDATE automatizari_emailuri SET subiect = 'Subiect editat pe site' WHERE mailpoet_id = 38");
+$conflicteJ = \App\Support\ImportWordPress\MailPoet\ScriereAutomatizari::conflicte($db, PlanMailPoet::fa($sursa($export), $planCadre(), true, [])->automatizari);
+$eroareJ = '';
+$db->beginTransaction();
+try {
+    ScriereMailPoet::aplica($db, PlanMailPoet::fa($sursa($export), $planCadre(), true, []));
+    $db->commit();
+} catch (EroareImport $e) {
+    $db->rollBack();
+    $eroareJ = $e->getMessage();
+}
+$db->beginTransaction();
+ScriereMailPoet::aplica($db, PlanMailPoet::fa($sursa($export), $planCadre(), true, []), true);
+$db->commit();
+$verifica('J: fluxul și emailul editate pe site: conflictele numite, aplicarea refuzată fără --suprascrie (nimic scris), cu --suprascrie scrise din nou',
+    count($conflicteJ) === 2 && str_contains($eroareJ, 'a fost editată după import') && str_contains($eroareJ, 'nu le scriu peste')
+    && (string) $db->query('SELECT nume FROM automatizari WHERE mailpoet_id = 1')->fetchColumn() === 'Bun venit de probă'
+    && (string) $db->query('SELECT subiect FROM automatizari_emailuri WHERE mailpoet_id = 38')->fetchColumn() === 'Încă o idee de probă', $eroareJ);
+// Oprirea unui flux pe site rămâne la o nouă aplicare (o decizie a site-ului nou, nu o editare a fluxului).
+\App\Support\Automatizari\Flux::schimbaStarea($db, $idFlux(4), 'oprita');
+$db->beginTransaction();
+ScriereMailPoet::aplica($db, PlanMailPoet::fa($sursa($export), $planCadre(), true, []));
+$db->commit();
+$verifica('J: un flux oprit pe site rămâne oprit la o nouă aplicare', (string) $db->query('SELECT stare FROM automatizari WHERE mailpoet_id = 4')->fetchColumn() === 'oprita');
+// Rularea în curs continuă din pasul ei: cronul automatizărilor (în proces) trimite emailul 35 abonatului 19 și o termină.
+$dosarMail = $dosarDev . '/mail';
+$mailInainte = glob($dosarMail . '/*.eml') ?: [];
+\App\Support\Automatizari\Ceas::fixeaza(null);
+$raportJ = \App\Support\Automatizari\Motor::ruleaza($db, \App\Support\Settings::all($db), new \App\Support\BugetTrimitere(50, null));
+clearstatcache();
+$mailNou = array_values(array_diff(glob($dosarMail . '/*.eml') ?: [], $mailInainte));
+$continutJ = implode("\n", array_map(static fn (string $f): string => quoted_printable_decode((string) file_get_contents($f)), $mailNou));
+$verifica('J: rularea în curs continuă din pasul ei: emailul fluxului de bun venit pleacă abonatului ei (fără urmărire: a refuzat-o), cu subsolul de dezabonare, '
+    . 'iar rularea se termină', ($raportJ['trimise'] ?? 0) >= 1 && str_contains($continutJ, 'refuz@example.invalid') && str_contains($continutJ, 'Bun venit, dragă abonat')
+    && !str_contains($continutJ, '/automatizari/d/')
+    && (string) $db->query("SELECT stare FROM automatizari_rulari WHERE mailpoet_id = 72")->fetchColumn() === 'terminata', json_encode($raportJ));
+foreach ($mailNou as $f) {
+    @unlink($f);
+}
+// O rulare mișcată pe site (de cron) rămâne cum e la o nouă aplicare.
+$db->beginTransaction();
+$facutJ3 = ScriereMailPoet::aplica($db, PlanMailPoet::fa($sursa($export), $planCadre(), true, []));
+$db->commit();
+$verifica('J: o rulare mișcată pe site de cron (cea în curs, terminată acum) rămâne cum e la o nouă aplicare',
+    ($facutJ3['automatizari']['rulari_pastrate'] ?? 0) === 1 && (string) $db->query('SELECT stare FROM automatizari_rulari WHERE mailpoet_id = 72')->fetchColumn() === 'terminata',
+    json_encode($facutJ3['automatizari'] ?? null));
+// NU-urile: emailurile de tipuri vechi, filtrele, if-else, blocul coupon, un declanșator necunoscut, rolurile, starea comenzii, emailul tranzacțional
+// mutat, un cod scurt necunoscut, un produs care nu e pe site.
+$s = null;
+gc_collect_cycles();
+$nuJ = static function (string $eticheta, string $cauta, callable $inainte, callable $dupa) use ($verifica, $sursa, $planCadre, $export, $wp, $db): void {
+    $inainte($wp);
+    try {
+        $plan = new Plan();
+        $plan->newsletter = PlanMailPoet::fa($sursa($export), $planCadre(), true, []);
+        $plan->probleme = $plan->newsletter->probleme;
+        PlanMailPoet::verificaSite($plan, $db);
+        $verifica('J NU: ' . $eticheta, array_filter($plan->probleme, static fn (string $t): bool => str_contains($t, $cauta)) !== [], implode(' | ', $plan->probleme));
+    } finally {
+        $dupa($wp);
+    }
+};
+$pasi81 = (string) $wp->query('SELECT steps FROM wp_mailpoet_automation_versions WHERE id = 81')->fetchColumn();
+$pasi83 = (string) $wp->query('SELECT steps FROM wp_mailpoet_automation_versions WHERE id = 83')->fetchColumn();
+$puneJ = static fn (int $v, string $pasi) => static fn (PDO $w) => $w->prepare('UPDATE wp_mailpoet_automation_versions SET steps = ? WHERE id = ?')->execute([$pasi, $v]);
+$nuJ('un email de tip vechi (bun venit), numit', 'emailuri de tipuri vechi, pe care importul nu le aduce (linkurile lor n-ar mai merge): welcome (1)',
+    static fn (PDO $w) => $w->exec("INSERT INTO wp_mailpoet_newsletters (id, hash, subject, type, status, created_at, body) VALUES (60, 'ab00ab00ab00', 'Vechi', 'welcome', 'active', '2025-01-01 10:00:00', '{}')"),
+    static fn (PDO $w) => $w->exec('DELETE FROM wp_mailpoet_newsletters WHERE id = 60'));
+$nuJ('filtrele unui pas', 'automatizarea MailPoet 1: pasul „mailpoet:send-email” are filtre', $puneJ(81, str_replace('"next_steps":[],"filters":null}}',
+    '"next_steps":[],"filters":{"operator":"and","groups":[{"id":"g1","operator":"and","filters":[{"id":"f1","field_type":"string",'
+    . '"field_key":"mailpoet:subscriber:email","condition":"contains","args":{"value":"x"}}]}]}}}', $pasi81)), $puneJ(81, $pasi81));
+$nuJ('core:if-else', 'pasul „core:if-else”', $puneJ(81, str_replace('"core:delay"', '"core:if-else"', $pasi81)), $puneJ(81, $pasi81));
+$nuJ('un declanșator necunoscut', 'declanșatorul MailPoet necunoscut „woocommerce:order-status-changed”', $puneJ(83, str_replace('"woocommerce:buys-a-product"',
+    '"woocommerce:order-status-changed"', $pasi83)), $puneJ(83, $pasi83));
+$nuJ('starea comenzii alta decât finalizată', 'pornește la starea „wc-processing”', $puneJ(83, str_replace('"wc-completed"', '"wc-processing"', $pasi83)), $puneJ(83, $pasi83));
+$nuJ('emailul tranzacțional după cel de marketing', 'emailul tranzacțional MailPoet 38 nu stă imediat după declanșatorul unei comenzi',
+    static fn (PDO $w) => $w->exec("UPDATE wp_mailpoet_newsletters SET type = IF(id = 37, 'automation', 'automation_transactional') WHERE id IN (37, 38)"),
+    static fn (PDO $w) => $w->exec("UPDATE wp_mailpoet_newsletters SET type = IF(id = 37, 'automation_transactional', 'automation') WHERE id IN (37, 38)"));
+$nuJ('rolurile declanșatorului „cont nou”', 'are roluri WordPress (1)', static fn (PDO $w) => $w->exec("UPDATE wp_mailpoet_automation_versions SET steps = REPLACE(steps,"
+    . " '\"roles\":[]', '\"roles\":[\"customer\"]') WHERE id = 82"), static fn (PDO $w) => $w->exec("UPDATE wp_mailpoet_automation_versions SET steps = REPLACE(steps,"
+    . " '\"roles\":[\"customer\"]', '\"roles\":[]') WHERE id = 82"));
+$corp38 = (string) $wp->query('SELECT body FROM wp_mailpoet_newsletters WHERE id = 38')->fetchColumn();
+$nuJ('un bloc „coupon”', 'blocul „coupon”', static fn (PDO $w) => $w->prepare('UPDATE wp_mailpoet_newsletters SET body = ? WHERE id = 38')
+    ->execute([str_replace('{"type":"footer"', '{"type":"coupon","code":"PROBA10"},{"type":"footer"', $corp38)]),
+    static fn (PDO $w) => $w->prepare('UPDATE wp_mailpoet_newsletters SET body = ? WHERE id = 38')->execute([$corp38]));
+$nuJ('un bloc necunoscut', 'blocul MailPoet necunoscut „products”', static fn (PDO $w) => $w->prepare('UPDATE wp_mailpoet_newsletters SET body = ? WHERE id = 38')
+    ->execute([str_replace('{"type":"footer"', '{"type":"products"},{"type":"footer"', $corp38)]),
+    static fn (PDO $w) => $w->prepare('UPDATE wp_mailpoet_newsletters SET body = ? WHERE id = 38')->execute([$corp38]));
+$nuJ('un cod scurt necunoscut', 'coduri scurte MailPoet pe care importul nu le aduce: subscriber:firstname', static fn (PDO $w) => $w->prepare('UPDATE wp_mailpoet_newsletters SET body = ? WHERE id = 38')
+    ->execute([str_replace('Poate îți place', 'Salut [subscriber:firstname | default:prieten], poate îți place', $corp38)]),
+    static fn (PDO $w) => $w->prepare('UPDATE wp_mailpoet_newsletters SET body = ? WHERE id = 38')->execute([$corp38]));
+$nuJ('un produs al declanșatorului care nu e pe site', 'produsele WooCommerce 999 ale automatizărilor nu sunt pe site', $puneJ(83, str_replace('[501]', '[999]', $pasi83)),
+    $puneJ(83, $pasi83));
+$toatePornite = array_fill_keys(Plugins::chei(), Plugins::PORNIT);
+$nuJ('declanșatorul „Cont nou” fără pluginul conturilor în licență', 'automatizarea 2 („Cont nou creat”: pluginul conturi_clienti)',
+    static fn () => Plugins::folosesteStari(['conturi_clienti' => Plugins::OPRIT] + $toatePornite), static fn () => Plugins::folosesteStari($toatePornite));
+$nuJ('pluginul automatizărilor lipsă din licență', 'pluginul „Automatizări newsletter” nu e în licența site-ului',
+    static fn () => Plugins::folosesteStari(['automatizari' => Plugins::OPRIT] + $toatePornite), static fn () => Plugins::folosesteStari($toatePornite));
+$plFara = PlanMailPoet::fa($sursa($export), $planCadre(), true, ['automatizari']);
+$verifica('J: cu --fara-automatizari, niciun plan al automatizărilor (avertismentul cu numărul lor)', $plFara->automatizari === null && $plFara->probleme === []);
+Plugins::reseteaza();
 
 // ---------------------------------------------------------------------------------------------------------------------
 $scrie('');
@@ -733,10 +949,9 @@ $nu('o etichetă a editorului nou scrisă %5B…%5D într-un link', 'mailpoet/su
 $nu('o adresă de link mai lungă decât coloana statisticilor clicurilor (2048)', '1 linkuri urmărite au adrese mai lungi de 2048',
     static fn (PDO $w) => $w->exec("UPDATE wp_mailpoet_newsletter_links SET url = CONCAT('https://pensiune-proba.test/', REPEAT('a', 2050)) WHERE id = 67"),
     static fn (PDO $w) => $w->exec("UPDATE wp_mailpoet_newsletter_links SET url = 'https://pensiune-proba.test/despre/' WHERE id = 67"));
-$nu('un pas de automatizare necunoscut', 'pași pe care codul comun nu-i are: mailpoet:add-tag',
+$nu('un pas de automatizare necunoscut', 'pasul MailPoet necunoscut „mailpoet:add-tag”',
     static fn (PDO $w) => $w->exec("UPDATE wp_mailpoet_automation_versions SET steps = REPLACE(steps, '\"core:delay\"', '\"mailpoet:add-tag\"') WHERE id = 81"),
     static fn (PDO $w) => $w->exec("UPDATE wp_mailpoet_automation_versions SET steps = REPLACE(steps, '\"mailpoet:add-tag\"', '\"core:delay\"') WHERE id = 81"), null, true, []);
-$nu('automatizările fără importul lor (pista J), fără --fara-automatizari', 'importul lor (pista J) nu e făcut încă', null, null, null, true, []);
 $nu('un câmp personalizat', 'câmpuri personalizate', static fn (PDO $w) => $w->exec("INSERT INTO wp_mailpoet_custom_fields (id, name, type, params) VALUES (1, 'Oraș', 'text', 'a:0:{}')"),
     static fn (PDO $w) => $w->exec('DELETE FROM wp_mailpoet_custom_fields'));
 $nu('două adrese egale fără majuscule', 'au aceeași adresă', static function (PDO $w): void {
