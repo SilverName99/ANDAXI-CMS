@@ -23,7 +23,12 @@ declare(strict_types=1);
  * - pozele de distribuire (`/og/…` din `og:image`, cel mult 20, aceleași pe ambele site-uri: primele după adresă).
  * Niciodată: `/admin`, `/api/` (afară de cea de mai sus), `/webhook`, `/plata`, `/contul-meu`, `/newsletter/` (dezabonări
  * și urmăriri), `/auth/`, `/checkout/…` (plăți, confirmări), `/gdpr-agreements/`, `/_verificare`, `/_andaxi`, `/uploads/`,
- * `/logout`. Fiecare cerere fără cookie pornește pe site o sesiune nouă (goală), ca la orice vizitator nou.
+ * `/logout`; și, ca pe un site WordPress live (amprenta lui înainte de mutare, pista N), nimic din ce refuză AdreseSigure
+ * (lib/adrese-sigure.php): interogările cu alte chei decât `s`, `paged`, `orderby`, `et_blog`, `p`, `page_id` (deci niciun
+ * `?add-to-cart=`, `?wc-ajax=`, `?download_file=`, routerul MailPoet), administrarea, logarea, REST-ul, XML-RPC, cronul, API-ul
+ * WooCommerce, descărcările protejate, fișierele `.php` și sub-paginile contului și ale finalizării comenzii. Singura excepție e
+ * adresa veche a unei categorii, `/magazin?category=<slug>`, pe care o face unealta (nu o urmează dintr-un link). Fiecare cerere
+ * fără cookie pornește pe site o sesiune nouă (goală), ca la orice vizitator nou.
  *
  * Normalizarea corpului e cea a comparației locale (tools/dev/lib/normalizeaza-html.php): tokenurile, momentele, `?v=`,
  * gazda site-ului → `{GAZDA}`, bannerul copiei de verificare scos (`id="verificare-banner"`), plus versiunea pozei de
@@ -55,6 +60,7 @@ use DOMXPath;
 use RuntimeException;
 
 require_once dirname(__DIR__, 2) . '/dev/lib/normalizeaza-html.php';
+require_once __DIR__ . '/adrese-sigure.php';
 
 final class RefuzAmprenta extends RuntimeException
 {
@@ -229,10 +235,16 @@ final class AmprentaSite
         return substr(sha1(self::faraWww(strtolower(trim($gazda)))), 0, 12);
     }
 
-    /** Adresa e una pe care unealta o cere? (calea, cu interogarea; GET) */
+    /**
+     * Adresa e una pe care unealta o cere? (calea, cu interogarea; GET) Regulile codului comun (INTERZISE, PERMISE) și cele ale
+     * unui site WordPress live (AdreseSigure: cheile interogării, administrarea, coșul, contul, descărcările, MailPoet).
+     */
     public static function permisa(string $cale): bool
     {
         if (!str_starts_with($cale, '/') || str_starts_with($cale, '//') || strlen($cale) > 2000 || preg_match('/[\x00-\x20\x7f\\\\]/', $cale) === 1) {
+            return false;
+        }
+        if (AdreseSigure::refuz($cale, [], ['/magazin' => ['category']]) !== null) {
             return false;
         }
         $drum = strtolower((string) parse_url('http://x' . $cale, PHP_URL_PATH));

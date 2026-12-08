@@ -68,6 +68,7 @@ const FISIERE_RADACINA = [
     'import-wordpress.json' => 'regulile importului WordPress (App\\Support\\ImportWordPress, ImportWordPress::valideazaReguli)',
     'wp-compat.json' => 'stratul de adrese al unui site mutat de pe WordPress (App\\Support\\WpCompat, WpCompat::valideaza)',
     'stripe-aspect.json' => 'opțiunile Stripe.js ale checkout-ului unui site WooCommerce mutat: appearance și fonts (pista H, docs/MAGAZIN-WC.md)',
+    'paritate.exemplu.json' => 'forma lui privat/paritate.json, cu valori inventate (comparația site vechi – site nou, pista N; nu-l citește codul)',
 ];
 
 $argumente = array_slice($argv, 1);

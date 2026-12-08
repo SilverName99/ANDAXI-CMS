@@ -1,0 +1,62 @@
+{
+  "_despre": "Forma lui site-uri/ateliere/privat/paritate.json (ignorat de git, copiat de mână pe server în site/privat/), cu valori INVENTATE: căile, selectorii și ID-urile de aici sunt exemple, nu ale site-ului real. Nu-l citește niciun cod. „captura”, „toleranta”, „normalizari”, „masti”, „harta”, „felii”: harness-ul de paritate (tools/dev/paritate-wp/, N2), cu scenariile de interacțiune ale pistei N în captura.interactiuni (scenarii/interactiuni.cjs: meniul de telefon, fereastra calendarului, coșul plutitor doar la candidat). „http”: comparația HTTP site vechi – site nou (tools/verificare/paritate-http.php, N1): paginile WooCommerce ale căror sub-pagini nu se cer niciodată, căile sărite, diferențele declarate (fiecare cu motivul, trecute și în ce-se-schimba.md) și dovezile P2-http pe ID-urile punctelor. sha256-ul fișierului de pe server intră în raportul de paritate, iar adoptarea (--paritate-ok=, pasul 11) îl cere egal. docs/MAGAZIN-WC.md, „N. Comparația site vechi – site nou”.",
+  "captura": {
+    "pagini": [
+      { "nume": "acasa", "cale": "/" },
+      { "nume": "produs", "cale": "/product/atelier-exemplu/" },
+      { "nume": "calendar", "cale": "/calendar-exemplu/", "matrice": [
+        { "profil": "chrome-win", "ferestre": ["1440"] },
+        { "profil": "chrome-win", "ferestre": ["1440"], "stari": ["calendar"], "scenarii": ["calendar"] }
+      ] },
+      { "nume": "meniu", "cale": "/", "matrice": [
+        { "profil": "safari-iphone", "ferestre": ["390"], "stari": ["meniu-mobil"], "scenarii": ["meniu-mobil"] }
+      ] },
+      { "nume": "cos", "cale": "/product/atelier-exemplu/", "matrice": [
+        { "profil": "chrome-win", "ferestre": ["1440"], "stari": ["cos-plutitor"], "scenarii": ["cos-plutitor"] }
+      ] }
+    ],
+    "matrice": [
+      { "profil": "chrome-win", "ferestre": ["1440"] },
+      { "profil": "safari-iphone", "ferestre": ["390"] }
+    ],
+    "stari": ["incarcare"],
+    "gazde_fonturi": ["fonts.googleapis.com", "fonts.gstatic.com"],
+    "cai_abortate": ["^/wp-admin/admin-ajax\\.php", "^/wp-json/complianz/", "[?&]wc-ajax="],
+    "post_permise": ["^/_andaxi/raport"],
+    "probe_trackere": {},
+    "scenarii": "../../../tools/dev/paritate-wp/scenarii/interactiuni.cjs",
+    "interactiuni": {
+      "meniu-mobil": { "pasi": [{ "clic": ".mobile_nav .mobile_menu_bar" }, { "asteapta": ".et_mobile_menu" }], "zona": "#et_mobile_nav_menu",
+        "inaltime_decupaj": 900, "verificari": [{ "selector": ".et_mobile_menu a", "minim": 3 }] },
+      "calendar": { "pasi": [{ "hover": ".wc-products-calendar .fc-event" }, { "asteapta": ".wcpc-event-popup" }], "zona": ".wcpc-event-popup",
+        "verificari": [{ "selector": ".wcpc-event-popup", "text": "lei" }] },
+      "cos-plutitor": { "doar_candidat": true, "pasi": [{ "clic": "form.cart button[name=\"add-to-cart\"]" }, { "pauza_ms": 1500 },
+        { "clic": ".floating-cart__trigger" }, { "asteapta": ".floating-cart__panel" }], "zona": ".floating-cart__panel",
+        "verificari": [{ "selector": ".floating-cart__panel .floating-cart__item", "minim": 1, "text": "Atelier exemplu" }] }
+    }
+  },
+  "toleranta": { "geometrie_px": 1, "prag_pixeli": 0.1 },
+  "normalizari": { "inlocuiri": [], "dom": { "ignora_elemente": [], "ignora_atribute": ["^data-ax-"] }, "head": { "ignora": [], "ignora_atribute": ["^data-ax-"] },
+    "cssom": { "ignora_foi": [] }, "retea": { "ignora_cai": [] } },
+  "masti": [],
+  "csp_exceptii": [],
+  "harta": {
+    "zone": { "acasa": ["acasa"], "produs": ["produs", "cos"], "calendar": ["calendar"], "global": ["*"] },
+    "id": { "VC-EXEMPLU-CAL-001": { "stari": ["calendar"] }, "VC-EXEMPLU-MENIU-001": { "stari": ["meniu-mobil"] }, "VC-EXEMPLU-COS-001": { "stari": ["cos-plutitor"] } }
+  },
+  "felii": {
+    "1": { "stari": ["incarcare", "calendar", "meniu-mobil", "cos-plutitor"],
+      "sonde_p3": ["pixeli", "stil", "geometrie", "cssom", "text", "linkuri", "imagini", "head", "mutatii", "retea", "csp"] }
+  },
+  "http": {
+    "pagini_wc": ["/contul-meu/", "/finalizare-comanda/", "/cos/"],
+    "fara": [],
+    "declarate": [
+      { "cale": "*", "camp": "cookie", "motiv": "exemplu: sesiunea site-ului nou (un cookie cu alt nume decât ale WordPress), declarată în ce-se-schimba.md" }
+    ],
+    "dovezi": [
+      { "id": "*", "sonda": "P2-http" },
+      { "id": "VC-EXEMPLU-URL-001", "sonda": "P2-http(redirecționări)", "feluri": ["redirectionare"], "campuri": ["cod", "location"] }
+    ]
+  }
+}

@@ -191,3 +191,15 @@ newsletter” al site-ului nou, cu rulările și istoricul lor. Abaterile:
 | VC-J-07 | Istoricul și statisticile | Rulările, emailurile trimise, deschiderile și clicurile din MailPoet se văd în statisticile fiecărei automatizări; un flux „o singură dată pe abonat” nu mai trimite cuiva care l-a primit deja; o rulare în curs (de pildă într-o așteptare) continuă de la pasul ei. Clicurile și deschiderile din emailurile vechi se adună tot acolo. | Decizia proprietarului (istoricul întreg). |
 | VC-J-08 | „Cont nou” | Pornește la contul nou din finalizarea comenzii („Creează-mi un cont”) și din „Contul meu”. | Ca azi (înregistrarea unui utilizator WordPress), pe paginile noi ale contului (VC-L-05). |
 | VC-J-09 | Ce nu trece | Coșul abandonat MailPoet, filtrele pașilor, ramurile „dacă / altfel”, blocurile de cupon și emailurile de tipuri vechi (bun venit, automate, notificări de articole): dacă există, importul se oprește și le numește (pe site-ul de azi nu era niciunul la citirea din 8 decembrie 2026). La fel, înainte de mutare: un flux „cumpără un produs” fără produse ales, o setare a unui pas pe care importul n-o știe, o rulare în curs la un pas scos din flux, un link sau un buton dintr-un email care nu duce la o adresă obișnuită (http, https, email, telefon, o pagină a site-ului). | Decizia proprietarului; nu se pierde nimic pe tăcute. |
+
+## Verificarea mutării: comparația site vechi – site nou (pista N)
+
+Pe site nu se schimbă nimic: pista N doar dovedește că site-ul nou e ca cel vechi (docs/MAGAZIN-WC.md, „N. Comparația site vechi – site
+nou”). Ce trebuie știut:
+
+| Unde | Ce se întâmplă | De ce |
+|---|---|---|
+| Site-ul vechi, înainte de comutare | Comparația HTTP (N1) cere de pe el doar paginile care lipsesc din captură (produsele, categoriile, paginile magazinului), cel mult una pe secundă, ca un vizitator: fără coș, fără formulare, fără logare, fără trackere; administrarea, contul, finalizarea comenzii, descărcările și MailPoet nu se cer niciodată. | Site-ul vechi rămâne neatins (decizia 9). |
+| Comparația coșului și a comenzii (N4) | Se face doar pe site-ul nou (copia de verificare sau o oglindă locală), cu Stripe în modul de test; o comandă de probă poartă nota „Comandă de probă (fum-magazin.php)”. | Pe site-ul live nu se plasează nicio comandă de probă. |
+| Diferențele găsite de comparație | Fiecare diferență a site-ului nou față de cel vechi (codul unei adrese, titlul, descrierea, canonical, cookie-urile, cache-ul…) e fie reparată, fie trecută în acest fișier, cu motivul, înainte de comutare; adoptarea cere raportul de paritate „trecut” (pasul 11). | Implicitul rămâne „identic”. |
+

@@ -2,9 +2,10 @@
     "format": 1,
     "site": "ateliere",
     "fisiere": {
-        "README.md": "214d7f83cb8dbfa0b1a60b14837a528ee8879a041deef99c6629ca0d0db816be",
-        "ce-se-schimba.md": "f323faab157c37f228f14c7619a129468033d6d315baaf2809a9c7c75db8bbc9",
+        "README.md": "36c98f99204c6137bd93f450e532f777b962bbaf2d58f9bbb409e0689ce84c0f",
+        "ce-se-schimba.md": "026e5d565ffe7d92a40afd7d11ef1de54cc18e4298acd11e777c09f678f87a04",
         "import-wordpress.json": "a3770db13e013f9b26f9137ec187a45988cabfd446ad09a58fa4149b9fad2f9c",
+        "paritate.exemplu.json": "e3cb9b905ae56f0f893ea1b769bbcf392777966a386b894e7f5122386d2c7834",
         "seo.json": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
         "stripe-aspect.json": "6e3314fd26c84103316246dfc530e92aadfec31511a7939f22cb86393f45d1c0",
         "tema/tema.json": "5a16b4330272ffd529b9381e830c2b5b6aa2fd105f526ff99a0fe86d27dbcc49",

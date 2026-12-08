@@ -1084,3 +1084,65 @@ MailPoet, o singură cale, orice listă; lista părăsită; „Cont nou” din c
 descărcabil; ritmul; nivelul „basic”); G-mp-import, partea J (`tools/dev/test-import-mailpoet.php`, pe fixtura inventată
 `tools/dev/fixturi-wp/mailpoet.sql` și `mailpoet-export.json`); G-mailpoet-compat, partea J din runda 2 (cozile automatizărilor). Pe
 exportul real, planul (`scripts/importa-wordpress.php --plan`) se rulează în afara repo-ului, înainte de comutare.
+
+## N. Comparația site vechi – site nou (pista N)
+
+Mutarea se dovedește automat, în patru părți, înainte de comutare (și N1 o dată după): proprietarul rulează pe server **N1**
+(HTTP și SEO) și **N3** (datele), noi rulăm **N2** (vizual) și **N4** (coșul și finalizarea, doar pe site-ul nou) pe copia de
+verificare sau pe o oglindă locală făcută din exportul anonimizat (decizia 8 a proprietarului). Site-ul vechi, live, se citește
+doar ca un vizitator: fără coș, fără formulare, fără logare, fără trackere (decizia 9). Rapoartele stau în afara repo-ului (fiecare
+unealtă refuză o ieșire în el); configurația site-ului stă în `site-uri/ateliere/privat/paritate.json` (git-ignorat, pe server în
+`site/privat/`), cu forma în `site-uri/ateliere/paritate.exemplu.json` (valori inventate). Pașii proprietarului, cu comenzile:
+[DEPLOY.md](DEPLOY.md), „Comparația site vechi – site nou (pista N)”.
+
+**Regula adreselor** (`tools/verificare/lib/adrese-sigure.php`, `AdreseSigure::refuz`), una pentru N1 și pentru
+`tools/verificare/amprenta-site.php`: o interogare doar cu cheile `s`, `paged`, `orderby`, `et_blog`, `p`, `page_id` (fiecare cu forma
+valorii ei; orice altă cheie, deci `add-to-cart`, `wc-ajax`, `wc-api`, `download_file`, routerul MailPoet, `rest_route`, `utm_*`, face
+adresa refuzată), niciodată administrarea, logarea, `wp-json`, `xmlrpc`, `wp-cron`, API-ul WooCommerce, descărcările protejate
+(`woocommerce_uploads`), MailPoet, un fișier `.php` (afară de `/index.php`), segmentele `add-to-cart`, ieșirea din cont, comanda primită,
+plata unei comenzi, și nicio sub-pagină a contului, a coșului sau a finalizării (paginile însele da; cele ale site-ului, în plus față de
+cele în engleză și în româna WooCommerce, din `http.pagini_wc`). Calea se compară decodată și cu litere mici; o adresă codată de două ori
+e refuzată. Amprenta paginilor folosește aceeași regulă pe linkurile primei pagini și pe hărțile site-ului (era nesigură pe un WordPress
+live: urma și `?add-to-cart=`, routerul MailPoet, descărcările); singura excepție a ei e adresa veche a unei categorii a codului comun,
+`/magazin?category=`, pe care o face ea.
+
+**N1, `tools/verificare/paritate-http.php`** (capul lui `lib/paritate-http.php`): lista adreselor din captura verificată
+(`DosarCapturi::deschideVerificat`, cu sha256-ul lui `raport-captura.json`) și din `adrese.json` al exportului (pista M: lista capturii
+plus produsele, categoriile de produse și paginile WooCommerce). Site-ul vechi se citește din captură; doar golurile ei se cer de pe
+live: doar GET, fără cookie-uri, fără redirecționări urmate, cel mult o cerere pe secundă (fără opțiune care s-o micșoreze), în buget
+(`--buget`, implicit 200; la buget atins „PARȚIAL”). Site-ul nou (copia de verificare cu parola porții, oglinda locală sau, după comutare,
+domeniul cu `--buget=0`) se cere la fel. Pe fiecare adresă: codul, `Location` (un salt), `Cache-Control`, numele cookie-urilor, felul,
+titlul, descrierea, robots (și `X-Robots-Tag`), canonical, `og:*`, JSON-LD (tipurile și amprenta), H1 și amprenta textului vizibil, cu
+adresele ambelor gazde `{GAZDA}`. Diferențele declarate (`http.declarate`: calea, câmpul, motivul) sunt deoparte. Scrie
+`paritate-http.json`, `paritate-http.txt` și **dovezile P2-http** (`dovezi-p2-http.json`, forma lui `raport.cjs --dovezi=`: pe fiecare
+regulă din `http.dovezi`, ID-ul, sonda `P2-http` sau `P2-http(<calificativ>)`, adresele alese după fel și cale, câmpurile), fiecare
+„trecut” doar fără diferențe nedeclarate, fără erori și fără goluri necerute.
+
+**N2, harness-ul de paritate** (`tools/dev/paritate-wp/`, [DEPLOY.md](DEPLOY.md), „Adoptarea unui site WordPress”), cu scenariile de
+interacțiune (`scenarii/interactiuni.cjs`, configurate în `captura.interactiuni`): după încărcare, pașii (`clic`, `hover`, `asteapta`,
+`tasta`), apoi zona deschisă măsurată ca un pas al baleiajului (`lib/zona.cjs`) și comparată de `compara.cjs` pe geometrie, stil și
+pixeli: **meniul de telefon** și **fereastra calendarului**, pe ambele site-uri; **coșul plutitor**, doar la candidat (`doar_candidat`):
+pe referință scenariul nu face nimic, la candidat rulează într-un context al lui, fără rețeaua harness-ului (care nu trimite cookie-uri),
+doar pe o oglindă locală și doar spre originea ei, și se judecă după verificările lui (sonda `scenariu`). Pe referință un `clic` pe un
+link, un formular sau un câmp e refuzat și orice navigare pornită de scenariu e abortată. Raportul feliei (`raport.cjs`, cu dovezile
+P2-http ale lui N1) e intrarea **pasului 11**: `deploy/adopta-wp.sh … --paritate-ok=<raport.json> --sha-paritate=<sha256>`
+(`deploy/lib/paritate.php`, fără Node: sha256-ul recalculat ca `raport.cjs verifica`, verdictul „trecut”, niciun punct „în așteptare”,
+commit-ul versiunii adoptate, `config_sha256` = sha256 al lui `site/privat/paritate.json` de pe server); obligatoriu când acel fișier
+există (NU la verificări, deci nicio schimbare).
+
+**N3, `scripts/compara-date-wp.php`** (prin `bin/platforma --site=<domeniu>`, baza nouă din `site/.env`): oglinda WordPress (exportul
+restaurat, pista M) și baza nouă, ambele doar citite, valorile WooCommerce luate din tabelele WordPress direct (nu din planul importului):
+comenzile pe stare (câte și suma, HPOS sau `shop_order`, fără ciornele checkout-ului și gunoi; cele plasate pe site-ul nou doar
+numărate), pe fiecare produs starea, prețul, reducerea și perioada ei (ca momente), stocul, „epuizat”, zilele evenimentelor; cu `--url`,
+prețul afișat pe pagina fiecărui produs activ (cu separatorii magazinului, `<del>`/`<ins>`) și, cu `--calendar`, `data-events` al
+calendarului (zilele și `price_label`) față de oglindă. Ieșirea are doar numere, stări, id-uri WooCommerce și slug-uri.
+
+**N4, `tools/verificare/fum-magazin.php`**: un cumpărător de probă, prin HTTP, cu cookie-urile lui: paza (`/_andaxi/ping` al codului
+comun, deci niciodată WordPress-ul vechi; și site-ul pe calculatorul tău sau o copie de verificare, deci niciodată domeniul live, nici
+după comutare), produsul adăugat din formularul paginii (cu ziua aleasă), coșul plutitor și pagina coșului, finalizarea cu jetonul ei
+(o cheie Stripe `pk_live_` oprește totul) și, cu `--plaseaza`, comanda cu date inventate, pagina plății (Stripe în modul de test) și coșul
+golit. Emailurile pleacă doar spre proprietar (gărzile copiei) sau în cutia de dezvoltare; cronurile sunt oprite pe copie.
+
+**Poarta**: **G-comparatie** (`tools/dev/test-comparatie.php`, pe „Atelierul Exemplu”, un site inventat servit local ca site vechi și
+ca site nou, `tools/dev/lib/comparatie-site.php`; [VERIFICARE.md](VERIFICARE.md), „Testele”) și pasul 8 al lui G-paritate (scenariile de
+interacțiune); grupul `tools/dev/porti.sh --wp=MAGAZIN-WC-N` (G-rute G-comparatie G-calc G-paritate G-deploy-wp G-verif G-sonde G-php).

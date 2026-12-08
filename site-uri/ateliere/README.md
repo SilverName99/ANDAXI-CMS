@@ -12,6 +12,7 @@ doar configurația generică, fără nicio dată a site-ului real.
 | `seo.json` | regulile SEO (goale deocamdată) |
 | `stripe-aspect.json` | opțiunile Stripe.js ale checkout-ului (`appearance`, `fonts`): locul l-a pus pista A, gol; valorile le scrie pista H (docs/MAGAZIN-WC.md) |
 | `ce-se-schimba.md` | ce se schimbă pentru client (se completează de fiecare pistă, în commit-ul care schimbă) |
+| `paritate.exemplu.json` | forma lui `privat/paritate.json`, cu valori inventate (pista N, comparația site vechi – site nou; nu-l citește codul) |
 
 Licența de dezvoltare a site-ului e `ateliere` (config/plugins.php → `licente_dev`): `tools/dev/php.sh tools/dev/licenta.php ateliere`.
 
@@ -25,7 +26,7 @@ Tot ce ține de site-ul real stă **doar** în `privat/`, ignorat de git și cop
 | `import-wordpress.json` | `scripturi_aruncate` (sha256 cu motivul), `captura.nonce`, `regiuni` pe paginile al căror nume e al site-ului (magazinul, calendarul), `sabloane` (adresele capturate ale unui articol, ale unei categorii, un termen de căutare, o comandă primită) | `ImportWordPress::reguli()` |
 | `captura-structura.json` | `{"<cale>": {"et-last-child": [...]}}` | `ImportWordPress::reguli()` → `captura.structura` |
 | `urmarire.json` | identificatorii trackerelor (pista F), după cheia lor din `tema.json` → `urmarire`: `{"gtag": "GT-…", "gtag_ga4": "G-…", "gtag_ads": "AW-…", "gtm": "GTM-…"}`; un tracker fără id nu pornește | `Urmarire` |
-| `paritate.json` | referința și pragurile harness-ului de paritate | `tools/dev/paritate-wp/` |
+| `paritate.json` | referința și pragurile harness-ului de paritate, cu scenariile de interacțiune (`captura.interactiuni`: meniul de telefon, fereastra calendarului, coșul plutitor doar la candidat) și secțiunea `http` a comparației HTTP (paginile contului și ale finalizării, diferențele declarate, dovezile P2-http); forma: `paritate.exemplu.json`. Pe server în `site/privat/`: sha256-ul lui e cerut în raportul de paritate la adoptare (pasul 11) | `tools/dev/paritate-wp/`, `tools/verificare/paritate-http.php`, `deploy/lib/paritate.php` |
 | `lista-neagra.txt` | termenii care nu au voie în git: numele în ambele ordini, domeniul și domeniile temporare, contul găzduirii, firma și înregistrarea ei, telefoanele, adresele, id-urile WordPress ale paginilor, articolelor și produselor, prefixul claselor antetului, căile și numele produselor, listele MailPoet, trackerele, cheia publică Stripe (lista canonică stă în afara repo-ului, cu rândul `# site: ateliere`, dată prin `CMS_DEV_LISTA_NEAGRA`; fără ea G-rute pică) | verificarea 11b din `tools/dev/verifica-rute.php` |
 
 Forma lui `privat/import-wordpress.json`, cu valori inventate:
