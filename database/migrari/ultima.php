@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 return [
     'ord' => 91,
-    'amprenta' => '7b8300efffefc7dbcd75eda0bb35dbaff2f5aa4110ed1a06c6f34829f85c2ae7',
+    'amprenta' => '6bf1edaf24742642bfc76b6f20a50aecd74812d2fff18feafc3fc833012a0abc',
     'migrari' => [
         'nucleu/0001_baza_nucleu',
         'catalog/0002_baza_catalog',
