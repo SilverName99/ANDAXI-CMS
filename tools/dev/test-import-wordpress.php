@@ -705,7 +705,8 @@ symlink('/etc', $wkProba . '/.well-known/sub/leg');
 $wkCu = WordPress::legaturaWellKnown($wkProba . '/.well-known');
 $htFaraHeaders = (string) preg_replace('/<IfModule mod_headers\.c>.*?<\/IfModule>\n/s', '', WordPress::HTACCESS_WELL_KNOWN);
 $posMentenanta = strpos($adoptaWp, 'Mentenanta::pune($s, $jeton, true)');
-$posLeg = strpos($adoptaWp, 'WordPress::legaturaWellKnown($s->docroot');
+// Rădăcina WordPress de dinainte de comutare: public_html, sau oglinda la adoptarea din export (AdoptareWp::dosarWp).
+$posLeg = strpos($adoptaWp, 'WordPress::legaturaWellKnown($a->dosarWp()');
 $verifica('.well-known: o legătură simbolică oriunde în el e găsită, verificată înaintea mentenanței; fără mod_headers rămân SetHandler none și ForceType text/plain',
     $wkFara === null && is_string($wkCu) && str_contains($wkCu, 'sub/leg') && $posLeg !== false && $posMentenanta !== false && $posLeg < $posMentenanta
     && str_contains($htFaraHeaders, 'SetHandler none') && str_contains($htFaraHeaders, 'ForceType text/plain') && !str_contains(substr($htFaraHeaders, 0, (int) strpos($htFaraHeaders, '<IfModule')), 'Header'),
