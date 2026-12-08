@@ -18,7 +18,7 @@ declare(strict_types=1);
  *    logare sau coșul gol), sub-paginile ei niciodată (comenzile, adresele, ieșirea, comanda primită, plata unei comenzi):
  *    PAGINI_WC, plus cele date de configurația site-ului (adresele lor românești sau alese de site);
  *  - forma: o cale care începe cu „/” (nu „//”), fără octeți de control, fără „\”, fără „..”, cel mult 2000 de caractere;
- *    calea se compară decodată (`%2D` e „-”) și cu litere mici.
+ *    calea se compară decodată (`%2D` e „-”) și cu litere mici, iar decodată nu are „//” (`/%2Fwp-admin/`) și nici „;”.
  *
  * Sintaxa e PHP 8.3 (php_min); punctele de intrare ale uneltelor verifică versiunea cu sintaxă PHP 7.0.
  */
@@ -72,6 +72,11 @@ final class AdreseSigure
         $drum = strtolower(rawurldecode((string) $drumBrut));
         if (preg_match('/[\x00-\x1f\x7f\\\\]/', $drum) === 1 || str_contains($drum, '%')) {
             return 'cale codată de două ori sau cu caractere de control';
+        }
+        // „//” după decodare (`/%2Fwp-admin/`, `/x/%2F/`): serverul poate uni barele (nginx, merge_slashes) și ajunge într-o cale
+        // interzisă pe care prefixele de mai jos n-o văd; „;” (parametrii de cale, `/x/..;/wp-admin`): unele servere îl taie.
+        if (str_contains($drum, '//') || str_contains($drum, ';')) {
+            return 'cale cu bare duble sau punct și virgulă, după decodare';
         }
         $segmente = explode('/', $drum);
         if (in_array('..', $segmente, true) || in_array('.', $segmente, true)) {

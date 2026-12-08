@@ -1216,7 +1216,7 @@ adresa refuzată), niciodată administrarea, logarea, `wp-json`, `xmlrpc`, `wp-c
 (`woocommerce_uploads`), MailPoet, un fișier `.php` (afară de `/index.php`), segmentele `add-to-cart`, ieșirea din cont, comanda primită,
 plata unei comenzi, și nicio sub-pagină a contului, a coșului sau a finalizării (paginile însele da; cele ale site-ului, în plus față de
 cele în engleză și în româna WooCommerce, din `http.pagini_wc`). Calea se compară decodată și cu litere mici; o adresă codată de două ori
-e refuzată. Amprenta paginilor folosește aceeași regulă pe linkurile primei pagini și pe hărțile site-ului (era nesigură pe un WordPress
+e refuzată, la fel una care decodată are „//” (`/%2Fwp-admin/`: nginx unește barele) sau „;” (`/x/..;/wp-admin/`). Amprenta paginilor folosește aceeași regulă pe linkurile primei pagini și pe hărțile site-ului (era nesigură pe un WordPress
 live: urma și `?add-to-cart=`, routerul MailPoet, descărcările); singura excepție a ei e adresa veche a unei categorii a codului comun,
 `/magazin?category=`, pe care o face ea.
 

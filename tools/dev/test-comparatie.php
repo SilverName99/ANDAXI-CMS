@@ -129,7 +129,9 @@ $paginiSite = ['/contul-meu-atelier/'];
 $interzise = array_merge(comparatieOtravite(), ['/?add%2Dto%2Dcart=1', '/wp%2Dadmin/', '/%77p-login.php', '/WP-ADMIN/', '/?s=a&add-to-cart=1', '/?p=abc',
     '/?mailpoet_page=subscriptions&data=x', '/?action=logout', '/contul-meu/edit-address/', '/CONTUL-MEU/comenzi/', '/my-account/orders/', '/checkout/order-received/1/',
     '/contul-meu-atelier/comenzi/', '/x.php', '/wp-content/plugins/mailpoet/public/x.css', '/?s[]=a', '/a/../wp-admin/', '//alt-site.test/', '/?page_id=1&et_fb=1',
-    '/%252e%252e/x', "/a\nb", '/?wc-api=wc_stripe', '/feed/?utm_medium=rss', '/produs/x/?attribute_pa_marime=m']);
+    '/%252e%252e/x', "/a\nb", '/?wc-api=wc_stripe', '/feed/?utm_medium=rss', '/produs/x/?attribute_pa_marime=m',
+    // „//” după decodare (nginx unește barele: /wp-admin/) și „;” (parametrii de cale, /x/..;/ pe unele servere).
+    '/%2Fwp-admin/', '/%2fwp-login.php', '/x/%2F%2Fwp-json/', '/x/..;/wp-admin/', '/contul-meu;x/orders/', '/wp-admin;/']);
 $permise = ['/', '/despre/', '/?s=ceramica', '/?p=12', '/?page_id=7', '/blog/?paged=2', '/categorie-produs/ateliere/?orderby=price-desc', '/?et_blog', '/contul-meu/',
     '/contul-meu', '/finalizare-comanda/', '/cos/', '/feed/', '/index.php', '/index.php?p=3', '/produs/atelier-de-ceramica/', '/sitemap.xml',
     '/wp-content/uploads/2024/01/coperta.jpg', '/%c8%99coala/', '/contul-meu-atelier/'];
