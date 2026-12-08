@@ -6178,9 +6178,20 @@ final class AdminController
                     $vatByOrder[$orderKey] = ($vatByOrder[$orderKey] ?? 0.0) + $lineVat;
                     $subtotalWithoutVatByOrder[$orderKey] = ($subtotalWithoutVatByOrder[$orderKey] ?? 0.0) + $lineSubtotalWithoutVat;
                 }
+                // Pluginul date_evenimente (pista K): comenzile cu o dată aleasă au datele arătate pe fiecare linie (`date`) și semnul
+                // `date_eveniment` (produsele lor nu se editează aici); celelalte comenzi rămân cum erau.
+                $cuDateEv = \App\Support\DateEvenimente\DateEvenimente::disponibil($db)
+                    ? \App\Support\DateEvenimente\Participanti::comenziCuDate($db, $ids) : [];
+                $datePeLinii = $cuDateEv !== [] ? \App\Support\DateEvenimente\Participanti::datePeLinii($db, array_keys($cuDateEv)) : [];
                 foreach ($orders as &$order) {
                     $orderKey = (int) ($order['id'] ?? 0);
                     $order['items'] = $itemsMap[$orderKey] ?? [];
+                    if (isset($cuDateEv[$orderKey])) {
+                        $order['date_eveniment'] = true;
+                        foreach ($order['items'] as $k => $it) {
+                            $order['items'][$k]['date'] = $datePeLinii[$orderKey][$k] ?? [];
+                        }
+                    }
                     $order['produse_fara_greutate'] = array_values(array_unique($faraGreutate[$orderKey] ?? []));
                     $order['vat_total'] = round((float) ($vatByOrder[$orderKey] ?? 0.0), 2);
                     $order['subtotal_without_vat'] = round(
@@ -7680,6 +7691,10 @@ final class AdminController
     public const MESAJ_OFERTA_PRODUSE = 'Comanda are oferta campaniei: produsele nu se pot modifica aici. Anulează comanda și '
         . 'plaseaz-o din nou, sau modific-o în ERP.';
 
+    /** Refuzul editării produselor unei comenzi cu o dată aleasă a unui eveniment (pluginul date_evenimente; orderItemsSave). */
+    public const MESAJ_DATE_PRODUSE = 'Comanda are produse cu o dată aleasă (evenimente): produsele nu se pot modifica aici, ca data și '
+        . 'participanții să rămână legați de comandă. Anulează comanda și plaseaz-o din nou.';
+
     /** Refuzul editării produselor unei comenzi cu un cadou (pluginul cadouri_checkout; orderItemsSave). */
     public const MESAJ_CADOU_PRODUSE = 'Comanda are un cadou ales de client: produsele nu se pot modifica aici. Anulează comanda și '
         . 'plaseaz-o din nou, sau modific-o în ERP.';
@@ -7743,6 +7758,12 @@ final class AdminController
         // Pluginul cadouri_checkout (cadouri_checkout/0087): refacerea liniilor ar pierde liniile cadoului (preț 0, codul din ERP).
         if (\App\Support\CadouriCheckout::comandaAreCadou($db, $orderId)) {
             echo json_encode(['ok' => false, 'error' => self::MESAJ_CADOU_PRODUSE]);
+            return;
+        }
+        // Pluginul date_evenimente (pista K): refacerea liniilor ar pierde data aleasă a fiecăreia (order_item_meta), deci și
+        // participanții datei. Oricare ar fi starea pluginului: datele rămân ale comenzii.
+        if (\App\Support\DateEvenimente\Participanti::comenziCuDate($db, [$orderId]) !== []) {
+            echo json_encode(['ok' => false, 'error' => self::MESAJ_DATE_PRODUSE]);
             return;
         }
 

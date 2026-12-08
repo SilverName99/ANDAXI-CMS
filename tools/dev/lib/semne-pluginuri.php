@@ -71,4 +71,6 @@ return [
     'fisiere_cloud' => ['/bunny\.net/u', '/Fișiere bunny/u', '/Aplicația de desktop/u', '/Cloud user/u'],
     // Analiza prețurilor concurenței (din Biovitality): intrarea din Produse.
     'concurenta' => ['/Analiza competiție/u'],
+    // Datele evenimentelor (pista K, decembrie 2026): butonul „Datele evenimentului” din Produse și lista datelor de pe pagina produsului.
+    'date_evenimente' => ['/Datele evenimentului/u', '/wcpc_selected_date/u'],
 ];

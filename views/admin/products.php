@@ -153,6 +153,9 @@ admin_componenta('antet-pagina', [
                     <?php if (\App\Support\Plugins::vizibil('descarcari')): ?>
                         <a class="icon-btn" href="/admin/products/<?= (int) $product['id'] ?>/fisiere" title="Fișiere de descărcat">📥</a>
                     <?php endif; ?>
+                    <?php if (\App\Support\Plugins::vizibil('date_evenimente')): ?>
+                        <a class="icon-btn" href="/admin/products/<?= (int) $product['id'] ?>/date" title="Datele evenimentului">📅</a>
+                    <?php endif; ?>
                     <form method="post" action="/admin/products/<?= (int) $product['id'] ?>/delete" onsubmit="return confirm('Ștergi produsul?');">
                         <button type="submit" class="icon-btn danger" title="Șterge">🗑</button>
                     </form>

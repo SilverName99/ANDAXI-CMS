@@ -1079,9 +1079,10 @@ return [
         // tabelele lor (migrările rezervate 0075, 0079). Oprite pe orice site până le pune CRM-ul în licență; în licența de dezvoltare
         // „ateliere”. `descarcari` e construit (pista I, decembrie 2026): merge în orice magazin al CMS-ului (magazinul obișnuit și cel
         // al unui site mutat de pe WooCommerce; App\Support\Descarcari, DescarcariController; docs/PLUGINURI.md, „Descărcări”).
-        // `date_evenimente` e încă neportat (`portat` => false) până la pista lui (K): nu apare pe pagina „Pluginuri” și nu ascunde
-        // nimic. Al treilea plugin rezervat de pista A, `automatizari` (migrarea 0078), e acum pluginul general al automatizărilor
-        // newsletterului (mai sus).
+        // `date_evenimente` e construit (pista K, decembrie 2026): datele produselor, paginile din panou și participanții pentru orice
+        // magazin al CMS-ului; calendarul public și alegerea datei pe pagina produsului, deocamdată doar pe un site mutat de pe
+        // WooCommerce (App\Support\DateEvenimente, DateEvenimenteController; docs/PLUGINURI.md, „Date pentru evenimente”). Al treilea
+        // plugin rezervat de pista A, `automatizari` (migrarea 0078), e acum pluginul general al automatizărilor newsletterului (mai sus).
         'descarcari' => [
             'nume' => 'Descărcări',
             'descriere' => 'Fișierele produselor descărcabile: păstrate în afara site-ului, date după plată, cu limite și expirare, '
@@ -1116,7 +1117,11 @@ return [
                 'Evenimentele apar într-un calendar pe site.',
             ],
             'necesita' => ['catalog'],
-            'portat' => false,
+            'rute_admin' => ['/admin/products/evenimente', '/admin/products/evenimente/*', '/admin/products/{id}/date'],
+            'meniu' => [
+                ['grup' => 'produse', 'ordine' => 13, 'eticheta' => 'Evenimente', 'href' => '/admin/products/evenimente', 'icon' => 'products',
+                    'activ' => ['/admin/products/evenimente']],
+            ],
             'tabele' => ['produse_date'],
         ],
 

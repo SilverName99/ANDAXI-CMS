@@ -30,6 +30,7 @@ use App\Http\Controllers\ComponenteAdminController;
 use App\Http\Controllers\ConcurentaController;
 use App\Http\Controllers\ConfirmareEmailController;
 use App\Http\Controllers\ContWcController;
+use App\Http\Controllers\DateEvenimenteController;
 use App\Http\Controllers\DescarcariController;
 use App\Http\Controllers\DesktopApiController;
 use App\Http\Controllers\DonatiiController;
@@ -282,6 +283,13 @@ return static function (Router $router): void {
     $router->post('/admin/products/{id}/force-delete', [AdminController::class, 'forceDeleteProduct']);
     $router->post('/admin/products/image-upload', [AdminController::class, 'productImageUpload']);
     // Pluginul descarcari (pista I): fișierele de descărcat ale unui produs, accesul unei comenzi, pagina Produse → Descărcări.
+    // Pluginul date_evenimente (pista K): datele unui produs-eveniment, Produse → Evenimente (participanții, exportul, setările).
+    $router->get('/admin/products/evenimente', [DateEvenimenteController::class, 'lista']);
+    $router->post('/admin/products/evenimente', [DateEvenimenteController::class, 'setari']);
+    $router->get('/admin/products/evenimente/{id}', [DateEvenimenteController::class, 'participanti']);
+    $router->get('/admin/products/evenimente/{id}/export', [DateEvenimenteController::class, 'export']);
+    $router->get('/admin/products/{id}/date', [DateEvenimenteController::class, 'produs']);
+    $router->post('/admin/products/{id}/date', [DateEvenimenteController::class, 'produsTrimis']);
     $router->get('/admin/products/{id}/fisiere', [DescarcariController::class, 'produs']);
     $router->post('/admin/products/{id}/fisiere', [DescarcariController::class, 'produsTrimis']);
     $router->get('/admin/orders/{id}/descarcari', [DescarcariController::class, 'comanda']);
