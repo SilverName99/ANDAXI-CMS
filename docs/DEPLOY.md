@@ -1397,7 +1397,7 @@ cheia MailPoet a fiecărui rând: fără nicio schimbare pe site-ul nou, a doua 
 site-ul nou (o dezabonare, un acord, o schimbare a abonatului sau a listelor lui, o abonare cu aceeași adresă) rămâne: acei abonați
 primesc din MailPoet doar legătura cu adresele vechi și retragerile mai noi ([PLUGINURI.md](PLUGINURI.md), „O nouă aplicare”), iar
 planul (cu baza site-ului) și aplicarea îi raportează doar după id. Invers, o revenire pe WordPress nu duce în MailPoet ce s-a
-schimbat pe site-ul nou (exportul de revenire e al pistei M). Ieșirea are doar numere și id-uri. Poarta:
+schimbat pe site-ul nou (nu există un export de revenire: „Mutarea de pe altă găzduire”, „Revenirea pe găzduirea veche”). Ieșirea are doar numere și id-uri. Poarta:
 **G-mp-import** (`tools/dev/test-import-mailpoet.php`, pe fixtura `tools/dev/fixturi-wp/mailpoet.sql`).
 
 **Magazinul WooCommerce la import** (pista D; `ImportWordPress\WooCommerce`, [MAGAZIN-WC.md](MAGAZIN-WC.md), „D. Datele
@@ -1555,6 +1555,106 @@ apoi paginile, foile (cu adresele relative), fontul, un formular trimis (scris �
 vechi (301), `/wp-admin/` și `/wp-login.php` (410), `diagnostic.php --capturat`, iar la sfârșit `revino.sh --aplica`: WordPress octet
 cu octet ca înainte (fiecare fișier și drepturile lui) și baza lui neatinsă (CHECKSUM TABLE).
 
+## Mutarea de pe altă găzduire (exportul WordPress, pista M)
+
+Când WordPress-ul stă pe ALTĂ găzduire decât site-ul nou (de exemplu `ateliere`: acolo `proc_open` e oprit, `wp db query` și `mysql`
+sunt refuzate, merge doar `wp eval-file`), datele nu se citesc pe loc: un **export** făcut pe găzduirea veche se restaurează la noi
+ca o **oglindă** WordPress (o bază și un dosar ale ei, în afara docroot-ului), pe care captura și importul o citesc ca pe un WordPress
+(`--wp=<oglinda>`). Comutarea e o schimbare DNS pe care o faci tu, iar revenirea e DNS-ul înapoi. Codul și regulile:
+[MAGAZIN-WC.md](MAGAZIN-WC.md), „M”. Mai jos: `<gazda-veche>` și `<port>` sunt SSH-ul găzduirii vechi, `<rădăcina-wp>` dosarul WordPress
+de acolo (cel cu `wp-config.php`), `<d>` domeniul.
+
+**Ce e în export și ce nu.** Doar tabelele, opțiunile și setările pe care le citește importul (lista albă din exportator), plus lista
+fișierelor și randările emailurilor MailPoet. Niciodată `wp-config.php` (sările, parola bazei), cheile Stripe, SMTP, Site Kit, sesiunile,
+jurnalele, copiile de siguranță. Hash-urile parolelor clienților DA (își păstrează parola), deci **exportul e la fel de privat ca baza**:
+stă doar în dosarele de mai jos (0700, fișierele 0600), niciodată în chat, în email sau în git; după mutare îl ștergi (pasul 8).
+
+### 1. Exportatorul pe găzduirea veche (o dată)
+
+```sh
+# pe găzduirea veche (SSH): exportatorul din versiunea urcată, verificat cu sha256-ul din clona de la noi
+curl -fsSL -o ~/exporta.php https://raw.githubusercontent.com/SilverName99/ANDAXI-CMS/<commit>/deploy/gazda-veche/exporta.php
+sha256sum ~/exporta.php          # același rând ca: sha256sum ~/platforma/repo/deploy/gazda-veche/exporta.php (la noi)
+cd <rădăcina-wp> && wp core version   # WP-CLI răspunde (altfel: wp --path=<rădăcina-wp> … la fiecare comandă de mai jos)
+```
+
+### 2. Exportul (repetiția: oricând; durează câteva minute)
+
+```sh
+# pe găzduirea veche, din <rădăcina-wp>; WordPress rămâne pornit, nimic nu se schimbă pe site
+wp eval-file ~/exporta.php iesire=$HOME/export-wp
+#   ultimul rând: „GATA: exportul e în …/export-wp; sha256 manifest.json: <sha256>”: îl copiezi (îl dai restaurării)
+#   un SSH căzut sau „NU”: aceeași comandă îl continuă; „NU iesire=… e sub docroot”: alt dosar, în afara lui public_html
+```
+
+### 3. Aducerea la noi (pe găzduirea noastră; se reia cu aceeași comandă)
+
+```sh
+mkdir -p ~/domains/<d>/site/export-wp ~/domains/<d>/site/oglinda-wp && chmod 700 ~/domains/<d>/site/export-wp ~/domains/<d>/site/oglinda-wp
+rsync -rt --partial -e "ssh -p <port>" <gazda-veche>:export-wp/ ~/domains/<d>/site/export-wp/
+rsync -rt --partial --files-from=$HOME/domains/<d>/site/export-wp/fisiere.lista -e "ssh -p <port>" \
+    <gazda-veche>:<rădăcina-wp>/ ~/domains/<d>/site/oglinda-wp/
+```
+
+Rezerva, dacă rsync nu merge între cele două găzduiri: pe găzduirea veche
+`cd <rădăcina-wp> && tar -cf - -T ~/export-wp/fisiere.lista | split -b 1000m - ~/fisiere.tar.` (bucăți de 1 GB), aduci bucățile și
+dosarul `export-wp/` (sftp, oricât de des; o bucată căzută o aduci din nou), apoi la noi
+`cat fisiere.tar.* | tar -xf - -C ~/domains/<d>/site/oglinda-wp`. Restaurarea verifică oricum fiecare fișier (sha256).
+
+### 4. Restaurarea în oglindă
+
+O bază nouă, doar a oglinzii (hPanel → Databases → o bază și un utilizator, de exemplu `u…_oglinda`; NU baza site-ului nou), apoi:
+
+```sh
+cd ~/platforma/repo
+$PHP scripts/restaureaza-export-wp.php --export=$HOME/domains/<d>/site/export-wp --sha-manifest=<sha256 de la pasul 2> \
+    --oglinda=$HOME/domains/<d>/site/oglinda-wp --baza=<baza oglinzii> --utilizator=<utilizatorul ei> \
+    --privat=$HOME/domains/<d>/site/privat --plan
+#   întreabă parola bazei oglinzii (nu se vede); rânduri OK pentru manifest, SQL, bază, fișiere; ultimul: „PLAN: nimic scris…”
+$PHP scripts/restaureaza-export-wp.php … aceleași … --aplica
+#   câte un rând OK pe tabel („conținutul = exportul”, „CHECKSUM TABLE = exportul” sau „diferit (alt server)”), wp-config.php al
+#   oglinzii, mailpoet-export.json în site/privat/; ultimul rând: „GATA: oglinda e în …/oglinda-wp; captura și importul: --wp=…”
+```
+
+Un `NU` (un sha256 diferit, un fișier lipsă sau în plus, un rând SQL nepermis) oprește totul înainte de orice scriere în bază: aduci din
+nou ce spune (pasul 3) și repeți. Restaurarea se poate repeta oricând (tabelele oglinzii se fac din nou; parola se ia din oglindă).
+
+### 5. Captura și planul, din oglindă
+
+Captura site-ului live se face ca la „Adoptarea unui site WordPress” (doar GET, fără coș, formulare sau logare), cu WordPress-ul de pe
+disc = oglinda: `$PHP scripts/captureaza-wordpress.php --url=https://<d> --wp=$HOME/domains/<d>/site/oglinda-wp
+--iesire=$HOME/domains/<d>/site/capturat --fonturi --ritm=2 --buget=450 --raspunsuri-ua=2 --plan`, apoi cu `--aplica`. Lista adreselor
+o mai dă și `export-wp/adrese.json` (cu produsele și categoriile lor), pentru `--lista=`. O faci înainte de noaptea comutării, cu
+WordPress needitat de atunci (în mentenanță site-ul răspunde 503).
+
+### 6. Repetiția pe staging (decizia 5)
+
+Pașii 2–4 pe copia de staging a site-ului vechi, cu `--anonimizeaza` la restaurare (după verificări, emailurile, numele, telefoanele,
+adresele, IP-urile, jetoanele și hash-urile devin inventate, la fel în toate tabelele). Pe oglinda anonimizată se rulează captura,
+planul importului și comparația (pista N), fără nicio dată reală a clienților.
+
+### 7. Noaptea comutării
+
+```sh
+# pe găzduirea veche: WordPress în mentenanță (12 ore; coșul și comenzile sunt oprite), apoi exportul final
+wp eval-file ~/exporta.php iesire=$HOME/export-wp-final mentenanta=porneste
+#   „OK    WordPress în mentenanță …”, apoi ca la pasul 2: ultimul rând cu sha256-ul manifestului
+```
+
+Apoi pașii 3 și 4 cu `export-wp-final` (rsync-ul fișierelor aduce doar ce s-a schimbat de la repetiție) și importul. **Adoptarea din
+oglindă (`deploy/adopta-wp.sh --din-export=`) nu e încă scrisă** ([MAGAZIN-WC.md](MAGAZIN-WC.md), „M”, „Ce nu e încă”): până atunci
+noaptea comutării nu se face; după ea, schimbarea DNS (la registrar: înregistrările A/AAAA ale domeniului spre găzduirea nouă).
+WordPress rămâne în mentenanță pe găzduirea veche, deci nicio comandă nu mai ajunge acolo cât DNS-ul se propagă.
+
+### 8. Revenirea pe găzduirea veche
+
+DNS-ul înapoi spre găzduirea veche și `wp eval-file ~/exporta.php mentenanta=opreste` (acolo, din `<rădăcina-wp>`; dacă WP-CLI refuză
+cu mentenanța pornită: `rm <rădăcina-wp>/.maintenance`). Comenzile plasate între timp pe site-ul nou NU se duc singure în WooCommerce
+(decizia 7): primele 48 de ore de la mutare, Admin → Comenzi arată „Comenzi venite după mutare” cu numărul lor, „Vezi lista” și
+„Descarcă CSV”; le reintroduci de mână în WooCommerce din CSV. După o mutare reușită (cele 48 de ore trecute): `rm -rf ~/export-wp
+~/export-wp-final ~/exporta.php` pe găzduirea veche și `rm -rf ~/domains/<d>/site/export-wp*` la noi; oglinda (și baza ei) le ștergi
+când nu mai e nevoie de comparație.
+
 ## Ce nu face (încă)
 
 - **Sesiunile codului vechi nu trec**: clienții și adminii se loghează din nou, coșurile deschise se pierd.
@@ -1593,3 +1693,6 @@ cu octet ca înainte (fiecare fișier și drepturile lui) și baza lui neatinsă
   `tools/dev/php.sh tools/dev/test-import-wordpress.php` (un site WordPress inventat, [DEZVOLTARE.md](DEZVOLTARE.md)),
   `tools/dev/php.sh tools/dev/test-formulare-wp.php` (formularele și căutarea) și `tools/dev/php.sh tools/dev/test-deploy-wp.php`
   (repetiția cap-coadă, cu revenirea).
+- Mutarea de pe altă găzduire: exportatorul `deploy/gazda-veche/exporta.php` (de sine stătător, rulat cu `wp eval-file` pe găzduirea
+  veche), restaurarea `scripts/restaureaza-export-wp.php` (`App\Support\ImportWordPress\Oglinda`), comenzile venite după mutare
+  (`App\Support\MagazinWc\ComenziDupaMutare`); testul `tools/dev/php.sh tools/dev/test-export-wp.php` (poarta **G-export-wp**).

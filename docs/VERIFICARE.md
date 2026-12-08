@@ -1406,6 +1406,13 @@ rulează singur testul T2-live: baseline-ul pe schema live a site-ului, pe Maria
   grafoanaytis primesc regulile la porturile lor.
 - **Etapa 2**: modul de test al plăților (chei de test, `VERIFICARE_WEBHOOKURI_DESCHISE=1`), check-in-ul licenței
   la CRM.
+- **Mutarea `ateliere` de pe altă găzduire** (pista M; [DEPLOY.md](DEPLOY.md), „Mutarea de pe altă găzduire”): datele site-ului
+  WordPress nu vin prin `incarca.php` (care citește un site al platformei de pe același cont), ci printr-un export de pe găzduirea
+  veche (`deploy/gazda-veche/exporta.php`), restaurat ca oglindă WordPress cu `scripts/restaureaza-export-wp.php`. Repetiția
+  (decizia 5) se face pe exportul copiei de staging, restaurat cu `--anonimizeaza`: emailurile devin `…@exemplu.invalid` (un domeniu
+  rezervat), iar numele, telefoanele, adresele, IP-urile, jetoanele și hash-urile parolelor devin inventate, la fel în toate tabelele,
+  înainte ca oglinda să fie citită de captură, de import sau de comparație (pista N). Oglinda stă în afara docroot-ului, iar baza ei e
+  doar a ei; o ștergi după sesiune, ca pe copie (pasul 8).
 
 ### Testele
 
