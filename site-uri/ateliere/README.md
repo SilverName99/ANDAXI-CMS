@@ -35,7 +35,8 @@ Forma lui `privat/import-wordpress.json`, cu valori inventate:
     "regiuni": [
         {"document": "/magazin-exemplu/", "selector": "div.et_pb_shop", "regiune": "wc:magazin_lista"},
         {"document": "/product-category/exemplu/", "selector": "div#left-area", "regiune": "wc:magazin_lista"},
-        {"document": "/calendar-exemplu/", "selector": "div.wcpc-calendar", "regiune": "wcpc:evenimente", "mod": "atribut", "atribut": "data-events"}
+        {"document": "/calendar-exemplu/", "selector": "div.wc-products-calendar", "regiune": "wcpc:evenimente", "mod": "atribut", "atribut": "data-events"},
+        {"document": "/calendar-exemplu/", "selector": "select.wcpc-category-filter", "regiune": "wcpc:categorii"}
     ],
     "sabloane": {"articol": "/articol-exemplu/", "categorie": "/category/exemplu/", "cautare": "/?s=exemplu",
         "comanda": "/checkout/order-received/1234/?key=wc_order_exemplu"},

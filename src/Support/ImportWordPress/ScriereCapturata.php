@@ -304,7 +304,7 @@ final class ScriereCapturata
             // scripts/verifica-randare.php, fără captură și fără normalizare).
             $db->prepare('UPDATE pagini_capturate SET sha_randare = ? WHERE cheie = ?')->execute([hash('sha256', $randare), $k]);
             // Dovada regiunilor documentului: randatorul fiecăreia, cu starea capturii.
-            $pb = self::dovadaRegiuni($db, $k, $doc, $asteptat, $runtime, $norm, $pc->politica);
+            $pb = self::dovadaRegiuni($db, $k, $doc, $asteptat, $runtime, $norm, $pc->politica, $pc->ziCaptura);
             if ($pb !== null) {
                 throw new EroareImport('dovada regiunilor: documentul ' . $k . ': ' . $pb . '; nimic scris');
             }
@@ -320,9 +320,10 @@ final class ScriereCapturata
      * @param array<string, mixed> $doc documentul din plan (cu `taiere`)
      * @param string $asteptat documentul așteptat (asteptat(): T cu scripturile runtime-ului `$runtime` la ancorele lor)
      * @param array{cap?: string, final?: string} $runtime
+     * @param string|null $ziCaptura ziua capturii („azi” al randatorilor, ContextRegiune::azi), null = ziua importului
      */
     public static function dovadaRegiuni(PDO $db, string $cheie, array $doc, string $asteptat, array $runtime, Normalizare $norm,
-        ?HtmlCapturat\ContextCapturat $politica): ?string
+        ?HtmlCapturat\ContextCapturat $politica, ?string $ziCaptura = null): ?string
     {
         /** @var Taiere $t */
         $t = $doc['taiere'];
@@ -335,7 +336,7 @@ final class ScriereCapturata
         // regiune le văd și celelalte, iar la sfârșit se compară cu cele capturate (SPEC-A-07). Starea e a capturii (aceeași pentru
         // toate regiunile documentului: contextul tăierii).
         $prima = $t->regiuni[0];
-        $comun = new ContextRegiune($db, $cheie, $cale, [], 'GET', is_array($prima['stare'] ?? null) ? $prima['stare'] : []);
+        $comun = new ContextRegiune($db, $cheie, $cale, [], 'GET', is_array($prima['stare'] ?? null) ? $prima['stare'] : [], $ziCaptura);
         foreach ($t->regiuni as $r) {
             $id = (string) $r['regiune'];
             $ctx = $comun->pentru($id, (int) $r['n'], Regiuni::cache($id), (string) $r['mod'], isset($r['atribut']) ? (string) $r['atribut'] : null,

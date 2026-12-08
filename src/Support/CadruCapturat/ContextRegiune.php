@@ -21,7 +21,9 @@ use PDO;
  *  - `adaugaClasaBody()`, `adaugaClasaBodyLa()`, `scoateClasaBody()`: clasele corpului, doar din lista închisă SchemaDivi4::CLASE_BODY
  *    (și numărul paginii, `paged-<n>`, `search-paged-<n>`); una adăugată fără loc ia locul primei scoase;
  *  - `titlu()`: titlul paginii (endpointurile contului), text simplu (scăpat aici, cu `{` ca `&#123;`: un `{{ax:` din date rămâne
- *    text, ca la Jetoane::scapa).
+ *    text, ca la Jetoane::scapa);
+ *  - `azi()`: ziua după care randează o regiune care depinde de dată (pista K: datele viitoare ale unui eveniment), în fusul site-ului;
+ *    la dovadă, ziua capturii (când importul o știe, `index.json` → `facuta`), ca documentul să fie randat cum l-a văzut captura.
  *
  * Toate regiunile unui document primesc clone ale aceluiași context (pentru()), deci clasele corpului și titlul cerute de una se
  * văd la toate; la dovadă, valorile finale se compară cu cele capturate (ScriereCapturata::dovadaRegiuni).
@@ -41,6 +43,7 @@ final class ContextRegiune
     /**
      * @param array<string, mixed> $get query-ul cererii (o copie)
      * @param array<string, mixed>|null $stare starea capturii (la dovadă)
+     * @param string|null $ziua ziua capturii („Y-m-d”, la dovadă), altfel null (azi)
      */
     public function __construct(
         public readonly ?PDO $db,
@@ -49,6 +52,7 @@ final class ContextRegiune
         public readonly array $get = [],
         public readonly string $metoda = 'GET',
         private readonly ?array $stare = null,
+        private readonly ?string $ziua = null,
     ) {
         $this->comun = new \stdClass();
         $this->comun->adauga = [];
@@ -115,6 +119,17 @@ final class ContextRegiune
     public function laDovada(): bool
     {
         return $this->stare !== null;
+    }
+
+    /**
+     * Ziua de azi a randării („Y-m-d”, fusul site-ului): la dovadă, ziua capturii dată de import (o zi validă), altfel data de azi.
+     */
+    public function azi(): string
+    {
+        if ($this->ziua !== null && preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $this->ziua, $m) === 1 && checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+            return $this->ziua;
+        }
+        return date('Y-m-d');
     }
 
     /**

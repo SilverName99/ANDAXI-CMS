@@ -502,4 +502,15 @@ final class Regiuni
     {
         return self::attr((string) json_encode($valoare, $flaguri | JSON_THROW_ON_ERROR));
     }
+
+    /**
+     * Un JSON de pus într-un atribut între ghilimele, exact ca `esc_attr( wp_json_encode( … ) )` al WordPress (pista K, `data-events`
+     * al calendarului): `esc_attr` nu codează din nou o referință de caracter deja în text (`&#038;`, `&#8211;` din titlurile trecute
+     * prin wptexturize rămân așa), doar un `&` liber devine `&amp;`; ghilimelele devin `&quot;`, apostroful `&#039;`, `<` și `>` ca
+     * `&lt;` și `&gt;`. JSON-ul e cel implicit (`\/`, `\uXXXX`), ca wp_json_encode fără flaguri. Ieșirea trece de valoareAtributSigura.
+     */
+    public static function jsonAttrWp(mixed $valoare): string
+    {
+        return htmlspecialchars((string) json_encode($valoare, JSON_THROW_ON_ERROR), ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML401, 'UTF-8', false);
+    }
 }

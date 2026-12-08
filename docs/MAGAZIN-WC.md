@@ -46,7 +46,9 @@ poate ajunge pe server cu o regiune înghețată în starea capturii.
 
 O clasă care servește mai multe id-uri sau ambele moduri ale unui id le deosebește prin `ContextRegiune::regiune()`, `mod()` și
 `atribut()`. Contractul unui randator (`Randator`): își scapă singur datele (`Regiuni::html`, `Regiuni::attr`, `Regiuni::jsonAttr`;
-ieșirea nu mai trece prin jetoane), un randator `pagina` nu citește sesiunea (`ContextRegiune::sesiune` aruncă, iar `$_SESSION` e
+`Regiuni::jsonAttrWp`, ca `esc_attr( wp_json_encode( … ) )`, fără să codeze din nou o referință deja în text, de pildă `&#038;` din
+titlurile trecute prin wptexturize; ieșirea nu mai trece prin jetoane), o regiune care depinde de zi (datele viitoare ale unui eveniment,
+pista K) o ia din `ContextRegiune::azi()` (la dovadă, ziua capturii, `index.json` → `facuta`, prin `PlanCapturat::ziCaptura`), un randator `pagina` nu citește sesiunea (`ContextRegiune::sesiune` aruncă, iar `$_SESSION` e
 un tablou gol cât randează; o scriere în el = 500; docs/DEPLOY.md, „Cache-ul”), iar `normalizari()` își alege, pentru dovadă,
 câmpurile volatile doar din lista închisă `Regiuni::NORMALIZARI` (§13 din specificația markupului): `quantity_uniqid` (id-urile
 `quantity_<13 hexa>`), `nonce:<numele câmpului>` (nonce-ul de 10 hexa al unui `<input name="…">` sau al parametrului din adresă, nu
@@ -185,7 +187,9 @@ lipsește, fără excepții, fără scripturi inline.
 
 ### Schema dialectului
 
-`HtmlCapturat\SchemaDivi4` primește atributele `data-*` ale markupului WooCommerce și Divi pe care le poartă documentele magazinului
+`HtmlCapturat\SchemaDivi4` primește configurația inline a calendarului (`var wcpcCalendarConfig = {…}`, în `CONFIG`: dialectul o mută
+în `ax-date`, de unde o citește `wcpc/v1/calendar.js`; pista K), atributele `data-*` ale markupului WooCommerce și Divi pe care le poartă
+documentele magazinului
 (`data-events` JSON; `data-columns`, `data-priority`, `data-product_id`, `data-product_sku`, `data-quantity`, `data-placeholder`
 scalare), atributele regiunilor (`REGIUNI_ATRIBUTE`: `data-events`, `class`), forma jetonului unei regiuni (`RE_JETON_REGIUNE`) și
 clasele corpului (`CLASE_BODY`). Runda 1 de reparații (SPEC-A-03) adaugă, adunate cu `Divi4::transforma` și politica `import` de

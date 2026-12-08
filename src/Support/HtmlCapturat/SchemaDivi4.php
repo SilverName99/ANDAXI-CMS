@@ -117,10 +117,12 @@ final class SchemaDivi4
     /**
      * Numele variabilelor configurațiilor inline pe care dialectul le mută în `ax-date` (pasul 5a): un script
      * `var <nume> = <JSON>;` (una sau mai multe). Lista e închisă; o configurație necunoscută = NU la import.
+     * `wcpcCalendarConfig` (pista K): opțiunile calendarului evenimentelor (textele ferestrei, eticheta butonului, culoarea zilelor
+     * cu evenimente pe telefon), citite de `wcpc/v1/calendar.js`; adresa și nonce-ul AJAX din ea nu se folosesc.
      */
     public const CONFIG = ['DIVI', 'et_builder_utils_params', 'et_frontend_scripts', 'et_link_options_data',
         'et_pb_box_shadow_elements', 'et_pb_custom', 'et_pb_sticky_elements', 'complianz', 'DiviGalleryExtendedFrontendData',
-        '_wpmejsSettings', 'mejsL10n'];
+        '_wpmejsSettings', 'mejsL10n', 'wcpcCalendarConfig'];
 
     /** Literalele JSON din scripturile-șablon aruncate care trec în `ax-date` (`var file = […]`: foile „late”). */
     public const DATE_INCORPORATE = ['file'];

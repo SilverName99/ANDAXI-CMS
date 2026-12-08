@@ -213,7 +213,8 @@ $verifica('regulile reale ale pistelor (wc:*, wcpc:*, blog:*, articol:*, mailpoe
         ['document' => '/cos/', 'selector' => 'div.et_pb_wc_cart_products > div.et_pb_module_inner', 'regiune' => 'wc:cos_produse'],
         ['document' => '/cos/', 'selector' => 'div.et_pb_wc_cart_products', 'regiune' => 'wc:cos_produse', 'mod' => 'atribut', 'atribut' => 'class'],
         ['document' => 'produs:*', 'selector' => 'div.et_pb_wc_add_to_cart > div.et_pb_module_inner', 'regiune' => 'wc:adauga_in_cos'],
-        ['document' => '/calendar/', 'selector' => 'div.wcpc-calendar', 'regiune' => 'wcpc:evenimente', 'mod' => 'atribut', 'atribut' => 'data-events'],
+        ['document' => '/calendar/', 'selector' => 'div.wc-products-calendar', 'regiune' => 'wcpc:evenimente', 'mod' => 'atribut', 'atribut' => 'data-events'],
+        ['document' => '/calendar/', 'selector' => 'select.wcpc-category-filter', 'regiune' => 'wcpc:categorii'],
         ['document' => 'sablon:articol', 'selector' => 'div.et_pb_post_content', 'regiune' => 'articol:continut'],
         ['document' => 'sablon:cautare', 'selector' => 'div.et_pb_blog_grid', 'regiune' => 'blog:lista'],
         ['document' => '/my-account/', 'selector' => 'div.woocommerce', 'regiune' => 'wc:cont'],
@@ -600,6 +601,14 @@ $verifica('SEC-A5: Regiuni::jsonScript codează „<”, „>”, „&”, ghili
 $verifica('dovada unui randator neconstruit (wcpc:evenimente, pista K) și a unuia necunoscut: NU, cu motivul',
     str_contains((string) Regiuni::dovada('wcpc:evenimente', 'x', $ctxD('wcpc:evenimente', []), $norm), 'nu e încă construit (pista K)')
     && str_contains((string) Regiuni::dovada('wc:nimic', 'x', $ctxD('wc:nimic', []), $norm), 'lista închisă'));
+$verifica('pista K: Regiuni::jsonAttrWp ca esc_attr(wp_json_encode(…)): o referință deja în text („&#038;”) rămâne, un „&” liber devine &amp;, ghilimelele '
+    . '&quot;, apostroful &#039;, „\\/” și „\\uXXXX” ale JSON-ului implicit; valoarea se poate pune între ghilimele',
+    ($jw = Regiuni::jsonAttrWp(['t' => 'A &#038; B – C', 'u' => '/x/?a=1&b=2', 'q' => "o'\""])) === '{&quot;t&quot;:&quot;A &#038; B \\u2013 C&quot;,'
+        . '&quot;u&quot;:&quot;\\/x\\/?a=1&amp;b=2&quot;,&quot;q&quot;:&quot;o&#039;\\&quot;&quot;}' && Regiuni::valoareAtributSigura($jw), $jw);
+$verifica('pista K: ContextRegiune::azi = ziua capturii la dovadă (o zi validă), altfel ziua de azi; SchemaDivi4::CONFIG are wcpcCalendarConfig',
+    (new ContextRegiune($db, 'x', '/x/', [], 'GET', [], '2026-02-03'))->azi() === '2026-02-03'
+    && (new ContextRegiune($db, 'x', '/x/', [], 'GET', [], '2026-02-30'))->azi() === date('Y-m-d')
+    && (new ContextRegiune($db, 'x', '/x/'))->azi() === date('Y-m-d') && in_array('wcpcCalendarConfig', \App\Support\HtmlCapturat\SchemaDivi4::CONFIG, true));
 
 // Un singur octet schimbat în captură (12,50 → 12,51 în lista capturată): randatorul, cu starea capturii, nu mai dă aceiași octeți.
 $paginiMut = $pagini;

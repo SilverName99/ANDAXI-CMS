@@ -54,6 +54,8 @@ final class PlanCapturat
     public array $documenteVazute = [];
     /** Contextul politicii HTML-ului capturat (foile din manifestul capturii), pentru dovada regiunilor la scriere (pista A). */
     public ?HtmlCapturat\ContextCapturat $politica = null;
+    /** Ziua capturii (ziCaptura), „azi” al randatorilor la dovada regiunilor; null = ziua importului. */
+    public ?string $ziCaptura = null;
     /** @var array<string, array<string, mixed>>|null starea fiecărei adrese din `index.json` (scenariile capturii), citită o dată */
     private ?array $stari = null;
 
@@ -228,6 +230,7 @@ final class PlanCapturat
     public function dinCaptura(DosarCapturi $d, array $reguli, array $pagini, array $neimportate, ?array $an = null): void
     {
         $this->url = $d->url;
+        $this->ziCaptura = self::ziCaptura($d);
         $divi4 = new Divi4($d);
         $ctxPolitica = $divi4->contextPolitica();
         $this->politica = $ctxPolitica;
@@ -614,6 +617,25 @@ final class PlanCapturat
             }
         }
         return $rez;
+    }
+
+    /**
+     * Ziua capturii („Y-m-d”, în fusul site-ului; din `index.json` → `facuta`), sau null: „azi” al randatorilor la dovadă
+     * (ContextRegiune::azi; pista K, datele viitoare ale unui eveniment).
+     */
+    public static function ziCaptura(DosarCapturi $d): ?string
+    {
+        if ($d->alNostru && is_file($d->dosar . '/index.json')) {
+            $ix = json_decode((string) file_get_contents($d->dosar . '/index.json'), true);
+            if (is_string($ix['facuta'] ?? null) && $ix['facuta'] !== '') {
+                try {
+                    return (new \DateTimeImmutable($ix['facuta']))->setTimezone(new \DateTimeZone(date_default_timezone_get()))->format('Y-m-d');
+                } catch (\Throwable) {
+                    return null;
+                }
+            }
+        }
+        return null;
     }
 
     /** Anul capturii (din `index.json`; altfel anul de acum): valoarea lui `{{ax:an}}` la import. */
