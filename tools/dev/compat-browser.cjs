@@ -28,6 +28,10 @@
 //    sandbox="allow-scripts", cu adresă și srcdoc, origine opacă);
 //  - statistici (pluginul „Statistici site”, scriptul din manifest → pluginuri): pagina văzută cu exact corpul scriptului nucleului,
 //    timpul activ la ascunderea filei, nimic la webdriver, cu GPC și setarea DNT, fără configurație sau în previzualizarea izolată;
+//  - calendarul evenimentelor (pista K, wcpc/v1/calendar.js), cu ceasul browserului fixat: luna de azi (6 săptămâni de la luni,
+//    azi marcat, zilele trecute estompate), cipurile cu ora, „+N” peste două pe zi, navigarea, fereastra (poza, data în română,
+//    „Program” în locul lui „Pregram”, prețul, nota, butonul; tastatura și Esc), o zi cu mai multe evenimente, filtrul categoriilor,
+//    telefonul (lista zilei), textul ca text (niciun HTML din date, nicio adresă javascript: sau străină), nimic fără markupul lui;
 //  - idempotența: fiecare fișier inclus de două ori și fiecare piesă rulată din nou nu schimbă nimic (și un clic pe un toggle cu
 //    runtime-ul inclus de două ori = o singură animație);
 //  - spațiul global: pe toate paginile cu module, singura proprietate proprie nouă a lui window e `axCompat`.
@@ -490,6 +494,43 @@ const modulAbonare = (n, succes) => '<div class="et_pb_module et_pb_signup_' + n
   + '<p class="et_pb_newsletter_button_wrap"><a class="et_pb_newsletter_button et_pb_button" href="#"><span class="et_subscribe_loader"></span>'
   + '<span class="et_pb_newsletter_button_text">Abonează-te</span></a></p></div><input type="hidden" value="mailpoet" name="et_pb_signup_provider">'
   + '<input type="hidden" value="' + (n + 3) + '" name="et_pb_signup_list_id"></form></div></div>';
+// Calendarul evenimentelor (pista K, wcpc/v1/calendar.js): markupul pluginului din pagina capturată (filtrul și elementul cu
+// data-events), cu evenimente INVENTATE în forma JSON-ului randat de server (RandareCalendar), și configurația din ax-date.
+const evenimentProba = (o) => {
+  const multi = !!o.sfarsit;
+  const e = { title: o.titlu, start: multi ? o.zi + 'T' + o.de + ':00' : o.zi, allDay: !multi, url: o.url, extendedProps: { product_id: o.id,
+    product_url: o.url, image_url: o.poza || '', date: o.zi, date_label: o.zi, time_label: o.de + ' to ' + o.pana, schedule_label: '', price_label: o.pret,
+    all_day: false, is_multi_day: multi, end_date: o.sfarsit || o.zi, start_time: o.de, end_time: o.pana, note: o.nota || '', excerpt: '',
+    category_ids: o.categorii, add_to_cart_url: '/calendar/?add-to-cart=' + o.id + '&selected_date=' + o.zi } };
+  if (multi) {
+    e.end = o.sfarsit + 'T' + o.pana + ':00';
+  }
+  return e;
+};
+const EVENIMENTE_PROBA = [
+  evenimentProba({ id: 801, titlu: 'Atelier de ceramică &#038; lut &#8211; începători', zi: '2026-11-21', de: '10:00', pana: '13:00', pret: '250\u00a0lei',
+    nota: 'Adu un șorț.', url: '/product/atelier-ceramica/?selected_date=2026-11-21', poza: '/fixturi/galerie-4x3.png', categorii: [101] }),
+  evenimentProba({ id: 802, titlu: 'Weekend de pictură în ulei', zi: '2026-11-21', sfarsit: '2026-11-22', de: '09:00', pana: '17:00', pret: '700\u00a0lei',
+    url: '/product/weekend-pictura/?selected_date=2026-11-21', categorii: [102] }),
+  evenimentProba({ id: 803, titlu: 'Seară de improvizație', zi: '2026-11-21', de: '18:00', pana: '20:00', pret: '90\u00a0lei',
+    url: '/product/seara-improvizatie/?selected_date=2026-11-21', categorii: [101] }),
+  evenimentProba({ id: 804, titlu: 'Curs de caligrafie', zi: '2026-11-07', de: '10:00', pana: '12:00', pret: '150\u00a0lei',
+    url: '/product/curs-caligrafie/?selected_date=2026-11-07', categorii: [102] }),
+  evenimentProba({ id: 805, titlu: '<img src=x onerror="window.__axXss=1">Rău', zi: '2026-11-26', de: '10:00', pana: '11:00', pret: '1\u00a0leu',
+    url: 'javascript:window.__axXss=2', poza: 'https://alt.example/x.png', categorii: [101] }),
+  evenimentProba({ id: 806, titlu: 'Atelier de iarnă', zi: '2026-12-12', de: '11:00', pana: '14:00', pret: '200\u00a0lei',
+    url: '/product/atelier-iarna/?selected_date=2026-12-12', categorii: [101] }),
+];
+const CORP_CALENDAR = '<div id="page-container"><div class="et_pb_text_inner"><p></p><div class="wcpc-calendar-wrap">'
+  + '<div class="wcpc-calendar-controls"><label for="wcpc-category-filter-1">Category</label><select id="wcpc-category-filter-1" class="wcpc-category-filter">'
+  + '<option value="">All categories</option><option value="101">Ateliere de artă</option><option value="102">Pictură</option></select></div>'
+  + '<div id="wcpc-calendar-1" class="wc-products-calendar" data-events="' + atribut(JSON.stringify(EVENIMENTE_PROBA)) + '"></div></div><p></p></div></div>';
+const CONFIG_CALENDAR = { defaultView: 'dayGridMonth', firstDay: '2', locale: 'ro', showImage: '1', showNote: '1', showExcerpt: '', productButtonText: 'Vezi atelierul',
+  touchDayBg: '#dbfffd', ajax: { enabled: true, url: 'https://alt.example/wp-admin/admin-ajax.php', nonce: '0123456789' },
+  i18n: { dateLabel: 'Data', timeLabel: 'Pregram', priceLabel: 'Preț', closePopup: 'Close', allDay: 'All day', chooseProduct: 'Ateliere', chooseHint: 'Alege atelierul:' } };
+const DATE_CALENDAR = Object.assign({}, DATE_IMPLICITE, { wcpcCalendarConfig: CONFIG_CALENDAR });
+const STIL_CALENDAR = 'body{margin:0;font-family:sans-serif}#page-container{max-width:1080px;margin:0 auto;padding:16px}';
+const CEAS_CALENDAR = '2026-11-18T10:00:00+02:00';
 const CORP_ABONARE = '<div id="page-container"><div class="proba-pagina">' + modulAbonare(0, 'Te-ai înscris la atelier.') + '</div><footer class="proba-subsol">'
   + modulAbonare(1, 'Mulțumim!') + '</footer></div>\n';
 const STIL_ABONARE = 'body{margin:0}.et_pb_newsletter_result,.et_subscribe_loader{display:none}.et_pb_signup_error{border:1px solid #f00!important}';
@@ -609,6 +650,10 @@ const PAGINI = {
   multiview: { corp: CORP_MV, stil: STIL_MV },
   legaturi: { corp: CORP_LEGATURI, stil: STIL_LEGATURI, date: Object.assign({}, DATE_IMPLICITE, { et_link_options_data: LEGATURI }) },
   abonare: { corp: CORP_ABONARE, stil: STIL_ABONARE, date: DATE_ABONARE, final: finalImplicit().concat([spreAdresa('divi4/v1/abonare.js')]) },
+  calendar: { corp: CORP_CALENDAR, stil: STIL_CALENDAR, date: DATE_CALENDAR, final: finalImplicit().concat([spreAdresa('wcpc/v1/calendar.js')]) },
+  'calendar-dublu': { corp: CORP_CALENDAR, stil: STIL_CALENDAR, date: DATE_CALENDAR,
+    final: finalImplicit().concat([spreAdresa('wcpc/v1/calendar.js'), spreAdresa('wcpc/v1/calendar.js')]) },
+  'calendar-fara': { stil: STIL_CALENDAR, date: DATE_CALENDAR, final: finalImplicit().concat([spreAdresa('wcpc/v1/calendar.js')]) },
   'abonare-dublu': { corp: CORP_ABONARE, stil: STIL_ABONARE, date: DATE_ABONARE,
     final: finalImplicit().concat([spreAdresa('divi4/v1/abonare.js'), spreAdresa('divi4/v1/abonare.js')]) },
   formular: { corp: CORP_FORMULAR, stil: STIL_FORMULAR, date: Object.assign({}, DATE_IMPLICITE, { et_pb_custom: Object.assign({}, DATE_IMPLICITE.et_pb_custom, TEXTE_FORMULAR) }) },
@@ -800,6 +845,9 @@ async function deschide(browser, o) {
   });
   if (o.init) {
     await context.addInitScript(o.init);
+  }
+  if (o.ceas) {
+    await context.clock.setFixedTime(new Date(o.ceas));
   }
   const page = await context.newPage();
   page.on('pageerror', (e) => ev.erori.push(String(e && e.message ? e.message : e)));
@@ -3389,6 +3437,159 @@ async function verificaMartorii(browser) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+async function verificaCalendarul(browser) {
+  scrie('== calendar (pista K, wcpc/v1/calendar.js): grila lunii, navigarea, fereastra, telefonul, filtrul, fără CDN, fără erori');
+  const citeste = (f) => f.evaluate(() => {
+    const cal = document.querySelector('.wc-products-calendar .ax-cal');
+    const celula = (k) => document.querySelector('.ax-cal-zi[data-date="' + k + '"]');
+    const chipuri = (k) => Array.from((celula(k) || document.createElement('div')).querySelectorAll('.ax-cal-chip')).map((c) => c.textContent);
+    const fer = document.querySelector('.ax-cal-fereastra');
+    const vizibil = (el) => !!el && getComputedStyle(el).display !== 'none' && !el.hidden;
+    const grila = document.querySelector('.ax-cal-grila');
+    return {
+      modul: !!(window.axCompat && window.axCompat.calendar), calendare: document.querySelectorAll('.ax-cal').length,
+      stiluri: document.querySelectorAll('#ax-wcpc-stil').length, titlu: cal ? cal.querySelector('.ax-cal-titlu').textContent : null,
+      capete: Array.from(document.querySelectorAll('.ax-cal-cap')).map((c) => c.textContent), zile: document.querySelectorAll('.ax-cal-zi').length,
+      prima: (document.querySelector('.ax-cal-zi') || {}).getAttribute ? document.querySelector('.ax-cal-zi').getAttribute('data-date') : null,
+      azi: (document.querySelector('.ax-cal-zi[aria-current="date"]') || { getAttribute: () => null }).getAttribute('data-date'),
+      trecuta: !!(celula('2026-11-07') && celula('2026-11-07').classList.contains('ax-cal-zi--trecuta')),
+      chip21: chipuri('2026-11-21'), chip22: chipuri('2026-11-22'), chip07: chipuri('2026-11-07'),
+      maiMult21: celula('2026-11-21') ? (celula('2026-11-21').querySelector('.ax-cal-mai-mult') || {}).textContent || null : null,
+      trecutEstompat: !!document.querySelector('.ax-cal-zi[data-date="2026-11-07"] .ax-cal-chip--trecut'),
+      inaltimeGrila: grila ? Math.round(grila.getBoundingClientRect().height) : 0, inaltimePagina: document.documentElement.scrollHeight,
+      fereastra: vizibil(fer), fTitlu: fer && vizibil(fer) ? (fer.querySelector('.ax-cal-f-titlu') || {}).textContent || null : null,
+      fRanduri: fer && vizibil(fer) ? Array.from(fer.querySelectorAll('.ax-cal-f-rand')).map((r) => r.textContent) : [],
+      fNota: fer && vizibil(fer) ? (fer.querySelector('.ax-cal-f-nota') || {}).textContent || null : null,
+      fButon: fer && vizibil(fer) && fer.querySelector('.ax-cal-f-buton') ? fer.querySelector('.ax-cal-f-buton').getAttribute('href') : null,
+      fPoza: fer && vizibil(fer) && fer.querySelector('.ax-cal-poza img') ? fer.querySelector('.ax-cal-poza img').getAttribute('src') : null,
+      fAlege: fer && vizibil(fer) ? Array.from(fer.querySelectorAll('.ax-cal-alege-titlu')).map((x) => x.textContent) : [],
+      fInapoi: !!(fer && vizibil(fer) && fer.querySelector('.ax-cal-inapoi')), focus: document.activeElement ? document.activeElement.className : '',
+      imgInjectat: document.querySelectorAll('.ax-cal img:not(.ax-cal-poza img), .ax-cal-fereastra img[src="x"]').length, xss: window.__axXss || 0,
+    };
+  });
+  const chip = (f, k, n) => f.evaluate(([k, n]) => {
+    const c = document.querySelectorAll('.ax-cal-zi[data-date="' + k + '"] .ax-cal-chip')[n];
+    const r = c.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }, [k, n]);
+  {
+    const { context, page, ev } = await deschide(browser, { cale: '/pagina/calendar', ceas: CEAS_CALENDAR });
+    const f = page.mainFrame();
+    const s = await stare(f);
+    const r0 = await citeste(f);
+    verifica('grila: o lună (noiembrie 2026, ziua de azi a site-ului), de luni până duminică, mereu 6 săptămâni (42 de zile, de la 26 octombrie); ziua de azi '
+      + 'marcată (aria-current), zilele trecute estompate; un singur <style> al modulului; nicio cerere spre altă gazdă (fără CDN), nicio eroare',
+      curate(ev, s) && r0.modul && r0.calendare === 1 && r0.stiluri === 1 && r0.titlu === 'noiembrie 2026'
+      && egal(r0.capete, ['lun.', 'mar.', 'mie.', 'joi', 'vin.', 'sâm.', 'dum.']) && r0.zile === 42 && r0.prima === '2026-10-26' && r0.azi === '2026-11-18'
+      && r0.trecuta, { r0, ...detaliiCurate(ev, s) });
+    verifica('etichetele zilei: ora și titlul (referințele de caractere ale titlului decodate, ca text), cel mult două pe zi și „+1 încă”; evenimentul de mai '
+      + 'multe zile și a doua zi (fără oră); cel trecut estompat; titlul cu „<img …>” rămâne text (niciun element, nimic rulat)',
+      egal(r0.chip21, ['09:00Weekend de pictură în ulei', '10:00Atelier de ceramică & lut – începători']) && r0.maiMult21 === '+1 încă'
+      && egal(r0.chip22, ['Weekend de pictură în ulei']) && r0.trecutEstompat && r0.xss === 0 && r0.imgInjectat === 0, r0);
+    const p = await chip(f, '2026-11-21', 1);
+    await page.mouse.move(p.x, p.y);
+    await page.waitForTimeout(250);
+    const r1 = await citeste(f);
+    verifica('trecerea mouse-ului: fereastra evenimentului, cu poza, titlul, zilele în română, „Program” (nu „Pregram”), prețul, nota și butonul spre pagina '
+      + 'produsului (?selected_date=); grila și pagina nu se mișcă',
+      r1.fereastra && r1.fTitlu === 'Atelier de ceramică & lut – începători' && egal(r1.fRanduri, ['Data:sâmbătă, 21 noiembrie 2026', 'Program:10:00 – 13:00',
+        'Preț:250\u00a0lei']) && r1.fNota === 'Adu un șorț.' && r1.fButon === '/product/atelier-ceramica/?selected_date=2026-11-21'
+      && r1.fPoza === '/fixturi/galerie-4x3.png' && r1.inaltimeGrila === r0.inaltimeGrila && r1.inaltimePagina === r0.inaltimePagina, r1);
+    await page.mouse.move(5, 5);
+    await page.waitForTimeout(400);
+    const r2 = await citeste(f);
+    await page.mouse.click(p.x, p.y);
+    await page.waitForTimeout(150);
+    const r3 = await citeste(f);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(100);
+    const r4 = await citeste(f);
+    verifica('fereastra se închide când mouse-ul pleacă; la clic rămâne, cu focusul pe „×”; Esc o închide și întoarce focusul pe etichetă',
+      !r2.fereastra && r3.fereastra && r3.focus === 'ax-cal-inchide' && !r4.fereastra && /ax-cal-chip/.test(r4.focus), { r2: r2.fereastra, r3: r3.focus, r4: r4.focus });
+    const pr = await chip(f, '2026-11-26', 0);
+    await page.mouse.click(pr.x, pr.y);
+    await page.waitForTimeout(150);
+    const r5 = await citeste(f);
+    verifica('datele rele: o adresă javascript: nu devine buton, o poză de pe altă gazdă nu se încarcă (nicio cerere), titlul cu HTML e text',
+      r5.fereastra && r5.fButon === null && r5.fPoza === null && r5.fTitlu === '<img src=x onerror="window.__axXss=1">Rău' && r5.xss === 0 && ev.straine.length === 0, r5);
+    await page.mouse.click(5, 5);
+    await f.evaluate(() => document.querySelectorAll('.ax-cal-nav .ax-cal-btn')[1].click());
+    const r6 = await citeste(f);
+    await f.evaluate(() => { const b = document.querySelectorAll('.ax-cal-nav .ax-cal-btn')[0]; b.click(); b.click(); });
+    const r7 = await citeste(f);
+    verifica('navigarea: „Luna viitoare” → decembrie 2026 (cu evenimentul lui), „Luna trecută” de două ori → octombrie 2026; tot 42 de zile, aceeași înălțime a grilei',
+      r6.titlu === 'decembrie 2026' && r6.zile === 42 && r6.inaltimeGrila === r0.inaltimeGrila && r7.titlu === 'octombrie 2026' && r7.zile === 42
+      && r7.inaltimeGrila === r0.inaltimeGrila, { r6: [r6.titlu, r6.zile, r6.inaltimeGrila], r7: [r7.titlu, r7.zile, r7.inaltimeGrila], h: r0.inaltimeGrila });
+    await f.evaluate(() => document.querySelectorAll('.ax-cal-nav .ax-cal-btn')[1].click());
+    await f.selectOption('select.wcpc-category-filter', '102');
+    const r8 = await citeste(f);
+    await f.selectOption('select.wcpc-category-filter', '');
+    const r9 = await citeste(f);
+    verifica('filtrul de categorie (id-urile din category_ids): „Pictură” lasă doar evenimentele ei; „toate” le aduce înapoi',
+      egal(r8.chip21, ['09:00Weekend de pictură în ulei']) && r8.maiMult21 === null && egal(r8.chip07, ['10:00Curs de caligrafie']) && r9.chip21.length === 2
+      && r9.maiMult21 === '+1 încă', { r8: r8.chip21, r9: r9.chip21 });
+    await f.focus('.ax-cal-zi[data-date="2026-11-21"] .ax-cal-chip');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(150);
+    const r10 = await citeste(f);
+    verifica('tastatura: o etichetă primește focusul și Enter deschide fereastra ei', r10.fereastra && r10.fTitlu === 'Weekend de pictură în ulei'
+      && egal(r10.fRanduri.slice(0, 2), ['Data:21–22 noiembrie 2026', 'Program:09:00 – 17:00']), r10);
+    verifica('nicio eroare și nicio cerere spre altă gazdă după toate acțiunile', curate(ev, await stare(f)), detaliiCurate(ev, await stare(f)));
+    await context.close();
+  }
+  {
+    const { context, page, ev } = await deschide(browser, { cale: '/pagina/calendar', ceas: CEAS_CALENDAR, ua: UA.android, viewport: { width: 390, height: 844 },
+      isMobile: true, hasTouch: true });
+    const f = page.mainFrame();
+    const s = await stare(f);
+    const fond = (k) => f.evaluate((k) => {
+      const b = document.querySelector('.ax-cal-zi[data-date="' + k + '"] .ax-cal-zi-buton');
+      return b ? { fond: getComputedStyle(b).backgroundColor, vizibil: getComputedStyle(b).display !== 'none',
+        numar: (document.querySelector('.ax-cal-zi[data-date="' + k + '"] .ax-cal-numar') || {}).textContent || null,
+        lat: Math.round(b.getBoundingClientRect().width), inalt: Math.round(b.getBoundingClientRect().height) } : null;
+    }, k);
+    const z21 = await fond('2026-11-21');
+    const z19 = await fond('2026-11-19');
+    const chipVizibil = await f.evaluate(() => getComputedStyle(document.querySelector('.ax-cal-lista')).display !== 'none');
+    verifica('telefon (390 px): zilele cu evenimente colorate, cu numărul lor (21: 3), ca butoane de cel puțin 44 px înălțime; etichetele ascunse; zilele fără '
+      + 'evenimente nu sunt butoane', curate(ev, s) && z21 && z21.vizibil && z21.fond !== 'rgba(0, 0, 0, 0)' && z21.numar === '3' && z21.inalt >= 44
+      && z19 === null && !chipVizibil, { z21, z19, chipVizibil, ...detaliiCurate(ev, s) });
+    await f.tap('.ax-cal-zi[data-date="2026-11-21"] .ax-cal-zi-buton');
+    await page.waitForTimeout(150);
+    const t1 = await citeste(f);
+    await f.tap('.ax-cal-alege-btn >> nth=1');
+    await page.waitForTimeout(150);
+    const t2 = await citeste(f);
+    await f.tap('.ax-cal-inapoi');
+    await page.waitForTimeout(150);
+    const t3 = await citeste(f);
+    const jos = await f.evaluate(() => { const r = document.querySelector('.ax-cal-fereastra').getBoundingClientRect(); return { jos: Math.round(window.innerHeight - r.bottom), st: Math.round(r.left) }; });
+    verifica('telefon: atingerea zilei deschide lista ei („Ateliere”, ziua, „Alege atelierul:”, cele trei evenimente), jos pe ecran; un eveniment deschide fereastra '
+      + 'lui cu „‹ Înapoi”, care întoarce la listă',
+      t1.fereastra && t1.fTitlu === 'Ateliere' && egal(t1.fRanduri, ['Data:sâmbătă, 21 noiembrie 2026', 'Alege atelierul:']) && t1.fAlege.length === 3
+      && t2.fereastra && t2.fTitlu === t1.fAlege[1] && t2.fInapoi && t3.fTitlu === 'Ateliere' && jos.jos === 12 && jos.st === 12, { t1, t2: t2.fTitlu, t3: t3.fTitlu, jos });
+    verifica('telefon: nicio eroare, nicio cerere spre altă gazdă', curate(ev, await stare(f)), detaliiCurate(ev, await stare(f)));
+    await context.close();
+  }
+  {
+    const { context, page, ev } = await deschide(browser, { cale: '/pagina/calendar-dublu', ceas: CEAS_CALENDAR });
+    const f = page.mainFrame();
+    const s = await stare(f);
+    const r = await citeste(f);
+    verifica('a doua includere a modulului nu face nimic (un singur calendar, un singur stil)', curate(ev, s) && r.calendare === 1 && r.stiluri === 1, r);
+    await context.close();
+  }
+  {
+    const { context, page, ev } = await deschide(browser, { cale: '/pagina/calendar-fara', ceas: CEAS_CALENDAR });
+    const f = page.mainFrame();
+    const s = await stare(f);
+    const r = await citeste(f);
+    verifica('fără calendar în pagină, modulul nu face nimic (niciun stil, nicio fereastră)', curate(ev, s) && r.modul && r.calendare === 0 && r.stiluri === 0
+      && (await f.evaluate(() => document.querySelectorAll('.ax-cal-fereastra').length)) === 0, r);
+    await context.close();
+  }
+}
+
 async function main() {
   fs.mkdirSync(DOSAR_DEV, { recursive: true });
   scrie('Poarta G-compat — runtime-ul compat (public/assets/compat/) pe pagini inventate, ' + new Date().toISOString());
@@ -3420,6 +3621,7 @@ async function main() {
     await verificaMultiView(browser);
     await verificaFormularul(browser);
     await verificaAbonarea(browser);
+    await verificaCalendarul(browser);
     await verificaLegaturile(browser);
     await verificaSticky(browser);
     await verificaSusSiAncorele(browser);
