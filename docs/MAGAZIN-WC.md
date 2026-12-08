@@ -1150,7 +1150,12 @@ site-ului vechi; fără sări; nimic nu-l rulează (oglinda stă în afara oric�
 (`c<12 hexa>@exemplu.invalid`, după forma lor fără majuscule), numele, telefoanele, adresele, IP-urile, jetoanele, cheile comenzilor,
 clienții Stripe și hash-urile parolelor (bcrypt-ul unei parole aleatoare) devin valori inventate cu un HMAC al rulării, aceeași valoare
 veche → aceeași nouă în toate tabelele (contul și comenzile lui, abonatul și clientul), și emailurile din textele rămase (valorile
-serializate refăcute). După restaurare, captura și importul rulează neschimbate cu `--wp=<oglinda>`.
+serializate refăcute); la fel jetonul de dezabonare MailPoet, câmpurile abonatului (`mailpoet_subscriber_custom_field`), orice alt meta
+`_billing_…`/`_shipping_…` al unui plugin de facturare (CNP, CUI; afară de țară, județ, metodă și sume), emailurile din meta-urile
+produselor comandate (participanții) și din jurnalele automatizărilor, cererile de date personale (`user_request`). Semnul oglinzii
+(`.andaxi-oglinda.json`, cerut de adoptare) se șterge înainte de încărcare și se scrie doar la sfârșitul unei restaurări reușite, deci
+una oprită la jumătate (încărcată pe jumătate sau încă neanonimizată) nu poate trece drept exportul final. După restaurare, captura și
+importul rulează neschimbate cu `--wp=<oglinda>`.
 
 **Comenzile venite după mutare** (decizia 7; `App\Support\MagazinWc\ComenziDupaMutare`): pe un site `magazin_wc`, 48 de ore de la mutare
 (ultimul import WordPress aplicat: cea mai nouă `import_amprente.scris_la`, scrisă din nou de fiecare `--aplica`), Admin → Comenzi arată

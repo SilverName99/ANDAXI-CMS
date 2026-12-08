@@ -189,6 +189,15 @@ file_put_contents($dosarWp . '/wp-config.php', str_replace("define( 'AUTH_KEY', 
 file_put_contents($dosarWp . '/wp-config.php.bak', "<?php define('DB_PASSWORD', 'SECRETPROBA13');\n");
 file_put_contents($dosarWp . '/wp-content/debug.log', "PHP Notice: SECRETPROBA14\n");
 file_put_contents($dosarWp . '/.htpasswd', "admin:SECRETPROBA19\n");
+// Date personale în locurile pe care anonimizarea trebuie să le găsească și ele (inventate): un câmp al unui plugin de facturare,
+// participantul pus pe produsul comandat, o cerere de date personale, un câmp MailPoet al abonatului, jurnalul unei automatizări.
+$wp->exec("INSERT INTO wp_wc_orders_meta (order_id, meta_key, meta_value) VALUES (7001, '_billing_cnp', '1900101PROBA77')");
+$wp->exec("INSERT INTO wp_woocommerce_order_itemmeta (order_item_id, meta_key, meta_value) VALUES (8001, 'Participant', 'participant.proba@example.test')");
+$wp->exec("INSERT INTO wp_posts (post_author, post_date, post_date_gmt, post_content, post_title, post_excerpt, post_status, post_name, to_ping, pinged, "
+    . "post_modified, post_modified_gmt, post_content_filtered, post_type, post_password) VALUES (0, '2024-06-01 10:00:00', '2024-06-01 07:00:00', '{}', "
+    . "'cerere.proba@example.test', '', 'request-pending', 'export_personal_data', '', '', '2024-06-01 10:00:00', '2024-06-01 07:00:00', '', 'user_request', 'cheie-proba')");
+$wp->exec("INSERT INTO wp_mailpoet_subscriber_custom_field (subscriber_id, custom_field_id, value, created_at) VALUES (1, 1, 'Strada Câmpului Probă 12', NOW())");
+$wp->exec("UPDATE wp_mailpoet_automation_run_logs SET data = '{\"email\":\"jurnal.proba@example.test\"}' ORDER BY id LIMIT 1");
 @mkdir($dosarWp . '/wp-content/ai1wm-backups', 0775, true);
 file_put_contents($dosarWp . '/wp-content/ai1wm-backups/site.wpress', 'SECRETPROBA15');
 @mkdir($dosarWp . '/wp-content/uploads/woocommerce_uploads/2024/06', 0775, true);
@@ -489,9 +498,9 @@ foreach (array_filter(explode("\n", (string) file_get_contents($exp . '/fisiere.
 }
 $root->exec('DROP DATABASE IF EXISTS cms_exp_oglinda');
 $root->exec('CREATE DATABASE cms_exp_oglinda CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
-$restaureaza = static function (array $arg) use ($ruleaza, $radacina, $socket, $utilizator, $parolaDb, $lucru): array {
+$restaureaza = static function (array $arg, array $env = []) use ($ruleaza, $radacina, $socket, $utilizator, $parolaDb, $lucru): array {
     return $ruleaza(array_merge([$radacina . '/tools/dev/php.sh', 'tools/migrare-wordpress/restaureaza-export-wp.php', '--utilizator=' . $utilizator, '--gazda=' . $socket,
-        '--privat=' . $lucru . '/site/privat'], $arg), ['SITE_DATE_DOSAR' => $lucru . '/pachet'], $parolaDb . "\n");
+        '--privat=' . $lucru . '/site/privat'], $arg), $env + ['SITE_DATE_DOSAR' => $lucru . '/pachet'], $parolaDb . "\n");
 };
 [$cod, $out] = $restaureaza(['--export=' . $exp, '--sha-manifest=' . $sha, '--oglinda=' . $oglinda, '--baza=cms_exp_oglinda', '--plan']);
 $verifica('--plan: lanțul, fiecare rând SQL, fișierele; nimic scris (baza goală, fără wp-config.php)', $cod === 0 && str_contains($out, 'PLAN: nimic scris')
@@ -690,13 +699,22 @@ $root->exec('CREATE DATABASE cms_exp_anonim CHARACTER SET utf8mb4 COLLATE utf8mb
 $oglindaA = $lucru . '/oglinda-anonim';
 exec('cp -a ' . escapeshellarg($oglinda) . ' ' . escapeshellarg($oglindaA));
 unlink($oglindaA . '/wp-config.php');
-@unlink($oglindaA . '/.andaxi-oglinda.json');
+// Semnul unei restaurări reușite (neanonimizate, al aceluiași manifest) nu supraviețuiește uneia oprite după încărcare, înaintea
+// anonimizării: altfel adopta-wp.sh --din-export ar lua drept exportul final o bază pe jumătate făcută.
+$semnInainte = is_file($oglindaA . '/.andaxi-oglinda.json');
+[$cod, $out] = $restaureaza(['--export=' . $exp, '--sha-manifest=' . $sha, '--oglinda=' . $oglindaA, '--baza=cms_exp_anonim', '--anonimizeaza', '--aplica'],
+    ['PLATFORMA_TEST_OPRESTE_DUPA' => 'restaurare:incarcat']);
+$verifica('o restaurare oprită după încărcare (înaintea anonimizării): semnul oglinzii de dinainte e șters, deci adoptarea n-o ia drept exportul final',
+    $semnInainte && $cod === 9 && !is_file($oglindaA . '/.andaxi-oglinda.json'), $out);
 [$cod, $out] = $restaureaza(['--export=' . $exp, '--sha-manifest=' . $sha, '--oglinda=' . $oglindaA, '--baza=cms_exp_anonim', '--anonimizeaza', '--aplica']);
 $an = $conectare('cms_exp_anonim');
 $personale = [];
 foreach (['SELECT user_email AS v FROM wp_users WHERE ID >= 10', 'SELECT display_name AS v FROM wp_users WHERE ID >= 10', 'SELECT email AS v FROM wp_mailpoet_subscribers',
     'SELECT first_name AS v FROM wp_mailpoet_subscribers', 'SELECT phone AS v FROM wp_wc_order_addresses', 'SELECT address_1 AS v FROM wp_wc_order_addresses',
-    'SELECT billing_email AS v FROM wp_wc_orders', 'SELECT ip_address AS v FROM wp_wc_orders', "SELECT meta_value AS v FROM wp_usermeta WHERE meta_key IN ('billing_phone', 'first_name')"] as $q) {
+    'SELECT billing_email AS v FROM wp_wc_orders', 'SELECT ip_address AS v FROM wp_wc_orders', "SELECT meta_value AS v FROM wp_usermeta WHERE meta_key IN ('billing_phone', 'first_name')",
+    "SELECT meta_value AS v FROM wp_wc_orders_meta WHERE meta_key = '_billing_cnp'", 'SELECT unsubscribe_token AS v FROM wp_mailpoet_subscribers',
+    "SELECT meta_value AS v FROM wp_woocommerce_order_itemmeta WHERE meta_key = 'Participant'", 'SELECT value AS v FROM wp_mailpoet_subscriber_custom_field',
+    "SELECT 'jurnal.proba@example.test' AS v"] as $q) {
     foreach ($wp->query($q)->fetchAll(PDO::FETCH_COLUMN) as $v) {
         if (is_string($v) && strlen(trim($v)) >= 4) {
             $personale[] = trim($v);
@@ -712,11 +730,17 @@ foreach (array_diff($an->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN), ['wp
     }
 }
 $ramase = array_values(array_filter($personale, static fn (string $v): bool => stripos($dump, $v) !== false));
+$cereri = implode("\x1F", array_map(static fn (array $r): string => implode("\x1F", $r),
+    $an->query("SELECT post_title, post_content, post_password FROM wp_posts WHERE post_type = 'user_request'")->fetchAll(PDO::FETCH_NUM)));
+if (str_contains($cereri, 'cerere.proba@example.test') || str_contains($cereri, 'cheie-proba')) {
+    $ramase[] = 'user_request: ' . $cereri;
+}
 $emailCont = (string) $an->query('SELECT user_email FROM wp_users WHERE ID = (SELECT customer_id FROM wp_wc_orders WHERE customer_id > 0 LIMIT 1)')->fetchColumn();
 $emailComanda = (string) $an->query('SELECT billing_email FROM wp_wc_orders WHERE customer_id > 0 LIMIT 1')->fetchColumn();
 $emailContVechi = (string) $wp->query('SELECT user_email FROM wp_users WHERE ID = (SELECT customer_id FROM wp_wc_orders WHERE customer_id > 0 LIMIT 1)')->fetchColumn();
 $emailComandaVechi = (string) $wp->query('SELECT billing_email FROM wp_wc_orders WHERE customer_id > 0 LIMIT 1')->fetchColumn();
-$verifica('anonimizată: niciuna din ' . count($personale) . ' valori personale ale fixturii (emailuri, nume, telefoane, adrese, IP-uri) nu rămâne în oglindă',
+$verifica('anonimizată: niciuna din ' . count($personale) . ' valori personale ale fixturii (emailuri, nume, telefoane, adrese, IP-uri; și câmpul unui plugin '
+    . 'de facturare, participantul de pe produsul comandat, jetonul de dezabonare, câmpul MailPoet, jurnalul automatizării, cererea de date) nu rămâne în oglindă',
     $cod === 0 && str_contains($out, '(anonimizată)') && count($personale) > 15 && $ramase === [], json_encode($ramase, JSON_UNESCAPED_UNICODE) . ' ' . $out);
 $verifica('aceeași adresă → aceeași adresă nouă în tabele diferite (contul și comanda lui), @exemplu.invalid',
     str_ends_with($emailCont, '@exemplu.invalid') && (strcasecmp($emailContVechi, $emailComandaVechi) === 0) === ($emailCont === $emailComanda), json_encode([$emailCont, $emailComanda]));

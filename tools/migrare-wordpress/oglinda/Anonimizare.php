@@ -13,12 +13,17 @@ use PDO;
  * comenzile lui, abonatul MailPoet și clientul) rămân și importul face același plan, cu altă identitate. Emailurile devin
  * `c<12 hexa>@exemplu.invalid` (după forma lor fără majuscule și spații: două adrese egale pentru import rămân egale).
  *
- * Coloanele sunt numite mai jos, pe tabele; meta-urile (postmeta, wc_orders_meta, usermeta) după cheie; în orice text rămas (notele
- * comenzilor, erorile cozilor MailPoet, valorile serializate) adresele de email găsite se înlocuiesc la fel, cu serializarea refăcută.
+ * Coloanele sunt numite mai jos, pe tabele; meta-urile (postmeta, wc_orders_meta, usermeta, woocommerce_order_itemmeta) după cheie (și
+ * orice altă cheie `_billing_…`/`_shipping_…` a unui plugin de facturare, ca valoare a clientului); cererile de date personale
+ * (`user_request`); în orice text rămas (notele comenzilor, erorile cozilor și jurnalele automatizărilor MailPoet, valorile
+ * serializate) adresele de email găsite se înlocuiesc la fel, cu serializarea refăcută.
  */
 final class Anonimizare
 {
-    /** tabel => [coloana => felul]. Felurile: email, nume, telefon, adresa, ip, jeton, hash, text (doar emailurile din el), gol. */
+    /**
+     * tabel => [coloana => felul]. Felurile: email, nume, telefon, adresa, ip, jeton (jeton15: cel de 15 caractere al dezabonării MailPoet),
+     * hash, valoare (o valoare a clientului oarecare: câmpurile MailPoet ale abonatului), text (doar emailurile din el), gol.
+     */
     public const COLOANE = [
         'users' => ['user_email' => 'email', 'user_login' => 'login', 'user_nicename' => 'login', 'display_name' => 'nume', 'user_pass' => 'hash', 'user_url' => 'gol'],
         'comments' => ['comment_author' => 'nume', 'comment_author_email' => 'email', 'comment_author_IP' => 'ip', 'comment_author_url' => 'gol',
@@ -31,8 +36,10 @@ final class Anonimizare
         'woocommerce_downloadable_product_permissions' => ['user_email' => 'email', 'order_key' => 'cheie_comanda'],
         'wc_download_log' => ['user_ip_address' => 'ip'],
         'mailpoet_subscribers' => ['email' => 'email', 'first_name' => 'nume', 'last_name' => 'nume', 'subscribed_ip' => 'ip', 'confirmed_ip' => 'ip',
-            'link_token' => 'jeton'],
+            'link_token' => 'jeton', 'unsubscribe_token' => 'jeton15'],
+        'mailpoet_subscriber_custom_field' => ['value' => 'valoare'],
         'mailpoet_scheduled_task_subscribers' => ['error' => 'text'],
+        'mailpoet_automation_run_logs' => ['error' => 'text', 'data' => 'text'],
         'mailpoet_statistics_unsubscribes' => ['reason_text' => 'text'],
     ];
 
@@ -51,6 +58,12 @@ final class Anonimizare
         'shipping_first_name' => 'nume', 'shipping_last_name' => 'nume', 'shipping_company' => 'nume', 'shipping_phone' => 'telefon',
         'shipping_address_1' => 'adresa', 'shipping_address_2' => 'adresa', 'shipping_city' => 'adresa', 'shipping_postcode' => 'cod',
     ];
+
+    /**
+     * Celelalte meta-uri de facturare și livrare (`_billing_cnp`, `billing_cui`, `_shipping_nume_firma`…, ale pluginurilor de facturare):
+     * valori ale clientului, afară de sufixele acestea (țara, județul, metoda, sumele).
+     */
+    private const META_ADRESE_NEPERSONALE = '/_(country|state|method|method_title|total|tax|amount|cost|same_as_billing|is_company)$/';
 
     /** Comenzile în postări (fără HPOS): parola postării e cheia comenzii, extrasul e nota clientului. */
     private const TIPURI_COMANDA = ['shop_order', 'shop_order_refund', 'shop_order_placehold'];
@@ -94,6 +107,13 @@ final class Anonimizare
                 return '10.' . hexdec(substr($x, 0, 2)) . '.' . hexdec(substr($x, 2, 2)) . '.' . hexdec(substr($x, 4, 2));
             case 'jeton':
                 return 'anon_' . substr($this->h('jeton', $v), 0, 24);
+            case 'jeton15':
+                return substr($this->h('jeton15', $v), 0, 15);
+            case 'valoare':
+                if (in_array(strtolower(trim($v)), ['0', '1', 'yes', 'no', 'da', 'nu', 'on', 'off'], true)) {
+                    return $v;
+                }
+                return preg_match('/^[0-9]{4}-[0-9]{2}-[0-9]{2}/', $v) === 1 ? '2000-01-01' : 'Valoare ' . strtoupper(substr($this->h('valoare', $v), 0, 6));
             case 'stripe_client':
                 return 'cus_anon' . substr($this->h('stripe', $v), 0, 14);
             case 'cheie_comanda':
@@ -173,13 +193,15 @@ final class Anonimizare
                 $this->tabel($t, array_intersect_key($coloane, array_flip($existente)));
             }
         }
-        foreach (['postmeta' => 'meta_id', 'wc_orders_meta' => 'id', 'usermeta' => 'umeta_id'] as $t => $id) {
+        // woocommerce_order_itemmeta: datele puse pe produsul comandat (participantul unui atelier, de exemplu): emailurile din ele.
+        foreach (['postmeta' => 'meta_id', 'wc_orders_meta' => 'id', 'usermeta' => 'umeta_id', 'woocommerce_order_itemmeta' => 'meta_id'] as $t => $id) {
             if ($this->areTabel($t)) {
                 $this->meta($t, $id);
             }
         }
         if ($this->areTabel('posts')) {
             $this->comenziInPostari();
+            $this->cereriDate();
         }
         foreach (['options' => ['option_id', 'option_value'], 'mailpoet_settings' => ['id', 'value']] as $t => [$id, $col]) {
             if ($this->areTabel($t)) {
@@ -231,7 +253,8 @@ final class Anonimizare
             }
             $k = (string) $k;
             $k = $t === 'usermeta' && str_starts_with($k, $this->prefix . '_stripe') ? substr($k, strlen($this->prefix)) : $k;
-            $fel = array_key_exists($k, self::META) ? self::META[$k] : 'text';
+            $fel = array_key_exists($k, self::META) ? self::META[$k]
+                : (preg_match('/^_?(billing|shipping)_/', $k) === 1 && preg_match(self::META_ADRESE_NEPERSONALE, $k) !== 1 ? 'valoare' : 'text');
             if ($fel === null) {
                 continue;
             }
@@ -256,6 +279,27 @@ final class Anonimizare
             $e = $this->valoare('text', (string) $extras);
             if ($p !== $parola || $e !== $extras) {
                 $upd->execute([$p, $e, $id]);
+                $this->numar['posts'] = ($this->numar['posts'] ?? 0) + 1;
+            }
+        }
+        $this->pdo->commit();
+    }
+
+    /**
+     * Cererile de export sau ștergere a datelor (`user_request`, Unelte → Exportă/Șterge datele personale): titlul e adresa de
+     * email a clientului, conținutul datele cererii, parola cheia confirmării.
+     */
+    private function cereriDate(): void
+    {
+        $nume = '`' . $this->prefix . 'posts`';
+        $sel = $this->pdo->query('SELECT ID, post_title, post_content, post_password FROM ' . $nume . " WHERE post_type = 'user_request'")->fetchAll(PDO::FETCH_NUM);
+        $upd = $this->pdo->prepare('UPDATE ' . $nume . ' SET post_title = ?, post_content = ?, post_password = ? WHERE ID = ?');
+        $this->pdo->beginTransaction();
+        foreach ($sel as [$id, $titlu, $continut, $parola]) {
+            $t = $this->emailuriDin((string) $titlu);
+            $c = $this->emailuriDin((string) $continut);
+            if ($t !== $titlu || $c !== $continut || (string) $parola !== '') {
+                $upd->execute([$t, $c, '', $id]);
                 $this->numar['posts'] = ($this->numar['posts'] ?? 0) + 1;
             }
         }

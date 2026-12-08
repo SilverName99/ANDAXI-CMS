@@ -141,10 +141,21 @@ try {
         echo "PLAN: nimic scris. Restaurarea: aceeași comandă cu --aplica.\n";
         exit(0);
     }
+    // Semnul oglinzii (.andaxi-oglinda.json, pe care adopta-wp.sh --din-export îl cere) se scrie doar la sfârșitul unei restaurări
+    // reușite: cel al unei restaurări de dinainte se șterge acum, deci una oprită la jumătate (tabelele pe jumătate încărcate sau
+    // încă neanonimizate) nu lasă în urmă semnul alteia, pe care adoptarea l-ar lua drept exportul final.
+    $semn = $oglinda . '/.andaxi-oglinda.json';
+    if ((is_file($semn) || is_link($semn)) && !@unlink($semn)) {
+        throw new EroareImport('nu pot șterge ' . $semn . ' (semnul restaurării de dinainte)');
+    }
     $rez = Restaurare::incarca($pdo, $export, $m, static function (string $t, array $r) use ($scrie): void {
         $scrie('  OK', $t . ': ' . $r['randuri'] . ' rânduri, conținutul = exportul' . ($r['checksum_la_fel'] === null ? ' (filtrat la export)'
             : ($r['checksum_la_fel'] ? ', CHECKSUM TABLE = exportul' : ', CHECKSUM TABLE diferit (alt server; conținutul e verificat rând cu rând)')));
     });
+    if ((string) getenv('PLATFORMA_TEST_OPRESTE_DUPA') === 'restaurare:incarcat') {
+        fwrite(STDERR, "PLATFORMA_TEST_OPRESTE_DUPA: oprit după încărcare\n");
+        exit(9);
+    }
     // Un socket se scrie ca în wp-config.php-ul WordPress: `localhost:/cale/socket` (ConfigWordPress::gazdaBazei).
     Restaurare::scrieConfig($oglinda, $m, ['nume' => (string) $o['baza'], 'utilizator' => (string) $o['utilizator'], 'parola' => $parola,
         'gazda' => str_starts_with($gazda, '/') ? 'localhost:' . $gazda : $gazda]);
@@ -164,9 +175,11 @@ try {
         $anonimizat = true;
         $scrie('  OK', 'anonimizată: ' . implode(', ', array_map(static fn (string $t, int $x): string => $t . ' ' . $x, array_keys($n), $n)));
     }
-    file_put_contents($oglinda . '/.andaxi-oglinda.json', json_encode(['manifest' => $o['sha-manifest'], 'restaurat' => date('c'), 'anonimizat' => $anonimizat,
-        'tabele' => array_map(static fn (array $r): int => $r['randuri'], $rez)], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
-    chmod($oglinda . '/.andaxi-oglinda.json', 0600);
+    $textSemn = json_encode(['manifest' => $o['sha-manifest'], 'restaurat' => date('c'), 'anonimizat' => $anonimizat,
+        'tabele' => array_map(static fn (array $r): int => $r['randuri'], $rez)], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n";
+    if (@file_put_contents($semn . '.tmp', $textSemn) !== strlen($textSemn) || !@chmod($semn . '.tmp', 0600) || !@rename($semn . '.tmp', $semn)) {
+        throw new EroareImport('nu pot scrie ' . $semn);
+    }
     echo 'GATA: oglinda e în ' . $oglinda . ($anonimizat ? ' (anonimizată)' : '') . '; captura și importul: --wp=' . $oglinda . "\n";
     exit(0);
 } catch (EroareImport $e) {
