@@ -20,9 +20,18 @@ declare(strict_types=1);
  * `/hello-world/`), `/wp-admin/` și `/wp-login.php` 410, `diagnostic.php --capturat`; apoi `revino.sh --aplica`: WordPress din nou
  * în public_html, octet cu octet ca înainte (fiecare fișier și drepturile lui), baza lui neatinsă (CHECKSUM TABLE).
  *
+ * Apoi adoptarea din export (`--din-export`, pista M; docs/DEPLOY.md, „Mutarea de pe altă găzduire”): WordPress-ul de mai sus e
+ * „găzduirea veche” (adresa publică duce la el, ca înainte de schimbarea DNS); exportul final cu mentenanța (exportatorul prin
+ * `$wpdb`-ul de probă), aducerea fișierelor, restaurarea în oglindă pe a doua găzduire simulată (`acasa-noua/`, public_html cu pagina
+ * pusă de găzduire, servită pe CMS_DEV_PORT+61 ca domeniul temporar), raportul de paritate făcut de raport.cjs pe codul versiunii și
+ * pe configurația de pe server (pasul 11); refuzurile opțiunilor, planul fără raport (NU), cu altă oglindă (NU), apoi `--aplica`
+ * până la deschidere: nicio cerere spre găzduirea veche (jurnalul serverului ei), WordPress-ul și baza lui neatinse, oglinda
+ * neatinsă, pagina găzduirii în public_html.vechi, site-ul nou la adresa de verificare; `revino.sh` doar spune pașii DNS (--aplica
+ * refuză, nimic schimbat).
+ *
  *   tools/dev/php.sh tools/dev/test-deploy-wp.php
  *
- * Bazele `cms_dwp_*`, utilizatorul lor, serverul (CMS_DEV_PORT+60) și dosarul $CMS_DEV_DIR/deploy-wp/ se șterg la final
+ * Bazele `cms_dwp_*`, utilizatorul lor, serverele (CMS_DEV_PORT+60, +61) și dosarul $CMS_DEV_DIR/deploy-wp/ se șterg la final
  * (CMS_DEV_PASTREAZA=1 lasă dosarul). Raport: $CMS_DEV_DIR/test-deploy-wp-raport.txt.
  */
 
@@ -82,11 +91,14 @@ $scrie('Repetiția adoptării WordPress cap-coadă (G-deploy-wp) — ' . date('Y
 $root = new PDO('mysql:unix_socket=' . $sock . ';charset=utf8mb4', (string) (getenv('CMS_DEV_DB_USER') ?: 'root'), (string) (getenv('CMS_DEV_DB_PAROLA') ?: ''),
     [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 $pidServer = 0;
-register_shutdown_function(static function () use (&$pidServer, $root, $bazaWp, $bazaNoua, $utilizatorDb, $lucru): void {
-    if ($pidServer > 0) {
-        exec('pkill -TERM -P ' . (int) $pidServer . ' 2>/dev/null; kill ' . (int) $pidServer . ' 2>/dev/null');
+$pidServerNou = 0;
+register_shutdown_function(static function () use (&$pidServer, &$pidServerNou, $root, $bazaWp, $bazaNoua, $utilizatorDb, $lucru): void {
+    foreach ([$pidServer, $pidServerNou] as $pid) {
+        if ($pid > 0) {
+            exec('pkill -TERM -P ' . (int) $pid . ' 2>/dev/null; kill ' . (int) $pid . ' 2>/dev/null');
+        }
     }
-    foreach ([$bazaWp, $bazaNoua] as $b) {
+    foreach ([$bazaWp, $bazaNoua, 'cms_dwp_oglinda', 'cms_dwp_nou2'] as $b) {
         try {
             $root->exec('DROP DATABASE IF EXISTS `' . $b . '`');
         } catch (Throwable) {
@@ -593,6 +605,202 @@ PHP);
         && str_contains($wpDinNou['corp'], 'WORDPRESS PROBA'), 'cod ' . $c . ', ' . $wpDinNou['cod'] . ' ' . substr($wpDinNou['corp'], 0, 200) . ' dif: ' . implode(', ', array_slice($dif, 0, 10)) . ' | ' . $scurt($o));
     $verifica('baza WordPress neatinsă (CHECKSUM TABLE pe fiecare tabel); baza nouă rămâne, cu mesajul formularului', $amprentaBaza($bazaWp) === $amprentaBazaWp
         && (int) $pdoNou->query('SELECT COUNT(*) FROM contact_form_messages')->fetchColumn() === 1);
+
+    // ─────────────────────────────────────────────────────────────────
+    $scrie('');
+    $scrie('5. Adoptarea din export (--din-export): WordPress-ul de mai sus e pe găzduirea veche, site-ul nou pe a doua găzduire simulată');
+    // Găzduirea nouă: alt cont (acasa-noua/), același domeniu, public_html cu pagina pusă de găzduire, servit pe alt port (adresa de
+    // verificare, ca domeniul temporar Hostinger). Adresa publică ($url) duce, ca înainte de schimbarea DNS, la găzduirea veche.
+    $acasaN = $lucru . '/acasa-noua';
+    $dosarSiteN = $acasaN . '/domains/' . $domeniu;
+    $publicN = $dosarSiteN . '/public_html';
+    $siteN = $dosarSiteN . '/site';
+    $portN = $port + 1;
+    $urlN = 'http://127.0.0.1:' . $portN;
+    @mkdir($publicN, 0755, true);
+    @mkdir($siteN . '/privat', 0700, true);
+    @mkdir($lucru . '/pachet-gol', 0700, true);
+    file_put_contents($publicN . '/default.php', "<?php echo 'Pagina pusă de găzduire';\n");
+    file_put_contents($publicN . '/index.php', "<?php require __DIR__ . '/default.php';\n");
+    $amprentaGazda = $amprentaArbore($publicN);
+    $cerereLa = static function (string $baza, string $cale): array {
+        $c = curl_init($baza . $cale);
+        $h = [];
+        curl_setopt_array($c, [CURLOPT_RETURNTRANSFER => true, CURLOPT_PROXY => '', CURLOPT_NOPROXY => '*', CURLOPT_TIMEOUT => 60, CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_HEADERFUNCTION => static function ($c, string $l) use (&$h): int {
+                if (str_contains($l, ':')) {
+                    [$n, $v] = explode(':', $l, 2);
+                    $h[strtolower(trim($n))] = trim($v);
+                }
+                return strlen($l);
+            }]);
+        $corp = (string) curl_exec($c);
+        $cod = (int) curl_getinfo($c, CURLINFO_RESPONSE_CODE);
+        curl_close($c);
+        return ['cod' => $cod, 'corp' => $corp, 'locatie' => (string) ($h['location'] ?? '')];
+    };
+
+    // Exportul final pe găzduirea veche: exportatorul ca `wp eval-file`, cu mentenanța (docs/DEPLOY.md, noaptea comutării).
+    $exp = $lucru . '/gazda-veche/export-wp-final';
+    @mkdir(dirname($exp), 0700, true);
+    [$c, $o] = $ruleaza(array_merge([PHP_BINARY], $ini, [$radacina . '/tools/dev/lib/exporta-proba.php', $public, $bazaWp, 'wp_', 'iesire=' . $exp,
+        'mentenanta=porneste']), '', ['CMS_DEV_SOCK' => $sock]);
+    $shaExport = preg_match('/sha256 manifest\.json: ([0-9a-f]{64})/', $o, $mx) === 1 ? $mx[1] : '';
+    $verifica('exportul final pe găzduirea veche (exporta.php ca wp eval-file, mentenanta=porneste): GATA cu sha256-ul manifestului, .maintenance în WordPress',
+        $c === 0 && $shaExport !== '' && is_file($public . '/.maintenance'), $scurt($o));
+    // De aici găzduirea veche nu se mai atinge: arborele WordPress, baza lui și jurnalul serverului ei se compară la sfârșit.
+    $amprentaVeche = $amprentaArbore($public);
+    $amprentaBazaVeche = $amprentaBaza($bazaWp);
+    $cereriVechi = static fn (): int => (int) preg_match_all('/\]: [A-Z]+ \//', (string) @file_get_contents($lucru . '/server.log'));
+    // Aducerea fișierelor (rsync --files-from=fisiere.lista, aici cu copy) și restaurarea în oglindă, pe găzduirea nouă.
+    $oglinda = $siteN . '/oglinda-wp';
+    @mkdir($oglinda, 0700, true);
+    foreach (array_filter(explode("\n", (string) file_get_contents($exp . '/fisiere.lista'))) as $rel) {
+        @mkdir(dirname($oglinda . '/' . $rel), 0700, true);
+        copy($public . '/' . $rel, $oglinda . '/' . $rel);
+    }
+    foreach (['cms_dwp_oglinda', 'cms_dwp_nou2'] as $b) {
+        $root->exec('DROP DATABASE IF EXISTS `' . $b . '`');
+        $root->exec('CREATE DATABASE `' . $b . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
+        $root->exec('GRANT ALL PRIVILEGES ON `' . $b . '`.* TO \'' . $utilizatorDb . '\'@\'localhost\'');
+    }
+    [$c, $o] = $ruleaza(array_merge([PHP_BINARY], $ini, [$radacina . '/tools/migrare-wordpress/restaureaza-export-wp.php', '--export=' . $exp,
+        '--sha-manifest=' . $shaExport, '--oglinda=' . $oglinda, '--baza=cms_dwp_oglinda', '--utilizator=' . $utilizatorDb, '--gazda=localhost',
+        '--privat=' . $siteN . '/privat', '--aplica']), $parolaDb . "\n", ['SITE_DATE_DOSAR' => $lucru . '/pachet-gol']);
+    $verifica('restaurarea în oglindă pe găzduirea nouă (restaureaza-export-wp.php --aplica): GATA, wp-config.php sintetic, semnul oglinzii cu sha256-ul exportului',
+        $c === 0 && str_contains($o, 'GATA: oglinda e în') && is_file($oglinda . '/wp-config.php')
+        && (json_decode((string) @file_get_contents($oglinda . '/.andaxi-oglinda.json'), true)['manifest'] ?? '') === $shaExport, $scurt($o));
+    $amprentaOglinda = $amprentaBaza('cms_dwp_oglinda');
+    // Pe găzduirea nouă: captura (făcută cu --wp=<oglinda>; aici aceeași), privat/ al site-ului, versiunea de cod, licența.
+    exec('cp -a ' . escapeshellarg($captura) . ' ' . escapeshellarg($siteN . '/capturat'));
+    foreach (['import-wordpress.json', 'urmarire.json'] as $f) {
+        copy($site . '/privat/' . $f, $siteN . '/privat/' . $f);
+    }
+    [$c, $o] = $ruleaza(['bash', $radacina . '/deploy/release.sh', '--ref=HEAD', '--repo=' . $repo, '--aplica', '--acasa=' . $acasaN]);
+    $versiuneN = preg_match('/Versiunea de cod ([0-9.]+-[0-9a-f]+)/', $o, $mv) === 1 ? $mv[1] : '';
+    $commitN = trim((string) @file_get_contents($acasaN . '/platforma/releases/' . $versiuneN . '/COMMIT'));
+    @mkdir($siteN . '/storage/licenta', 0770, true);
+    [$c2, $o2] = $ruleaza([PHP_BINARY, $radacina . '/tools/dev/licenta.php', 'toate', '--site=' . $slug], '', ['CMS_DEV_DIR' => $lucru,
+        'LICENTA_DOSAR' => $siteN . '/storage/licenta', 'LICENTA_SITE' => $slug, 'LICENTA_CHEIE_PUBLICA' => $cheiePublica, 'DB_DATABASE' => 'cms_dwp_nu_exista']);
+    $verifica('găzduirea nouă: versiunea ' . $versiuneN . ' (release.sh), licența, captura și privat/ ale site-ului', $c === 0 && $c2 === 0 && $versiuneN !== ''
+        && preg_match('/^[0-9a-f]{40}$/', $commitN) === 1 && is_file($siteN . '/storage/licenta/licenta.json') && is_file($siteN . '/capturat/raport-captura.json'),
+        $scurt($o . $o2));
+    // Pasul 11: configurația parității pe server și raportul ei, făcut de raport.cjs (cu o dovadă P2-http) pe codul versiunii.
+    $configParitate = $siteN . '/privat/paritate.json';
+    file_put_contents($configParitate, json_encode(['_despre' => 'configurația inventată a testului', 'captura' => ['pagini' => []],
+        'harta' => ['zone' => ['global' => ['*']]], 'http' => ['dovezi' => [['id' => 'VC-HTTP-001', 'sonda' => 'P2-http']]]],
+        JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+    chmod($configParitate, 0600);
+    $dp = $lucru . '/paritate';
+    @mkdir($dp . '/ref', 0700, true);
+    @mkdir($dp . '/cand', 0700, true);
+    file_put_contents($dp . '/dovezi.json', json_encode(['dovezi' => [['id' => 'VC-HTTP-001', 'sonda' => 'P2-http', 'stare' => 'trecut',
+        'dovada' => 'paritate-http: 6 adrese × 13 câmpuri, 0 diferențe (inventat)']]], JSON_UNESCAPED_UNICODE));
+    file_put_contents($dp . '/verificare.json', json_encode(['puncte' => [['id' => 'VC-HTTP-001', 'zona' => 'global', 'clasa' => 'N', 'critic' => true,
+        'sonde' => ['P2-http'], 'latimi' => '-', 'felie' => 1, 'diferenta_declarata' => null]]], JSON_UNESCAPED_UNICODE));
+    file_put_contents($dp . '/comparatii.json', json_encode(['felie' => 1, 'referinta' => $dp . '/ref', 'candidat' => $dp . '/cand', 'rezultate' => []]));
+    $node = trim((string) shell_exec('command -v node 2>/dev/null'));
+    [$c, $o] = $node === '' ? [127, 'node lipsește din PATH'] : $ruleaza([$node, $radacina . '/tools/dev/paritate-wp/raport.cjs', 'scrie', '--comparatii=' . $dp . '/comparatii.json',
+        '--verificare=' . $dp . '/verificare.json', '--config=' . $configParitate, '--iesire=' . $dp . '/raport', '--dovezi=' . $dp . '/dovezi.json',
+        '--commit=' . $commitN, '--amprenta-baza=proba']);
+    $raportParitate = $dp . '/raport/raport.json';
+    $shaParitate = (string) (json_decode((string) @file_get_contents($raportParitate), true)['sha256'] ?? '');
+    $verifica('raportul de paritate (raport.cjs scrie): „trecut”, pe commit-ul versiunii, cu configurația de pe server', $c === 0 && $shaParitate !== ''
+        && (json_decode((string) file_get_contents($raportParitate), true)['verdict'] ?? '') === 'trecut', $scurt($o));
+
+    // Serverul găzduirii noi (adresa de verificare), cu același router.
+    $envServerN = array_merge($envServer, ['GAZDA_DOCROOT' => $publicN]);
+    $envTextN = '';
+    foreach ($envServerN as $k => $v) {
+        $envTextN .= ' ' . $k . '=' . escapeshellarg($v);
+    }
+    $pidServerNou = (int) trim((string) shell_exec('cd ' . escapeshellarg($lucru) . ' && env -i' . $envTextN . ' nohup ' . escapeshellarg(PHP_BINARY) . ' '
+        . implode(' ', array_map('escapeshellarg', $iniServer)) . ' -S 127.0.0.1:' . $portN . ' -t ' . escapeshellarg($lucru) . ' ' . escapeshellarg($lucru . '/router.php')
+        . ' >> ' . escapeshellarg($lucru . '/server-nou.log') . ' 2>&1 & echo $!'));
+    $gazdaN = ['cod' => 0, 'corp' => ''];
+    for ($n = 0; $n < 50 && $gazdaN['cod'] === 0; $n++) {
+        usleep(200000);
+        $gazdaN = $cerereLa($urlN, '/');
+    }
+    $verifica('găzduirea nouă pe ' . $urlN . ': pagina pusă de găzduire (200)', $gazdaN['cod'] === 200 && str_contains($gazdaN['corp'], 'Pagina pusă de găzduire'), $gazdaN['corp']);
+
+    $deployN = static fn (string $script, array $argumente, string $intrare = '') => $ruleaza(array_merge(['bash', $radacina . '/deploy/' . $script . '.sh'],
+        $argumente, ['--acasa=' . $acasaN]), $intrare);
+    $inceputVechi = $cereriVechi();
+    [$c, $o] = $deployN('adopta-wp', array_merge($comuna, ['--din-export=' . $oglinda, '--baza-noua']), "cms_dwp_oglinda\n" . $utilizatorDb . "\n" . $parolaDb . "\nlocalhost\n");
+    [$c2, $o2] = $deployN('adopta-wp', array_merge($comuna, ['--din-export=' . $oglinda, '--baza-noua']), "cms_dwp_nou2\n" . $utilizatorDb . "\n" . $parolaDb . "\nlocalhost\n");
+    $verifica('--baza-noua --din-export: baza oglinzii refuzată (e baza WordPress din wp-config.php-ul ei), apoi baza nouă scrisă în site/.env',
+        $c === 1 && str_contains($o, 'chiar baza WordPress') && $c2 === 0 && str_contains((string) @file_get_contents($siteN . '/.env'), 'DB_DATABASE=cms_dwp_nou2'), $scurt($o . $o2));
+    $adoptaN = array_merge($comuna, ['--versiune=' . $versiuneN, '--url=' . $url, '--repo=' . $repo, '--din-export=' . $oglinda, '--sha-export=' . $shaExport,
+        '--adresa-verificare=' . $urlN, '--cheie-licenta=' . $cheiePublica, '--admin-email=proprietar@exemplu.ro', '--sha-captura=' . $shaCaptura]);
+    file_put_contents($lucru . '/cron-nou.txt', '');
+    $adoptaN[] = '--cron-vechi=' . $lucru . '/cron-nou.txt';
+    $fara = static fn (array $l, string $prefix): array => array_values(array_filter($l, static fn (string $x): bool => !str_starts_with($x, $prefix)));
+    $refuzuri = [
+        'fără --adresa-verificare' => [$fara($adoptaN, '--adresa-verificare='), 'cere --adresa-verificare'],
+        'fără --sha-export' => [$fara($adoptaN, '--sha-export='), 'cere --sha-export'],
+        'cu --fara-sonda-web' => [array_merge($adoptaN, ['--fara-sonda-web']), 'nu merge cu --fara-sonda-web'],
+        'adresa de verificare = adresa publică' => [array_merge($fara($adoptaN, '--adresa-verificare='), ['--adresa-verificare=' . $url]), 'chiar adresa publică'],
+        'o adresă de verificare pe http, nu locală' => [array_merge($fara($adoptaN, '--adresa-verificare='), ['--adresa-verificare=http://verificare.exemplu.test']), 'https'],
+        '--adresa-verificare fără --din-export' => [$fara($adoptaN, '--din-export='), 'sunt ale adoptării din export'],
+    ];
+    $rele = [];
+    foreach ($refuzuri as $nume => [$args, $asteptat]) {
+        [$c, $o] = $deployN('adopta-wp', $args);
+        if ($c !== 2 || !str_contains($o, $asteptat)) {
+            $rele[] = $nume . ': cod ' . $c . ', ' . $scurt($o);
+        }
+    }
+    $verifica('refuzurile opțiunilor din export (' . count($refuzuri) . '): cod 2, cu motivul', $rele === [], implode(' | ', $rele));
+    [$c, $o] = $deployN('adopta-wp', $adoptaN);
+    $verifica('planul fără raportul de paritate (site/privat/paritate.json există): cod 1, NU la pasul 11', $c === 1 && preg_match('#NU\s+pasul 11: site-ul are site/privat/paritate\.json#u', $o) === 1,
+        $scurt($o));
+    $cuParitate = array_merge($adoptaN, ['--paritate-ok=' . $raportParitate, '--sha-paritate=' . $shaParitate]);
+    [$c, $o] = $deployN('adopta-wp', array_merge($fara($cuParitate, '--sha-export='), ['--sha-export=' . str_repeat('0', 64)]));
+    $verifica('planul cu sha256-ul altui export: cod 1, NU (oglinda e a altui export)', $c === 1 && str_contains($o, 'oglinda e a altui export'), $scurt($o));
+    [$c, $o] = $deployN('adopta-wp', $cuParitate);
+    $verifica('planul din export: cod 0, niciun NU; public_html cu pagina găzduirii, oglinda exportului final, pasul 11 „trecut”, sonda web la adresa de verificare, '
+        . 'planul importului și al fișierelor statice din oglindă; găzduirea veche neatinsă', $c === 0 && !preg_match('/^\s+NU /m', $o)
+        && str_contains($o, 'fișiere puse de găzduire') && str_contains($o, 'oglinda exportului final: ' . $oglinda) && str_contains($o, 'pasul 11: raportul de paritate e „trecut”')
+        && str_contains($o, 'sodium da') && str_contains($o, 'planul importului: fără probleme') && str_contains($o, 'planul fișierelor statice: fără probleme')
+        && str_contains($o, 'găzduirea veche nu s-a atins') && !is_dir($dosarSiteN . '/public_html.nou'), $scurt($o));
+    [$c, $o] = $deployN('adopta-wp', array_merge($cuParitate, ['--aplica']));
+    $stareN = json_decode((string) @file_get_contents($siteN . '/deploy/adopta-wp.stare'), true);
+    $verifica('--aplica din export: GATA, fiecare fază făcută; starea ține minte oglinda; sursa (fără copia WordPress) în copii/…-din-export/sursa.json',
+        $c === 0 && str_contains($o, '== GATA') && array_keys((array) ($stareN['faze'] ?? [])) === ['verificari', 'pregatire', 'instalare', 'import', 'copie', 'comutare',
+            'verificare', 'deschidere'] && ($stareN['din_export'] ?? '') === $oglinda && str_ends_with((string) ($stareN['copii'] ?? ''), '-din-export')
+        && (json_decode((string) @file_get_contents((string) ($stareN['copii'] ?? '') . '/sursa.json'), true)['manifest'] ?? '') === $shaExport
+        && !is_file((string) ($stareN['copii'] ?? '') . '/wordpress.amprenta') && str_contains($o, 'schimbi DNS-ul'), $scurt($o));
+    $verifica('verificarea la adresa de verificare: adresele vechi ale paginilor (301 spre adresa publică urmat pe adresa de verificare), diagnostic --capturat, '
+        . 'fișierele cerute de pagini la adresele lor', preg_match('/adresele vechi ale paginilor \(\d+\): fiecare răspunde 200/u', $o) === 1
+        && str_contains($o, 'diagnostic.php --capturat: fiecare fișier') && preg_match('/fișierele cerute de pagini \(\d+: foile, fonturile, mediile\), la adresele lor: 200/u', $o) === 1,
+        $scurt($o));
+    $coduriN = [];
+    foreach (array_column($paginiProba, 'cale') as $cale) {
+        $coduriN[$cale] = $cerereLa($urlN, $cale)['cod'];
+    }
+    $acasaN1 = $cerereLa($urlN, '/');
+    $redir = $cerereLa($urlN, '/camere');
+    $verifica('site-ul nou la adresa de verificare: paginile 200 din documentele capturate, fără WordPress; /camere → 301 spre /camere/',
+        array_values(array_unique($coduriN)) === [200] && str_contains($acasaN1['corp'], '/assets/compat/') && !str_contains($acasaN1['corp'], 'WORDPRESS PROBA')
+        && $redir['cod'] === 301 && str_ends_with((string) parse_url($redir['locatie'], PHP_URL_PATH), '/camere/'), json_encode($coduriN) . ' ' . $redir['cod'] . ' ' . $redir['locatie']);
+    $verifica('găzduirea veche neatinsă de adoptare: nicio cerere în jurnalul serverului ei, WordPress-ul octet cu octet (cu .maintenance), baza lui la fel',
+        $cereriVechi() === $inceputVechi && $amprentaArbore($public) === $amprentaVeche && $amprentaBaza($bazaWp) === $amprentaBazaVeche,
+        ($cereriVechi() - $inceputVechi) . ' cereri: ' . implode(' | ', array_slice(preg_split('/\R/', trim((string) @file_get_contents($lucru . '/server.log'))) ?: [], -6)));
+    $verifica('oglinda neatinsă (baza ei, CHECKSUM TABLE); pagina găzduirii mutată, neatinsă, în public_html.vechi', $amprentaBaza('cms_dwp_oglinda') === $amprentaOglinda
+        && $amprentaArbore($dosarSiteN . '/public_html.vechi') === $amprentaGazda);
+
+    // Revenirea din export: DNS-ul înapoi; revino.sh doar spune pașii.
+    $inainteRevino = $amprentaArbore($publicN);
+    [$c, $o] = $deployN('revino', array_merge($comuna, ['--url=' . $url]));
+    [$c2, $o2] = $deployN('revino', array_merge($comuna, ['--url=' . $url, '--aplica']));
+    $verifica('revino.sh după adoptarea din export: planul spune pașii (DNS-ul înapoi, mentenanta=opreste pe găzduirea veche, comenzile venite după mutare), '
+        . '--aplica refuză (cod 1); public_html neschimbat, nicio cerere spre găzduirea veche', $c === 0 && str_contains($o, 'înregistrările A/AAAA')
+        && str_contains($o, 'mentenanta=opreste') && str_contains($o, 'Comenzi venite după mutare') && str_contains($o, 'PLAN: nimic de schimbat')
+        && $c2 === 1 && str_contains($o2, 'se întoarce din DNS') && $amprentaArbore($publicN) === $inainteRevino && $cereriVechi() === $inceputVechi, $scurt($o . $o2));
+    [$c, $o] = $ruleaza(array_merge([PHP_BINARY], $ini, [$radacina . '/tools/dev/lib/exporta-proba.php', $public, $bazaWp, 'wp_', 'mentenanta=opreste']), '',
+        ['CMS_DEV_SOCK' => $sock]);
+    $verifica('pe găzduirea veche, la revenire: mentenanta=opreste scoate .maintenance a exportului', $c === 0 && !file_exists($public . '/.maintenance'), $scurt($o));
 } catch (Throwable $e) {
     $verifica('fără excepții', false, get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
 }

@@ -51,6 +51,17 @@ declare(strict_types=1);
  * --cron-vechi=<fișier>, --cron-de-mana, --fara-sonda-web,
  * --fara-magazin, --fara-newsletter, --fara-articole (părți ale site-ului WordPress lăsate deoparte, vezi planul importului),
  * --reia=<faza>, --inlocuieste (cu --baza-noua: alte date ale bazei noi), --acasa=<dosar> (teste).
+ *
+ * **Din export** (`--din-export=<oglinda> --sha-export=<sha256> --adresa-verificare=<adresa>`; pista M, docs/DEPLOY.md, „Mutarea de
+ * pe altă găzduire”): WordPress-ul e pe ALTĂ găzduire, deci sursa e oglinda lui restaurată la noi din exportul final
+ * (tools/migrare-wordpress/restaureaza-export-wp.php: wp-config.php sintetic, `.andaxi-oglinda.json` cu sha256-ul manifestului, care
+ * trebuie să fie `--sha-export`; o oglindă anonimizată e NU). Găzduirea veche nu se atinge niciodată: nicio cerere spre adresa
+ * publică (care până la schimbarea DNS duce acolo), nicio redenumire. Site-ul nou se verifică la `--adresa-verificare`, adresa la care
+ * găzduirea noastră servește ~/domains/<d>/public_html înainte de DNS (domeniul temporar Hostinger, `https://<nume>.hostingersite.com`;
+ * sonda web arată că e chiar acel dosar): fiecare cerere a adoptării merge doar acolo, iar o redirecționare spre adresa publică se
+ * urmează tot acolo (Http::$doarOrigine). public_html (gol sau pagina pusă de găzduire) trece la comutare în public_html.vechi; nu se
+ * face copia WordPress (exportul și oglinda sunt sursa). Pasul 11 (`--paritate-ok=`) e același. Comutarea e schimbarea DNS a
+ * proprietarului, iar revenirea DNS-ul înapoi: deploy/revino.sh nu pune nimic la loc în acest mod (doar spune pașii).
  */
 
 namespace Platforma\Deploy;
@@ -73,6 +84,10 @@ final class AdoptareWp
     public string $cod = '';
     public string $url;
     public bool $aplica;
+    /** --din-export: oglinda WordPress restaurată din exportul găzduirii vechi (sursa importului); null = WordPress în public_html */
+    public ?string $dinExport = null;
+    /** --adresa-verificare: unde se cere site-ul nou înainte de schimbarea DNS (doar cu --din-export) */
+    public ?string $adresaVerificare = null;
 
     public function __construct(public Optiuni $o)
     {
@@ -89,8 +104,80 @@ final class AdoptareWp
         }
         $this->url = rtrim($o->text('url') ?? 'https://' . $this->s->domeniu, '/');
         $this->aplica = $o->aplica();
+        $this->optiuniDinExport();
         $this->stare = new Stare($this->s->lucru . '/adopta-wp.stare');
         $this->cod = $this->versiune !== '' ? $this->s->releases . '/' . $this->versiune : '';
+    }
+
+    /** Opțiunile adoptării din export (--din-export, --sha-export, --adresa-verificare), verificate înainte de orice. */
+    private function optiuniDinExport(): void
+    {
+        $o = $this->o;
+        $din = $o->text('din-export');
+        $adresa = $o->text('adresa-verificare');
+        if ($din === null) {
+            if ($adresa !== null || $o->text('sha-export') !== null) {
+                throw new Oprire('--adresa-verificare și --sha-export sunt ale adoptării din export (cu --din-export=<oglinda>)', 2);
+            }
+            return;
+        }
+        if (!str_starts_with($din, '/') || str_contains($din, '/../')) {
+            throw new Oprire('--din-export=<oglinda> e calea întreagă a oglinzii (de exemplu $HOME/domains/' . $this->s->domeniu . '/site/oglinda-wp)', 2);
+        }
+        $this->dinExport = rtrim($din, '/');
+        if ($o->are('baza-noua')) {
+            return;
+        }
+        if (preg_match('/^[0-9a-f]{64}$/', (string) $o->text('sha-export')) !== 1) {
+            throw new Oprire('--din-export cere --sha-export=<sha256 al manifest.json> (ultimul rând al exportului final: „GATA: … sha256 manifest.json: …”)', 2);
+        }
+        if ($o->are('fara-sonda-web')) {
+            throw new Oprire('--din-export nu merge cu --fara-sonda-web: sonda arată că adresa de verificare servește chiar ' . $this->s->docroot, 2);
+        }
+        if ($adresa === null) {
+            throw new Oprire('--din-export cere --adresa-verificare=<adresa> (unde găzduirea noastră servește ' . $this->s->docroot . ' înainte de schimbarea '
+                . 'DNS, de exemplu domeniul temporar https://<nume>.hostingersite.com): ' . $this->url . ' duce încă la găzduirea veche', 2);
+        }
+        $p = parse_url($adresa);
+        $schema = is_array($p) ? strtolower((string) ($p['scheme'] ?? '')) : '';
+        $gazda = is_array($p) ? strtolower(trim((string) ($p['host'] ?? ''), '[]')) : '';
+        $locala = in_array($gazda, ['127.0.0.1', 'localhost', '::1'], true);
+        if (!in_array($schema, ['http', 'https'], true) || $gazda === '' || isset($p['user']) || isset($p['query']) || isset($p['fragment'])
+            || !in_array($p['path'] ?? '/', ['', '/'], true) || ($schema !== 'https' && !$locala)) {
+            throw new Oprire('--adresa-verificare e o adresă https fără cale (de exemplu https://<nume>.hostingersite.com)', 2);
+        }
+        $this->adresaVerificare = rtrim($adresa, '/');
+        if (Http::origine($this->adresaVerificare) === Http::origine($this->url)) {
+            throw new Oprire('--adresa-verificare e chiar adresa publică (' . $this->url . '), care până la schimbarea DNS duce la găzduirea veche', 2);
+        }
+    }
+
+    /** Unde se cere site-ul (verificările, sonda, primele cereri): adresa de verificare din export, altfel adresa publică. */
+    public function adresa(): string
+    {
+        return $this->adresaVerificare ?? $this->url;
+    }
+
+    /** Doar adresa de verificare se cere (adoptarea din export); o redirecționare spre adresa publică se urmează pe ea. */
+    public function doarAdresaDeVerificare(): void
+    {
+        if ($this->adresaVerificare === null) {
+            return;
+        }
+        $verificare = (string) Http::origine($this->adresaVerificare);
+        $publica = (string) Http::origine($this->url);
+        Http::$doarOrigine = $verificare;
+        Http::$spreOrigine = [$publica => $verificare];
+        $gazda = (string) parse_url($publica, PHP_URL_HOST);
+        $cuWww = str_starts_with($gazda, 'www.') ? substr($gazda, 4) : 'www.' . $gazda;
+        Http::$spreOrigine[str_replace('://' . $gazda, '://' . $cuWww, $publica)] = $verificare;
+    }
+
+    /** Semnul oglinzii (.andaxi-oglinda.json, scris de restaurare), sau null. @return array<string, mixed>|null */
+    public function semnOglinda(): ?array
+    {
+        $d = $this->dinExport !== null ? json_decode((string) @file_get_contents($this->dinExport . '/.andaxi-oglinda.json'), true) : null;
+        return is_array($d) ? $d : null;
     }
 
     public function comutat(): bool
@@ -99,9 +186,12 @@ final class AdoptareWp
             || in_array('comutare', (array) $this->stare->ia('redenumiri_facute', []), true);
     }
 
-    /** Dosarul WordPress: public_html înainte de comutare, public_html.vechi după. */
+    /** Dosarul WordPress: oglinda (din export); altfel public_html înainte de comutare, public_html.vechi după. */
     public function dosarWp(): string
     {
+        if ($this->dinExport !== null) {
+            return $this->dinExport;
+        }
         return $this->comutat() ? $this->s->vechi : $this->s->docroot;
     }
 
@@ -111,7 +201,9 @@ final class AdoptareWp
         return ['versiune' => $this->versiune, 'pachet' => (string) $this->o->text('pachet'), 'repo' => $this->repo(),
             'cheie-licenta' => hash('sha256', (string) $this->o->text('cheie-licenta')), 'admin-email' => (string) $this->o->text('admin-email'),
             'fara' => implode(',', $this->fara()), 'captura' => (string) $this->o->text('captura'), 'sha-captura' => (string) $this->o->text('sha-captura'),
-            'sha-paritate' => (string) $this->o->text('sha-paritate')];
+            'sha-paritate' => (string) $this->o->text('sha-paritate')]
+            + ($this->dinExport !== null ? ['din-export' => $this->dinExport, 'sha-export' => (string) $this->o->text('sha-export'),
+                'adresa-verificare' => (string) $this->adresaVerificare] : []);
     }
 
     /** @return list<string> părțile lăsate deoparte (--fara-magazin, --fara-newsletter, --fara-articole) */
@@ -202,7 +294,7 @@ final class AdoptareWp
 
 exit(porneste(static function () use ($argv): int {
     $o = Optiuni::citeste($argv, ['site=', 'domeniu=', 'versiune=', 'url=', 'repo=', 'pachet=', 'cheie-licenta=', 'admin-email=', 'captura=', 'sha-captura=',
-        'paritate-ok=', 'sha-paritate=',
+        'paritate-ok=', 'sha-paritate=', 'din-export=', 'sha-export=', 'adresa-verificare=',
         'cron-vechi=', 'cron-de-mana',
         'fara-sonda-web', 'fara-magazin', 'fara-newsletter', 'fara-articole', 'baza-noua', 'inlocuieste', 'reia=', 'acasa=', 'plan', 'aplica']);
     $a = new AdoptareWp($o);
@@ -211,11 +303,17 @@ exit(porneste(static function () use ($argv): int {
         bazaNoua($a);
         return 0;
     }
+    $a->doarAdresaDeVerificare();
     stergeSondeWp($a);
     Mentenanta::avertizeazaVeche($a->s);
-    Iesire::titlu('Adoptarea site-ului WordPress ' . $a->s->domeniu . ' (' . $a->slug . ') pe versiunea ' . $a->versiune . ($a->aplica ? '' : ' — PLAN'));
+    Iesire::titlu('Adoptarea site-ului WordPress ' . $a->s->domeniu . ' (' . $a->slug . ') pe versiunea ' . $a->versiune
+        . ($a->dinExport !== null ? ', din exportul găzduirii vechi' : '') . ($a->aplica ? '' : ' — PLAN'));
     Iesire::info('dosarul : ' . $a->s->dosar);
     Iesire::info('adresa  : ' . $a->url);
+    if ($a->dinExport !== null) {
+        Iesire::info('oglinda : ' . $a->dinExport . ' (WordPress-ul restaurat din export; găzduirea veche nu se atinge)');
+        Iesire::info('verific : ' . $a->adresa() . ' (până la schimbarea DNS, ' . $a->url . ' duce la găzduirea veche: nu-l cer)');
+    }
     if ($a->stare->facuta('deschidere') && $a->stare->ia('revino') === null) {
         throw new Oprire('site-ul ' . $a->s->domeniu . ' e deja adoptat (' . $a->stare->date['faze']['deschidere'] . '). O versiune nouă: deploy/actualizeaza.sh', 1);
     }
@@ -281,6 +379,7 @@ exit(porneste(static function () use ($argv): int {
     }
     $a->stare->pune('versiune', $a->versiune);
     $a->stare->pune('site', $a->slug);
+    $a->stare->pune('din_export', $a->dinExport);
     foreach (FAZE_WP as $faza) {
         if ($a->stare->facuta($faza)) {
             Iesire::titlu($faza . ': făcută deja (' . $a->stare->date['faze'][$faza] . '), o sar');
@@ -297,11 +396,20 @@ exit(porneste(static function () use ($argv): int {
     }
     cronWp($a);
     Iesire::titlu('GATA');
-    Iesire::scrie('Site-ul ' . $a->s->domeniu . ' merge pe codul comun, versiunea ' . $a->versiune . '.');
-    Iesire::scrie('WordPress a rămas, neatins, în ' . $a->s->vechi . ' (revenirea: deploy/revino.sh --site=' . $a->slug . ' --domeniu=' . $a->s->domeniu . ' --aplica).');
-    Iesire::scrie('Adminul nou: ' . $a->url . '/admin/login, cu adresa ' . (string) $a->stare->ia('admin_email', '?') . ' și parola din fișierul '
+    if ($a->dinExport !== null) {
+        Iesire::scrie('Site-ul nou ' . $a->s->domeniu . ' e gata pe găzduirea noastră, pe codul comun, versiunea ' . $a->versiune . ', verificat la ' . $a->adresa() . '.');
+        Iesire::scrie('Vizitatorii lui ' . $a->url . ' sunt încă pe WordPress-ul vechi (în mentenanță), pe găzduirea veche, neatinsă. Comutarea: schimbi DNS-ul '
+            . 'domeniului spre găzduirea noastră (docs/DEPLOY.md, „Mutarea de pe altă găzduire”, noaptea comutării).');
+        Iesire::scrie('Revenirea: DNS-ul înapoi spre găzduirea veche și, acolo, wp eval-file ~/exporta.php mentenanta=opreste; comenzile venite între timp pe site-ul '
+            . 'nou: Admin → Comenzi, „Comenzi venite după mutare” (CSV-ul lor). deploy/revino.sh nu schimbă nimic în acest mod.');
+    } else {
+        Iesire::scrie('Site-ul ' . $a->s->domeniu . ' merge pe codul comun, versiunea ' . $a->versiune . '.');
+        Iesire::scrie('WordPress a rămas, neatins, în ' . $a->s->vechi . ' (revenirea: deploy/revino.sh --site=' . $a->slug . ' --domeniu=' . $a->s->domeniu . ' --aplica).');
+    }
+    Iesire::scrie('Adminul nou: ' . $a->url . '/admin/login' . ($a->dinExport !== null ? ' (până la schimbarea DNS: ' . $a->adresa() . '/admin/login)' : '') . ', cu adresa ' . (string) $a->stare->ia('admin_email', '?') . ' și parola din fișierul '
         . $a->s->lucru . '/parola-admin.txt (o vezi cu: cat ' . $a->s->lucru . '/parola-admin.txt). După prima logare o schimbi din admin.');
-    Iesire::scrie('Copiile WordPress: ' . $a->stare->ia('copii') . '. Raportul importului: ' . $a->stare->ia('raport_import') . '.');
+    Iesire::scrie(($a->dinExport !== null ? 'Sursa importului (oglinda, exportul): ' : 'Copiile WordPress: ') . $a->stare->ia('copii') . '. Raportul importului: '
+        . $a->stare->ia('raport_import') . '.');
     unset($lacat);
     return 0;
 }));
@@ -309,6 +417,20 @@ exit(porneste(static function () use ($argv): int {
 /** @return list<string> */
 function dupaEsecWp(AdoptareWp $a, string $faza): array
 {
+    if ($a->dinExport !== null) {
+        $mentenanta = 'WordPress-ul vechi iese din mentenanță, dacă nu mai comuți în noaptea asta: wp eval-file ~/exporta.php mentenanta=opreste (pe găzduirea veche, '
+            . 'din dosarul WordPress)';
+        if (!$a->comutat()) {
+            return ['vizitatorii sunt pe WordPress-ul vechi (DNS-ul neschimbat); pe găzduirea noastră public_html a rămas cum era',
+                'după reparare rulezi din nou aceeași comandă (cu --aplica): continuă de la faza „' . $faza . '”', $mentenanta];
+        }
+        return [
+            'vizitatorii sunt pe WordPress-ul vechi (DNS-ul neschimbat); site-ul nou e în MENTENANȚĂ pe găzduirea noastră',
+            'site-ul nou îl vezi în browser cu ' . $a->adresa() . '/?andaxi_deploy=' . (string) $a->stare->ia('jeton', ''),
+            'drumul 1: repari, apoi rulezi din nou aceeași comandă (cu --aplica); continuă de la faza „' . $faza . '”',
+            'drumul 2: nu schimbi DNS-ul; ' . $mentenanta,
+        ];
+    }
     if (!$a->comutat()) {
         return ['site-ul a rămas pe WordPress, neatins; vizitatorii n-au văzut nimic',
             'după reparare rulezi din nou aceeași comandă (cu --aplica): continuă de la faza „' . $faza . '”'];
@@ -336,7 +458,7 @@ function bazaNoua(AdoptareWp $a): void
     if ($a->stare->ia('baza_instalata') !== null && $a->o->are('inlocuieste')) {
         throw new Oprire('pe baza din site/.env s-a instalat deja site-ul nou (' . $a->stare->ia('baza_instalata') . '); nu o schimb la jumătatea adoptării', 1);
     }
-    $wp = WordPress::este($s->docroot) ? WordPress::config($s->docroot) : null;
+    $wp = WordPress::este($a->dosarWp()) ? WordPress::config($a->dosarWp()) : null;
     $intreaba = static function (string $intrebare, bool $ascuns = false, string $implicit = ''): string {
         echo $intrebare . ($implicit !== '' ? ' [' . $implicit . ']' : '') . ': ';
         $tty = $ascuns && function_exists('posix_isatty') && posix_isatty(STDIN);
@@ -419,7 +541,7 @@ function sondaWebWp(AdoptareWp $a): ?array
     }
     @chmod($fisier, 0644);
     try {
-        $r = Http::cere($a->url . '/' . $nume);
+        $r = Http::cere($a->adresa() . '/' . $nume);
     } finally {
         @unlink($fisier);
     }
@@ -498,14 +620,17 @@ function verificariWp(AdoptareWp $a): void
     }
     $phpMin = $problemeVersiune === [] ? Versiune::phpMin($a->cod) : '8.3';
 
-    // WordPress.
+    // WordPress (din export: oglinda lui; public_html e al site-ului nou pe găzduirea noastră).
     if (!is_dir($s->docroot)) {
-        throw new Oprire('nu există ' . $s->docroot);
+        throw new Oprire('nu există ' . $s->docroot . ($a->dinExport !== null ? ': site-ul se face întâi pe găzduirea noastră (hPanel → Websites → Add website, '
+            . 'domeniul ' . $s->domeniu . ')' : ''));
     }
     if ($s->cuStub()) {
         throw new Oprire('în ' . $s->docroot . ' e deja stub-ul codului comun: site-ul e adoptat. O versiune nouă: deploy/actualizeaza.sh', 1);
     }
-    if (!WordPress::este($s->docroot)) {
+    if ($a->dinExport !== null) {
+        verificariOglinda($a, $nu);
+    } elseif (!WordPress::este($s->docroot)) {
         throw new Oprire($s->docroot . ' nu e o instalare WordPress (lipsește ' . implode(' sau ', WordPress::SEMNE) . '); un site vechi al platformei se adoptă cu deploy/adopta.sh', 1);
     }
     if (file_exists($s->vechi)) {
@@ -520,7 +645,7 @@ function verificariWp(AdoptareWp $a): void
         if (!in_array($wp['prefix'] . 'posts', $tabele, true) || !in_array($wp['prefix'] . 'options', $tabele, true)) {
             $nu('baza WordPress ' . $bw->nume() . ' n-are tabelele ' . $wp['prefix'] . 'posts și ' . $wp['prefix'] . 'options');
         } else {
-            Iesire::ok('WordPress ' . WordPress::versiune($s->docroot) . ' în ' . $s->docroot . '; baza lui ' . $bw->nume() . ' răspunde (' . count($aleWp) . ' tabele '
+            Iesire::ok('WordPress ' . WordPress::versiune($a->dosarWp()) . ' în ' . $a->dosarWp() . '; baza lui ' . $bw->nume() . ' răspunde (' . count($aleWp) . ' tabele '
                 . $wp['prefix'] . '*, ' . Fisiere::om($bw->octeti()) . '): o citesc doar, n-o schimb niciodată');
             $a->stare->date['wp_octeti'] = $bw->octeti();
         }
@@ -597,7 +722,7 @@ function verificariWp(AdoptareWp $a): void
 
     // Spațiul (corectura 1.14): mediile și arborii statici stau de două ori pe disc (WordPress neatins + docroot-ul nou), plus
     // copia codului WordPress și a bazei. `df` vede discul serverului, nu cota contului Hostinger.
-    $spatiu = WordPress::spatiu($s->docroot, (int) ($a->stare->date['wp_octeti'] ?? 0));
+    $spatiu = WordPress::spatiu($a->dosarWp(), (int) ($a->stare->date['wp_octeti'] ?? 0));
     $liber = (float) @disk_free_space($s->acasa);
     if ($liber > 0 && $liber < $spatiu['nevoie']) {
         $nu('spațiu liber ' . Fisiere::om($liber) . ', trebuie cel puțin ' . Fisiere::om($spatiu['nevoie']) . ' (mediile și arborii statici de două ori, copia WordPress, baza)');
@@ -608,9 +733,16 @@ function verificariWp(AdoptareWp $a): void
         . Fisiere::om($spatiu['doua_copii']) . ' (WordPress rămâne neatins pentru revenire), plus copia codului WordPress (' . Fisiere::om($spatiu['cod']) . ') și a bazei');
     Iesire::atentie('verifici în hPanel → Disk usage că mai încap ' . Fisiere::om($spatiu['nevoie']) . ': df nu arată cota contului Hostinger');
 
-    // Site-ul de acum și sonda web.
-    $r = Http::cere($a->url . '/');
-    if ($r['cod'] !== 200) {
+    // Site-ul de acum și sonda web. Din export: site-ul de acum e pe găzduirea veche (nu-l cer); adresa de verificare răspunde, iar
+    // sonda (pusă o clipă în public_html de aici și cerută acolo) arată că e chiar acest public_html.
+    $r = Http::cere($a->adresa() . '/');
+    if ($a->dinExport !== null) {
+        if ($r['cod'] === 0) {
+            $nu('adresa de verificare ' . $a->adresa() . '/ nu răspunde (' . ($r['eroare'] !== '' ? $r['eroare'] : 'fără răspuns') . ')');
+        } else {
+            Iesire::ok('adresa de verificare răspunde (' . $a->adresa() . '/: HTTP ' . $r['cod'] . '); sonda de mai jos arată dacă servește ' . $s->docroot);
+        }
+    } elseif ($r['cod'] !== 200) {
         $nu('site-ul de acum nu răspunde 200 la ' . $a->url . '/ (HTTP ' . $r['cod'] . ($r['eroare'] !== '' ? ', ' . $r['eroare'] : '') . ')');
     } else {
         Iesire::ok('site-ul de acum răspunde la ' . $a->url . '/ (200, ' . round($r['timp'], 2) . ' s)' . (WordPress::pagina($r['corp']) ? ', e WordPress' : ''));
@@ -620,7 +752,8 @@ function verificariWp(AdoptareWp $a): void
     } elseif ($problemeVersiune === []) {
         $sonda = sondaWebWp($a);
         if ($sonda === null) {
-            $nu('sonda PHP-ului web nu răspunde (' . $a->url . '/_andaxi_sonda_….php); verifică în hPanel sau rulează cu --fara-sonda-web');
+            $nu('sonda PHP-ului web nu răspunde (' . $a->adresa() . '/_andaxi_sonda_….php); ' . ($a->dinExport !== null
+                ? 'adresa de verificare nu servește ' . $s->docroot . ' (în hPanel: domeniul temporar al acestui site)' : 'verifică în hPanel sau rulează cu --fara-sonda-web'));
         } else {
             $a->stare->date['release_local'] = !($sonda['cod_citibil'] ?? false);
             $bun = version_compare((string) $sonda['php'], $phpMin, '>=') && ($sonda['sodium'] ?? false) && ($sonda['pdo_mysql'] ?? false);
@@ -635,7 +768,7 @@ function verificariWp(AdoptareWp $a): void
 
     // .htaccess-ul WordPress nu trece: docroot-ul nou are .htaccess-ul stub-ului. Regulile puse de mână (în afara blocurilor scrise
     // de WordPress și de pluginurile de cache, cu „# BEGIN …” / „# END …”) se arată, ca să fie mutate de om dacă trebuie.
-    $deMana = WordPress::reguliHtaccessDeMana((string) @file_get_contents($s->docroot . '/.htaccess'));
+    $deMana = WordPress::reguliHtaccessDeMana((string) @file_get_contents($a->dosarWp() . '/.htaccess'));
     if ($deMana !== []) {
         Iesire::atentie('.htaccess-ul WordPress are ' . count($deMana) . ' rânduri puse de mână, care NU trec la site-ul nou (docs/DEPLOY.md): '
             . implode(' | ', array_map(static fn (string $l): string => mb_substr($l, 0, 120), array_slice($deMana, 0, 8))) . (count($deMana) > 8 ? ' | …' : ''));
@@ -647,7 +780,7 @@ function verificariWp(AdoptareWp $a): void
         $c = $a->captura();
         if (!is_file($c . '/manifest.json') || !is_file($c . '/raport-captura.json')) {
             $nu('drumul capturat: lipsește captura site-ului live în ' . $c . ' (manifest.json, raport-captura.json); o faci cu scripts/captureaza-wordpress.php '
-                . '--url=' . $a->url . ' --wp=' . $s->docroot . ' --iesire=' . $c . ' --fonturi --aplica (docs/DEPLOY.md, „Captura”), sau dai --captura=<dosar>');
+                . '--url=' . $a->url . ' --wp=' . $a->dosarWp() . ' --iesire=' . $c . ' --fonturi --aplica (docs/DEPLOY.md, „Captura”), sau dai --captura=<dosar>');
         } else {
             Iesire::ok('captura site-ului live: ' . $c . ' (raport-captura.json: sha256 ' . substr((string) ($a->o->text('sha-captura') ?? hash_file('sha256', $c . '/raport-captura.json')), 0, 12)
                 . ($a->o->text('sha-captura') !== null ? ', ancora dată' : ', ancora din dosar') . ')');
@@ -716,6 +849,49 @@ function verificariWp(AdoptareWp $a): void
 }
 
 /**
+ * Adoptarea din export (--din-export): public_html al site-ului pe găzduirea noastră nu e WordPress (e gol sau pagina pusă de
+ * găzduire; trece la comutare în public_html.vechi, neatins), iar oglinda e restaurarea exportului FINAL (sha256-ul manifestului dat),
+ * neanonimizată, cu fișierele WordPress, în afara oricărui docroot. Găzduirea veche nu se cere și nu se atinge.
+ *
+ * @param callable(string): void $nu
+ */
+function verificariOglinda(AdoptareWp $a, callable $nu): void
+{
+    $s = $a->s;
+    if (WordPress::este($s->docroot)) {
+        throw new Oprire('în ' . $s->docroot . ' e un WordPress: pe același cont adoptarea se face fără --din-export', 1);
+    }
+    $continut = array_values(array_diff(scandir($s->docroot) ?: [], ['.', '..']));
+    Iesire::ok('public_html pe găzduirea noastră: ' . ($continut === [] ? 'gol' : count($continut) . ' fișiere puse de găzduire (' . implode(', ', array_slice($continut, 0, 4))
+        . (count($continut) > 4 ? ', …' : '') . '), care la comutare trec, neatinse, în ' . $s->vechi));
+    $og = (string) $a->dinExport;
+    if (!is_dir($og)) {
+        throw new Oprire('--din-export=' . $og . ' nu e un dosar (oglinda o face tools/migrare-wordpress/restaureaza-export-wp.php --oglinda=… --aplica)', 1);
+    }
+    $semn = $a->semnOglinda();
+    $sha = (string) $a->o->text('sha-export');
+    if ($semn === null) {
+        $nu('--din-export=' . $og . ' nu e o oglindă restaurată (lipsește .andaxi-oglinda.json, scris de restaureaza-export-wp.php --aplica)');
+    } elseif (!hash_equals($sha, (string) ($semn['manifest'] ?? ''))) {
+        $nu('oglinda e a altui export (manifest.json ' . substr((string) ($semn['manifest'] ?? '?'), 0, 12) . '…, nu ' . substr($sha, 0, 12) . '…): restaurezi '
+            . 'exportul final în ea, apoi aceeași comandă');
+    } elseif (!empty($semn['anonimizat'])) {
+        $nu('oglinda e anonimizată (--anonimizeaza, doar pentru repetiție): site-ul nou se face din exportul final restaurat fără --anonimizeaza');
+    } else {
+        Iesire::ok('oglinda exportului final: ' . $og . ' (manifest.json ' . substr($sha, 0, 12) . '…, restaurată ' . (string) ($semn['restaurat'] ?? '?') . ')');
+    }
+    if (!WordPress::este($og)) {
+        $nu('oglinda ' . $og . ' n-are fișierele WordPress (' . implode(', ', WordPress::SEMNE) . '): restaurarea ei e fără --fara-fisiere');
+    }
+    $real = (string) (realpath($og) ?: $og);
+    $docroot = (string) (realpath($s->docroot) ?: $s->docroot);
+    if (preg_match('#/(public_html|www|htdocs|httpdocs)(/|$)#', $real) === 1 || str_starts_with($real . '/', $docroot . '/')) {
+        $nu('oglinda stă într-un docroot (' . $real . '): o muți în afara lui (de exemplu ' . $s->dosar . '/site/oglinda-wp) și o restaurezi acolo');
+    }
+    Iesire::ok('găzduirea veche nu se atinge: nicio cerere spre ' . $a->url . ' (DNS-ul duce încă acolo), nicio redenumire; comutarea e schimbarea DNS');
+}
+
+/**
  * Rândurile de cron ale site-ului (crontab -l sau --cron-vechi): „sterge” (WordPress: wp-cron.php, wp-cli pe dosarul lui,
  * care după comutare n-ar mai avea ce rula) sau „verifica” (pomenesc site-ul, dar nu sunt ale WordPress).
  *
@@ -763,18 +939,26 @@ function planulWp(AdoptareWp $a): void
             . $s->lucru . '/parola-admin.txt)',
         'import      scripts/importa-wordpress.php --aplica: paginile, SEO-ul, setările, redirecționările; mediile copiate în ' . $s->nou
             . '/wp-content/uploads/ (aceeași cale, manifestul sha256), fără variantele WebP ale nucleului',
-        'copie       ' . $s->lucru . '/copii/<data>-wordpress/: codul WordPress (fără poze) și baza lui (~' . Fisiere::om((int) $a->stare->ia('wp_octeti', 0)) . ')',
-        'comutare    MENTENANTA; ' . $s->docroot . ' → ' . $s->vechi . ' (WordPress, neatins); ' . $s->nou . ' → ' . $s->docroot
-            . '; fișierele de verificare a domeniului; .htaccess-urile arborilor copiați (deploy/stub/: fără execuție, cache ca live)',
-        'verificare  codul nou așteptat (până la ' . SECUNDE_CODUL_NOU . ' s, OPcache-ul); ping, /health, /, /admin/login, assets/, o poză; fiecare pagină veche; o poză la adresa ei (200, aceiași octeți); sitemap.xml'
+        $a->dinExport !== null
+            ? 'copie       fără copia WordPress: sursa e oglinda ' . $a->dinExport . ' (exportul final), ținută minte în ' . $s->lucru . '/copii/<data>-din-export/'
+            : 'copie       ' . $s->lucru . '/copii/<data>-wordpress/: codul WordPress (fără poze) și baza lui (~' . Fisiere::om((int) $a->stare->ia('wp_octeti', 0)) . ')',
+        $a->dinExport !== null
+            ? 'comutare    MENTENANTA; ' . $s->docroot . ' (gol sau pagina găzduirii) → ' . $s->vechi . '; ' . $s->nou . ' → ' . $s->docroot
+                . '; fișierele de verificare a domeniului, din oglindă; .htaccess-urile arborilor copiați; vizitatorii rămân pe WordPress-ul vechi până la DNS'
+            : 'comutare    MENTENANTA; ' . $s->docroot . ' → ' . $s->vechi . ' (WordPress, neatins); ' . $s->nou . ' → ' . $s->docroot
+                . '; fișierele de verificare a domeniului; .htaccess-urile arborilor copiați (deploy/stub/: fără execuție, cache ca live)',
+        'verificare  ' . ($a->dinExport !== null ? 'la ' . $a->adresa() . ': ' : '') . 'codul nou așteptat (până la ' . SECUNDE_CODUL_NOU
+            . ' s, OPcache-ul); ping, /health, /, /admin/login, assets/, o poză; fiecare pagină veche; o poză la adresa ei (200, aceiași octeți); sitemap.xml'
             . ($a->capturat() ? '; diagnostic --capturat; fiecare fișier cerut de pagini la adresa lui' : ''),
-        'deschidere  MENTENANTA ștearsă; apoi cronurile pentru hPanel',
+        'deschidere  MENTENANTA ștearsă' . ($a->dinExport !== null ? ' (site-ul nou deschis la ' . $a->adresa() . '; domeniul vine la el cu schimbarea DNS)' : '')
+            . '; apoi cronurile pentru hPanel',
     ] as $rand) {
         Iesire::info($rand);
     }
     cronWp($a);
     Iesire::scrie('');
-    Iesire::scrie('PLAN: site-ul n-a fost schimbat (sonda web a stat o clipă în docroot și s-a șters). Pentru a-l adopta: aceeași comandă cu --aplica.');
+    Iesire::scrie('PLAN: site-ul n-a fost schimbat (sonda web a stat o clipă în docroot și s-a șters' . ($a->dinExport !== null ? '; găzduirea veche nu s-a atins' : '')
+        . '). Pentru a-l adopta: aceeași comandă cu --aplica.');
 }
 
 function wpVerificari(AdoptareWp $a): void
@@ -953,6 +1137,19 @@ function wpImport(AdoptareWp $a): void
 function wpCopie(AdoptareWp $a): void
 {
     $s = $a->s;
+    if ($a->dinExport !== null) {
+        // Din export nu e nimic de copiat: WordPress-ul e neatins pe găzduirea veche, iar oglinda (cu baza ei) e chiar copia exportului.
+        $dosar = $s->lucru . '/copii/' . date('Ymd-His') . '-din-export';
+        Fisiere::dosar($dosar, 0700);
+        $semn = $a->semnOglinda() ?? [];
+        Fisiere::scrie($dosar . '/sursa.json', (string) json_encode(['oglinda' => $a->dinExport, 'manifest' => (string) $a->o->text('sha-export'),
+            'restaurata' => $semn['restaurat'] ?? null, 'baza_oglinzii' => $a->wp()['env']['DB_DATABASE'], 'facuta' => date('c')],
+            JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n", 0600);
+        Iesire::ok('fără copia WordPress: site-ul vechi e neatins pe găzduirea veche; sursa importului e oglinda ' . $a->dinExport . ' (exportul final, manifest.json '
+            . substr((string) $a->o->text('sha-export'), 0, 12) . '…), ținută minte în ' . $dosar . '/sursa.json');
+        $a->stare->pune('copii', $dosar);
+        return;
+    }
     $dosar = $s->lucru . '/copii/' . date('Ymd-His') . '-wordpress';
     Fisiere::dosar($dosar, 0700);
     $inceput = microtime(true);
@@ -993,7 +1190,7 @@ function wpComutare(AdoptareWp $a): void
             throw new Oprire($s->nou . ' nu e întreg: nu comut pe el; îl faci din nou cu aceeași comandă și --reia=pregatire', 1);
         }
         // .well-known/ cu o legătură simbolică: refuzul vine înaintea mentenanței (recenzia 3, R1-N3), deci site-ul nu rămâne oprit.
-        if (($leg = WordPress::legaturaWellKnown($s->docroot . '/.well-known')) !== null) {
+        if (($leg = WordPress::legaturaWellKnown($a->dosarWp() . '/.well-known')) !== null) {
             throw new Oprire($leg . ': nu o urmez; verific-o de mână, apoi aceeași comandă', 1);
         }
     }
@@ -1008,26 +1205,31 @@ function wpComutare(AdoptareWp $a): void
     $a->stare->pune('comutat', true);
     @unlink($s->docroot . '/.andaxi-nou');
     if (!$comutat) {
-        Iesire::ok('comutat: WordPress în ' . $s->vechi . ', site-ul nou în ' . $s->docroot . ' (vizitatorii văd acum „Revenim în câteva minute”)');
+        Iesire::ok($a->dinExport !== null ? 'comutat pe găzduirea noastră: site-ul nou în ' . $s->docroot . ', ce era acolo în ' . $s->vechi . ' (vizitatorii '
+            . 'domeniului sunt încă pe WordPress-ul vechi, pe găzduirea veche: DNS-ul nu s-a schimbat)'
+            : 'comutat: WordPress în ' . $s->vechi . ', site-ul nou în ' . $s->docroot . ' (vizitatorii văd acum „Revenim în câteva minute”)');
     }
+    // Rădăcina WordPress de unde vin fișierele site-ului: public_html.vechi, sau oglinda (din export). Din export nu e amprentă de
+    // revenire: WordPress-ul nu s-a mutat de pe găzduirea veche, deci revenirea e DNS-ul înapoi.
+    $radacinaWp = $a->dinExport ?? $s->vechi;
     $amprenta = $a->stare->ia('copii') . '/wordpress.amprenta';
-    if (!is_file($amprenta)) {
+    if ($a->dinExport === null && !is_file($amprenta)) {
         Fisiere::scrie($amprenta, Fisiere::amprenta($s->vechi, ['wp-content/uploads', 'wp-content/cache', 'wp-content/et-cache']), 0600);
         Iesire::ok('amprenta WordPress, cum era la comutare: ' . $amprenta);
     }
     // Fișierele de verificare a domeniului (Google, Bing…) și .well-known/, din rădăcina WordPress, unde nu există deja.
     $preluate = [];
-    foreach (scandir($s->vechi) ?: [] as $f) {
+    foreach (scandir($radacinaWp) ?: [] as $f) {
         foreach (WordPress::FISIERE_SITE as $tipar) {
-            if (preg_match($tipar, $f) === 1 && is_file($s->vechi . '/' . $f) && !is_link($s->vechi . '/' . $f) && !file_exists($s->docroot . '/' . $f)) {
-                Fisiere::copiaza($s->vechi . '/' . $f, $s->docroot . '/' . $f);
+            if (preg_match($tipar, $f) === 1 && is_file($radacinaWp . '/' . $f) && !is_link($radacinaWp . '/' . $f) && !file_exists($s->docroot . '/' . $f)) {
+                Fisiere::copiaza($radacinaWp . '/' . $f, $s->docroot . '/' . $f);
                 $preluate[] = $f;
             }
         }
     }
     // .well-known/ (recenzia 2, R1-1): o legătură simbolică (dosarul însuși sau orice din el) e NU, niciodată urmată; se aduc
     // doar fișierele din lista albă (WordPress::permisWellKnown), iar dosarul primește un .htaccess care nu execută nimic.
-    $wk = $s->vechi . '/.well-known';
+    $wk = $radacinaWp . '/.well-known';
     if (($leg = WordPress::legaturaWellKnown($wk)) !== null) {
         throw new Oprire($leg . ': nu o urmez (verific-o de mână)', 1);
     }
@@ -1057,15 +1259,15 @@ function wpComutare(AdoptareWp $a): void
     $arbori = WordPress::scrieHtaccess($a->codSite(), $s->docroot);
     Iesire::ok('.htaccess-urile arborilor copiați (din deploy/stub/): ' . implode(', ', array_map(static fn (string $x): string => $x . '/', $arbori)));
     foreach (['.user.ini', 'php.ini'] as $f) {
-        if (is_file($s->vechi . '/' . $f)) {
-            Iesire::atentie('WordPress avea ' . $f . ' (setări PHP); nu l-am adus (poate trimite la fișiere ale WordPress): uită-te în ' . $s->vechi . '/' . $f);
+        if (is_file($radacinaWp . '/' . $f)) {
+            Iesire::atentie('WordPress avea ' . $f . ' (setări PHP); nu l-am adus (poate trimite la fișiere ale WordPress): uită-te în ' . $radacinaWp . '/' . $f);
         }
     }
     // Primele cereri ale codului nou (pașii de activare, redirecționările pachetului), apoi amprenta bazei noi.
     $antete = ['X-Andaxi-Deploy' => $jeton, 'Cookie' => 'andaxi_deploy=' . $jeton, 'Cache-Control' => 'no-cache'];
     $coduri = [];
     foreach (['/', '/admin/login', '/health'] as $cale) {
-        $coduri[] = $cale . ' ' . Http::cere($a->url . $cale, $antete)['cod'];
+        $coduri[] = $cale . ' ' . Http::cere($a->adresa() . $cale, $antete)['cod'];
     }
     Iesire::info('primele cereri ale site-ului nou: ' . implode(', ', $coduri));
     $fisierDupa = $a->stare->ia('copii') . '/baza-noua-dupa-import.json';
@@ -1081,12 +1283,12 @@ function wpVerificare(AdoptareWp $a): void
 {
     $jeton = (string) $a->stare->ia('jeton');
     asteaptaCodulNou($a, $jeton);
-    $probleme = verificaSiteul($a->s, $a->url, $jeton, $a->versiune, '');
+    $probleme = verificaSiteul($a->s, $a->adresa(), $jeton, $a->versiune, '');
     $antete = ['X-Andaxi-Deploy' => $jeton, 'Cookie' => 'andaxi_deploy=' . $jeton, 'Cache-Control' => 'no-cache'];
     $pagini = (array) $a->stare->ia('pagini_importate', []);
     $rele = [];
     foreach ($pagini as $vechi => $nou) {
-        $r = Http::cere($a->url . $vechi, $antete);
+        $r = Http::cere($a->adresa() . $vechi, $antete);
         if ($r['cod'] !== 200 || str_contains($r['corp'], 'Revenim în câteva minute')) {
             $rele[] = $vechi . ' (HTTP ' . $r['cod'] . ')';
         }
@@ -1097,7 +1299,7 @@ function wpVerificare(AdoptareWp $a): void
         Iesire::nu('adresele vechi ale paginilor: ' . implode(', ', array_slice($rele, 0, 8)));
         $probleme[] = 'adresele vechi ale paginilor';
     }
-    $r = Http::cere($a->url . '/sitemap.xml', $antete);
+    $r = Http::cere($a->adresa() . '/sitemap.xml', $antete);
     if ($r['cod'] === 200 && (str_contains($r['corp'], '<urlset') || str_contains($r['corp'], '<sitemapindex'))) {
         Iesire::ok('/sitemap.xml: 200');
     } else {
@@ -1116,7 +1318,7 @@ function wpVerificare(AdoptareWp $a): void
         $probleme = array_merge($probleme, verificaStaticeWp($a, $antete));
     }
     if ($poza !== null) {
-        $r = Http::cere($a->url . '/wp-content/uploads/' . str_replace('%2F', '/', rawurlencode($poza)), $antete);
+        $r = Http::cere($a->adresa() . '/wp-content/uploads/' . str_replace('%2F', '/', rawurlencode($poza)), $antete);
         if ($r['cod'] === 200 && hash('sha256', $r['corp']) === (string) hash_file('sha256', $a->s->docroot . '/wp-content/uploads/' . $poza)) {
             Iesire::ok('o poză la adresa ei (/wp-content/uploads/' . $poza . '): 200, aceiași octeți');
         } else {
@@ -1139,9 +1341,9 @@ function asteaptaCodulNou(AdoptareWp $a, string $jeton): void
     $antete = ['Cache-Control' => 'no-cache', 'Pragma' => 'no-cache', 'X-Andaxi-Deploy' => $jeton, 'Cookie' => 'andaxi_deploy=' . $jeton];
     $inceput = microtime(true);
     for ($incercare = 1; ; $incercare++) {
-        $ping = json_decode(Http::cere($a->url . '/_andaxi/ping', $antete)['corp'], true);
-        $health = Http::cere($a->url . '/health', $antete);
-        $login = Http::cere($a->url . '/admin/login', $antete);
+        $ping = json_decode(Http::cere($a->adresa() . '/_andaxi/ping', $antete)['corp'], true);
+        $health = Http::cere($a->adresa() . '/health', $antete);
+        $login = Http::cere($a->adresa() . '/admin/login', $antete);
         if (is_array($ping) && ($ping['cod'] ?? null) === $a->versiune && $health['cod'] === 200 && str_starts_with($health['corp'], "ok\n") && $login['cod'] === 200) {
             if ($incercare > 1) {
                 Iesire::info('codul nou răspunde după ' . round(microtime(true) - $inceput, 1) . ' s (OPcache-ul serverului)');
@@ -1201,7 +1403,7 @@ function verificaStaticeWp(AdoptareWp $a, array $antete): array
         if (++$n > 2000) {
             break;
         }
-        $r = Http::cere($a->url . str_replace('%2F', '/', rawurlencode((string) $cale)), $antete);
+        $r = Http::cere($a->adresa() . str_replace('%2F', '/', rawurlencode((string) $cale)), $antete);
         if ($r['cod'] !== 200 || !hash_equals($sha, hash('sha256', $r['corp']))) {
             $rele[] = $cale . ' (HTTP ' . $r['cod'] . ($r['cod'] === 200 ? ', alți octeți' : '') . ')';
         }
@@ -1223,17 +1425,18 @@ function verificaStaticeWp(AdoptareWp $a, array $antete): array
 function wpDeschidere(AdoptareWp $a): void
 {
     $s = $a->s;
-    $h = Http::cere($a->url . '/health', ['X-Andaxi-Deploy' => (string) $a->stare->ia('jeton', '')]);
+    $h = Http::cere($a->adresa() . '/health', ['X-Andaxi-Deploy' => (string) $a->stare->ia('jeton', '')]);
     if ($h['cod'] !== 200 || !str_starts_with($h['corp'], "ok\n") || !str_contains($h['corp'], 'schema: la_zi')) {
         throw new Oprire('/health nu spune „schema: la_zi” (HTTP ' . $h['cod'] . '); nu scot MENTENANTA', 1);
     }
     Mentenanta::scoate($s);
-    $r = Http::cere($a->url . '/');
+    $r = Http::cere($a->adresa() . '/');
     if ($r['cod'] !== 200 || str_contains($r['corp'], 'Revenim în câteva minute')) {
         Mentenanta::pune($s, (string) $a->stare->ia('jeton'), false);
         throw new Oprire('fără MENTENANTA site-ul nu răspunde ca la verificare (/ → HTTP ' . $r['cod'] . '); l-am pus la loc în mentenanță');
     }
-    Iesire::ok('MENTENANTA ștearsă: ' . $a->url . '/ răspunde 200 oricui (' . round($r['timp'], 2) . ' s)');
+    Iesire::ok('MENTENANTA ștearsă: ' . $a->adresa() . '/ răspunde 200 oricui (' . round($r['timp'], 2) . ' s)'
+        . ($a->dinExport !== null ? '; domeniul ' . $s->domeniu . ' vine aici cu schimbarea DNS' : ''));
     $a->stare->pune('jeton', null);
 }
 

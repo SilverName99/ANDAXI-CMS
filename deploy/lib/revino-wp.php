@@ -15,6 +15,11 @@ declare(strict_types=1);
  *   4. MENTENANTA ștearsă, prima pagină WordPress verificată.
  *
  * Baza nouă rămâne cum e (cu ce s-a scris în ea după deschidere: arătat în plan); o adoptare nouă o folosește din nou.
+ *
+ * Adoptarea din export (`adopta-wp.sh --din-export=`, starea are `din_export`): WordPress-ul n-a stat niciodată în public_html
+ * (e pe găzduirea veche, neatins), deci revenirea nu pune nimic la loc aici. Oprită înainte de comutare: doar public_html.nou se
+ * șterge (ca la pasul 1). După comutare: revenirea e DNS-ul înapoi spre găzduirea veche și WordPress-ul scos din mentenanță acolo;
+ * planul spune pașii, iar --aplica refuză (cod 1), fără nicio schimbare.
  */
 
 namespace Platforma\Deploy;
@@ -44,12 +49,33 @@ function revinoWp(Optiuni $o, Site $s, bool $aplica, string $url): int
     }
     $facute = (array) $stare->ia('redenumiri_facute', []);
     $comutat = in_array('comutare', $facute, true) || isset($stare->date['redenumiri']['comutare']) || (bool) $stare->ia('comutat', false);
+    $dinExport = is_string($stare->ia('din_export')) && $stare->ia('din_export') !== '';
+
+    if ($dinExport && $comutat) {
+        $pasi = [
+            'la registrar: înregistrările A/AAAA ale domeniului ' . $s->domeniu . ' înapoi spre găzduirea veche (cum erau înainte de mutare)',
+            'pe găzduirea veche, din dosarul WordPress: wp eval-file ~/exporta.php mentenanta=opreste (dacă WP-CLI refuză cu mentenanța pornită: rm .maintenance)',
+            'comenzile venite între timp pe site-ul nou: Admin → Comenzi, „Comenzi venite după mutare” → „Descarcă CSV”; le reintroduci de mână în WooCommerce',
+            'site-ul nou rămâne pe găzduirea noastră, neatins (' . $s->docroot . ', baza lui), pentru o mutare nouă',
+        ];
+        Iesire::info('site-ul a fost adoptat din exportul găzduirii vechi (' . (string) $stare->ia('din_export') . '): WordPress-ul n-a fost niciodată aici, '
+            . 'deci aici nu e nimic de pus la loc; revenirea e DNS-ul înapoi');
+        foreach ($pasi as $i => $p) {
+            Iesire::info(($i + 1) . '. ' . $p);
+        }
+        if ($aplica) {
+            throw new Oprire('adoptarea din export se întoarce din DNS, nu de aici: nu schimb nimic (pașii, mai sus)', 1);
+        }
+        Iesire::scrie('PLAN: nimic de schimbat pe această găzduire (docs/DEPLOY.md, „Mutarea de pe altă găzduire”, revenirea).');
+        return 0;
+    }
 
     if (!$comutat) {
-        if (!WordPress::este($s->docroot)) {
+        if (!$dinExport && !WordPress::este($s->docroot)) {
             throw new Oprire('starea spune că site-ul nu a fost comutat, dar în ' . $s->docroot . ' nu e WordPress; nu schimb nimic (ne trimiți ls -la ' . $s->dosar . ')', 1);
         }
-        Iesire::info('adoptarea s-a oprit înainte de comutare: WordPress e încă în ' . $s->docroot . ', neatins');
+        Iesire::info($dinExport ? 'adoptarea din export s-a oprit înainte de comutare: ' . $s->docroot . ' e cum era, iar vizitatorii sunt pe WordPress-ul vechi'
+            : 'adoptarea s-a oprit înainte de comutare: WordPress e încă în ' . $s->docroot . ', neatins');
         if (!$aplica) {
             Iesire::scrie('PLAN: aș șterge doar ' . $s->nou . ' (pregătirea) și aș încheia adoptarea începută; baza nouă și site/ rămân. Cu --aplica o face.');
             return 0;
@@ -66,7 +92,8 @@ function revinoWp(Optiuni $o, Site $s, bool $aplica, string $url): int
         $stare->pune('revino', $rev);
         Mentenanta::scoate($s);
         Iesire::titlu('GATA');
-        Iesire::scrie('Adoptarea începută s-a încheiat; site-ul ' . $s->domeniu . ' a rămas pe WordPress.');
+        Iesire::scrie('Adoptarea începută s-a încheiat; site-ul ' . $s->domeniu . ' a rămas pe WordPress' . ($dinExport ? ' (pe găzduirea veche; dacă l-ai pus în '
+            . 'mentenanță pentru export: wp eval-file ~/exporta.php mentenanta=opreste, acolo)' : '') . '.');
         return 0;
     }
 

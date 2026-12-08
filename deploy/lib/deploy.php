@@ -1008,10 +1008,86 @@ final class Baza
 final class Http
 {
     /**
+     * O singură origine (`schema://gazda[:port]`; deploy/adopta-wp.sh --din-export): fiecare cerere doar spre ea, iar o
+     * redirecționare se urmează doar spre ea. O redirecționare spre o origine din `$spreOrigine` (adresa publică a site-ului, care
+     * înaintea schimbării DNS duce încă la găzduirea veche) se urmează pe originea ei de acolo; spre oricare alta nu se urmează
+     * (rămâne răspunsul 3xx). null = fără restricție (redirecționările urmate de curl, ca înainte).
+     */
+    public static ?string $doarOrigine = null;
+
+    /** @var array<string, string> originea publică → originea pe care se cere (cu $doarOrigine) */
+    public static array $spreOrigine = [];
+
+    /** `schema://gazda[:port]` al unei adrese (cu litere mici, fără portul implicit), sau null. */
+    public static function origine(string $url): ?string
+    {
+        $p = parse_url($url);
+        $schema = strtolower((string) ($p['scheme'] ?? ''));
+        if (!is_array($p) || !in_array($schema, ['http', 'https'], true) || ($p['host'] ?? '') === '') {
+            return null;
+        }
+        $port = isset($p['port']) && (int) $p['port'] !== ($schema === 'https' ? 443 : 80) ? ':' . (int) $p['port'] : '';
+        return $schema . '://' . strtolower((string) $p['host']) . $port;
+    }
+
+    /**
      * @param array<string, string> $antete
      * @return array{cod: int, antete: array<string, string>, corp: string, eroare: string, timp: float}
      */
     public static function cere(string $url, array $antete = [], int $limita = 30): array
+    {
+        if (self::$doarOrigine === null) {
+            return self::unul($url, $antete, $limita, true);
+        }
+        $inceput = microtime(true);
+        for ($salt = 0; ; $salt++) {
+            if (self::origine($url) !== self::$doarOrigine) {
+                return ['cod' => 0, 'antete' => [], 'corp' => '', 'eroare' => 'adresa ' . (self::origine($url) ?? '?') . ' nu e cea a site-ului nou ('
+                    . self::$doarOrigine . '): n-o cer', 'timp' => microtime(true) - $inceput];
+            }
+            $r = self::unul($url, $antete, $limita, false);
+            $r['timp'] = microtime(true) - $inceput;
+            $locatie = (string) ($r['antete']['location'] ?? '');
+            if ($salt >= 3 || $locatie === '' || !in_array($r['cod'], [301, 302, 303, 307, 308], true)) {
+                return $r;
+            }
+            $urmatoarea = self::absoluta($url, $locatie);
+            $o = self::origine($urmatoarea);
+            if ($o !== null && isset(self::$spreOrigine[$o])) {
+                $p = parse_url($urmatoarea);
+                $urmatoarea = self::$spreOrigine[$o] . ($p['path'] ?? '/') . (isset($p['query']) ? '?' . $p['query'] : '');
+            }
+            if (self::origine($urmatoarea) !== self::$doarOrigine) {
+                return $r;
+            }
+            $url = $urmatoarea;
+        }
+    }
+
+    /** Adresa absolută a unei redirecționări (`Location` absolut, fără schemă, de la rădăcină sau relativ). */
+    private static function absoluta(string $baza, string $locatie): string
+    {
+        if (preg_match('#^https?://#i', $locatie) === 1) {
+            return $locatie;
+        }
+        $p = parse_url($baza);
+        $schema = (string) ($p['scheme'] ?? 'https');
+        if (str_starts_with($locatie, '//')) {
+            return $schema . ':' . $locatie;
+        }
+        $origine = $schema . '://' . (string) ($p['host'] ?? '') . (isset($p['port']) ? ':' . (int) $p['port'] : '');
+        if (str_starts_with($locatie, '/')) {
+            return $origine . $locatie;
+        }
+        $dosar = (string) preg_replace('#/[^/]*$#', '/', (string) ($p['path'] ?? '/'));
+        return $origine . ($dosar === '' ? '/' : $dosar) . $locatie;
+    }
+
+    /**
+     * @param array<string, string> $antete
+     * @return array{cod: int, antete: array<string, string>, corp: string, eroare: string, timp: float}
+     */
+    private static function unul(string $url, array $antete, int $limita, bool $urmeaza): array
     {
         if (!function_exists('curl_init')) {
             throw new Oprire('PHP-ul liniei de comandă n-are extensia curl');
@@ -1023,7 +1099,7 @@ final class Http
             $liste[] = $k . ': ' . $v;
         }
         curl_setopt_array($c, [
-            CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => true, CURLOPT_MAXREDIRS => 3, CURLOPT_TIMEOUT => $limita,
+            CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => $urmeaza, CURLOPT_MAXREDIRS => 3, CURLOPT_TIMEOUT => $limita,
             CURLOPT_CONNECTTIMEOUT => 10, CURLOPT_HTTPHEADER => $liste, CURLOPT_PROXY => '', CURLOPT_NOPROXY => '*',
             CURLOPT_USERAGENT => 'ANDAXI-deploy/1 (verificare)', CURLOPT_ENCODING => '',
             CURLOPT_HEADERFUNCTION => static function ($c, string $linie) use (&$primite): int {
