@@ -188,8 +188,8 @@ if (!class_exists('AndaxiExportWp', false)) {
                 throw new AndaxiExportWpNu('lipsește iesire=<dosar> (de exemplu iesire=$HOME/export-wp, în afara docroot-ului)', 2);
             }
             if (isset($this->o['piesa_kb'])) {
-                if (preg_match('/^[1-9][0-9]{0,6}$/', $this->o['piesa_kb']) !== 1) {
-                    throw new AndaxiExportWpNu('piesa_kb=<număr de KB>', 2);
+                if (preg_match('/^[1-9][0-9]{0,4}$/', $this->o['piesa_kb']) !== 1 || (int) $this->o['piesa_kb'] > 65536) {
+                    throw new AndaxiExportWpNu('piesa_kb=<număr de KB, cel mult 65536> (restaurarea primește bucăți de cel mult 64 MB)', 2);
                 }
                 $this->piesa = (int) $this->o['piesa_kb'] * 1024;
             }

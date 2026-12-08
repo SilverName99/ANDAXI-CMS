@@ -650,9 +650,19 @@ $r4 = $refuz(static function () use ($schimbat, $tm): void {
     $x = Restaurare::manifest($schimbat, hash('sha256', $tm));
     Restaurare::verificaSql($schimbat, $x);
 });
+// Un manifest „semnat” de site-ul vechi care ridică limita decomprimării (bucăți de 4 GB: o bombă gz) sau dă o cheie din afara coloanelor.
+$mm = json_decode((string) file_get_contents($exp . '/manifest.json'), true);
+$mm['piesa_octeti'] = 4 * 1073741824;
+file_put_contents($schimbat . '/manifest.json', $tm = json_encode($mm));
+$r5 = $refuz(static fn () => Restaurare::manifest($schimbat, hash('sha256', $tm)));
+$mm = json_decode((string) file_get_contents($exp . '/manifest.json'), true);
+$mm['tabele']['options']['cheie'] = ['nu_exista'];
+file_put_contents($schimbat . '/manifest.json', $tm = json_encode($mm));
+$r6 = $refuz(static fn () => Restaurare::manifest($schimbat, hash('sha256', $tm)));
 $verifica('restaurarea refuză: o bucată schimbată pe drum (sha256), un tabel din afara listei în manifest, alt sha256 al manifestului, un rând nepermis '
-    . 'într-un export „semnat” de site-ul vechi', str_contains($r1, 'sha256') && str_contains($r2, 'lista albă') && str_contains($r3, 'sha256')
-    && $r4 !== '', json_encode([$r1, $r2, $r3, $r4], JSON_UNESCAPED_UNICODE));
+    . 'într-un export „semnat” de site-ul vechi, bucăți peste 64 MB (limita decomprimării), o cheie din afara coloanelor', str_contains($r1, 'sha256')
+    && str_contains($r2, 'lista albă') && str_contains($r3, 'sha256') && $r4 !== '' && str_contains($r5, 'piesa_octeti') && str_contains($r6, 'cheia'),
+    json_encode([$r1, $r2, $r3, $r4, $r5, $r6], JSON_UNESCAPED_UNICODE));
 [$cod, $out] = $restaureaza(['--export=' . $exp, '--sha-manifest=' . $sha, '--oglinda=' . $lucru . '/public_html/oglinda', '--baza=cms_exp_oglinda', '--plan']);
 $root->exec('DROP DATABASE IF EXISTS cms_exp_strain');
 $root->exec('CREATE DATABASE cms_exp_strain');

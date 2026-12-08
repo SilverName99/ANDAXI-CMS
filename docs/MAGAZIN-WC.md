@@ -1108,7 +1108,7 @@ imagine a bazei (`START TRANSACTION READ ONLY, WITH CONSISTENT SNAPSHOT`, cu rez
 
 | Ce | Unde | Cum |
 |---|---|---|
-| tabelele din lista albă `TABELE` (46: nucleul, HPOS și restul WooCommerce citit de pista D, MailPoet 5.45.2, `actionscheduler_actions`) | `sql/<tabel>.0000.sql.gz` (`SHOW CREATE TABLE`), `sql/<tabel>.<n>.sql.gz` | un INSERT pe rând, valorile ca NULL, numere (doar coloanele numerice) sau `X'<HEXA>'`; în ordinea cheii primare (paginat pe cheie, deci reluabil), cel mult `piesa_kb` (implicit 32 MB) necomprimat pe bucată; hash-ul conținutului fiecărei bucăți în manifest |
+| tabelele din lista albă `TABELE` (46: nucleul, HPOS și restul WooCommerce citit de pista D, MailPoet 5.45.2, `actionscheduler_actions`) | `sql/<tabel>.0000.sql.gz` (`SHOW CREATE TABLE`), `sql/<tabel>.<n>.sql.gz` | un INSERT pe rând, valorile ca NULL, numere (doar coloanele numerice) sau `X'<HEXA>'`; în ordinea cheii primare (paginat pe cheie, deci reluabil), cel mult `piesa_kb` (implicit 32 MB, cel mult 64 MB: restaurarea nu primește bucăți mai mari) necomprimat pe bucată; hash-ul conținutului fiecărei bucăți în manifest |
 | `<prefix>options` | doar `OPTIUNI` (cele citite de importatori) și `theme_mods_<tema activă>` | fără cheile secrete dinăuntru (`CHEI_SECRETE`: licențe, chei API, parole, jetoane, după sfârșitul numelui, deci și camelCase cu prefix: `openAiKey`, `googleMapsApiKey`, `stripeSecretKey`), în valorile serializate sau JSON, la orice adâncime (și într-un șir serializat sau JSON din valoare); o valoare fără ele rămâne octet cu octet; una care nu se poate desface (serializarea stricată, obiecte, un JSON stricat cu o cheie secretă) iese GOALĂ, numărată la problemele manifestului |
 | `<prefix>usermeta` | doar `first_name`, `last_name`, `<prefix>capabilities`, `_stripe_customer_id` (și cu prefix), `billing_*`, `shipping_*` | fără `session_tokens` și restul |
 | `<prefix>mailpoet_settings` | doar ramurile `SETARI_MAILPOET` (de exemplu `mta` doar cu `frequency`) | fără serviciul de trimitere, SMTP-ul, cheia MailPoet |
@@ -1131,7 +1131,7 @@ rând) și lista fișierelor până la ultima cale scrisă; ce era la jumătate 
 oglinzii, deci stau în afara codului de pe site-uri pe care îl păzește `tools/dev/verifica-migrari.php`, ca încărcarea copiei de verificare):
 site-ul vechi poate fi compromis, deci exportul e de neîncredere. `Restaurare::manifest` verifică lanțul (sha256-ul manifestului dat,
 apoi al fiecărei bucăți și părți), tabelele doar din `Restaurare::TABELE` (aceeași listă ca a exportatorului; poarta le compară), cu
-numele `<prefix><tabel>`. `CititorSql` desface fiecare `CREATE TABLE` pe o gramatică închisă (tipurile din `TIPURI`, setul de caractere,
+numele `<prefix><tabel>`, cheia din coloanele tabelului, bucățile de cel mult 64 MB necomprimat (`PIESA_MAXIMA`: limita decomprimării). `CititorSql` desface fiecare `CREATE TABLE` pe o gramatică închisă (tipurile din `TIPURI`, setul de caractere,
 colația, NULL, DEFAULT cu un literal sau CURRENT_TIMESTAMP, ON UPDATE CURRENT_TIMESTAMP, AUTO_INCREMENT, cheile PRIMARY/UNIQUE/KEY/
 FULLTEXT, ENGINE InnoDB/MyISAM/Aria, ROW_FORMAT; forma `CHECK (json_valid(…))` a MariaDB lăsată deoparte) și îl SCRIE DIN NOU
 (`ddl()`), fără comentarii: o coloană calculată, o cheie străină, `DATA DIRECTORY`, `CONNECTION`, `UNION`, partițiile, un comentariu

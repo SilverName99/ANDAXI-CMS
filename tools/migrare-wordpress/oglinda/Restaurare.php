@@ -40,6 +40,9 @@ final class Restaurare
         'actionscheduler_actions',
     ];
 
+    /** Bucata cea mai mare primită (necomprimată): exportatorul dă cel mult piesa_kb=65536. */
+    public const PIESA_MAXIMA = 64 * 1048576;
+
     /** Cât se trimite serverului într-un INSERT (mai multe rânduri verificate). */
     private const LOT = 1048576;
 
@@ -73,6 +76,10 @@ final class Restaurare
         if (preg_match('/^[A-Za-z0-9_]{1,40}$/', (string) ($m['prefix'] ?? '')) !== 1) {
             throw new EroareImport('manifest.json: prefixul tabelelor');
         }
+        // Mărimea unei bucăți necomprimate dă limita decomprimării (textBucata): un manifest al unei găzduiri compromise n-o poate ridica.
+        if (!is_int($m['piesa_octeti'] ?? null) || $m['piesa_octeti'] < 1024 || $m['piesa_octeti'] > self::PIESA_MAXIMA) {
+            throw new EroareImport('manifest.json: mărimea bucăților (piesa_octeti) e în afara 1 KB … ' . (self::PIESA_MAXIMA / 1048576) . ' MB');
+        }
         foreach ($m['tabele'] as $t => $d) {
             if (!in_array($t, self::TABELE, true) || !is_array($d) || ($d['nume'] ?? null) !== $m['prefix'] . $t) {
                 throw new EroareImport('manifest.json: tabelul „' . mb_substr((string) $t, 0, 60) . '” nu e în lista albă');
@@ -81,6 +88,10 @@ final class Restaurare
                 if (!is_string($c) || preg_match('/^[A-Za-z0-9_]{1,64}$/', $c) !== 1) {
                     throw new EroareImport('manifest.json: o coloană a lui ' . $t);
                 }
+            }
+            if (!is_array($d['coloane'] ?? null) || !array_is_list($d['coloane']) || !is_array($d['cheie'] ?? null) || !array_is_list($d['cheie'])
+                || array_diff($d['cheie'], $d['coloane']) !== [] || !is_array($d['piese'] ?? null) || !array_is_list($d['piese'])) {
+                throw new EroareImport('manifest.json: coloanele, cheia sau bucățile lui ' . $t);
             }
             foreach ((array) ($d['piese'] ?? []) as $i => $p) {
                 $rel = (string) ($p['fisier'] ?? '');
