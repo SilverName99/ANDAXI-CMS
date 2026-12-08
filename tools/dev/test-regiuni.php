@@ -416,14 +416,14 @@ $verifica('documentele regulilor: calea (decodată), 404, „produs:*” doar pe
     && count(Regiuni::pentruDocument([['document' => 'produs:*']], 'produs', '/product/x/')) === 1 && Regiuni::pentruDocument([['document' => 'produs:*']], 'pagina', '/x/') === []
     && count(Regiuni::pentruDocument([['document' => 'sablon:articol']], 'sablon_articol', '/a/')) === 1
     && count(Regiuni::pentruDocument([['document' => '/c%C4%83/']], 'pagina', '/că/')) === 1);
-// Randatorii construiți de pistele care i-au livrat (pista G: produsul, lista magazinului, coșul; pista E: mailpoet:pagina; pista B:
-// articolul, listele, căutarea), în ordinea catalogului; ceilalți încă nu există.
+// Randatorii construiți de pistele care i-au livrat (pista G: produsul, lista magazinului, coșul; pista L: contul; pista K:
+// calendarul; pista E: mailpoet:pagina; pista B: articolul, listele, căutarea), în ordinea catalogului: de la pista K, toți.
 $construite = ['wc:adauga_in_cos', 'wc:jsonld_produs', 'wc:magazin_lista', 'wc:cos_notificari', 'wc:cos_produse', 'wc:cos_totaluri', 'wc:cos_gol', 'wc:cont',
-    'mailpoet:pagina', 'articol:titlu', 'articol:imagine', 'articol:meta', 'articol:continut', 'blog:lista', 'blog:categorii',
+    'wcpc:evenimente', 'wcpc:categorii', 'mailpoet:pagina', 'articol:titlu', 'articol:imagine', 'articol:meta', 'articol:continut', 'blog:lista', 'blog:categorii',
     'categorie:nume', 'cautare:rezultate'];
 $verifica('catalogul randatorilor: fiecare id din forma <familie>:<nume>, cu cache pagina|sesiune, moduri, pista și clasa lui (App\\Support\\…); '
-    . 'construiți doar cei ai pistelor livrate (cei 7 ai pistei G, wc:cont al pistei L, mailpoet:pagina al pistei E, cei 4 ai articolului, cei 3 ai listelor și căutarea din pista B), '
-    . 'ceilalți încă nu',
+    . 'construiți cei ai pistelor livrate (cei 7 ai pistei G, wc:cont al pistei L, cei 2 ai calendarului din pista K, mailpoet:pagina al pistei E, cei 4 ai '
+    . 'articolului, cei 3 ai listelor și căutarea din pista B), adică toți',
     array_filter(array_keys(Regiuni::CATALOG), static fn (string $id): bool => preg_match(Regiuni::RE_ID, $id) !== 1) === []
     && array_filter(Regiuni::CATALOG, static fn (array $d, string $id): bool => !in_array($d['cache'], ['pagina', 'sesiune'], true) || $d['moduri'] === []
         || !str_starts_with($d['clasa'], 'App\\Support\\') || class_exists($d['clasa']) !== in_array($id, $construite, true), ARRAY_FILTER_USE_BOTH) === []

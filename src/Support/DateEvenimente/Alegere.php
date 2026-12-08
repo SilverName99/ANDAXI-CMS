@@ -38,10 +38,10 @@ final class Alegere
         return Mod::activ() && DateEvenimente::disponibil($db);
     }
 
-    /** Produsul se cumpără doar cu o dată (are măcar o dată activă)? @param array<string, mixed> $produs */
+    /** Produsul se cumpără doar cu o dată (are măcar o dată, și ascunsă: Date::areDate)? @param array<string, mixed> $produs */
     public static function ceruta(PDO $db, array $produs): bool
     {
-        return self::activ($db) && Date::areActive($db, (int) $produs['id']);
+        return self::activ($db) && Date::areDate($db, (int) $produs['id']);
     }
 
     /** Ziua de azi a site-ului („Y-m-d”). */

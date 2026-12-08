@@ -71,7 +71,7 @@ final class DateEvenimenteController
             'disponibil' => $disponibil,
             'urmeaza' => $urmeaza,
             'trecute' => $trecute,
-            'setari' => Setari::toate($db instanceof PDO ? $db : null),
+            'setariEv' => Setari::toate($db instanceof PDO ? $db : null),
         ], 'admin/layout');
     }
 

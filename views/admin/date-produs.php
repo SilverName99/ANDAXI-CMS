@@ -17,7 +17,7 @@ admin_componenta('antet-pagina', [
     'ajutor' => [
         'Fiecare dată e o zi (sau mai multe zile la rând) la care are loc evenimentul, cu orele și o notă pentru client.',
         'Un produs cu date se cumpără doar cu o dată aleasă; se pot alege doar datele care n-au trecut. Fără nicio dată, produsul se vinde ca oricare altul.',
-        'O dată ascunsă nu se mai vede în calendar și nu se mai poate alege; comenzile ei rămân. Se șterge doar o dată fără comenzi.',
+        'O dată ascunsă nu se mai vede în calendar și nu se mai poate alege; comenzile ei rămân. Cu toate datele ascunse sau trecute, produsul nu se mai poate cumpăra. Se șterge doar o dată fără comenzi.',
     ],
     'actiuni' => '<a class="btn btn-secondary" href="/admin/products">Înapoi la produse</a> <a class="btn btn-secondary" href="/admin/products/evenimente">Toate evenimentele</a>',
 ]);

@@ -90,8 +90,9 @@ final class Setari
     public static function salveaza(PDO $db, array $s): void
     {
         $c = self::curata($s);
-        Settings::save($db, [self::CHEIE => (string) json_encode(['etichete' => $c['etichete'], 'texte' => $c['texte'],
-            'categorii_wp' => (object) array_map('intval', $c['categorii_wp'])], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
+        $json = (string) json_encode(['etichete' => $c['etichete'], 'texte' => $c['texte'], 'categorii_wp' => (object) array_map('intval', $c['categorii_wp'])],
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        Settings::save($db, [self::CHEIE => $json]);
         self::$cache = null;
     }
 

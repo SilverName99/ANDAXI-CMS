@@ -1108,13 +1108,14 @@ return [
 
         'date_evenimente' => [
             'nume' => 'Date pentru evenimente',
-            'descriere' => 'Datele unui produs-eveniment (zilele, orele, nota), alegerea datei la cumpărare și calendarul evenimentelor.',
+            'descriere' => 'Datele unui produs-eveniment (zilele, orele, nota) și participanții fiecărei date; pe un magazin mutat de pe '
+                . 'WooCommerce, și alegerea datei la cumpărare și calendarul evenimentelor.',
             'categorie' => 'produse',
             'scurt' => 'Vinzi locuri la ateliere și evenimente, pe date.',
             'ce_poti_face' => [
-                'Pui zilele și orele fiecărui eveniment.',
-                'Clientul alege data când cumpără.',
-                'Evenimentele apar într-un calendar pe site.',
+                'Pui zilele, orele și o notă la fiecare eveniment.',
+                'Vezi participanții plătiți ai fiecărei date și îi descarci într-un fișier.',
+                'Pe un magazin mutat de pe WooCommerce: clientul alege data când cumpără, iar evenimentele apar într-un calendar.',
             ],
             'necesita' => ['catalog'],
             'rute_admin' => ['/admin/products/evenimente', '/admin/products/evenimente/*', '/admin/products/{id}/date'],

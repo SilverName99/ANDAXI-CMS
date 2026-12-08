@@ -3300,13 +3300,33 @@ Fisiere, Permisiuni, Livrare}`, `DescarcariController`, `App\Support\ComandaPlat
 
 ### Date pentru evenimente (`date_evenimente`)
 
-- **Conține** (mutarea unui site WooCommerce, [MAGAZIN-WC.md](MAGAZIN-WC.md)): datele unui produs-eveniment (zilele, orele, nota),
-  alegerea datei la cumpărare și calendarul evenimentelor (regiunile `wcpc:evenimente`, `wcpc:categorii`, modulul
-  `wcpc/v1/calendar.js`). Tabelul migrării rezervate `date_evenimente/0079`: `produse_date`. Deocamdată doar înregistrarea
-  (pista A): nicio rută, niciun meniu, niciun cron; pista K scrie aici restul. Neportat (`'portat' => false`)
-  până atunci: nu apare pe pagina „Pluginuri” (are deja categoria „Produse și vânzare” și textele ei).
+Construit de pista K a mutării unui site WooCommerce ([MAGAZIN-WC.md](MAGAZIN-WC.md), „K. Datele evenimentelor”). Datele, panoul și
+participanții sunt pentru orice magazin al CMS-ului; calendarul public și alegerea datei la cumpărare, doar pe un magazin mutat de pe
+WooCommerce (`wp-compat.json` → `magazin_wc`). Cod: `App\Support\DateEvenimente\{DateEvenimente, Date, Setari, Alegere, Participanti,
+RandareCalendar}`, `DateEvenimenteController`, modulul `wcpc/v1/calendar.js`.
+
+- **Datele unui produs** (`produse_date`): din Produse → butonul 📅 al produsului (`/admin/products/{id}/date`): ziua (sau zilele, la
+  rând), orele sau „toată ziua”, o notă pentru client; ordinea (sus/jos), ascunderea (data nu se mai vede și nu se mai alege; comenzile ei
+  rămân), ștergerea (doar a unei date fără comenzi). Un produs cu date se cumpără doar cu o dată care urmează (ziua de azi inclusă) și
+  se arată; fără limită de locuri.
+- **Evenimentele** (Produse → „Evenimente”, `/admin/products/evenimente`): datele care urmează și cele trecute, cu participanții plătiți
+  ai fiecăreia; la o dată, lista participanților (comanda, numele, emailul, telefonul, starea, locurile; cu „Arată și comenzile
+  neplătite sau anulate” și celelalte) și fișierul CSV. Setările: etichetele datelor din comandă (implicit „Selected Date”, „Selected
+  Time”, „Date Note”, ca WooCommerce) și textele listei de pe pagina produsului.
+- **Comanda** (cele cu o dată aleasă: din magazinul WooCommerce, și cele importate): fiecare linie are perechile arătate (în coș, la finalizare, pe pagina de mulțumire, în cont, în emailuri, în fișa
+  comenzii din panou) și cheile ascunse ale datei; produsele unei comenzi cu o dată aleasă nu se modifică din fișa comenzii.
+- **Pe un magazin mutat de pe WooCommerce**: lista „Selectează data” pe pagina produsului, verificarea datei pe fiecare drum al
+  adăugării în coș și din nou la citirea coșului și la plasare, calendarul de pe pagina capturată (regiunile `wcpc:evenimente`,
+  `wcpc:categorii`) desenat de `wcpc/v1/calendar.js`, fără biblioteca de pe CDN.
+- **Importul WordPress** (pista D, completat de pista K): datele din meta produselor (`_available_dates`, `_available_date_details`),
+  textele calendarului (`wcpc_settings`) și categoriile; reimportul nu dublează, o dată dispărută devine ascunsă.
+- **Oprit**: rutele panoului 403, meniul și butonul 📅 lipsesc, produsele se vând fără dată, calendarul e gol; comenzile vechi își
+  păstrează datele.
+- **Tabele**: `produse_date` (migrarea `date_evenimente/0079`); setarea `date_evenimente`.
 - **Are nevoie de**: `catalog`.
-- **Oprit pe orice site** până îl pune CRM-ul în licență; în licența de dezvoltare `ateliere`.
+- **Oprit pe orice site** până îl pune CRM-ul în licență; în licența de dezvoltare `ateliere`. Ajunge pe celelalte site-uri odată cu
+  codul pistelor GT în codul comun.
+- **Poarta**: G-evenimente (`tools/dev/test-date-evenimente.php`) și G-compat (scenariul „calendar”).
 
 ### Unealta internă `migrare_wordpress`
 

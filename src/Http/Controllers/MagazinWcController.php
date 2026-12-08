@@ -194,6 +194,15 @@ final class MagazinWcController
             Notificari::adauga($cos, 'error', $m);
         }
         if ($l['linii'] === []) {
+            // O plasare refuzată pentru că rândurile au ieșit din coș (pista K: data aleasă nu mai e disponibilă) aduce aici: mesajele
+            // ei de eroare se arată în coșul gol, nu la o finalizare viitoare.
+            foreach (Cadru::mesaje() as [$fel, $text]) {
+                if ($fel === 'eroare') {
+                    Notificari::adauga($cos, 'error', htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'));
+                } else {
+                    Cadru::mesaj($fel, $text);
+                }
+            }
             Cos::salveaza($cos);
             $this->redirect((string) Setari::get($db, 'pagina_cos'));
             return;

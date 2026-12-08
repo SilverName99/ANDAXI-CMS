@@ -34,13 +34,13 @@ final class Date
 
     private const COLOANE = 'id, product_id, data_inceput, data_sfarsit, ora_inceput, ora_sfarsit, toata_ziua, nota, ordine, activ, wc_cheie, created_at, updated_at';
 
-    /** @var array<string, bool> are produsul date active? (pe cerere) */
-    private static array $areActive = [];
+    /** @var array<string, bool> are produsul date? (pe cerere) */
+    private static array $areDate = [];
 
     /** Uită ce s-a citit (testele, după o schimbare în bază). */
     public static function reseteaza(): void
     {
-        self::$areActive = [];
+        self::$areDate = [];
     }
 
     // ── Citirea ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -72,16 +72,19 @@ final class Date
         return array_values(array_filter(self::aleProdusului($db, $produs, true), static fn (array $d): bool => self::inViitor($d, $azi)));
     }
 
-    /** Are produsul măcar o dată activă (trecută sau viitoare)? Atunci nu se cumpără fără o dată viitoare. */
-    public static function areActive(PDO $db, int $produs): bool
+    /**
+     * Are produsul măcar o dată (trecută sau viitoare, arătată sau ascunsă)? Atunci nu se cumpără fără o dată viitoare și arătată: un
+     * atelier cu singura dată ascunsă (anulată) nu devine un produs obișnuit. Ca să se vândă fără dată, datele lui se șterg.
+     */
+    public static function areDate(PDO $db, int $produs): bool
     {
         $k = spl_object_hash($db) . ':' . $produs;
-        if (!isset(self::$areActive[$k])) {
-            $q = $db->prepare('SELECT 1 FROM produse_date WHERE product_id = ? AND activ = 1 LIMIT 1');
+        if (!isset(self::$areDate[$k])) {
+            $q = $db->prepare('SELECT 1 FROM produse_date WHERE product_id = ? LIMIT 1');
             $q->execute([$produs]);
-            self::$areActive[$k] = $q->fetchColumn() !== false;
+            self::$areDate[$k] = $q->fetchColumn() !== false;
         }
-        return self::$areActive[$k];
+        return self::$areDate[$k];
     }
 
     /** Ziua de început nu a trecut (ziua de azi a site-ului, „Y-m-d”)? */
@@ -247,7 +250,7 @@ final class Date
         $db->prepare('INSERT INTO produse_date (product_id, data_inceput, data_sfarsit, ora_inceput, ora_sfarsit, toata_ziua, nota, ordine, activ, wc_cheie, created_at, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)')->execute([$produs, $valori['data_inceput'], $valori['data_sfarsit'], $valori['ora_inceput'],
             $valori['ora_sfarsit'], $valori['toata_ziua'], $valori['nota'], min(65535, $ordine), $wcCheie, $acum, $acum]);
-        self::$areActive = [];
+        self::$areDate = [];
         return (int) $db->lastInsertId();
     }
 
@@ -263,7 +266,7 @@ final class Date
     public static function seteazaActiv(PDO $db, int $id, bool $activ): void
     {
         $db->prepare('UPDATE produse_date SET activ = ?, updated_at = ? WHERE id = ?')->execute([$activ ? 1 : 0, date('Y-m-d H:i:s'), $id]);
-        self::$areActive = [];
+        self::$areDate = [];
     }
 
     /** Mută o dată cu un loc mai sus (-1) sau mai jos (+1) în lista produsului; ordinea se renumerotează 0…n-1. */
@@ -301,7 +304,7 @@ final class Date
             throw new RuntimeException('Data are comenzi: ascunde-o în loc s-o ștergi (comenzile o păstrează).');
         }
         $db->prepare('DELETE FROM produse_date WHERE id = ?')->execute([$id]);
-        self::$areActive = [];
+        self::$areDate = [];
     }
 
     private static function ziValida(string $z): bool

@@ -91,6 +91,24 @@ rambursarea din fișa comenzii și aceeași adresă a webhook-ului.
 | VC-I-04 | Emailurile comenzilor | Sunt emailurile CMS-ului (în culorile site-ului, textele editabile din panou, Email-uri): confirmarea după plată (cu fișierele), comanda finalizată, anulată, rambursată (la fiecare rambursare, cu suma); anunțul „comandă nouă” merge și la adresele administratorului din WooCommerce. Data aleasă a unui atelier apare lângă produs. | Decizia proprietarului (ca emailurile contului, pista L). |
 | VC-I-05 | Comenzile doar cu produse virtuale și descărcabile | Se finalizează singure după plată, ca azi; clientul primește un singur email (confirmarea, cu fișierele). | WooCommerce trimitea doar „comanda finalizată”. |
 
+## Datele atelierelor: calendarul, data aleasă, participanții (pista K)
+
+Calendarul de pe pagina „Calendar” arată aceleași ateliere, în aceeași formă (luna, filtrul categoriilor, fereastra unui atelier),
+cu datele de acum din panou. Abaterile:
+
+| ID | Unde | Ce se schimbă | De ce |
+|---|---|---|---|
+| VC-K-01 | Calendarul (aspectul) | O împrospătare ușoară, aceeași structură: celulele mai curate, cu ora în fața numelui atelierului (cel mult două pe zi, apoi „+N încă”); ziua de azi marcată, zilele trecute estompate; fereastra atelierului e o carte îngrijită (poza, titlul, zilele în română, programul, prețul, nota, butonul); pe telefon, zilele cu ateliere au numărul lor și se deschid într-o listă jos pe ecran; se poate folosi și din tastatură. Culorile: alb, negru, griuri și bleumarin. | Decizia proprietarului; calendarul e scris de noi, fără biblioteca de pe un server străin (CDN). |
+| VC-K-02 | Fereastra atelierului din calendar | „Pregram” devine „Program”. | Greșeală de tipar în setările pluginului de azi; importul o îndreaptă și în setări. |
+| VC-K-03 | Fereastra atelierului din calendar | Data se scrie în română („marți, 15 decembrie 2026”, „21–22 noiembrie 2026”), ora ca „10:00 – 13:00”. Eticheta și primul rând ale filtrului („Category”, „All categories”) rămân cele de azi. | Datele calendarului se scriu de noi; filtrul e textul paginii capturate. |
+| VC-K-04 | Pagina unui atelier | Deasupra butonului „Adaugă în coș”, lista „Selectează data” cu datele care urmează (rândul gol „Alege o dată…”, ambele schimbabile din panou); din calendar, data atelierului e deja aleasă. Fără nicio dată care urmează, lista nu apare și atelierul nu se poate cumpăra (mesajul „Ne pare rău, … nu are acum nicio dată la care să te poți înscrie.”). | Decizia proprietarului; pe site-ul de azi toate datele capturate trecuseră, deci lista de azi n-a putut fi copiată. |
+| VC-K-05 | Adăugarea în coș | Fără o dată aleasă, sau cu una care nu mai e disponibilă, adăugarea e refuzată cu mesajul în forma WooCommerce („Te rog alege o dată pentru …”), pe toate drumurile: butonul paginii, linkul din calendar, panoul coșului. O dată ascunsă din panou sau trecută între timp scoate atelierul din coș (cu mesajul lui); la plasarea comenzii se verifică încă o dată. | Fiecare loc vândut are o dată. |
+| VC-K-06 | Datele trecute | Apar în calendar (estompate), dar nu se pot cumpăra; data de azi se poate cumpăra toată ziua. | Decizia proprietarului. |
+| VC-K-07 | Un atelier cu toate datele ascunse (anulate) | Nu se mai poate cumpăra (mesajul de la VC-K-04); nu devine un produs fără dată. Ca să se vândă fără dată, datele lui se șterg din panou. | Ascunderea unei date nu trebuie să lase atelierul de vânzare fără dată. |
+| VC-K-08 | Comanda, emailurile, contul | Data aleasă apare sub atelier, ca azi: „Selected Date”, „Selected Time”, „Date Note” (etichetele se pot schimba din panou, Produse → Evenimente). În emailuri, după numele atelierului; nota, până la 500 de caractere. | Ca WooCommerce; comenzile vechi au aceleași etichete. |
+| VC-K-09 | Panoul (nou) | Produse → Evenimente: datele care urmează și cele trecute, cu participanții plătiți ai fiecăreia, lista lor (comanda, numele, emailul, telefonul, starea) și fișierul CSV; la fiecare atelier, butonul 📅 cu datele lui (adăugare, schimbare, ordine, ascundere; ștergere doar fără comenzi). Produsele unei comenzi cu o dată aleasă nu se mai modifică din fișa comenzii (se anulează și se plasează din nou). Numărul de locuri nu e limitat, ca azi. | Decizia proprietarului: participanții fiecărei date, fără WordPress. |
+| VC-K-10 | Mutarea | Datele atelierelor și textele calendarului trec din pluginul de azi; o a doua trecere nu dublează nimic, iar o dată ștearsă între timp pe WordPress devine ascunsă (comenzile ei rămân). Participanții comenzilor vechi se găsesc după data scrisă pe comandă. | Comenzile vechi au doar data scrisă, fără legătura cu data din plugin. |
+
 ## Cookie-urile și urmărirea vizitatorilor (pista F)
 
 | ID | Unde | Ce se schimbă | De ce |

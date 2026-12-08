@@ -7,7 +7,7 @@
  * @var bool $disponibil
  * @var list<array<string, mixed>> $urmeaza
  * @var list<array<string, mixed>> $trecute
- * @var array{etichete: array<string, string>, texte: array<string, string>} $setari
+ * @var array{etichete: array<string, string>, texte: array<string, string>} $setariEv
  */
 use App\Support\DateEvenimente\Date;
 
@@ -51,14 +51,14 @@ $tabel = static function (array $lista, string $gol): void {
         <?= \App\Support\AdminCsrf::camp() ?>
         <p class="muted" style="margin:0 0 10px;">Etichetele datelor arătate în coș, în comandă și în emailuri, lângă produs.</p>
         <div class="form-grid">
-            <div class="field"><label for="ev-et-data">Eticheta zilei</label><input type="text" id="ev-et-data" name="etichete[data]" maxlength="120" value="<?= adm_e($setari['etichete']['data']) ?>"></div>
-            <div class="field"><label for="ev-et-ora">Eticheta orei</label><input type="text" id="ev-et-ora" name="etichete[ora]" maxlength="120" value="<?= adm_e($setari['etichete']['ora']) ?>"></div>
-            <div class="field"><label for="ev-et-nota">Eticheta notei</label><input type="text" id="ev-et-nota" name="etichete[nota]" maxlength="120" value="<?= adm_e($setari['etichete']['nota']) ?>"></div>
+            <div class="field"><label for="ev-et-data">Eticheta zilei</label><input type="text" id="ev-et-data" name="etichete[data]" maxlength="120" value="<?= adm_e($setariEv['etichete']['data']) ?>"></div>
+            <div class="field"><label for="ev-et-ora">Eticheta orei</label><input type="text" id="ev-et-ora" name="etichete[ora]" maxlength="120" value="<?= adm_e($setariEv['etichete']['ora']) ?>"></div>
+            <div class="field"><label for="ev-et-nota">Eticheta notei</label><input type="text" id="ev-et-nota" name="etichete[nota]" maxlength="120" value="<?= adm_e($setariEv['etichete']['nota']) ?>"></div>
         </div>
         <p class="muted" style="margin:14px 0 10px;">Lista datelor de pe pagina produsului (deasupra butonului de cumpărare).</p>
         <div class="form-grid">
-            <div class="field"><label for="ev-lista">Eticheta listei</label><input type="text" id="ev-lista" name="texte[lista_eticheta]" maxlength="120" value="<?= adm_e($setari['texte']['lista_eticheta']) ?>"></div>
-            <div class="field"><label for="ev-lista-gol">Primul rând al listei</label><input type="text" id="ev-lista-gol" name="texte[lista_gol]" maxlength="120" value="<?= adm_e($setari['texte']['lista_gol']) ?>"></div>
+            <div class="field"><label for="ev-lista">Eticheta listei</label><input type="text" id="ev-lista" name="texte[lista_eticheta]" maxlength="120" value="<?= adm_e($setariEv['texte']['lista_eticheta']) ?>"></div>
+            <div class="field"><label for="ev-lista-gol">Primul rând al listei</label><input type="text" id="ev-lista-gol" name="texte[lista_gol]" maxlength="120" value="<?= adm_e($setariEv['texte']['lista_gol']) ?>"></div>
         </div>
         <p style="margin:12px 0 0;"><button class="btn" type="submit">Salvează</button></p>
     </form>

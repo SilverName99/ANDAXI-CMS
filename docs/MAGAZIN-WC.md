@@ -207,7 +207,7 @@ de azi nu se schimbă.
 ### Pluginurile noi și migrările rezervate
 
 Două pluginuri noi în catalog, fără rute, meniu sau cronuri până la pista lor ([PLUGINURI.md](PLUGINURI.md)): `descarcari` (cere
-`magazin`) și `date_evenimente` (cere `catalog`), cu tabelele migrărilor lor. Al treilea plugin rezervat aici, `automatizari` (cere
+`magazin`; construit de pista I) și `date_evenimente` (cere `catalog`; construit de pista K, „K. Datele evenimentelor”), cu tabelele migrărilor lor. Al treilea plugin rezervat aici, `automatizari` (cere
 `newsletter`, migrarea 0078), a fost construit între timp ca pluginul general al automatizărilor newsletterului (26 noiembrie 2026,
 pe toate site-urile; [PLUGINURI.md](PLUGINURI.md), „Automatizări newsletter”): pista J își pune declanșatorii WooCommerce în el. Tabelele noi ale
 pluginurilor existente sunt și ele în catalog (`order_item_meta`, `order_notes` la `magazin`; `metode_plata_salvate`,
@@ -224,7 +224,7 @@ pluginurilor existente sunt și ele în catalog (`order_item_meta`, `order_notes
 | 0076 | `conturi_clienti/0076_conturi_wp` (făcută) | D |
 | 0077 | `newsletter/0077_mailpoet` | E |
 | 0078 | `automatizari/0078_automatizari` (făcută: pluginul general al automatizărilor, 26 nov 2026) | J (declanșatorii) |
-| 0079 | `date_evenimente/0079_date_produse` | K |
+| 0079 | `date_evenimente/0079_date_produse` (făcută: tabelul `produse_date`, „K. Datele evenimentelor”) | K |
 | 0080 | `cupoane/0080_cupoane_wc` (făcută) | D |
 | 0081 | nefolosit: pista H n-a avut nevoie de un tabel (sesiunea, PaymentIntent-ul și rambursarea stau în coloanele `orders` existente); numărul nu se refolosește | H |
 
@@ -530,6 +530,7 @@ plan. Datele GMT ale WooCommerce trec în ora site-ului (Europe/Bucharest).
 | comenzile (fără ciorna checkout-ului, coș și gunoi) | `orders` (+ `wc_id`, `wc_order_key`, `wc_status`, `wc_rambursat`), `order_items` (+ `wc_item_id`), `order_item_meta`, `order_notes` | numărul (al WooCommerce: `_order_number` al unui plugin de numerotare, altfel id-ul comenzii), starea (`STARI`: `wc-processing` → `processing`/`paid`, `wc-on-hold` → `pending`/`unpaid` …), plata (`stripe`, `bank_transfer`, `cod`; alta rămâne cu id-ul WooCommerce), data și suma plății (doar la cele plătite), intenția Stripe, adresele (livrarea „alta” doar când diferă de facturare), firma, nota clientului, transportul (metoda și costul, cu taxa lui), reducerea (cu taxa ei) și cuponul (primul), rambursările (suma lor în `wc_rambursat`); liniile înaintea cuponului (ca ale coșului de aici: subtotalul = suma liniilor, reducerea separat) cu produsul, cantitatea, prețul pe bucată și datele lor (opțiunile alese, fără cheile interne; o valoare serializată → JSON); notele (ale magazinului sau trimise clientului, autorul „sistem” pentru cele scrise de WooCommerce) |
 | cupoanele | `coupons` (+ coloanele `wc_*`), `cupoane_folosiri` | codul, tipul (`percent`; `fixed_cart` și `fixed_product` → `fixed`, tipul exact în `wc_tip`), valoarea, expirarea (`date_expires`, sau `expiry_date` la un cupon din WooCommerce 2.x), un cupon legat doar de produse sau categorii care nu se importă intră inactiv (s-ar aplica altfel întregului catalog), limita totală și pe client, produsele și categoriile (cu id-urile site-ului), excluderile, coșul minim și maxim, „doar singur”, adresele permise, transportul gratuit, de câte ori a fost folosit; folosirile: contul sau amprenta SHA-256 a adresei (niciodată adresa) |
 | permisiunile de descărcare și jurnalul lor | `permisiuni_descarcare`, `jurnal_descarcari` | produsul, fișierul, comanda, contul, descărcările rămase, perioada; jurnalul fără IP |
+| datele evenimentelor (pluginul calendarului: `_available_dates`, `_available_date_details`, opțiunea `wcpc_settings`) | `produse_date`, setarea `date_evenimente` | zilele, orele, nota, ordinea; textele calendarului și categoriile WordPress; NU pe o formă necunoscută; o dată dispărută din WooCommerce devine ascunsă („K. Datele evenimentelor”) |
 
 **Reimportul** e o repetiție înainte de comutare, cât WooCommerce e încă magazinul adevărat: nu dublează nimic (fiecare rând se
 găsește după cheia lui WooCommerce, coloanele `wc_*` / `wp_user_id`, unice) și rescrie din WooCommerce prețurile, stocul, stările,
@@ -904,3 +905,107 @@ Verificarea parolei durează la fel cu cont, fără cont sau cu o parolă WordPr
 **Poarta**: G-wc-cos (`tools/dev/test-magazin-wc.php`, partea 3: finalizarea, comanda primită, plata, contul pe serverul de probă, cu
 pagina contului în captura de probă); pe captura reală, regula se taie (o regiune, octeții capturați ai conținutului) și dovada
 cadrului trece.
+
+## K. Datele evenimentelor
+
+**Deciziile proprietarului (decembrie 2026):** calendarul arată toate datele, și cele trecute; se cumpără doar datele care urmează
+(ziua de azi a site-ului inclusă). Pe pagina produsului, deasupra butonului „Adaugă în coș”, lista „Selectează data” cu datele care
+urmează (rândul gol din setări), aleasă deja când se vine din calendar (`?selected_date=`); fără date care urmează, nicio listă. Un
+produs cu date nu se adaugă în coș fără o dată bună, pe niciun drum. Etichetele datelor din comandă rămân „Selected Date”, „Selected
+Time”, „Date Note”, schimbabile din panou. Fără limită de locuri. Datele, panoul și participanții sunt pentru orice magazin al CMS-ului;
+calendarul public și alegerea datei, doar cu `magazin_wc`. `calendar.js` e scris de noi (fără biblioteca de pe CDN), cu o împrospătare
+ușoară a aspectului (site-uri/ateliere/ce-se-schimba.md, VC-K-*). Paginile de produs noi, din șablon, nu sunt ale acestei piste.
+
+Pluginul `date_evenimente` (cere `catalog`; [PLUGINURI.md](PLUGINURI.md), „Date pentru evenimente”), codul în `App\Support\DateEvenimente`.
+
+**Datele** (`produse_date`, migrarea `date_evenimente/0079`; `Date`): un rând pe dată a unui produs: ziua de început
+(`data_inceput`), cea de sfârșit (`data_sfarsit`, doar pentru mai multe zile), orele (`ora_inceput`, `ora_sfarsit`, fără ele sau cu
+`toata_ziua` = toată ziua), nota pentru client (cel mult 2000 de caractere), ordinea, `activ` (o dată ascunsă nu se arată și nu se
+alege; comenzile ei rămân) și `wc_cheie` (ziua din WooCommerce a unei date importate: reimportul o găsește, `UNIQUE (product_id,
+wc_cheie)`). Cel mult 200 de date pe produs. „Urmează” = `data_inceput` ≥ ziua de azi a site-ului (`Alegere::azi`, Europe/Bucharest).
+O dată folosită de o comandă (cheia `_wcpc_data_id`) nu se șterge, doar se ascunde. Un produs cu măcar o dată (și ascunsă sau trecută)
+se cumpără doar cu o dată care urmează și se arată: unul cu toate datele ascunse nu devine un produs fără dată (`Date::areDate`).
+
+**Setarea** `date_evenimente` (`Setari`, JSON): `etichete` (`data`, `ora`, `nota`: perechile arătate ale liniei comenzii; nu încep cu
+„_”, fără `<` `>`, cel mult 120 de caractere), `texte` (lista paginii produsului: `lista_eticheta`, `lista_gol`; fereastra calendarului:
+`buton`, `alege_produs`, `alege_indiciu`, `eticheta_data`, `eticheta_ora`, `eticheta_pret`) și `categorii_wp` (id-ul categoriei site-ului →
+id-ul termenului WordPress din care a venit, scris de import; o categorie fără el apare în calendar cu id-ul ei plus 1 000 000).
+
+**Calendarul** (regiunile `wcpc:evenimente`, atributul `data-events` al `div.wc-products-calendar`, și `wcpc:categorii`, interiorul
+`select.wcpc-category-filter`; `RandareCalendar`, cache `pagina`): JSON-ul pluginului WooCommerce al calendarului, aceleași chei în
+aceeași ordine (`title`, `start`, `allDay`, `url`, `extendedProps` cu `product_id`, `product_url`, `image_url` (miniatura),
+`date`, `date_label` („d-m-Y” sau „d-m-Y to d-m-Y”), `time_label` („HH:MM to HH:MM”), `schedule_label`, `price_label` (textul lui
+`wc_price`), `all_day`, `is_multi_day`, `end_date`, `start_time`, `end_time`, `note`, `excerpt`, `category_ids`, `add_to_cart_url`
+(adresa paginii calendarului cu `?add-to-cart=<wc_id>&selected_date=<zi>`), apoi `end` la mai multe zile), codat ca
+`esc_attr( wp_json_encode() )` (`Regiuni::jsonAttrWp`: titlul trecut prin wptexturize, cu `&#038;`, nu se codează a doua oară).
+Produsele: active, cu `wc_id` și cu măcar o dată arătată, de la cel mai nou (`created_at`, data postării WordPress); datele fiecăruia
+în ordinea lor. Filtrul: categoriile produselor calendarului, după nume, în whitespace-ul pluginului; primul rând e cel capturat. Cu
+pluginul oprit (sau fără tabel), `data-events="[]"` și doar primul rând al filtrului. La dovadă, randatorul folosește schema chiar dacă
+pluginul nu e încă în licență, iar „azi” e ziua capturii (`ContextRegiune::azi`): `data-events` nu depinde de zi, lista paginii
+produsului da. Configurația pluginului (`var wcpcCalendarConfig`) trece în `ax-date` (`SchemaDivi4::CONFIG`), biblioteca de pe CDN
+e scoasă la import (`scripturi_aruncate`).
+
+**`wcpc/v1/calendar.js`** (setul `calendar` al manifestului, `runtime_seturi`): citește `data-events` (doar text, `textContent`;
+adresele doar de pe același site, `adresaSigura`; o poză sau un link străin se ignoră) și configurația din `ax-date`, și desenează luna:
+6 săptămâni de la luni, azi marcat (`aria-current`), zilele trecute estompate, cel mult două etichete pe zi cu ora, apoi „+N încă”,
+fereastra evenimentului (poza dacă `showImage`, titlul, zilele în română, „Program” (și când configurația spune „Pregram”), prețul,
+nota dacă `showNote`, butonul spre pagina produsului cu data aleasă), deschisă la trecerea mouse-ului sau la clic (fixată, cu focusul pe
+„×”; Esc o închide și întoarce focusul), o zi cu mai multe evenimente ca listă de alegere, navigarea între luni, filtrul. Pe telefon
+(sub 768 px), zilele cu evenimente au numărul lor și deschid lista zilei jos pe ecran. Stilul (alb, negru, griuri, bleumarin
+`#1f2a44`) e pus de modul (`<style id="ax-wcpc-stil">`, CSP-ul paginilor capturate are `style-src 'unsafe-inline'`) și acoperă și lista
+datelor de pe pagina produsului. Fără `.wc-products-calendar` și fără `.wcpc-product-date-field`, nu face nimic; inclus de două ori,
+o dată.
+
+**Alegerea datei** (`Alegere`, doar cu `magazin_wc` și pluginul vizibil): lista din formularul produsului (regiunea
+`wc:adauga_in_cos`, înaintea cantității): `div.wcpc-product-date-field` cu eticheta și `select name="wcpc_selected_date" required`,
+opțiunile = id-urile datelor care urmează, cu eticheta în română; `?selected_date=` (ziua „Y-m-d” sau id-ul) o alege. Verificarea
+(`Alegere::valideaza`) pe fiecare drum al adăugării: formularul fără JavaScript (`POST`, câmpul `wcpc_selected_date`), adresa
+`?add-to-cart=<id>&selected_date=<zi>` (linkurile calendarului), API-ul scripturilor (`wcpc_selected_date` sau `selected_date`) și
+`cos-plutitor.js` (trimite câmpul listei). Refuzul: mesajul WooCommerce în coș sau în panoul coșului („Te rog alege o dată pentru
+„…”.”, „Data aleasă pentru „…” nu mai este disponibilă. Te rog alege altă dată.”, „Ne pare rău, „…” nu are acum nicio dată la care
+să te poți înscrie.”). Rândul coșului ține id-ul datei (`data_id`; aceeași dată adună cantitatea, alta face un rând nou) și perechile
+arătate, refăcute la fiecare citire (`Cos::linii` → `Alegere::verificaRand`): o dată ascunsă, ștearsă, a altui produs sau trecută scoate
+rândul, cu mesajul lui. La plasare, datele se citesc încă o dată sub lacăt (`SELECT … FOR UPDATE`, `Checkout::verificaSubLacat`); o
+plasare refuzată care golește coșul arată mesajul în coș. Linia comenzii primește perechile arătate (`order_item_meta`: eticheta zilei
+= ziua „Y-m-d”, a orei = „HH:MM to HH:MM”, a notei = nota) și cheile ascunse `_wcpc_data_id` (id-ul datei) și `_wcpc_data` (ziua). Pagina
+de mulțumire, comanda din cont și emailurile arată perechile (fără cheile cu „_”; o valoare de cel mult 500 de caractere).
+
+**Panoul** (`DateEvenimenteController`, rutele sub `/admin/products/`, deci și pentru administratorul magazinului):
+
+| Adresa | Ce face |
+|---|---|
+| `/admin/products/evenimente` (meniul Produse → „Evenimente”) | datele care urmează și cele trecute (ultimele 200), cu participanții plătiți ai fiecăreia; setările etichetelor și ale listei |
+| `/admin/products/evenimente/{id}` | participanții unei date: comanda, numele, emailul, telefonul, starea, locurile; cu `?toate=1` și comenzile neplătite sau anulate (marcate, nu se numără) |
+| `/admin/products/evenimente/{id}/export` | aceeași listă în CSV (UTF-8 cu BOM, „;”; o valoare care începe cu `=`, `+`, `-`, `@` primește un apostrof) |
+| `/admin/products/{id}/date` (butonul 📅 din Produse) | datele produsului: adăugare, schimbare, sus/jos, ascunde/arată, șterge (doar fără comenzi) |
+
+Participanții unei date: liniile produsului cu `_wcpc_data_id` = id-ul datei sau, la comenzile importate (fără cheia ascunsă), cu
+perechea „Selected Date” (sau eticheta din setări) = ziua datei; plătiți = `payment_status` `paid` și starea nu `cancelled`,
+`refunded`, `failed`. În Comenzi, o comandă cu o dată aleasă are datele sub fiecare produs (`date_eveniment`, `items[].date`; celelalte
+comenzi rămân cum erau, octet cu octet), iar produsele ei nu se modifică din fișă (`orderItemsSave` refuză, oricare ar fi starea
+pluginului: data și participanții rămân ai comenzii). Formularele au jetonul panoului și originea site-ului.
+
+**Pluginul oprit** (din licență): rutele panoului răspund 403, meniul și butonul 📅 lipsesc, lista paginii produsului nu mai e (produsele
+se vând fără dată), calendarul are `data-events="[]"`; comenzile vechi își păstrează perechile (pagina de mulțumire, contul, emailurile)
+și produsele lor tot nu se modifică din fișa comenzii.
+
+**Importul** (pista D, `PlanWooCommerce::planificaDate`, `ScriereWooCommerce::scrieDate`): din meta produsului `_available_dates` (lista
+serializată a zilelor „Y-m-d”, în ordinea pluginului) și `_available_date_details` (zi → `all_day` „0”/„1”, `duration_type`
+„single”/„multi”, `end_date`, `start_time`, `end_time` „HH:MM”, `note`, toate texte). NU (nimic ghicit): altă formă decât o listă și un
+tablou serializate, o zi care nu e „Y-m-d”, o zi de două ori, o zi fără detalii, alte chei sau valori decât acestea, „multi” cu sfârșitul
+nu după început, o notă peste 2000 de caractere, peste 200 de zile; „single” își ignoră `end_date` (pluginul arată ziua de început).
+Detaliile unei zile care nu e în listă: un avertisment, nu se importă. Datele trecute se importă și ele (calendarul le arată). Scrierea:
+`INSERT … ON DUPLICATE KEY UPDATE` pe `(product_id, wc_cheie)`, fără să atingă `activ` (o dată ascunsă din panou rămâne ascunsă); o dată
+importată care nu mai e în WooCommerce devine ascunsă (nu ștearsă); datele adăugate în panou (`wc_cheie` gol) rămân. Setarea: textele
+din `wcpc_settings` (`dropdown_label`, `dropdown_placeholder`, `popup_*_text`; „Pregram” → „Program”) și `categorii_wp` din potrivirea
+categoriilor. Comenzile vechi au doar perechile arătate (fără `_wcpc_data_id`): participanții lor se găsesc după zi.
+
+**Poarta**: G-evenimente (`tools/dev/test-date-evenimente.php`, pe date inventate: modelul, randatorii și dovada lor pe o captură
+scrisă independent, alegerea datei pe toate drumurile, coșul, comanda, emailul, contul, panoul, participanții, CSV-ul, pluginul oprit,
+importul pe fixtura WooCommerce cu meta inventate; `CMS_DEV_CAPTURI_EVENIMENTE=<dosar>` face și capturile calendarului nou: luna și
+fereastra pe calculator, luna și lista zilei pe telefon, lista paginii produsului) și G-compat (scenariul „calendar”, cu ceasul
+browserului fixat). Grupul `tools/dev/porti.sh --wp=MAGAZIN-WC-K`.
+
+**Ce rămâne de văzut pe captura reală**: markupul listei datelor de pe pagina produsului a pluginului de azi n-a putut fi capturat (toate
+datele trecuseră), deci lista e a noastră (VC-K-04); formele „toată ziua” și „fără oră” nu apar în captură (dovada lor e pe captura de
+probă); ordinea produselor din `data-events` e cea a datei postării WordPress (dovada importului o verifică pe captura reală).
