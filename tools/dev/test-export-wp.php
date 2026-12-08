@@ -671,6 +671,35 @@ $verifica('adrese.json: prima pagină, paginile, produsele publicate (nu ciorna)
 $lista = \App\Support\ImportWordPress\Captura\ListaAdrese::dinFisier($exp . '/adrese.json', WP_PROBA_URL, 'aleator');
 $verifica('captureaza-wordpress.php --lista= o primește (ListaAdrese::dinFisier)', count($lista) === count($adr['adrese']));
 
+// ---------------------------------------------------------------------------------------------------------------------
+$scrie('');
+$scrie('== 10. Comenzile venite după mutare (decizia 7: lista din admin în primele 48 de ore)');
+$root->exec('DROP DATABASE IF EXISTS cms_exp_strain');
+$root->exec('CREATE DATABASE cms_exp_strain');
+$sd = $conectare('cms_exp_strain');
+$sd->exec('CREATE TABLE orders (id INT PRIMARY KEY, wc_id BIGINT NULL, created_at TIMESTAMP NULL, deleted_at DATETIME NULL)');
+$sd->exec('CREATE TABLE import_amprente (id INT PRIMARY KEY, scris_la DATETIME NOT NULL)');
+$mutare = date('Y-m-d H:i:s', time() - 3600);
+$sd->prepare('INSERT INTO import_amprente VALUES (1, ?), (2, ?)')->execute([date('Y-m-d H:i:s', time() - 86400 * 3), $mutare]);
+$sd->prepare('INSERT INTO orders VALUES (1, 7001, ?, NULL), (2, NULL, ?, NULL), (3, NULL, ?, NULL), (4, NULL, ?, ?), (5, NULL, ?, NULL)')->execute([
+    date('Y-m-d H:i:s', time() - 7200), date('Y-m-d H:i:s', time() - 7200), date('Y-m-d H:i:s', time() - 60), date('Y-m-d H:i:s', time() - 60),
+    date('Y-m-d H:i:s'), date('Y-m-d H:i:s', time() - 30)]);
+$cdm = \App\Support\MagazinWc\ComenziDupaMutare::class;
+[$unde, $par] = $cdm::conditie($sd);
+$q = $sd->prepare('SELECT id FROM orders WHERE deleted_at IS NULL AND ' . implode(' AND ', $unde) . ' ORDER BY id');
+$q->execute($par);
+$verifica('momentul mutării = ultimul import (import_amprente); comenzile site-ului (fără wc_id) de atunci, neșterse: 3 și 5 (nu cea importată, nu cea de '
+    . 'dinainte, nu cea ștearsă); mesajul în primele 48 de ore, cu numărul; după 48 de ore, nimic', $cdm::moment($sd) === $mutare
+    && $q->fetchAll(PDO::FETCH_COLUMN) === [3, 5] && $cdm::numar($sd) === 2 && str_contains($cdm::mesaj($sd), 'Comenzi venite după mutare')
+    && str_contains($cdm::mesaj($sd), ': 2.') && $cdm::inFereastra($sd) && !$cdm::inFereastra($sd, time() + 48 * 3600), $cdm::mesaj($sd));
+file_put_contents($lucru . '/pachet/wp-compat.json', '{"slash_final": true}');
+DateSite::reseteaza($lucru . '/pachet');
+WpCompat::reseteaza();
+[$undeFara] = $cdm::conditie($sd);
+$verifica('fără magazin_wc (orice alt site): niciun moment, niciun mesaj, filtrul nu potrivește nimic', $cdm::moment($sd) === null && $cdm::mesaj($sd) === ''
+    && $undeFara === ['1 = 0']);
+$sd = null;
+
 $scrie('');
 $scrie('Rezultat: ' . $trecute . ' trecute, ' . $esuate . ' eșuate');
 exit($esuate === 0 ? 0 : 1);
