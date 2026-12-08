@@ -1,0 +1,41 @@
+{
+  "_despre": "Configurația scenariilor de interacțiune ale fixture-ului inventat „Pensiunea Probă” (autotestul G-paritate, pasul 8; pista N, N2): pagina /interactiuni/ cu meniul de telefon, fereastra calendarului și coșul plutitor (doar al candidatului). Aceeași formă ca secțiunea „captura” a lui privat/paritate.json al unui site (site-uri/ateliere/paritate.exemplu.json). Nicio dată de client.",
+  "captura": {
+    "pagini": [
+      {
+        "nume": "interactiuni",
+        "cale": "/interactiuni/",
+        "matrice": [
+          { "profil": "safari-iphone", "ferestre": ["390"], "stari": ["meniu-mobil"], "scenarii": ["meniu-mobil"] },
+          { "profil": "chrome-win", "ferestre": ["1440"], "stari": ["calendar"], "scenarii": ["calendar"] },
+          { "profil": "chrome-win", "ferestre": ["1440"], "stari": ["cos-plutitor"], "scenarii": ["cos-plutitor"] }
+        ]
+      }
+    ],
+    "matrice": [],
+    "stari": ["incarcare"],
+    "gazde_fonturi": [],
+    "cai_abortate": [],
+    "post_permise": ["^/_andaxi/raport"],
+    "probe_trackere": {},
+    "pauza_navigare_ms": 0,
+    "liniste_ms": 600,
+    "maxim_asteptare_ms": 8000,
+    "sonde": { "ecran": false, "dom": true, "stiluri": false, "text": false, "cssom": false, "mutatii": false, "linie": false, "instabil": false, "fara_masurare": true },
+    "scenarii": "../scenarii/interactiuni.cjs",
+    "interactiuni": {
+      "meniu-mobil": { "pasi": [{ "clic": ".buton-meniu" }, { "asteapta": ".meniu-mobil.deschis" }], "zona": ".antet-i",
+        "inaltime_decupaj": 300, "verificari": [{ "selector": ".meniu-mobil.deschis a", "minim": 3 }] },
+      "calendar": { "pasi": [{ "clic": ".zi.cu-eveniment" }, { "asteapta": ".calendar-popup" }], "zona": ".calendar",
+        "verificari": [{ "selector": ".calendar-popup", "text": "10:00" }] },
+      "cos-plutitor": { "doar_candidat": true, "pasi": [{ "clic": ".adauga-in-cos" }, { "clic": ".cos-icon" }, { "asteapta": ".cos-plutitor" }],
+        "zona": ".cos-plutitor", "verificari": [{ "selector": ".cos-plutitor .linie", "minim": 1, "text": "Atelier de probă" }, { "selector": ".cos-plutitor .total", "text": "250,00" }] }
+    }
+  },
+  "toleranta": { "geometrie_px": 1, "prag_pixeli": 0.1 },
+  "normalizari": { "inlocuiri": [], "dom": { "ignora_elemente": [], "ignora_atribute": [] }, "head": { "ignora": [] }, "cssom": { "ignora_foi": [] }, "retea": { "ignora_cai": [] } },
+  "masti": [],
+  "csp_exceptii": [],
+  "harta": { "zone": { "interactiuni": ["interactiuni"] }, "id": {} },
+  "felii": { "1": { "stari": ["meniu-mobil", "calendar", "cos-plutitor"], "sonde_p3": ["geometrie", "stil", "pixeli"] } }
+}

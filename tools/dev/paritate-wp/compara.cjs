@@ -205,6 +205,36 @@ class Comparatie {
             rez.sonde = this.sondaBaleiaj(this.ref.citesteJson(mr.scenarii.baleiaj), this.cand.citesteJson(mc.scenarii.baleiaj), (v) => aplicaInlocuiri(v, this.inlocuiri, origini), id, mb);
             return rez;
         }
+        // scenariile de interacțiune (scenarii/interactiuni.cjs, pista N): zona deschisă, ca un pas al baleiajului (geometria, stilul și
+        // pixelii ei); un scenariu doar al candidatului (coșul plutitor) se judecă singur, după verificările lui
+        const zone = Object.keys(mr.scenarii || {}).filter((n) => n !== 'baleiaj');
+        if (zone.length) {
+            for (const nume of zone) {
+                const a = typeof mr.scenarii[nume] === 'string' ? this.ref.citesteJson(mr.scenarii[nume]) : mr.scenarii[nume];
+                const b = mc.scenarii && mc.scenarii[nume] !== undefined ? (typeof mc.scenarii[nume] === 'string' ? this.cand.citesteJson(mc.scenarii[nume]) : mc.scenarii[nume]) : null;
+                const pica = (motiv) => { rez.sonde.scenariu = { stare: 'picat', diferente: 1 + ((rez.sonde.scenariu || {}).diferente || 0), detalii: [...((rez.sonde.scenariu || {}).detalii || []), nume + ': ' + motiv] }; };
+                if (!b) { pica('lipsește la candidat'); continue; }
+                if (b.eroare) { pica('candidatul: ' + b.eroare); continue; }
+                const rele = (b.verificari || []).filter((v) => !v.ok);
+                if (a && a.doar_candidat) {
+                    if (!b.doar_candidat || !Array.isArray(b.pasi) || !b.pasi.length || b.pasi[0].lipsa) { pica('zona ' + (b.selector || '?') + ' nu s-a deschis la candidat'); continue; }
+                    if (rele.length) { pica('verificări picate la candidat: ' + rele.map((v) => v.selector + ' (' + v.gasite + (v.text ? ', „' + v.text + '”' : '') + ')').join('; ')); continue; }
+                    rez.sonde.scenariu = rez.sonde.scenariu || { stare: 'trecut', diferente: 0, detalii: [] };
+                    rez.sonde.scenariu.detalii.push(nume + ': doar la candidat, ' + (b.verificari || []).length + ' verificări trecute');
+                    continue;
+                }
+                if (!a || a.eroare) { pica('referința: ' + ((a && a.eroare) || 'lipsește')); continue; }
+                const releRef = (a.verificari || []).filter((v) => !v.ok).map((v) => v.selector);
+                const releCand = rele.map((v) => v.selector).filter((x) => !releRef.includes(x));
+                if (releCand.length) { pica('verificări trecute pe referință, picate la candidat: ' + releCand.join('; ')); }
+                const s = this.sondaBaleiaj(a, b, (v) => aplicaInlocuiri(v, this.inlocuiri, origini), id, []);
+                for (const [k, v] of Object.entries(s)) {
+                    if (!rez.sonde[k] || rez.sonde[k].stare !== 'picat') { rez.sonde[k] = { ...v, scenariu: nume }; }
+                }
+            }
+            if (!rez.sonde.scenariu) { rez.sonde.scenariu = { stare: 'trecut', diferente: 0, detalii: zone.map((n) => n + ': zona comparată') }; }
+            return rez;
+        }
         const masti = this.masti(mr);
         // cheile prinse de măști și de regiuni, în ambele DOM-uri (după scripturi)
         const domRef = mr.obiecte.dom ? this.ref.citesteText(mr.obiecte.dom, '.html') : '';

@@ -20,6 +20,10 @@
 #   paritate-wp.sh raport verifica <raport.json> [--sha256=<așteptat>]       # pentru --paritate-ok= (pasul 11)
 #   paritate-wp.sh --autotest [--iesire=<dosar>]                              # poarta G-paritate, pe fixture-ul inventat
 #
+# Scenariile capturii (captura.scenarii din paritate.json): scenarii/baleiaj.cjs (antetul, lățime cu lățime) sau
+# scenarii/interactiuni.cjs (pista N: baleiajul plus meniul de telefon, fereastra calendarului și coșul plutitor, acesta doar la
+# candidat, pe o oglindă locală; pașii și zonele în captura.interactiuni, forma în site-uri/ateliere/paritate.exemplu.json).
+#
 # Parola porții copiei de verificare (candidatul pe copie) doar în mediu: PARITATE_POARTA_UTILIZATOR, PARITATE_POARTA_PAROLA.
 
 set -euo pipefail
@@ -42,5 +46,5 @@ case "$comanda" in
     zgomot) exec nice -n 10 node "$AICI/zgomot.cjs" "$@" ;;
     raport) exec node "$AICI/raport.cjs" "$@" ;;
     --autotest) exec nice -n 10 node "$AICI/autotest.cjs" "$@" ;;
-    *) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    *) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

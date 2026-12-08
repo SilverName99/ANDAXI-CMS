@@ -1,6 +1,7 @@
 // G-paritate: autotestul harness-ului de paritate pe fixture-ul inventat „Pensiunea Probă” (C2 §10; I-C §10, „Testele”).
 //
-//   node autotest.cjs [--iesire=<dosar>]      (implicit $CMS_DEV_DIR/paritate-wp-autotest; în afara repo-ului)
+//   node autotest.cjs [--iesire=<dosar>] [--doar=interactiuni]   (implicit $CMS_DEV_DIR/paritate-wp-autotest; în afara repo-ului;
+//                                                                --doar=interactiuni: doar pasul 8, la lucru; poarta rulează totul)
 //
 // Două servere locale (porturile 9770–9799, primele libere) servesc același fixture; referința se ia de pe primul, candidatul
 // de pe al doilea, cu aceeași unealtă (captura.cjs), apoi compara.cjs și raport.cjs:
@@ -24,7 +25,12 @@
 //      o stare neobservată e o diferență;
 //   7. rețeaua, pe un server local cu un video inventat de 3 MiB + 123 o: felia de exact 1 MiB a unei cereri Range (206) e un corp
 //      întreg, nu „depășit” (video-urile se încarcă în capturi), felia de la capăt e scurtă, iar un server care ignoră Range (200
-//      cu tot corpul) e tăiat la plafon și dat browserului ca 206.
+//      cu tot corpul) e tăiat la plafon și dat browserului ca 206;
+//   8. scenariile de interacțiune (pista N, scenarii/interactiuni.cjs, fixture/paritate-interactiuni.json): meniul de telefon deschis
+//      (390 px) și fereastra calendarului, pe ambele servere, comparate ca zone (0 diferențe); coșul plutitor doar la candidat: pe
+//      referință nu se face nimic, la candidat produsul e în coș și verificările trec; o spațiere plantată în meniul deschis e prinsă
+//      (geometrie/stil/pixeli pe captura meniului), un coș care nu primește produsul e prins (scenariu); pe referință un clic pe un
+//      link e refuzat.
 // Cod 0 = toate verificările trecute; 1 = cel puțin una picată; 2 = eroare.
 
 'use strict';
@@ -133,6 +139,13 @@ const detalii = (c, sonda, pagina) => picate(c, sonda, pagina).flatMap((r) => r.
 async function main() {
     if (fs.existsSync(IESIRE)) { fs.rmSync(IESIRE, { recursive: true, force: true }); }
     fs.mkdirSync(IESIRE, { recursive: true });
+    if (arg.doar === 'interactiuni') {
+        // doar pasul 8 (când se lucrează la scenariile de interacțiune); poarta rulează totul
+        await verificaInteractiuni();
+        const okI = rezultate.filter((r) => r.ok).length;
+        console.log('G-paritate (doar interacțiunile): ' + okI + '/' + rezultate.length + ' verificări trecute' + (okI === rezultate.length ? '' : ' — EȘEC'));
+        return okI === rezultate.length ? 0 : 1;
+    }
     const [pa, pb] = await porturi(2);
     console.log('fixture pe porturile ' + pa + ' și ' + pb + '; ieșirea în ' + IESIRE);
     let a = null;
@@ -327,6 +340,7 @@ async function main() {
             rele.length === 0, rele.join('; '));
     }
     await verificaIntervale();
+    await verificaInteractiuni();
     const ok = rezultate.filter((r) => r.ok).length;
     console.log('G-paritate: ' + ok + '/' + rezultate.length + ' verificări trecute' + (ok === rezultate.length ? '' : ' — EȘEC'));
     return ok === rezultate.length ? 0 : 1;
@@ -385,6 +399,82 @@ async function verificaIntervale() {
         && egal(rez['al doilea MiB'], { status: 206, octeti: MIB, interval: 'bytes 1048576-2097151/' + t, egal: true })
         && egal(rez['capătul'], { status: 206, octeti: 123, interval: 'bytes 3145728-3145850/' + t, egal: true })
         && egal(rez['fără Range'], { status: 206, octeti: MIB, interval: 'bytes 0-1048575/' + t, egal: true }), JSON.stringify(rez));
+}
+
+// 8. Scenariile de interacțiune (pista N, N2): meniul de telefon, calendarul, coșul plutitor (doar la candidat).
+async function verificaInteractiuni() {
+    const cfgInt = path.join(FIXTURE, 'paritate-interactiuni.json');
+    const capturaI = (rol, port, nume, cfg) => {
+        const dosar = path.join(IESIRE, nume);
+        const f = path.join(IESIRE, nume + '.config.json');
+        fs.writeFileSync(f, JSON.stringify({ din_paritate: cfg || cfgInt, rol, site: 'http://127.0.0.1:' + port, iesire: dosar, cache: null,
+            jurnal: path.join(dosar, 'jurnal-retea.jsonl'), sursa: 'retea', lucratori: 1 }, null, 1));
+        const r = node('captura.cjs', [f], 'captura ' + nume);
+        return { cod: r.status, dosar, iesire: (r.stdout || '') + (r.stderr || '') };
+    };
+    const comparaI = (ref, cand, nume) => {
+        const out = path.join(IESIRE, 'cmp-' + nume);
+        const r = node('compara.cjs', ['--referinta=' + ref, '--candidat=' + cand, '--config=' + cfgInt, '--iesire=' + out, '--felie=1'], 'compara ' + nume);
+        if (r.status === 2) { throw new Error('compara ' + nume + ': ' + (r.stderr || r.stdout).slice(-600)); }
+        return { cod: r.status, c: JSON.parse(fs.readFileSync(path.join(out, 'comparatii.json'), 'utf8')) };
+    };
+    const scenariu = (dosar, stare, nume) => {
+        const m = JSON.parse(fs.readFileSync(path.join(dosar, 'interactiuni', stare === 'meniu-mobil' ? 'safari-iphone' : 'chrome-win',
+            stare === 'meniu-mobil' ? '390x844' : '1440x900', stare, 'meta.json'), 'utf8'));
+        const v = m.scenarii && m.scenarii[nume];
+        if (typeof v !== 'string') { return v || null; }
+        const { Depozit } = require('./lib/depozit.cjs');
+        return new Depozit(dosar).citesteJson(v);
+    };
+    const [pa, pb] = await porturi(2);
+    let a = null;
+    let b = null;
+    try {
+        a = await porneste(pa, 'nimic');
+        b = await porneste(pb, 'nimic');
+        const ref = capturaI('referinta', pa, 'int-referinta');
+        const cand = capturaI('candidat', pb, 'int-candidat');
+        const c0 = comparaI(ref.dosar, cand.dosar, 'int-nimic');
+        const sumar = c0.c.rezultate.map((r) => r.captura + ' ' + Object.entries(r.sonde || {}).map(([k, x]) => k + ':' + x.stare + (x.stare === 'picat' ? JSON.stringify(x.detalii).slice(0, 300) : '')).join(','));
+        verifica('8. interacțiunile pe același fixture: 3 capturi (meniul de telefon, calendarul, coșul plutitor), 0 diferențe, zonele comparate pe geometrie, stil și pixeli',
+            ref.cod === 0 && cand.cod === 0 && c0.cod === 0 && c0.c.rezultate.length === 3
+            && c0.c.rezultate.filter((r) => r.stare !== 'cos-plutitor').every((r) => ['geometrie', 'stil', 'pixeli', 'scenariu'].every((k) => r.sonde[k] && r.sonde[k].stare === 'trecut')),
+            sumar.join(' | ') + ' ' + ref.iesire.slice(-300) + cand.iesire.slice(-300));
+        const sRef = scenariu(ref.dosar, 'cos-plutitor', 'cos-plutitor');
+        const sCand = scenariu(cand.dosar, 'cos-plutitor', 'cos-plutitor');
+        const sMeniu = scenariu(ref.dosar, 'meniu-mobil', 'meniu-mobil');
+        verifica('8. coșul plutitor: pe referință nimic făcut („doar candidat”), la candidat produsul în coș și verificările trecute; meniul deschis pe referință, cu 3 linkuri',
+            !!sRef && sRef.doar_candidat === true && !!sRef.sarit && !sRef.pasi && !!sCand && sCand.doar_candidat === true && (sCand.verificari || []).length === 2
+            && sCand.verificari.every((x) => x.ok) && !!sMeniu && sMeniu.pasi && !sMeniu.pasi[0].lipsa && sMeniu.verificari[0].ok && sMeniu.verificari[0].gasite === 3,
+            JSON.stringify([sRef, sCand && sCand.verificari, sMeniu && sMeniu.verificari]).slice(0, 1200));
+        for (const [varianta, stare, ok] of [
+            ['meniu', 'meniu-mobil', (r) => ['geometrie', 'stil'].some((k) => r.sonde[k] && r.sonde[k].stare === 'picat')],
+            ['cos-gol', 'cos-plutitor', (r) => r.sonde.scenariu && r.sonde.scenariu.stare === 'picat' && /verificări picate la candidat/.test(JSON.stringify(r.sonde.scenariu.detalii))],
+        ]) {
+            await opreste(b);
+            b = await porneste(pb, varianta);
+            const cv = capturaI('candidat', pb, 'int-candidat-' + varianta);
+            const c = comparaI(ref.dosar, cv.dosar, 'int-' + varianta);
+            const r = c.c.rezultate.find((x) => x.stare === stare);
+            const altele = c.c.rezultate.filter((x) => x.stare !== stare && Object.values(x.sonde || {}).some((s) => s.stare === 'picat'));
+            verifica('8. diferența plantată „' + varianta + '” e prinsă pe captura „' + stare + '” (și doar acolo)', c.cod === 1 && !!r && ok(r) && altele.length === 0,
+                JSON.stringify(c.c.rezultate.map((x) => [x.captura, Object.entries(x.sonde || {}).filter(([, s]) => s.stare === 'picat').map(([k]) => k)])));
+        }
+        // Pe referință, un clic pe un link (o navigare spre site-ul vechi) e refuzat: scenariul iese cu eroare.
+        const rau = JSON.parse(fs.readFileSync(cfgInt, 'utf8'));
+        rau.captura.interactiuni.calendar.pasi = [{ clic: '.meniu-mobil a' }];
+        rau.captura.interactiuni.calendar.zona = '.calendar';
+        rau.captura.pagini[0].matrice = [{ profil: 'chrome-win', ferestre: ['1440'], stari: ['calendar'], scenarii: ['calendar'] }];
+        rau.captura.scenarii = path.join(AICI, 'scenarii', 'interactiuni.cjs');
+        const fr = path.join(IESIRE, 'paritate-interactiuni-link.json');
+        fs.writeFileSync(fr, JSON.stringify(rau));
+        const rl = capturaI('referinta', pa, 'int-referinta-link', fr);
+        const sl = scenariu(rl.dosar, 'calendar', 'calendar');
+        verifica('8. pe referință, un clic pe un link e refuzat (scenariul iese cu eroare, nicio navigare)', !!sl && /nu dau clic pe un link/.test(sl.eroare || ''), JSON.stringify(sl));
+    } finally {
+        await opreste(a);
+        await opreste(b);
+    }
 }
 
 const egal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
