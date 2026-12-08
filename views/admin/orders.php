@@ -169,6 +169,11 @@ $adminScurtaturiPagina[] = ['P', 'Tipărește comenzile bifate'];
 <?php if (!empty($erpModulBanner)): ?>
     <?php admin_componenta('mesaj', ['tip' => 'avertisment', 'text' => (string) $erpModulBanner]); ?>
 <?php endif; ?>
+<?php if (!empty($comenziDupaMutare)): ?>
+    <?php admin_componenta('mesaj', ['tip' => 'info', 'titlu' => 'Comenzi venite după mutare', 'text' => (string) $comenziDupaMutare,
+        'actiuni' => '<a class="adm-btn adm-btn--secundar" href="/admin/orders?dupa_mutare=1">Vezi lista</a> '
+            . '<a class="adm-btn adm-btn--secundar" href="/admin/orders/export?dupa_mutare=1">Descarcă CSV</a>']); ?>
+<?php endif; ?>
 
 <section class="adm-comenzi">
 <?php

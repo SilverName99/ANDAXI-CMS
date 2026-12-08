@@ -191,3 +191,13 @@ newsletter” al site-ului nou, cu rulările și istoricul lor. Abaterile:
 | VC-J-07 | Istoricul și statisticile | Rulările, emailurile trimise, deschiderile și clicurile din MailPoet se văd în statisticile fiecărei automatizări; un flux „o singură dată pe abonat” nu mai trimite cuiva care l-a primit deja; o rulare în curs (de pildă într-o așteptare) continuă de la pasul ei. Clicurile și deschiderile din emailurile vechi se adună tot acolo. | Decizia proprietarului (istoricul întreg). |
 | VC-J-08 | „Cont nou” | Pornește la contul nou din finalizarea comenzii („Creează-mi un cont”) și din „Contul meu”. | Ca azi (înregistrarea unui utilizator WordPress), pe paginile noi ale contului (VC-L-05). |
 | VC-J-09 | Ce nu trece | Coșul abandonat MailPoet, filtrele pașilor, ramurile „dacă / altfel”, blocurile de cupon și emailurile de tipuri vechi (bun venit, automate, notificări de articole): dacă există, importul se oprește și le numește (pe site-ul de azi nu era niciunul la citirea din 8 decembrie 2026). La fel, înainte de mutare: un flux „cumpără un produs” fără produse ales, o setare a unui pas pe care importul n-o știe, o rulare în curs la un pas scos din flux, un link sau un buton dintr-un email care nu duce la o adresă obișnuită (http, https, email, telefon, o pagină a site-ului). | Decizia proprietarului; nu se pierde nimic pe tăcute. |
+
+## Mutarea datelor de pe găzduirea veche (pista M)
+
+- Datele vin printr-un export de pe găzduirea de acum (produsele, clienții cu parola lor, comenzile, cupoanele, abonații, automatizările,
+  fișierele); clienții intră pe site-ul nou cu aceeași parolă. Cheile de plată, SMTP-ul, sesiunile, jurnalele și copiile de siguranță nu
+  se mută: plățile, emailurile și urmărirea se configurează din nou pe site-ul nou.
+- În noaptea mutării, site-ul vechi intră în mentenanță câteva minute pentru exportul final și rămâne așa până la schimbarea DNS (nicio
+  comandă nu se pierde între două site-uri). Mutarea însăși e schimbarea DNS a domeniului.
+- Comenzile plasate pe site-ul nou nu se mai trimit înapoi în WooCommerce. În primele 48 de ore, lista comenzilor din admin arată
+  „Comenzi venite după mutare”, cu lista și CSV-ul lor: dacă site-ul se întoarce pe WordPress (DNS-ul înapoi), ele se reintroduc de mână.

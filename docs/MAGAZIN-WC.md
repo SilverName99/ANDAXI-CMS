@@ -561,8 +561,9 @@ construită și testată doar pe date inventate.
 **Ce dă pista D celorlalte**: G și L citesc produsele și conturile din tabelele obișnuite (coloanele `wc_*` doar pentru legătura cu
 WooCommerce), H folosește `users.stripe_customer_id` și `metode_plata_salvate` (cardurile salvate), I `produse_fisiere`,
 `permisiuni_descarcare` și `jurnal_descarcari`, L `orders.wc_order_key` (adresa veche a comenzii unui oaspete, `?key=`),
-`order_item_meta` și `order_notes` (comanda în cont), J și cupoanele `cupoane_folosiri` (limita pe client), M (exportul de
-revenire) toate cheile `wc_*`. `parole_setare` e pentru L (un client importat fără parolă își pune una).
+`order_item_meta` și `order_notes` (comanda în cont), J și cupoanele `cupoane_folosiri` (limita pe client), M (exportul de pe
+găzduirea veche, „M”) `orders.wc_id`: o comandă fără el e a site-ului nou (lista „Comenzi venite după mutare”); comenzile noi nu se
+mai duc înapoi în WooCommerce (decizia 7). `parole_setare` e pentru L (un client importat fără parolă își pune una).
 
 **Poarta**: **G-wc-import** (`tools/dev/test-import-woocommerce.php`, pe fixtura inventată `tools/dev/fixturi-wp/woocommerce.sql`;
 [DEZVOLTARE.md](DEZVOLTARE.md)); grupul `tools/dev/porti.sh --wp=MAGAZIN-WC-D`.
@@ -1084,3 +1085,94 @@ MailPoet, o singură cale, orice listă; lista părăsită; „Cont nou” din c
 descărcabil; ritmul; nivelul „basic”); G-mp-import, partea J (`tools/dev/test-import-mailpoet.php`, pe fixtura inventată
 `tools/dev/fixturi-wp/mailpoet.sql` și `mailpoet-export.json`); G-mailpoet-compat, partea J din runda 2 (cozile automatizărilor). Pe
 exportul real, planul (`scripts/importa-wordpress.php --plan`) se rulează în afara repo-ului, înainte de comutare.
+
+## M. Exportul de pe găzduirea veche, oglinda și comenzile venite după mutare
+
+**Deciziile proprietarului (8 decembrie 2026):** datele vin printr-un EXPORT de pe găzduirea veche (adoptarea pe același cont nu merge
+acolo: `proc_open` e oprit, `wp db query` și `mysql` cu parola din wp-config.php sunt refuzate; merge doar `wp eval-file` cu `$wpdb`),
+restaurat la noi ca o OGLINDĂ WordPress; exportatorul e un singur fișier rulat de proprietar, doar cu tabelele și opțiunile din lista
+albă (niciodată toată baza); fișierele vin cu rsync dintr-o listă (se reia), cu un tar împărțit ca rezervă; hash-urile parolelor
+clienților vin (își păstrează parola; VC-L-04), doar în exportul întreg, niciodată prin chat sau repo; repetiția e pe copia de staging,
+cu datele personale anonimizate (`--anonimizeaza`); exportul final, în noaptea comutării, cu WordPress în mentenanță (`.maintenance`)
+câteva minute; comutarea e o schimbare DNS a proprietarului, iar revenirea DNS-ul înapoi. Comenzile noi NU se exportă înapoi în
+WooCommerce: primele 48 de ore, lista comenzilor arată ce a venit pe site-ul nou (decizia 7). Pașii proprietarului: [DEPLOY.md](DEPLOY.md),
+„Mutarea de pe altă găzduire”.
+
+**Exportatorul** (`deploy/gazda-veche/exporta.php`, `wp eval-file exporta.php iesire=<dosar> [mentenanta=porneste] [piesa_kb=<n>]
+[fara_fisiere]`; argumentele poziționale, fiindcă WP-CLI nu primește alte opțiuni la eval-file): scris pentru PHP-ul găzduirii vechi
+(7.4 sau mai nou; poarta refuză orice construcție PHP 8), fără spațiu de nume, `declare`, `__FILE__` sau `__DIR__` (WP-CLI rulează
+fișierul cu eval), doar cu `$wpdb` și câteva funcții WordPress (`get_permalink`, `get_term_link`, `home_url`, `wc_get_page_id`, MailPoet).
+Refuză un dosar de ieșire sub docroot (rădăcina WordPress și orice dosar de deasupra ei cu nume de docroot: `public_html`, `www`,
+`htdocs`…) și unul străin (care nu e gol și n-are `stare.json`); dosarul 0700, fișierele 0600, fiecare scris atomic. Într-o singură
+imagine a bazei (`START TRANSACTION READ ONLY, WITH CONSISTENT SNAPSHOT`, cu rezerva fără `READ ONLY`; manifestul spune dacă a avut-o):
+
+| Ce | Unde | Cum |
+|---|---|---|
+| tabelele din lista albă `TABELE` (46: nucleul, HPOS și restul WooCommerce citit de pista D, MailPoet 5.45.2, `actionscheduler_actions`) | `sql/<tabel>.0000.sql.gz` (`SHOW CREATE TABLE`), `sql/<tabel>.<n>.sql.gz` | un INSERT pe rând, valorile ca NULL, numere (doar coloanele numerice) sau `X'<HEXA>'`; în ordinea cheii primare (paginat pe cheie, deci reluabil), cel mult `piesa_kb` (implicit 32 MB) necomprimat pe bucată; hash-ul conținutului fiecărei bucăți în manifest |
+| `<prefix>options` | doar `OPTIUNI` (cele citite de importatori) și `theme_mods_<tema activă>` | fără cheile secrete dinăuntru (`CHEI_SECRETE`: licențe, chei API, parole, jetoane), în valorile serializate sau JSON; o valoare fără ele rămâne octet cu octet |
+| `<prefix>usermeta` | doar `first_name`, `last_name`, `<prefix>capabilities`, `_stripe_customer_id` (și cu prefix), `billing_*`, `shipping_*` | fără `session_tokens` și restul |
+| `<prefix>mailpoet_settings` | doar ramurile `SETARI_MAILPOET` (de exemplu `mta` doar cu `frequency`) | fără serviciul de trimitere, SMTP-ul, cheia MailPoet |
+| coloanele golite | `users.user_activation_key`, `wc_download_log.user_ip_address` (VC-MAG-06) | NULL sau șirul gol |
+| rândurile Action Scheduler | doar `hook = 'mailpoet/automation/step'` (pașii programați ai automatizărilor, citiți de pista J) | |
+| `mailpoet-export.json` | formatul `andaxi-mailpoet-export/1` al importului (pista E) | randarea fiecărui email standard și al automatizărilor cu randatorul MailPoet al instalării (`ContainerWrapper` → `NewslettersRepository`, `Renderer`), partajarea (`ShareVisibility::canShare`, `Url::getPublicShareIdentifier`) și emailul de confirmare din editor; ce nu se poate randa lipsește, iar planul importului spune NU unde îi trebuie |
+| `adrese.json` | lista capturii (`{"adrese": [{"fel", "cale"}]}`, felurile `ListaAdrese::FELURI`, plus `tip` și `wp_id`) | făcută de WordPress: prima pagină, paginile (cu cardul embed), articolele, produsele și proiectele publicate fără parolă, categoriile și etichetele cu postări (și ale produselor), paginile WooCommerce (magazinul, coșul, checkout-ul, contul), 404-ul, căutarea, robots, sitemap-urile, fluxurile; `captureaza-wordpress.php --lista=` o primește |
+| `fisiere.tsv`, `fisiere.lista` | cale, mărime, sha256 / doar căile (pentru `rsync --files-from=`) | tot ce e sub rădăcina WordPress, în ordinea parcurgerii (reluabil), fără `wp-config*.php` (în afara lui `wp-config-sample.php`), `.maintenance`, `.env`, copiile bazei și jurnalele (`*.sql*`, `*.log`, `debug.log`, `error_log`, `*.wpress`, `*.bak`), arhivele din afara `uploads/`, dosarele copiilor de siguranță, jurnalelor și cache-ului (`EXCLUSE_DOSARE`), `.git`, legăturile simbolice (numărate); `.htaccess`, codul, temele, pluginurile și `uploads/` (cu `woocommerce_uploads/`) intră |
+| `manifest.json` | fără date personale | formatul, prefixul, WP_HOME, WP_SITEURL, WP_CONTENT_DIR, UPLOADS, versiunile, imaginea, mentenanța, pe tabel rândurile, coloanele, cheia, `CHECKSUM TABLE` și numărul rândurilor la început și la sfârșit (`schimbat`), bucățile cu sha256; sha256-ul fiecărei părți; listele albe; problemele (un tabel schimbat în timpul exportului, emailurile MailPoet fără randare) |
+
+O rulare oprită (SSH-ul căzut, procesul omorât) se reia cu aceeași comandă: `stare.json` ține bucățile terminate (cu cheia ultimului
+rând) și lista fișierelor până la ultima cale scrisă; ce era la jumătate se scrie din nou. Un export terminat nu se scrie peste.
+`mentenanta=porneste` scrie `.maintenance` cu `$upgrading` peste 12 ore (WordPress arată pagina de mentenanță cât `time() - $upgrading <
+600`), cu semnul exportului; `mentenanta=opreste` o scoate doar pe aceea (una a unei actualizări WordPress rămâne). Ultimul rând:
+`GATA: … sha256 manifest.json: <sha256>`, ancora restaurării.
+
+**Restaurarea** (`tools/migrare-wordpress/restaureaza-export-wp.php --export=<dosar> --sha-manifest=<sha256> --oglinda=<dosar> --baza=<nume>
+--utilizator=<u> [--gazda=] [--privat=] [--anonimizeaza] [--fara-fisiere] [--curata-oglinda] --plan|--aplica`; clasele
+`App\Support\ImportWordPress\Oglinda\…` din `tools/migrare-wordpress/oglinda/`, rulate din clona repo-ului: trimit DDL doar în baza
+oglinzii, deci stau în afara codului de pe site-uri pe care îl păzește `tools/dev/verifica-migrari.php`, ca încărcarea copiei de verificare):
+site-ul vechi poate fi compromis, deci exportul e de neîncredere. `Restaurare::manifest` verifică lanțul (sha256-ul manifestului dat,
+apoi al fiecărei bucăți și părți), tabelele doar din `Restaurare::TABELE` (aceeași listă ca a exportatorului; poarta le compară), cu
+numele `<prefix><tabel>`. `CititorSql` desface fiecare `CREATE TABLE` pe o gramatică închisă (tipurile din `TIPURI`, setul de caractere,
+colația, NULL, DEFAULT cu un literal sau CURRENT_TIMESTAMP, ON UPDATE CURRENT_TIMESTAMP, AUTO_INCREMENT, cheile PRIMARY/UNIQUE/KEY/
+FULLTEXT, ENGINE InnoDB/MyISAM/Aria, ROW_FORMAT; forma `CHECK (json_valid(…))` a MariaDB lăsată deoparte) și îl SCRIE DIN NOU
+(`ddl()`), fără comentarii: o coloană calculată, o cheie străină, `DATA DIRECTORY`, `CONNECTION`, `UNION`, partițiile, un comentariu
+`/*!…*/`, o a doua instrucțiune sau `CREATE … SELECT` sunt refuzate; o colație MySQL 8 (`utf8mb4_0900_*`) pe un server fără ea devine
+`utf8mb4_unicode_520_ci`. Un rând e exact `INSERT INTO <tabel> (<coloanele exportului>) VALUES (<valori>);`, antetul comparat octet cu
+octet, fiecare valoare NULL, un număr sau `X'…'` (cu litere mari, număr par de cifre); conexiunea trimite o singură instrucțiune pe
+cerere. Baza oglinzii trebuie să fie doar a ei (un tabel care nu e `<prefix><tabel din listă>` e NU). După încărcare, fiecare tabel
+se recitește din oglindă în ordinea cheii: numărul rândurilor și hash-ul conținutului fiecărei bucăți = manifestul (altfel NU);
+`CHECKSUM TABLE` = cel de la export pe tabelele copiate întregi (un server de altă versiune îl poate calcula altfel: spus, nu NU).
+Fișierele oglinzii (aduse cu rsync) = `fisiere.tsv`: fiecare există, fără legături simbolice pe drum, cu mărimea și sha256-ul lui; în
+`wp-content/uploads/` și verificările lui `Media` (cel mult 200 MB, fără cod PHP: `Media::motivPhp`); un fișier în plus e NU, afară de
+`--curata-oglinda` (după un export nou în aceeași oglindă: șters la `--aplica`, doar numărat la plan).
+`wp-config.php` sintetic (0600): doar baza oglinzii (un socket ca `localhost:/cale`), prefixul și WP_HOME, WP_SITEURL, UPLOADS ale
+site-ului vechi; fără sări; nimic nu-l rulează (oglinda stă în afara oricărui docroot: restaurarea refuză altfel). `mailpoet-export.json`
+în `privat/` al site-ului (0600), unde îl ia importul. `--anonimizeaza` (`Oglinda\Anonimizare`, după verificare): emailurile
+(`c<12 hexa>@exemplu.invalid`, după forma lor fără majuscule), numele, telefoanele, adresele, IP-urile, jetoanele, cheile comenzilor,
+clienții Stripe și hash-urile parolelor (bcrypt-ul unei parole aleatoare) devin valori inventate cu un HMAC al rulării, aceeași valoare
+veche → aceeași nouă în toate tabelele (contul și comenzile lui, abonatul și clientul), și emailurile din textele rămase (valorile
+serializate refăcute). După restaurare, captura și importul rulează neschimbate cu `--wp=<oglinda>`.
+
+**Comenzile venite după mutare** (decizia 7; `App\Support\MagazinWc\ComenziDupaMutare`): pe un site `magazin_wc`, 48 de ore de la mutare
+(ultimul import WordPress aplicat: cea mai nouă `import_amprente.scris_la`, scrisă din nou de fiecare `--aplica`), Admin → Comenzi arată
+deasupra câte comenzi ale site-ului (fără `wc_id`) au venit de atunci, cu „Vezi lista” (`/admin/orders?dupa_mutare=1`) și „Descarcă CSV”
+(`/admin/orders/export?dupa_mutare=1`, CSV-ul obișnuit al comenzilor). Pe orice alt site filtrul nu potrivește nimic și mesajul lipsește.
+La o revenire pe WordPress, proprietarul le reintroduce de mână din CSV ([DEPLOY.md](DEPLOY.md), „Revenirea pe găzduirea veche”).
+
+**Ce nu e încă**: adoptarea din oglindă (`deploy/adopta-wp.sh --din-export=<oglinda>`): `adopta-wp` presupune WordPress-ul în
+`public_html` al aceluiași cont (verificările, copia, comutarea, revenirea) și verifică site-ul nou la adresa domeniului, care înaintea
+schimbării DNS duce încă la găzduirea veche. Până la el, oglinda servește repetiția (captura, planul importului) și comparația (pista N).
+
+**Poarta**: **G-export-wp** (`tools/dev/test-export-wp.php`; exportatorul rulat ca `wp eval-file` de `tools/dev/lib/exporta-proba.php`,
+cu un `$wpdb` peste PDO și un MailPoet de probă cu forma API-ului folosit, `tools/dev/lib/exporta-proba-mailpoet.php`), pe WordPress-ul de
+probă cu fixturile `woocommerce.sql` și `mailpoet.sql` și secrete plantate: refuzurile, drepturile, PHP-ul găzduirii, reluarea (oprit
+după o bucată, apoi în mijlocul alteia: aceleași bucăți ca exportul neoprit), secretele absente (și în hexa), lista albă = ce citesc
+importatorii (static: fiecare `->t('…')`, `areTabel`, `numar`, `optiune`, `$o`, `setare` din `src/Support/ImportWordPress`, cu locurile
+calculate știute; dinamic: planul întreg, cu o conexiune care înregistrează fiecare tabel, opțiune și meta a contului citite), restaurarea
+(lanțul, `CHECKSUM TABLE` la fel dus-întors pe fiecare tabel copiat întreg, wp-config.php, privat/), planul importului și al
+newsletter-ului din oglindă = din WordPress, cititorul strict (încărcături plantate), refuzurile restaurării, `--anonimizeaza`,
+mentenanța, `adrese.json`, comenzile venite după mutare. Grupul: `tools/dev/porti.sh --wp=MAGAZIN-WC-M` (G-rute G-export-wp G-wp
+G-wc-import G-mp-import G-captura G-deploy-wp G-php).
+
+**Ce rămâne de văzut pe găzduirea veche** (la repetiția pe staging): API-ul MailPoet al versiunii instalate (numele claselor folosite
+mai sus sunt ale lui MailPoet 5; o randare care lipsește se vede ca NU în planul importului), WP-CLI în mentenanță (dacă `wp eval-file`
+refuză să ruleze cu `.maintenance`, `rm .maintenance` de mână) și dimensiunea exportului.

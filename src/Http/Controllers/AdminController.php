@@ -6331,6 +6331,7 @@ final class AdminController
             'settings' => $setariComenzi,
             'erpTinuteDePrag' => $erpTinuteDePrag,
             'erpModulBanner' => \App\Support\Plugins::vizibil('erp') ? \App\Support\ErpModul::banner($db, $setariComenzi) : '',
+            'comenziDupaMutare' => $db instanceof PDO ? \App\Support\MagazinWc\ComenziDupaMutare::mesaj($db) : '',
             // WP-33: numerele tab-urilor de status și rezultatul pe comandă al ultimei acțiuni în masă.
             'ordersStatusCounts' => $ordersStatusCounts,
             'rezultatMasa' => \App\Support\RezultatMasaComenzi::ia(),
@@ -9415,6 +9416,8 @@ final class AdminController
             'payment_status' => strtolower($paymentStatus),
             // Comenzi încasate cu cardul cărora le-a crescut totalul după plată.
             'rest_incasat' => trim((string) ($input['rest_incasat'] ?? '')) !== '',
+            // Pista M (decizia 7): doar comenzile venite pe site-ul nou de la mutarea de pe WooCommerce (MagazinWc\ComenziDupaMutare).
+            'dupa_mutare' => trim((string) ($input['dupa_mutare'] ?? '')) !== '' && \App\Support\MagazinWc\Mod::activ(),
             'from_date' => $fromDate,
             'to_date' => $toDate,
             'sort_by' => $sortBy,
@@ -9450,6 +9453,11 @@ final class AdminController
             [$sqlPrag, $parametriPrag] = \App\Support\ErpSync::filtruPrag(\App\Support\ErpSync::pragTrimitere($db));
             $where[] = "erp_status = 'failed' AND status NOT IN ('cancelled', 'refunded', 'failed', 'returned')" . $sqlPrag;
             $params += $parametriPrag;
+        }
+        if (!empty($filters['dupa_mutare'])) {
+            [$undeMutare, $parametriMutare] = \App\Support\MagazinWc\ComenziDupaMutare::conditie($db);
+            $where = array_merge($where, $undeMutare);
+            $params += $parametriMutare;
         }
         return [$where, $params];
     }
