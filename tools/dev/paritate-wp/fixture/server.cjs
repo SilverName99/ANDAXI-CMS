@@ -1,14 +1,16 @@
 // Serverul fixture-ului inventat „Pensiunea Probă” pentru autotestul harness-ului de paritate (G-paritate). Servește
 // fixture/site/ cu o politică CSP impusă și, la cerere, o diferență plantată (o singură variantă pe server):
 //
-//   node server.cjs --port=<p> [--varianta=nimic|pixel|clasa|mutatie|terta|csp|tracker|subarbore]
+//   node server.cjs --port=<p> [--varianta=nimic|pixel|clasa|mutatie|terta|csp|tracker|subarbore|meniu|cos-gol]
 //
 //   pixel   — poza are un pixel schimbat (doar pixelii și octeții pozei diferă);
 //   clasa   — o clasă în plus în HTML-ul static (fără niciun efect vizual);
 //   mutatie — scriptul paginii mai face o mutație la încărcare (un atribut, fără efect vizual);
 //   terta   — o poză de pe o gazdă terță, cerută înainte de acord;
 //   csp     — un script inline, blocat de politică (încălcare + raport pe /_andaxi/raport);
-//   tracker — scriptul paginii cere un tracker (Google Tag Manager) fără acord și fără fișier de probă.
+//   tracker — scriptul paginii cere un tracker (Google Tag Manager) fără acord și fără fișier de probă;
+//   meniu   — pe /interactiuni/, meniul de telefon deschis are altă spațiere (scenariul meniu-mobil, pista N);
+//   cos-gol — pe /interactiuni/, „Adaugă în coș” nu pune nimic în coșul plutitor (scenariul cos-plutitor, doar al candidatului).
 // Rapoartele CSP primite: 204 (harness-ul le interceptează oricum înaintea rețelei).
 
 'use strict';
@@ -25,7 +27,7 @@ for (const x of process.argv.slice(2)) {
 }
 const port = Number(arg.port || 0);
 const varianta = arg.varianta || 'nimic';
-const VARIANTE = ['nimic', 'pixel', 'clasa', 'mutatie', 'terta', 'csp', 'tracker', 'subarbore'];
+const VARIANTE = ['nimic', 'pixel', 'clasa', 'mutatie', 'terta', 'csp', 'tracker', 'subarbore', 'meniu', 'cos-gol'];
 if (!port || !VARIANTE.includes(varianta)) {
     console.error('folosire: server.cjs --port=<p> [--varianta=' + VARIANTE.join('|') + ']');
     process.exit(2);
@@ -89,6 +91,18 @@ const server = http.createServer((req, res) => {
     if (u.pathname === '/pagina-2/') { return trimite(200, 'text/html; charset=UTF-8', html(path.join(SITE, 'pagina-2', 'index.html')), htmlCsp); }
     if (u.pathname === '/stil.css' || u.pathname === '/tarziu.css') { return trimite(200, 'text/css; charset=UTF-8', fs.readFileSync(path.join(SITE, u.pathname.slice(1)))); }
     if (u.pathname === '/app.js') { return trimite(200, 'application/javascript; charset=UTF-8', js()); }
+    // Pagina scenariilor de interacțiune (pista N): meniul de telefon, fereastra calendarului, coșul plutitor.
+    if (u.pathname === '/interactiuni/') { return trimite(200, 'text/html; charset=UTF-8', html(path.join(SITE, 'interactiuni', 'index.html')), htmlCsp); }
+    if (u.pathname === '/interactiuni.css') {
+        let css = fs.readFileSync(path.join(SITE, 'interactiuni.css'), 'utf8');
+        if (varianta === 'meniu') { css = css.replace('.meniu-mobil.deschis { display: flex; }', '.meniu-mobil.deschis { display: flex; padding-top: 20px; }'); }
+        return trimite(200, 'text/css; charset=UTF-8', css);
+    }
+    if (u.pathname === '/interactiuni.js') {
+        let s = fs.readFileSync(path.join(SITE, 'interactiuni.js'), 'utf8');
+        if (varianta === 'cos-gol') { s = s.replace('/*PLANTAT-COS*/', 'adauga = null;'); }
+        return trimite(200, 'application/javascript; charset=UTF-8', s);
+    }
     if (u.pathname === '/img/poza.png') { return trimite(200, 'image/png', poza()); }
     return trimite(404, 'text/html; charset=UTF-8', '<!DOCTYPE html><title>404</title><p>Pagina nu există.</p>', htmlCsp);
 });

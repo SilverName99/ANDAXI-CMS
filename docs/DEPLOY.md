@@ -841,6 +841,7 @@ deploy/adopta-wp.sh --site=<slug> --domeniu=<domeniu> --baza-noua
 deploy/adopta-wp.sh --site=<slug> --domeniu=<domeniu> --versiune=<v> --cheie-licenta=<cheia> --admin-email=<adresa> \
     [--url=https://<domeniu>] [--sha-captura=<sha256>] [--captura=<dosar>] [--cron-vechi=<fișier>]
 deploy/adopta-wp.sh … aceleași … --aplica
+# un site cu site/privat/paritate.json (pista N) cere și raportul de paritate (pasul 11), de la noi: … --paritate-ok=<raport.json> --sha-paritate=<sha256>
 ```
 
 **Înainte** (o dată, pe server; planul le verifică pe fiecare și spune NU unde lipsește ceva):
@@ -1554,6 +1555,56 @@ de test, un server `php -S` cu routerul .htaccess-urilor), `--baza-noua` pe stdi
 apoi paginile, foile (cu adresele relative), fontul, un formular trimis (scris în baza nouă, emailul prins), căutarea, adresele
 vechi (301), `/wp-admin/` și `/wp-login.php` (410), `diagnostic.php --capturat`, iar la sfârșit `revino.sh --aplica`: WordPress octet
 cu octet ca înainte (fiecare fișier și drepturile lui) și baza lui neatinsă (CHECKSUM TABLE).
+
+### Comparația site vechi – site nou (pista N)
+
+Pentru un magazin WooCommerce mutat (docs/MAGAZIN-WC.md, „N. Comparația site vechi – site nou”), patru comparații automate. Tu rulezi
+**N1** și **N3** pe server; noi rulăm **N2** (vizual) și **N4** (coșul și comanda, doar pe site-ul nou) pe copia de verificare sau pe o
+oglindă locală și îți trimitem raportul de paritate cu sha256-ul lui, pentru adoptare. Site-ul vechi se citește doar ca un vizitator:
+niciun coș, niciun formular, nicio logare, niciun tracker, cel mult o pagină pe secundă și doar paginile care lipsesc din captură.
+Rapoartele se scriu doar în afara repo-ului (de exemplu `~/paritate/`), nu le pui în git și ni le trimiți doar pe cele cerute.
+
+Înainte: `site/privat/paritate.json` (de la noi, forma lui în `site-uri/ateliere/paritate.exemplu.json`; dosarul 0700, fișierul 0600),
+captura site-ului live cu sha256-ul ei (pasul „Captura” de mai sus) și `adrese.json` din dosarul exportului (pista M).
+
+```sh
+cd ~/platforma/repo                      # clona repo-ului, la commit-ul versiunii (git fetch; git checkout <commit>)
+PHP="/opt/alt/php83/usr/bin/php -d extension=sodium.so"
+mkdir -p ~/paritate && chmod 700 ~/paritate
+
+# N1, înainte de comutare: site-ul vechi (captura + golurile ei de pe live) față de site-ul nou (copia de verificare sau domeniul
+# temporar al site-ului nou); cu poarta copiei, parola porții nu se vede când o scrii
+read -rs VERIFICARE_POARTA_PAROLA; export VERIFICARE_POARTA_PAROLA
+$PHP tools/verificare/paritate-http.php --vechi=https://<domeniu> \
+    --captura=$HOME/domains/<domeniu>/site/capturat --sha-captura=<sha256 al raport-captura.json> \
+    --adrese=<dosarul exportului>/adrese.json --nou=https://<adresa site-ului nou> --poarta=verificare \
+    --config=$HOME/domains/<domeniu>/site/privat/paritate.json --iesire=$HOME/paritate/http-$(date +%Y%m%d-%H%M)
+unset VERIFICARE_POARTA_PAROLA
+#   câteva minute (o pagină pe secundă spre site-ul vechi, doar golurile capturii, cel mult 200); ultimul rând:
+#   „REZULTAT: LA FEL”; „DIFERĂ” sau „PARȚIAL”: ne trimiți paritate-http.txt; dovezi-p2-http.json ni-l trimiți oricum (intră în raport)
+#   fără poarta copiei (site-ul nou pe domeniul lui temporar): fără --poarta și fără parola
+
+# N3, după import (pe site-ul nou adoptat, înainte de schimbarea DNS): oglinda exportului față de baza site-ului nou, doar citite
+$PHP ~/platforma/bin/platforma --site=<domeniu> scripts/compara-date-wp.php --wp=<dosarul oglinzii WordPress> \
+    --iesire=$HOME/paritate/date-$(date +%Y%m%d-%H%M) --url=https://<adresa site-ului nou> --calendar=/<pagina calendarului>/
+#   ultimul rând: „REZULTAT: LA FEL”; „DIFERĂ” cu rândurile ei (comenzile pe stare, produsul și câmpul, pagina): ne trimiți compara-date.txt
+#   (doar numere, stări, id-uri și slug-uri)
+
+# N1, după comutare (domeniul e al site-ului nou): față de captura de dinainte, fără nicio cerere spre site-ul vechi
+$PHP tools/verificare/paritate-http.php --vechi=https://<domeniu> --captura=$HOME/domains/<domeniu>/site/capturat \
+    --sha-captura=<sha256> --nou=https://<domeniu> --buget=0 --config=$HOME/domains/<domeniu>/site/privat/paritate.json \
+    --iesire=$HOME/paritate/http-dupa-$(date +%Y%m%d-%H%M)
+```
+
+**Pasul 11** (adoptarea): raportul de paritate (`raport.json`, făcut de noi cu dovezile tale P2-http) îl pui pe server lângă pachet, de
+exemplu `~/domains/<domeniu>/site/privat/paritate-raport.json` (0600), și dai adoptării `--paritate-ok=<calea lui>` și
+`--sha-paritate=<sha256>` (sha256-ul ți-l scriem noi, pe alt drum). Verificările spun NU (și nu schimbă nimic) dacă raportul lipsește
+când `site/privat/paritate.json` există, dacă nu e „trecut”, dacă are puncte „în așteptare”, dacă a fost schimbat, dacă e al altei
+versiuni de cod sau al altei configurații. Rândul bun: „OK    pasul 11: raportul de paritate e „trecut”, pe versiunea adoptată, …”.
+
+**N4** (noi, nu tu): `tools/verificare/fum-magazin.php --url=<copia de verificare sau oglinda locală> --produs=/product/<slug>/
+--checkout=/<finalizarea>/ --cos=/<coșul>/ --plaseaza`; refuză orice alt site decât unul local sau o copie de verificare, deci site-ul
+live nu se atinge niciodată.
 
 ## Mutarea de pe altă găzduire (exportul WordPress, pista M)
 

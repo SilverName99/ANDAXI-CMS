@@ -201,3 +201,15 @@ newsletter” al site-ului nou, cu rulările și istoricul lor. Abaterile:
   comandă nu se pierde între două site-uri). Mutarea însăși e schimbarea DNS a domeniului.
 - Comenzile plasate pe site-ul nou nu se mai trimit înapoi în WooCommerce. În primele 48 de ore, lista comenzilor din admin arată
   „Comenzi venite după mutare”, cu lista și CSV-ul lor: dacă site-ul se întoarce pe WordPress (DNS-ul înapoi), ele se reintroduc de mână.
+
+## Verificarea mutării: comparația site vechi – site nou (pista N)
+
+Pe site nu se schimbă nimic: pista N doar dovedește că site-ul nou e ca cel vechi (docs/MAGAZIN-WC.md, „N. Comparația site vechi – site
+nou”). Ce trebuie știut:
+
+| Unde | Ce se întâmplă | De ce |
+|---|---|---|
+| Site-ul vechi, înainte de comutare | Comparația HTTP (N1) cere de pe el doar paginile care lipsesc din captură (produsele, categoriile, paginile magazinului), cel mult una pe secundă, ca un vizitator: fără coș, fără formulare, fără logare, fără trackere; administrarea, contul, finalizarea comenzii, descărcările și MailPoet nu se cer niciodată. | Site-ul vechi rămâne neatins (decizia 9). |
+| Comparația coșului și a comenzii (N4) | Se face doar pe site-ul nou (copia de verificare sau o oglindă locală), cu Stripe în modul de test; o comandă de probă poartă nota „Comandă de probă (fum-magazin.php)”. | Pe site-ul live nu se plasează nicio comandă de probă. |
+| Diferențele găsite de comparație | Fiecare diferență a site-ului nou față de cel vechi (codul unei adrese, titlul, descrierea, canonical, cookie-urile, cache-ul…) e fie reparată, fie trecută în acest fișier, cu motivul, înainte de comutare; adoptarea cere raportul de paritate „trecut” (pasul 11). | Implicitul rămâne „identic”. |
+

@@ -46,6 +46,8 @@ declare(strict_types=1);
  * WordPress, care poate fi a agenției), --url=<adresa> (implicit https://<d>), --repo=<clonă>, --pachet=<dosar>,
  * --captura=<dosar> (drumul capturat: captura site-ului live; implicit site/capturat/), --sha-captura=<sha256 al lui
  * raport-captura.json> (ancora capturii, tipărită la sfârșitul ei; fără ea, sha256-ul raportului din dosar),
+ * --paritate-ok=<raport.json> și --sha-paritate=<sha256> (pasul 11, pista N: raportul de paritate al harness-ului, „trecut”, pe codul
+ * versiunii și cu site/privat/paritate.json de pe server; obligatoriu când acel fișier există; deploy/lib/paritate.php),
  * --cron-vechi=<fișier>, --cron-de-mana, --fara-sonda-web,
  * --fara-magazin, --fara-newsletter, --fara-articole (părți ale site-ului WordPress lăsate deoparte, vezi planul importului),
  * --reia=<faza>, --inlocuieste (cu --baza-noua: alte date ale bazei noi), --acasa=<dosar> (teste).
@@ -55,6 +57,7 @@ namespace Platforma\Deploy;
 
 require __DIR__ . '/deploy.php';
 require __DIR__ . '/wordpress.php';
+require __DIR__ . '/paritate.php';
 
 const FAZE_WP = ['verificari', 'pregatire', 'instalare', 'import', 'copie', 'comutare', 'verificare', 'deschidere'];
 
@@ -107,7 +110,8 @@ final class AdoptareWp
     {
         return ['versiune' => $this->versiune, 'pachet' => (string) $this->o->text('pachet'), 'repo' => $this->repo(),
             'cheie-licenta' => hash('sha256', (string) $this->o->text('cheie-licenta')), 'admin-email' => (string) $this->o->text('admin-email'),
-            'fara' => implode(',', $this->fara()), 'captura' => (string) $this->o->text('captura'), 'sha-captura' => (string) $this->o->text('sha-captura')];
+            'fara' => implode(',', $this->fara()), 'captura' => (string) $this->o->text('captura'), 'sha-captura' => (string) $this->o->text('sha-captura'),
+            'sha-paritate' => (string) $this->o->text('sha-paritate')];
     }
 
     /** @return list<string> părțile lăsate deoparte (--fara-magazin, --fara-newsletter, --fara-articole) */
@@ -198,6 +202,7 @@ final class AdoptareWp
 
 exit(porneste(static function () use ($argv): int {
     $o = Optiuni::citeste($argv, ['site=', 'domeniu=', 'versiune=', 'url=', 'repo=', 'pachet=', 'cheie-licenta=', 'admin-email=', 'captura=', 'sha-captura=',
+        'paritate-ok=', 'sha-paritate=',
         'cron-vechi=', 'cron-de-mana',
         'fara-sonda-web', 'fara-magazin', 'fara-newsletter', 'fara-articole', 'baza-noua', 'inlocuieste', 'reia=', 'acasa=', 'plan', 'aplica']);
     $a = new AdoptareWp($o);
@@ -646,6 +651,26 @@ function verificariWp(AdoptareWp $a): void
         } else {
             Iesire::ok('captura site-ului live: ' . $c . ' (raport-captura.json: sha256 ' . substr((string) ($a->o->text('sha-captura') ?? hash_file('sha256', $c . '/raport-captura.json')), 0, 12)
                 . ($a->o->text('sha-captura') !== null ? ', ancora dată' : ', ancora din dosar') . ')');
+        }
+    }
+
+    // Pasul 11 (pista N): raportul de paritate, cerut când site-ul are configurația parității (site/privat/paritate.json).
+    $configParitate = $s->site . '/privat/paritate.json';
+    $raportParitate = $a->o->text('paritate-ok');
+    if ($raportParitate !== null || is_file($configParitate)) {
+        if ($raportParitate === null) {
+            $nu('pasul 11: site-ul are site/privat/paritate.json, deci adoptarea cere raportul de paritate: --paritate-ok=<raport.json> '
+                . '--sha-paritate=<sha256> (docs/DEPLOY.md, „Comparația site vechi – site nou”)');
+        } elseif ($problemeVersiune === []) {
+            $problemeParitate = RaportParitate::probleme($raportParitate, $a->o->text('sha-paritate'), $a->commitVersiune(),
+                is_file($configParitate) ? (string) hash_file('sha256', $configParitate) : null);
+            foreach ($problemeParitate as $x) {
+                $nu('pasul 11: ' . $x);
+            }
+            if ($problemeParitate === []) {
+                Iesire::ok('pasul 11: raportul de paritate e „trecut”, pe versiunea adoptată, cu configurația de pe server (sha256 '
+                    . substr((string) $a->o->text('sha-paritate'), 0, 12) . '…)');
+            }
         }
     }
 

@@ -271,7 +271,8 @@ function scrie(a) {
     const blocante = lista.filter((x) => x.stare === 'picat' || x.stare === 'fără dovadă');
     const harnessDir = __dirname;
     const fisiereHarness = {};
-    for (const f of ['captura.cjs', 'compara.cjs', 'raport.cjs', 'zgomot.cjs', 'lib/retea.cjs', 'lib/sonde-pagina.cjs', 'lib/arbori.cjs', 'lib/png.cjs', 'lib/profiluri.cjs', 'lib/depozit.cjs', 'lib/selector.cjs']) {
+    for (const f of ['captura.cjs', 'compara.cjs', 'raport.cjs', 'zgomot.cjs', 'lib/retea.cjs', 'lib/sonde-pagina.cjs', 'lib/arbori.cjs', 'lib/png.cjs', 'lib/profiluri.cjs', 'lib/depozit.cjs', 'lib/selector.cjs',
+        'lib/zona.cjs', 'scenarii/baleiaj.cjs', 'scenarii/interactiuni.cjs']) {
         const c = path.join(harnessDir, f);
         if (fs.existsSync(c)) { fisiereHarness[f] = sha256(fs.readFileSync(c)); }
     }

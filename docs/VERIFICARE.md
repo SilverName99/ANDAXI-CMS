@@ -46,6 +46,9 @@ site-ul live și pe copie, apoi cele două comparate câmp cu câmp).
 | `tools/sonda/pachet-site.php` (+ `lib/pachet-site.php`) | Sonda pachetului unui site pe baza lui (WP-14, DB-24): V1–V12, doar numere și stări |
 | `tools/verificare/compara-calcule.php` (+ `lucrator-calcule.php`, `lib/calcule.php`) | Comparația calculelor (golden master, WP-11): codul vechi din `cod-vechi/` și codul comun, pe copie, pentru aceleași comenzi; doar numere (mai jos) |
 | `tools/verificare/amprenta-site.php` (+ `lib/amprenta.php`, `tools/dev/lib/normalizeaza-html.php`) | Amprenta paginilor unui site, live sau de verificare (WP-11): pentru fiecare adresă publică codul, unde trimite, titlul, robots, canonical, H1, JSON-LD…; două amprente se compară (mai jos) |
+| `tools/verificare/lib/adrese-sigure.php` | Regula adreselor cerute de pe un WordPress live (pista N; docs/MAGAZIN-WC.md, „N. Comparația site vechi – site nou”): doar cheile de interogare `s`, `paged`, `orderby`, `et_blog`, `p`, `page_id`, niciodată administrarea, logarea, `wp-json`, `xmlrpc`, `wp-cron`, `wc-ajax`, `wc-api`, adăugarea în coș, descărcările, MailPoet și sub-paginile contului și ale finalizării; o folosesc `paritate-http.php` și `amprenta-site.php` |
+| `tools/verificare/paritate-http.php` (+ `lib/paritate-http.php`) | Comparația HTTP și SEO a unei mutări WordPress (N1, mai jos): site-ul vechi din captura verificată (golurile ei de pe live, o cerere pe secundă, în buget) față de site-ul nou, adresă cu adresă; scrie și dovezile P2-http ale raportului de paritate |
+| `tools/verificare/fum-magazin.php` (+ `lib/fum-magazin.php`) | Testul de fum al coșului și al finalizării comenzii pe site-ul nou (N4, mai jos): doar pe copia de verificare sau pe o oglindă locală, Stripe doar de test |
 | `tools/verificare/verifica-redirecturi.php` (+ `lib/redirecturi.php`) | Adresele vechi ale unui site față de site-ul nou (WP-39, G-M7; `docs/SEO.md` §2c): fiecare dă 200 indexabil cu canonicalul spre el, un 301 într-un salt spre o astfel de pagină sau un 410 voit; codul 0 doar fără probleme |
 | `tools/dev/test-calcule.php`, `tools/dev/test-amprenta-site.php`, `tools/dev/test-calcule-bv.php` (prin `tools/dev/compara-calcule-local.sh`) | Testele lor (poarta G-calc): local, față de codul Bioscem însuși și (WP-11b) față de codul Biovitality, și pe un site de verificare simulat |
 | `tools/dev/test-verificare.php` (+ `lib/gaura-neagra.php`, `lib/cdn-simulat.php`, `lib/php-fara-extensii.php`) | Testele (poarta G-verif), pe o găzduire simulată local, cu o plasă de siguranță care numără orice cerere spre afară, un CDN Hostinger simulat și un PHP care nu încarcă singur o extensie |
@@ -1164,7 +1167,12 @@ orice calculator.
   inexistentă: 301 într-un singur salt, livrarea 2 SEO) și primele 20 de poze de distribuire `/og/…` din `og:image` (aceleași
   pe ambele site-uri). Niciodată `/admin`, `/api/` (afară de cea de mai sus), `/webhook`, `/plata`, `/contul-meu`,
   `/newsletter/`, `/auth`, `/checkout/…`, `/gdpr-agreements`, `/_verificare`, `/_andaxi`, `/uploads/`, `/logout`
-  (`AmprentaSite::permisa`). Fiecare cerere fără cookie pornește pe site o sesiune nouă, goală, ca orice vizitator nou.
+  (`AmprentaSite::permisa`) și, din pista N, nimic din ce refuză `lib/adrese-sigure.php` (un WordPress live amprentat înainte de
+  mutare): o interogare cu altă cheie decât `s`, `paged`, `orderby`, `et_blog`, `p`, `page_id` (deci niciun `?add-to-cart=`,
+  `?wc-ajax=`, `?download_file=`, router MailPoet sau `utm_`), administrarea, logarea, `wp-json`, `xmlrpc`, `wp-cron`, API-ul
+  WooCommerce, descărcările protejate, fișierele `.php` și sub-paginile contului și ale finalizării; singura excepție e adresa veche a
+  unei categorii, `/magazin?category=<slug>`, pe care o face unealta. Fiecare cerere fără cookie pornește pe site o sesiune nouă,
+  goală, ca orice vizitator nou.
 - **Poarta copiei:** `--poarta=<utilizator>`, parola doar din `VERIFICARE_POARTA_PAROLA` (niciodată din linia de comandă) și
   doar pe https (local și pe http); un 401 la prima cerere oprește totul („cere parola porții” sau „parola nu e bună”, după o
   singură încercare), un 429 la fel.
@@ -1283,6 +1291,40 @@ de acolo:
 | `mail/` | emailurile copiei ca fișiere `.eml` (0600), când copia n-are căsuță de trimitere; le șterge `sterge.php` |
 | `tmp/` | fișierele temporare ale copiei, sarea unei încărcări neterminate (`sare-incarcare`, 0600, pentru `--reia`; ștearsă la final) și ale comparației calculelor (cazurile și rezultatele lucrătorilor, când `proc_open` lipsește; valorile de dinainte ale cupoanelor, `calcule-cupoane-<amprentă>.json`, cât durează comparația), 0600, șterse la final; le șterge și `sterge.php` |
 | `sonde/` | rezultatele verificărilor pe site-urile live (pasul 5), textele încărcărilor (`incarcare-<sursa>-<data>.txt`, pasul 6), ale comparațiilor calculelor (`calcule-<profil>-<data>.txt`) și amprentele paginilor (`--iesire=…`, pasul 6, f), 0600 într-un dosar 0700; le trimite proprietarul, apoi le șterge |
+
+### Comparația HTTP a unei mutări WordPress (`paritate-http.php`, N1 din pista N)
+
+Pentru un site WordPress mutat pe drumul capturat (docs/MAGAZIN-WC.md, „N. Comparația site vechi – site nou”; pașii proprietarului:
+docs/DEPLOY.md, „Comparația site vechi – site nou (pista N)”): site-ul vechi față de site-ul nou, adresă cu adresă, pe ce vede un
+vizitator și Google. Rulează din clona repo-ului (nu atinge nicio bază, nu citește niciun `.env`), pe server sau pe orice calculator.
+
+- **Adresele**: din captura verificată (`--captura=<dosar> --sha-captura=<sha256 al raport-captura.json>`: orice octet schimbat
+  oprește, cod 2) și din `adrese.json` al exportului (`--adrese=`, pista M: lista capturii plus produsele, categoriile de produse și
+  paginile WooCommerce, `{"adrese": [{"fel": …, "cale": "/…"}]}`; `{aleator}` = calea capturii cu același fel). Fără oembed (o adresă
+  `/wp-json/`); fiecare trece prin `lib/adrese-sigure.php`: una refuzată nu se cere de pe niciun site, doar se numără pe feluri.
+- **Site-ul vechi** se citește din captură; doar golurile ei se cer de pe live: doar GET, fără cookie-uri, fără redirecționări urmate,
+  UA-ul răspunsului de referință al capturii, cel mult o cerere pe secundă (fără opțiune care s-o micșoreze), cel mult `--buget` cereri
+  (implicit 200; peste, adresele rămase sunt „necerute (buget)” și rezultatul „PARȚIAL”). Doar documentele: nicio foaie, niciun script,
+  nicio poză, niciun tracker. **Site-ul nou** la fel, cu `--pauza-nou` (cel puțin 1 s pe un site care nu e pe calculatorul tău) și,
+  pe copia de verificare, `--poarta=verificare` cu parola doar în `VERIFICARE_POARTA_PAROLA` (un 401 oprește). După comutare
+  (`--nou` = `--vechi`) doar cu `--buget=0`: site-ul vechi e atunci doar captura.
+- **Câmpurile**: codul, `Location`, `Cache-Control` (directivele sortate), numele cookie-urilor (sufixul hash-ului WordPress `{HASH}`),
+  felul, titlul, descrierea, robots (meta și `X-Robots-Tag`), canonical, `og:*`, JSON-LD (tipurile și amprenta conținutului), H1,
+  amprenta textului vizibil; adresele ambelor gazde (și cu `www.`) → `{GAZDA}`. O diferență din `http.declarate` al configurației
+  (`--config=<privat/paritate.json>`; calea sau `*`, câmpul, motivul) e „declarată”.
+- **Ieșirea** (`--iesire=<dosar nou>`, refuzat în repo; dosarul 0700, fișierele 0600): `paritate-http.json`, `paritate-http.txt` și
+  `dovezi-p2-http.json`, dovezile P2-http ale raportului de paritate (`tools/dev/paritate-wp/raport.cjs --dovezi=`), după `http.dovezi`
+  (implicit `{"id": "*", "sonda": "P2-http"}`). Cod 0 „LA FEL”; 1 „DIFERĂ”, „PARȚIAL” sau „OPRIT”; 2 refuzat, fără nicio cerere.
+
+### Testul de fum al magazinului pe site-ul nou (`fum-magazin.php`, N4 din pista N)
+
+Coșul și finalizarea comenzii, ca un cumpărător, prin HTTP, cu cookie-urile lui, **doar pe site-ul nou**: paza cere `/_andaxi/ping`
+al codului comun (WordPress-ul vechi nu-l are) și un site pe calculatorul tău sau o copie de verificare (bannerul ei; plățile doar de
+test, emailurile doar spre proprietar, cronurile oprite), altfel se oprește după acele cereri; domeniul live nu se atinge niciodată,
+nici după comutare. Pașii: pagina produsului (`--produs`) și formularul ei de adăugare (cu ziua aleasă), coșul plutitor
+(`/api/wc/cos-plutitor`), pagina coșului (`--cos`), finalizarea (`--checkout`, cu jetonul; o cheie Stripe `pk_live_` oprește totul) și,
+cu `--plaseaza`, comanda cu date inventate (`--email`, doar o adresă @exemplu.ro sau .invalid), pagina plății (Stripe în modul de test)
+și coșul golit. Cod 0 „TRECE”, 1 „PICĂ” (sau oprit de pază), 2 refuzat.
 
 ### Verificările pe site-urile live (WP-10)
 
@@ -1532,6 +1574,23 @@ B2 o cheie `smtp_pass` în baza sursei oprește încărcarea înaintea oricărui
 și nicio cale a contului în ieșiri și în textele salvate. Cere baza de dezvoltare făcută de `instaleaza.sh` (copia
 demonstrativă se compară cu ea). Bazele `cms_incarc_*` și utilizatorii lor se fac și se șterg acolo, pe ambele
 servere.
+
+`tools/dev/php.sh tools/dev/test-comparatie.php` (poarta **G-comparatie**, pista N) încearcă uneltele comparației site vechi – site nou
+pe „Atelierul Exemplu”, un WordPress cu WooCommerce inventat (`tools/dev/lib/comparatie-site.php`), servit local ca site vechi, ca site
+nou identic și ca site nou cu câte o diferență plantată pe câmp, cu jurnalul fiecărei cereri scris de server; prima pagină și harta site-ului
+au linkuri otrăvite (adăugarea în coș, routerul MailPoet, o descărcare, administrarea, logarea, sub-paginile contului și ale finalizării,
+`wc-ajax`, `wc-api`, `wp-json`, `utm_`): **A** fără server, regula adreselor (și codate, cu litere mari, cu paginile contului ale site-ului),
+`AmprentaSite::permisa`, câmpurile, configurația și exemplul ei; **B** `paritate-http.php` pe o captură verificată făcută ca a lui
+`captureaza-wordpress.php` și pe `adrese.json`-ul unui export: refuzurile (cod 2, nicio cerere), „LA FEL”, golurile capturii cerute de pe
+site-ul vechi cel mult o dată pe secundă (pauzele văzute din jurnalul serverului), nicio adresă otrăvită cerută de pe niciun site, doar GET,
+fără cookie, „DIFERĂ” cu exact diferențele plantate și cele declarate deoparte, poarta copiei (și parola greșită), bugetul („PARȚIAL”),
+după comutare; **C** dovezile P2-http primite de `raport.cjs` (trecut, picat doar la ID-urile atinse, `raport.cjs verifica`) și pasul 11 al
+adoptării (`deploy/lib/paritate.php`: același sha256 ca `raport.cjs`, fără Node; refuzurile); **D** `amprenta-site.php` pe site-ul vechi,
+fără nicio adresă otrăvită; **E** `scripts/compara-date-wp.php` pe WordPress-ul de probă cu fixtura WooCommerce importată în baza unui site
+nou (`install.php`, `ScriereWooCommerce`): „LA FEL” (cu prețul afișat și calendarul randate de codul site-ului), apoi fiecare diferență
+plantată numită, ambele baze neatinse (CHECKSUM TABLE); **F** `fum-magazin.php`: paza oprește pe site-ul vechi după ping (nicio adăugare,
+niciun POST), coșul, finalizarea și comanda pe un site nou de probă, o cheie Stripe live oprește înaintea comenzii. Bazele `cms_cmp_*` și
+dosarul `$CMS_DEV_DIR/comparatie` se fac și se șterg acolo.
 
 `tools/dev/compara-calcule-local.sh` (poarta G-calc, și cu PHP-ul minim) scoate codul Bioscem însuși (commit-ul revizuit din
 [de-portat.md](de-portat.md), aceeași copie ca la `compara-cu-baza.sh`) și, din WP-11b, pe cel Biovitality (la commit-ul lui

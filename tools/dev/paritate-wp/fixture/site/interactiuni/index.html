@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="ro-RO">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pensiunea Probă — interacțiuni</title>
+<link rel="stylesheet" href="/interactiuni.css?ver=1">
+<script src="/interactiuni.js?ver=1" defer></script>
+</head>
+<body class="interactiuni">
+<header class="antet-i">
+  <a class="logo" href="/">Pensiunea Probă</a>
+  <div class="buton-meniu" role="button" tabindex="0" aria-label="Meniu">☰</div>
+  <ul class="meniu-mobil"><li><a href="/">Acasă</a></li><li><a href="/pagina-2/">Camere</a></li><li><a href="/interactiuni/">Interacțiuni</a></li></ul>
+</header>
+<main>
+  <section class="calendar">
+    <h2>Calendar inventat</h2>
+    <div class="zile">
+      <span class="zi">1</span><span class="zi cu-eveniment" data-zi="2">2</span><span class="zi">3</span><span class="zi">4</span>
+    </div>
+    <div class="calendar-popup" hidden><h3>Atelier inventat</h3><p class="ora">10:00 – 13:00</p><p class="pret">250,00 lei</p></div>
+  </section>
+  <section class="produs">
+    <h2>Atelier de probă</h2>
+    <p class="pret">250,00 lei</p>
+    <span class="adauga-in-cos" role="button" tabindex="0">Adaugă în coș</span>
+    <span class="cos-icon" role="button" tabindex="0" aria-label="Coșul">🛒 <b class="numar">0</b></span>
+  </section>
+  <aside class="cos-plutitor" hidden><h3>Coșul tău</h3><ul class="linii"></ul><p class="total">Total: 0,00 lei</p></aside>
+</main>
+</body>
+</html>
