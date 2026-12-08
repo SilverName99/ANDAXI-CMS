@@ -704,8 +704,10 @@ unlink($oglindaA . '/wp-config.php');
 $semnInainte = is_file($oglindaA . '/.andaxi-oglinda.json');
 [$cod, $out] = $restaureaza(['--export=' . $exp, '--sha-manifest=' . $sha, '--oglinda=' . $oglindaA, '--baza=cms_exp_anonim', '--anonimizeaza', '--aplica'],
     ['PLATFORMA_TEST_OPRESTE_DUPA' => 'restaurare:incarcat']);
+clearstatcache();
 $verifica('o restaurare oprită după încărcare (înaintea anonimizării): semnul oglinzii de dinainte e șters, deci adoptarea n-o ia drept exportul final',
-    $semnInainte && $cod === 9 && !is_file($oglindaA . '/.andaxi-oglinda.json'), $out);
+    $semnInainte && $cod === 9 && !is_file($oglindaA . '/.andaxi-oglinda.json'), json_encode([$semnInainte, $cod, is_file($oglindaA . '/.andaxi-oglinda.json')])
+    . ' ' . substr($out, -600));
 [$cod, $out] = $restaureaza(['--export=' . $exp, '--sha-manifest=' . $sha, '--oglinda=' . $oglindaA, '--baza=cms_exp_anonim', '--anonimizeaza', '--aplica']);
 $an = $conectare('cms_exp_anonim');
 $personale = [];
