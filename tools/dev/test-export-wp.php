@@ -158,6 +158,16 @@ $wp->prepare("UPDATE wp_options SET option_value = ? WHERE option_name = 'gtm4wp
 if ((int) $wp->query("SELECT COUNT(*) FROM wp_options WHERE option_name = 'gtm4wp-options'")->fetchColumn() === 0) {
     $ins->execute(['gtm4wp-options', serialize(['gtm-code' => 'GTM-PROBA', 'api_key' => 'SECRETPROBA04'])]);
 }
+// Cheile camelCase cu un prefix (openAiKey în AIOSEO, googleMapsApiKey, stripeSecretKey) și o valoare serializată de două ori, în opțiuni permise.
+$aioseo = json_decode((string) $wp->query("SELECT option_value FROM wp_options WHERE option_name = 'aioseo_options'")->fetchColumn(), true);
+$aioseo = is_array($aioseo) ? $aioseo : [];
+$aioseo['advanced'] = ['openAiKey' => 'SECRETPROBA16', 'truSeo' => true];
+$wp->prepare("UPDATE wp_options SET option_value = ? WHERE option_name = 'aioseo_options'")->execute([json_encode($aioseo)]);
+$sitekit = unserialize((string) $wp->query("SELECT option_value FROM wp_options WHERE option_name = 'googlesitekit_analytics-4_settings'")->fetchColumn());
+$sitekit = is_array($sitekit) ? $sitekit : [];
+$sitekit['stripeSecretKey'] = 'SECRETPROBA17';
+$sitekit['incuibat'] = serialize(['googleMapsApiKey' => 'SECRETPROBA18', 'zoom' => 5]);
+$wp->prepare("UPDATE wp_options SET option_value = ? WHERE option_name = 'googlesitekit_analytics-4_settings'")->execute([serialize($sitekit)]);
 $wp->prepare("UPDATE wp_mailpoet_settings SET value = ? WHERE name = 'mta'")->execute([serialize(['method' => 'SMTP', 'frequency' => ['emails' => '40', 'interval' => '10'],
     'host' => 'smtp.example.invalid', 'login' => 'utilizator-smtp', 'password' => 'SECRETPROBA05', 'mailpoet_api_key' => 'SECRETPROBA06'])]);
 $wp->exec("INSERT INTO wp_usermeta (user_id, meta_key, meta_value) VALUES (10, 'session_tokens', 'a:1:{s:5:\"SECRETPROBA07\";i:1;}')");
@@ -178,6 +188,7 @@ file_put_contents($dosarWp . '/wp-config.php', str_replace("define( 'AUTH_KEY', 
     (string) file_get_contents($dosarWp . '/wp-config.php')));
 file_put_contents($dosarWp . '/wp-config.php.bak', "<?php define('DB_PASSWORD', 'SECRETPROBA13');\n");
 file_put_contents($dosarWp . '/wp-content/debug.log', "PHP Notice: SECRETPROBA14\n");
+file_put_contents($dosarWp . '/.htpasswd', "admin:SECRETPROBA19\n");
 @mkdir($dosarWp . '/wp-content/ai1wm-backups', 0775, true);
 file_put_contents($dosarWp . '/wp-content/ai1wm-backups/site.wpress', 'SECRETPROBA15');
 @mkdir($dosarWp . '/wp-content/uploads/woocommerce_uploads/2024/06', 0775, true);
@@ -279,9 +290,47 @@ foreach ($secrete as $s) {
     }
 }
 $verifica('niciun secret nici în forma hexa a valorilor', $hexe === [], implode(', ', $hexe));
+$sitekitExport = null;
+foreach (preg_split('/\n/', $text) as $l) {
+    if (str_contains($l, strtoupper(bin2hex('googlesitekit_analytics-4_settings')))
+        && preg_match_all("/X'([0-9A-F]*)'/", $l, $mm) > 0) {
+        foreach ($mm[1] as $h) {
+            $x = @unserialize((string) hex2bin($h), ['allowed_classes' => false]);
+            if (is_array($x)) {
+                $sitekitExport = $x;
+            }
+        }
+    }
+}
+$verifica('o opțiune permisă cu chei camelCase și o valoare serializată de două ori: fără cheile secrete, cu restul (measurementID, zoom)',
+    is_array($sitekitExport) && ($sitekitExport['measurementID'] ?? null) === 'G-PROBA123' && !isset($sitekitExport['stripeSecretKey'])
+    && @unserialize((string) ($sitekitExport['incuibat'] ?? '')) === ['zoom' => 5], json_encode($sitekitExport));
+// Ce nu se poate desface iese gol (fail-closed), nu așa cum e: exportatorul încărcat singur, peste valori făcute aici.
+$proba = $lucru . '/fara-secrete.php';
+file_put_contents($proba, '<?php define("ABSPATH", "/nicaieri/"); $s = (string) file_get_contents($argv[1]); eval("?>" . substr($s, 0, (int) strpos($s, "$" . "andaxiCod = ")));'
+    . ' $r = []; foreach (json_decode((string) file_get_contents($argv[2]), true) as $k => $v) { $r[$k] = AndaxiExportWp::faraSecrete($v); }'
+    . ' echo json_encode(["r" => $r, "n" => AndaxiExportWp::$nedesfacute]);');
+$valoriProba = [
+    'stricata' => 'a:2:{s:7:"api_key";s:99:"SECRETPROBA20";s:4:"zoom";i:5;}',
+    'obiect' => 'a:1:{s:1:"m";O:8:"stdClass":1:{s:7:"api_key";s:13:"SECRETPROBA21";}}',
+    'obiect_sus' => 'O:8:"stdClass":1:{s:7:"api_key";s:13:"SECRETPROBA22";}',
+    'json_stricat' => '{"recaptchaSecretKey": "SECRETPROBA23", "x": ',
+    'json_in_serializat' => serialize(['cfg' => json_encode(['clientSecret' => 'SECRETPROBA24', 'id' => 2])]),
+    'text' => '[beta] a: un text cu paranteze',
+    'bypass' => serialize(['bypass' => 'da', 'obsolete_link_tokens_accepted_until' => 5]),
+];
+file_put_contents($lucru . '/fara-secrete.json', json_encode($valoriProba));
+$rez = json_decode((string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($proba) . ' ' . escapeshellarg($radacina . '/deploy/gazda-veche/exporta.php')
+    . ' ' . escapeshellarg($lucru . '/fara-secrete.json')), true);
+$r = is_array($rez) ? $rez['r'] : [];
+$verifica('o valoare permisă serializată stricată, cu obiecte (și ca valoare întreagă) sau un JSON stricat cu o cheie secretă iese GOALĂ (numărată în manifest); '
+    . 'un JSON dintr-o valoare serializată se curăță; textul și cheile ca bypass rămân neatinse', is_array($rez) && $r['stricata'] === '' && $r['obiect'] === ''
+    && $r['obiect_sus'] === '' && $r['json_stricat'] === '' && $rez['n'] === 4 && !str_contains((string) $r['json_in_serializat'], 'SECRETPROBA')
+    && str_contains((string) $r['json_in_serializat'], '"id":2') && $r['text'] === $valoriProba['text'] && $r['bypass'] === $valoriProba['bypass'],
+    json_encode($rez));
 $tsv = (string) @file_get_contents($exp . '/fisiere.tsv');
-$verifica('fisiere.tsv: fără wp-config.php (nici .bak), jurnale, copii de siguranță, legături simbolice; cu .htaccess, codul, uploads/ și woocommerce_uploads/',
-    !preg_match('#(^|/)wp-config\.php#m', $tsv) && !str_contains($tsv, 'debug.log') && !str_contains($tsv, 'ai1wm') && !str_contains($tsv, 'legatura-config')
+$verifica('fisiere.tsv: fără wp-config.php (nici .bak), .htpasswd, jurnale, copii de siguranță, legături simbolice; cu .htaccess, codul, uploads/ și woocommerce_uploads/',
+    !preg_match('#(^|/)wp-config\.php#m', $tsv) && !str_contains($tsv, '.htpasswd') && !str_contains($tsv, 'debug.log') && !str_contains($tsv, 'ai1wm') && !str_contains($tsv, 'legatura-config')
     && str_contains($tsv, ".htaccess\t") && str_contains($tsv, "wp-includes/version.php\t") && str_contains($tsv, 'wp-content/uploads/woocommerce_uploads/2024/06/caiet.pdf')
     && preg_match("#^wp-content/uploads/2024/05/[^\t]+\t[0-9]+\t[0-9a-f]{64}$#m", $tsv) === 1
     && (string) @file_get_contents($exp . '/fisiere.lista') === implode('', array_map(static fn (string $l): string => explode("\t", $l)[0] . "\n",

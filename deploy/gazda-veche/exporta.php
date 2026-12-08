@@ -23,7 +23,7 @@
  *    WordPress (`get_permalink`, `get_term_link`), în forma `{"adrese": [{"fel", "cale"}]}` a lui `captureaza-wordpress.php --lista=`;
  *  - `fisiere.tsv` (calea, mărimea, sha256) și `fisiere.lista` (doar căile, pentru `rsync --files-from=`): tot ce e sub rădăcina
  *    WordPress (codul, temele, pluginurile, uploads/ cu woocommerce_uploads/, fișierele de la rădăcină, .htaccess), fără
- *    wp-config.php, copiile de siguranță, jurnalele și arhivele (EXCLUSE);
+ *    wp-config.php, .htpasswd, cheile private, copiile de siguranță, jurnalele și arhivele (EXCLUSE);
  *  - `manifest.json`: numerele, sha256-ul fiecărei părți, prefixul tabelelor, WP_HOME, WP_SITEURL, WP_CONTENT_DIR, UPLOADS; nicio
  *    dată personală. Ultimul rând tipărit dă sha256-ul lui: îl dai restaurării (`--sha-manifest=`), ancora lanțului;
  *  - `stare.json`: progresul (o rulare oprită se reia de la ultima bucată terminată).
@@ -104,8 +104,15 @@ if (!class_exists('AndaxiExportWp', false)) {
         /** Rândurile exportate ale unor tabele (condiția SQL, fixă): din Action Scheduler doar pașii automatizărilor MailPoet. */
         const RANDURI = array('actionscheduler_actions' => "hook = 'mailpoet/automation/step'");
 
-        /** Cheile scoase din orice valoare permisă (serializată sau JSON): licențe, chei API, parole, jetoane. */
-        const CHEI_SECRETE = '/(^|_|-)(license_?key|licen[cs]e|api_?key|apikey|secret|secret_?key|client_?secret|access_?token|refresh_?token|token|password|passwd|pass|smtp_?password|private_?key)$/i';
+        /**
+         * Cheile scoase din orice valoare permisă (serializată sau JSON, la orice adâncime): licențe, chei API, parole, jetoane. Se
+         * compară sfârșitul numelui, fără să ceară un „_” înainte, deci și numele camelCase cu un prefix (`openAiKey`, `googleMapsApiKey`,
+         * `stripeSecretKey`, `fbAccessToken`, `smtpPassword`); doar `pass`/`pwd` cer un început de cuvânt (nu `bypass`).
+         */
+        const CHEI_SECRETE = '/(license_?key|licen[cs]e|api_?key|ai_?key|app_?key|auth_?key|access_?key|private_?key|secret|secret_?key|token|password|passwd|passphrase|credentials?)s?$|(^|_|-)(pass|pwd)$/i';
+
+        /** O valoare serializată de PHP cu structură (tablou, obiect, șir, enum): se desface, altfel nu iese. */
+        const SERIALIZAT = '/^(?:a:[0-9]+:\\{|[OC]:[0-9]+:"|s:[0-9]+:"|E:[0-9]+:")/';
 
         /** Fișierele care nu intră niciodată în listă (rel. la rădăcina WordPress; numele comparate fără majuscule). */
         const EXCLUSE_DOSARE = array('wp-content/ai1wm-backups', 'wp-content/updraft', 'wp-content/backups-dup-lite', 'wp-content/backup-db',
@@ -558,6 +565,7 @@ if (!class_exists('AndaxiExportWp', false)) {
             $randuriPiesa = 0;
             $hashPiesa = hash_init('sha256');
             $offset = (int) $st['randuri'];
+            $nedesfacute = self::$nedesfacute;
             while (true) {
                 $unde = $conditii;
                 if ($cheie !== array() && $st['ultima'] !== null) {
@@ -600,6 +608,8 @@ if (!class_exists('AndaxiExportWp', false)) {
                     $offset++;
                     $st['ultima'] = $this->cheieRand($r, $pozCheie);
                     if ($octeti >= $this->piesa) {
+                        $st['nedesfacute'] = (int) ($st['nedesfacute'] ?? 0) + self::$nedesfacute - $nedesfacute;
+                        $nedesfacute = self::$nedesfacute;
                         $st = $this->inchidePiesa($t, $st, $linii, $randuriPiesa, $hashPiesa, $lista);
                         $linii = array();
                         $octeti = 0;
@@ -611,6 +621,7 @@ if (!class_exists('AndaxiExportWp', false)) {
                     break;
                 }
             }
+            $st['nedesfacute'] = (int) ($st['nedesfacute'] ?? 0) + self::$nedesfacute - $nedesfacute;
             if ($randuriPiesa > 0) {
                 $st = $this->inchidePiesa($t, $st, $linii, $randuriPiesa, $hashPiesa, $lista);
             }
@@ -715,9 +726,21 @@ if (!class_exists('AndaxiExportWp', false)) {
             return null;
         }
 
-        /** @param mixed $v @return mixed */
+        /**
+         * Fără cheile secrete, la orice adâncime; un șir din valoare care e el însuși serializat sau JSON se curăță la fel (o valoare
+         * serializată de două ori, un JSON pus într-un câmp).
+         *
+         * @param mixed $v @return mixed
+         */
         private static function curataSecrete($v, bool &$schimbat)
         {
+            if (is_string($v)) {
+                $n = self::faraSecrete($v);
+                if ($n !== $v) {
+                    $schimbat = true;
+                }
+                return $n;
+            }
             if (!is_array($v)) {
                 return $v;
             }
@@ -732,22 +755,57 @@ if (!class_exists('AndaxiExportWp', false)) {
             return $rez;
         }
 
-        /** O opțiune permisă, fără cheile secrete dinăuntru (serializată sau JSON); octet cu octet aceeași când n-are niciuna. */
+        /** @param mixed $v */
+        private static function areObiecte($v): bool
+        {
+            if (is_object($v)) {
+                return true;
+            }
+            if (is_array($v)) {
+                foreach ($v as $x) {
+                    if (self::areObiecte($x)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        /** Câte valori permise au ieșit goale fiindcă nu s-au putut desface (spuse în manifest, la probleme). @var int */
+        public static $nedesfacute = 0;
+
+        /**
+         * O opțiune permisă, fără cheile secrete dinăuntru (serializată sau JSON); octet cu octet aceeași când n-are niciuna. Ce nu se
+         * poate desface iese GOL, nu așa cum e (cheile secrete nu se pot căuta în ea): o valoare serializată stricată (lungimi greșite
+         * după o înlocuire în bază) sau cu obiecte, un text JSON stricat în care apare o cheie secretă.
+         */
         public static function faraSecrete(string $v): string
         {
-            $d = self::desface($v);
-            if ($d !== null && is_array($d[0])) {
+            $t = trim($v);
+            if (preg_match(self::SERIALIZAT, $t) === 1) {
+                $r = @unserialize($t, array('allowed_classes' => false));
+                if ($r === false || self::areObiecte($r)) {
+                    self::$nedesfacute++;
+                    return '';
+                }
                 $schimbat = false;
-                $c = self::curataSecrete($d[0], $schimbat);
+                $c = self::curataSecrete($r, $schimbat);
                 return $schimbat ? serialize($c) : $v;
             }
-            $t = ltrim($v);
             if ($t !== '' && ($t[0] === '{' || $t[0] === '[')) {
-                $j = json_decode($v, true);
+                $j = json_decode($t, true);
                 if (is_array($j)) {
                     $schimbat = false;
                     $c = self::curataSecrete($j, $schimbat);
                     return $schimbat ? (string) json_encode($c, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) : $v;
+                }
+                if (preg_match_all('/"((?:[^"\\\\]|\\\\.){1,200})"\\s*:/', $t, $m) > 0) {
+                    foreach ($m[1] as $k) {
+                        if (preg_match(self::CHEI_SECRETE, $k) === 1) {
+                            self::$nedesfacute++;
+                            return '';
+                        }
+                    }
                 }
             }
             return $v;
@@ -1011,8 +1069,9 @@ if (!class_exists('AndaxiExportWp', false)) {
                 return null;
             }
             $b = basename($l);
-            if (preg_match('/^wp-config(?!-sample\.php$).*$/', $b) === 1 || $b === '.maintenance' || $b === '.env' || strpos($b, '.env.') === 0) {
-                return 'configurare cu secrete (wp-config.php, .env)';
+            if (preg_match('/^wp-config(?!-sample\.php$).*$/', $b) === 1 || $b === '.maintenance' || $b === '.env' || strpos($b, '.env.') === 0
+                || $b === '.htpasswd' || preg_match('/\.(pem|key|p12|pfx)$|^id_(rsa|dsa|ecdsa|ed25519)$/', $b) === 1) {
+                return 'configurare cu secrete (wp-config.php, .env, .htpasswd, chei private)';
             }
             if (preg_match('/\.(sql|sql\.gz|sql\.zip|sql\.bz2|log|wpress|bak|old|swp)$|\.log\.[0-9]+$|^error_log$|^debug\.log$/', $b) === 1) {
                 return 'copie a bazei, jurnal sau fișier de rezervă';
@@ -1149,11 +1208,13 @@ if (!class_exists('AndaxiExportWp', false)) {
             $t = array();
             $randuri = 0;
             $piese = 0;
+            $nedesfacute = 0;
             $primul = (array) $this->stare['amprente_inceput'];
             foreach ($tabele as $b => $nume) {
                 $st = $this->stare['tabele'][$b];
                 $randuri += (int) $st['randuri'];
                 $piese += count($st['piese']);
+                $nedesfacute += (int) ($st['nedesfacute'] ?? 0);
                 $filtrat = $b === 'options' || $b === 'usermeta' || $b === 'mailpoet_settings' || array_key_exists($b, self::RANDURI)
                     || array_key_exists($b, self::COLOANE_GOLITE);
                 $schimbat = ($primul[$b]['checksum'] ?? null) !== $sfarsit[$b]['checksum'] || ($primul[$b]['randuri'] ?? null) !== $sfarsit[$b]['randuri'];
@@ -1171,6 +1232,10 @@ if (!class_exists('AndaxiExportWp', false)) {
                 if (is_file($this->iesire . '/' . $f)) {
                     $parti[$f] = array('sha256' => hash_file('sha256', $this->iesire . '/' . $f), 'octeti' => (int) filesize($this->iesire . '/' . $f));
                 }
+            }
+            if ($nedesfacute > 0) {
+                $probleme[] = $nedesfacute . ' valori ale opțiunilor permise n-au putut fi desfăcute (serializare stricată, obiecte sau JSON stricat): '
+                    . 'au ieșit goale, ca să nu iasă cu cheile lor secrete';
             }
             if ($mailpoet['lipsa'] > 0) {
                 $probleme[] = 'MailPoet: ' . $mailpoet['lipsa'] . ' emailuri fără randare (planul importului spune unde îi trebuie)';
