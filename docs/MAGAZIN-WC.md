@@ -223,6 +223,7 @@ pluginurilor existente sunt și ele în catalog (`order_item_meta`, `order_notes
 | 0079 | `date_evenimente/0079_date_produse` | K |
 | 0080 | `cupoane/0080_cupoane_wc` (făcută) | D |
 | 0081 | nefolosit: pista H n-a avut nevoie de un tabel (sesiunea, PaymentIntent-ul și rambursarea stau în coloanele `orders` existente); numărul nu se refolosește | H |
+| 0091 | `automatizari/0091_automatizari_mailpoet` (pista J: id-urile MailPoet ale automatizărilor, pașilor, emailurilor și rulărilor importate, hash-ul și randarea MailPoet a emailurilor, trimiterea fiecărei cozi vechi; primul număr liber după 0090) | J |
 
 ### Ce dă pista E celorlalte piste (newsletter-ul MailPoet)
 
@@ -236,7 +237,7 @@ schimbe codul pistei E:
 | L (checkout) | bifa `mailpoet_woocommerce_checkout_optin` (eticheta, listele și `activ` în setarea `mailpoet_optin_checkout`; cu `activ` oprit, checkout-ul n-o arată și nicio valoare trimisă nu abonează), la plasarea comenzii, în locul lui `comanda()` (o cheamă ea) | `Sincronizare::optinCheckout($db, $email, $prenume, $nume, $bifata, $ip, $setari, $contId)` |
 | J (automatizările), oricine trimite | ritmul trimiterilor (limita de trimitere importată din MailPoet; `RitmTrimitere`, numită `BugetTrimitere` pe pista E până la unirea cu codul comun, unde `BugetTrimitere` e bugetul unei treceri a cronului) | `RitmTrimitere::ia($db)` înaintea unui email care poate aștepta, `consuma($db)` după unul care nu |
 | J | momentul „abonare confirmată” (o listă nouă a unui abonat activ) | punctul `abonare.confirmata` din `config/hooks.php` (`NewsletterService::abonareConfirmata`) |
-| J | cozile și linkurile emailurilor automatizărilor (adresele vechi merg) | `newsletter_mailpoet_cozi` (`tip` = `automatizare`; `email_automatizare_id` îl scrie J), `newsletter_mailpoet_linkuri` |
+| J | cozile și linkurile emailurilor automatizărilor (adresele vechi merg) | `newsletter_mailpoet_cozi` (`tip` = `automatizare`; `email_automatizare_id` și `trimitere_automatizare_id` le scrie J, „J. Automatizările”), `newsletter_mailpoet_linkuri` |
 | C (antetul, subsolul) | formularele de abonare Divi | `divi4/v1/abonare.js` + `AbonareCapturata` ([DEPLOY.md](DEPLOY.md), „Formularele de abonare”) |
 
 ### Licența de dezvoltare și pachetul
@@ -900,3 +901,70 @@ Verificarea parolei durează la fel cu cont, fără cont sau cu o parolă WordPr
 **Poarta**: G-wc-cos (`tools/dev/test-magazin-wc.php`, partea 3: finalizarea, comanda primită, plata, contul pe serverul de probă, cu
 pagina contului în captura de probă); pe captura reală, regula se taie (o regiune, octeții capturați ai conținutului) și dovada
 cadrului trece.
+
+## J. Automatizările: declanșatorii WooCommerce și importul celor MailPoet
+
+**Deciziile proprietarului (decembrie 2026):** automatizările MailPoet vin în pluginul general `automatizari` ([PLUGINURI.md](PLUGINURI.md),
+„Automatizări newsletter”), active dacă trec validarea. Emailurile lor trec în blocurile builderului, cu subsolul CMS-ului și linkul de
+dezabonare (obligatoriu); antetul și subsolul MailPoet, cu linkurile lor, se scot; randarea MailPoet din export rămâne doar pentru
+„vezi în browser” al trimiterilor vechi. Rulările în curs continuă de la pasul lor. Istoricul (rulările, trimiterile, deschiderile,
+clicurile) vine întreg, deci „o singură dată pe abonat” rămâne adevărat. Emailurile `automation` pleacă doar abonaților activi; cele
+`automation_transactional`, oricărui cumpărător, ca emailuri de serviciu. Fără coș abandonat. Expeditorul e cel al site-ului. Importul nu
+schimbă starea niciunui abonat.
+
+**Declanșatorii** (pe un site cu `wp-compat.json` → `mailpoet`):
+
+| MailPoet | Motorul | Calea |
+|---|---|---|
+| `mailpoet:someone-subscribes` (`segment_ids`) | „Abonat nou (confirmat)”, setarea `liste` (oricare dintre ele; goală = orice listă) | doar punctul `abonare.confirmata` (o listă nouă a unui abonat activ: formularul, confirmarea, administrarea, bifa din checkout; `Declansatoare::laAbonareLista`): o rulare pe listă, lista în context; evenimentul newsletterului (`newsletter.abonare_confirmata`) nu, deci nicio pornire dublă. Pe celelalte site-uri, invers |
+| `mailpoet:wp-user-registered` (fără roluri) | „Cont nou creat” | `cont.creat`: contul nou din finalizarea comenzii (`MagazinWc\Checkout`, după bifa abonării) și din `/my-account/?inregistrare` (`ContWcController`) |
+| `woocommerce:buys-a-product` (`to` = `wc-completed`, `product_ids`) | „Comanda e livrată”, cu produsele (id-urile CMS după `products.wc_id`) | `comanda.status` → `completed`: finalizarea din panou și finalizarea pe loc a unei comenzi doar cu produse virtuale și descărcabile (`DupaPlata`, pista I) |
+
+**Emailul după cumpărare** (`automation_transactional`): pasul „Trimite email” bifat „email după cumpărare” (`serviciu` în setările
+pasului; doar într-un flux pornit de o comandă, `Catalog::DECLANSATOARE_EMAIL_SERVICIU`, și doar imediat după declanșator sau după alte
+emailuri de serviciu, `Flux::problemePornire`). Un astfel de flux primește orice cumpărător (`Rulari::intraCumparator`; abonatul, dacă
+există, se leagă), emailul de serviciu pleacă cu subsolul de serviciu („Primești acest email pentru că ai cumpărat de pe …” și „Nu mai
+trimite”, oprirea acestui fel de email pentru adresă), iar următorul email de marketing al aceluiași flux pleacă doar unui abonat activ
+(altfel rularea iese, `neabonat`).
+
+**Acordul la fiecare email** (`Motor::pasEmail`): un email de marketing pleacă doar unui abonat activ (`neabonat`) care e încă pe lista
+care a pornit rularea (`dezabonat_lista`); altfel rularea iese, cu motivul în statistici. Fără urmărire (pixel, linkuri rescrise) pentru
+cine a refuzat-o și, cu nivelul MailPoet „basic” (`mailpoet_nivel_urmarire`), pentru nimeni (`NewsletterService::faraUrmarireMailPoet`).
+
+**Ritmul**: înaintea fiecărui email (de marketing sau de serviciu), un jeton din `RitmTrimitere` (limita de trimitere importată din
+MailPoet). Fără jeton, rularea rămâne scadentă, trecerea cronului se oprește, iar rularea pleacă la o trecere următoare, de la același pas.
+
+**Importul** (`ImportWordPress\MailPoet\PlanAutomatizari`, `EmailMailPoet`, `ScriereAutomatizari`; în planul newsletterului, afară de
+`--fara-automatizari`):
+
+- fluxurile: ultima versiune; pașii `core:delay` (minute, ore, zile, săptămâni) și `mailpoet:send-email`, cu cheile din id-urile
+  MailPoet (`mp<id>`); `mailpoet:run-once-per-subscriber` → reintrarea oprită; starea `active` → activă (prin `Flux::schimbaStarea`, deci
+  cu aceeași validare ca din editor), `deactivating` → oprită (avertisment), altfel ciornă. Un flux oprit sau editat pe site rămâne cum e;
+- emailurile (folosite de un flux, sau cu trimiteri): blocurile MailPoet → blocurile builderului (text, titlu, imagine, buton, linie,
+  spațiu, rețele, coloane), fără antet și subsol MailPoet și fără codurile linkurilor abonamentului; hash-ul și randarea MailPoet (din
+  export, altfel din coadă) în `mailpoet_hash`, `mailpoet_html`, `mailpoet_text`;
+- rulările: terminate, eșuate, anulate și în curs (la pasul lor, cu ora din Action Scheduler), cu abonatul, lista sau comanda (după
+  `orders.wc_id`), cheia „o singură dată” (adresa) și jurnalul pașilor;
+- trimiterile vechi (`automatizari_trimiteri`) din cozi, cu deschiderile și clicurile din statisticile MailPoet; fiecare coadă primește
+  emailul și trimiterea ei (`newsletter_mailpoet_cozi.email_automatizare_id`, `trimitere_automatizare_id`);
+- a doua aplicare: aceleași rânduri (amprentele `automatizare`, `email_automatizare`, `rulare_automatizare`); o rulare mișcată pe site
+  rămâne cum e; un flux sau un email editat pe site e conflict: importul se oprește, afară de `--suprascrie`.
+
+NU, numite în plan (importul nu începe): emailurile de tipuri vechi (welcome, automatic, notification, re_engagement: linkurile lor n-ar
+mai merge), emailurile editorului nou (`wp_post_id`), filtrele pașilor, `core:if-else`, declanșatorii și pașii necunoscuți, rolurile
+declanșatorului „cont nou”, altă stare a comenzii decât `wc-completed`, emailul tranzacțional care nu stă imediat după declanșatorul
+unei comenzi, blocurile `coupon` și cele necunoscute, codurile scurte necunoscute (altele decât linkurile abonamentului), produsele
+declanșatorului care nu sunt pe site (sau în importul magazinului), un declanșator al cărui plugin nu e în licență, pluginul
+`automatizari` lipsă.
+
+**Linkurile vechi** (`MailPoetCompat\Urmarire`, `Arhiva`): clicurile și deschiderile din cozile vechi ale emailurilor de automatizare se
+numără pe trimiterea cozii, deci în statisticile automatizării; „vezi în browser” (`view_in_browser`) găsește emailul automatizării după
+id-ul și hash-ul MailPoet și arată randarea MailPoet cu linkurile cozii (fără ea, emailul din builder); dezabonarea din coada unui email
+de automatizare își notează emailul (`newsletter_dezabonari.email_automatizare_id`).
+
+**Poarta**: `tools/dev/porti.sh --wp=MAGAZIN-WC-J` (G-rute G-mig G-automatizari G-limita-smtp G-mp-import G-mailpoet-compat G-wc-cos
+G-plug G-cmp G-smoke G-seo G-php): G-automatizari, partea W (`tools/dev/lib/test-automatizari-wc.php`: „Abonat nou” prin routerul
+MailPoet, o singură cale, orice listă; lista părăsită; „Cont nou” din checkout; emailul după cumpărare cu un produs virtual și
+descărcabil; ritmul; nivelul „basic”); G-mp-import, partea J (`tools/dev/test-import-mailpoet.php`, pe fixtura inventată
+`tools/dev/fixturi-wp/mailpoet.sql` și `mailpoet-export.json`); G-mailpoet-compat, partea J din runda 2 (cozile automatizărilor). Pe
+exportul real, planul (`scripts/importa-wordpress.php --plan`) se rulează în afara repo-ului, înainte de comutare.
