@@ -344,12 +344,14 @@ final class ImportWordPress
      *
      * @param list<Convertor> $convertoare convertoarele constructorilor de pagini, în plus față de cel simplu
      * @param array{fara?: list<string>} $optiuni
+     * @param \PDO|null $pdoWp conexiunea bazei WordPress, deja deschisă (doar poarta G-export-wp, care înregistrează ce citește importul)
      * @return array{config: ConfigWordPress, sursa: SursaWordPress, inventar: Inventar, context: Context, plan: Plan}
      */
-    public static function planifica(string $dosarWp, string $url = '', array $convertoare = [], array $optiuni = [], ?array $reguli = null): array
+    public static function planifica(string $dosarWp, string $url = '', array $convertoare = [], array $optiuni = [], ?array $reguli = null,
+        ?\PDO $pdoWp = null): array
     {
         $config = ConfigWordPress::citeste($dosarWp);
-        $sursa = SursaWordPress::deschide($config);
+        $sursa = SursaWordPress::deschide($config, $pdoWp);
         $inventar = Inventar::citeste($sursa);
         $reguli ??= self::reguli();
         $context = new Context($inventar, new Adrese($inventar->site['url'] !== '' ? $inventar->site['url'] : $url), $reguli, $config->dosar,

@@ -124,6 +124,8 @@ poarta G-blog "blogul unui site WordPress mutat pe cadrul capturat (pista B, Blo
     "tools/dev/php.sh tools/dev/test-blog-capturat.php" MAGAZIN-WC-B
 poarta G-evenimente "pluginul „Date pentru evenimente” (pista K, DateEvenimente; docs/MAGAZIN-WC.md, „K. Datele evenimentelor”): pe date inventate, setarea, modelul datelor, randatorii calendarului (data-events în forma pluginului, filtrul) și dovada lor pe o captură scrisă independent (un octet schimbat = NU, azi = ziua capturii), alegerea datei pe toate drumurile adăugării (formularul, ?add-to-cart=&selected_date=, API-ul, cos-plutitor.js în browser), coșul verificat din nou, comanda cu datele arătate și cheile ascunse (și sub lacătul plasării), comanda primită, emailul, contul, panoul (datele produsului, evenimentele, participanții plătiți, CSV-ul, comenzile cu produsele blocate, setările), pluginul oprit, importul WooCommerce (fixtura cu meta inventate: datele, textele, categoriile, NU-urile, reimportul fără dubluri); cu CMS_DEV_CAPTURI_EVENIMENTE, capturile calendarului nou" \
     "tools/dev/php.sh tools/dev/test-date-evenimente.php" MAGAZIN-WC-K
+poarta G-export-wp "exportul unui site WordPress de pe găzduirea veche și oglinda lui (pista M; docs/MAGAZIN-WC.md, „M. Exportul de pe găzduirea veche”): exportatorul deploy/gazda-veche/exporta.php rulat ca wp eval-file peste un \$wpdb de probă, pe fixturile inventate WordPress, WooCommerce și MailPoet cu secrete plantate: refuzul ieșirii sub docroot, drepturile 0600/0700, PHP-ul găzduirii (fără PHP 8), reluarea după o oprire (și în mijlocul unei bucăți) = exportul neoprit, secretele absente (opțiunile din afara listei, cheile din valorile permise, setările de trimitere MailPoet, session_tokens, cheile API, webhook-urile, sesiunile, IP-ul descărcărilor, wp-config.php, jurnalele, copiile de siguranță), lista albă = ce citesc importatorii (static și dinamic, pe planul întreg); restaurarea (scripts/restaureaza-export-wp.php): lanțul sha256, cititorul strict (încărcături plantate refuzate), CHECKSUM TABLE la fel dus-întors, conținutul rând cu rând, wp-config.php sintetic, planul importului și al newsletter-ului din oglindă = din WordPress, --anonimizeaza (nicio valoare personală rămasă, aceleași legături și numere), mentenanța, adrese.json (tools/dev/test-export-wp.php)" \
+    "tools/dev/php.sh tools/dev/test-export-wp.php" MAGAZIN-WC-M
 
 # WP → porți, din „Acceptance” și „Bioscem identity” ale fiecărui WP (planul, §5). „Toate porțile”
 # = cele care există la acel WP. WP-14 mută G-cmp pe --site=bioscem (se schimbă aici, atunci).
@@ -346,14 +348,18 @@ declare -A PORTI=(
     # vechi ale cozilor automatizărilor (G-mailpoet-compat), checkout-ul și contul cu evenimentul „cont nou” (G-wc-cos), rutele și
     # pluginurile (G-rute, G-plug) și cele care arată că pe orice alt site totul e ca înainte (G-cmp, G-smoke, G-seo, G-php).
     [MAGAZIN-WC-J]="G-rute G-mig G-verif G-automatizari G-limita-smtp G-mp-import G-wp G-mailpoet-compat G-wc-cos G-plug G-cmp G-smoke G-seo G-php"
+    # Pista M (exportul de pe găzduirea veche, oglinda, comenzile venite după mutare): exportatorul și restaurarea (G-export-wp), importul
+    # neschimbat din oglindă (G-wp, G-wc-import, G-mp-import), captura cu lista adreselor (G-captura), adoptarea WordPress (G-deploy-wp),
+    # rutele (G-rute) și PHP-ul minim (G-php; exportatorul stă în deploy/, verificat de verifica-php.sh).
+    [MAGAZIN-WC-M]="G-rute G-export-wp G-wp G-wc-import G-mp-import G-captura G-deploy-wp G-php"
 )
 ORDINE_WP="WP-01 WP-02 WP-03 WP-04 WP-05 WP-06 WP-07 WP-08a WP-08 WP-09 WP-10 WP-11 WP-11b BV-pachet WP-12 WP-12b WP-13 WP-14
 WP-15 WP-16 WP-17 WP-18 WP-19 WP-20 WP-21 WP-22 WP-23 WP-24 WP-25 WP-26 WP-27 WP-28 WP-29 WP-30 WP-31 WP-32 WP-33
-WP-34 WP-35 WP-36 WP-37 WP-38 WP-39 WP-40 WP-41 WP-R E2-deploy ADOPTA-WP-2 ADOPTA-WP-3 ADOPTA-WP-4a ADOPTA-WP-5a ADOPTA-WP-8a ADOPTA-WP-6 ADOPTA-WP-10 ADOPTA-WP-9b MAGAZIN-WC-A AUT SMTP PLG CAD SRT DES MAGAZIN-WC-E MAGAZIN-WC-D MAGAZIN-WC-G MAGAZIN-WC-B MAGAZIN-WC-L MAGAZIN-WC-H MAGAZIN-WC-K MAGAZIN-WC-J"
+WP-34 WP-35 WP-36 WP-37 WP-38 WP-39 WP-40 WP-41 WP-R E2-deploy ADOPTA-WP-2 ADOPTA-WP-3 ADOPTA-WP-4a ADOPTA-WP-5a ADOPTA-WP-8a ADOPTA-WP-6 ADOPTA-WP-10 ADOPTA-WP-9b MAGAZIN-WC-A AUT SMTP PLG CAD SRT DES MAGAZIN-WC-E MAGAZIN-WC-D MAGAZIN-WC-G MAGAZIN-WC-B MAGAZIN-WC-L MAGAZIN-WC-H MAGAZIN-WC-K MAGAZIN-WC-J MAGAZIN-WC-M"
 
 if [ "$LISTA" = 1 ]; then
     echo "Porțile:"
-    for p in G-rute G-cmp G-cmp-istoric G-plug G-plug-fiecare G-smoke G-seo G-php G-runner G-baza G-mig G-nestrict G-inst G-vechi G-paths G-verif G-sonde G-calc G-vizual G-pachet G-lic G-admin G-tastatura G-deploy G-wp G-html5 G-html-capturat G-captura G-compat G-capturat G-formulare G-deploy-wp G-paritate G-regiuni G-automatizari G-limita-smtp G-pluginuri G-cadouri G-sertar G-designuri G-mp-import G-mailpoet-compat G-wc-import G-wc-cos G-blog G-evenimente; do
+    for p in G-rute G-cmp G-cmp-istoric G-plug G-plug-fiecare G-smoke G-seo G-php G-runner G-baza G-mig G-nestrict G-inst G-vechi G-paths G-verif G-sonde G-calc G-vizual G-pachet G-lic G-admin G-tastatura G-deploy G-wp G-html5 G-html-capturat G-captura G-compat G-capturat G-formulare G-deploy-wp G-paritate G-regiuni G-automatizari G-limita-smtp G-pluginuri G-cadouri G-sertar G-designuri G-mp-import G-mailpoet-compat G-wc-import G-wc-cos G-blog G-evenimente G-export-wp; do
         printf '  %-15s %s (din %s)\n' "$p" "${DESCRIERE[$p]}" "${ADUSA_DE[$p]}"
     done
     echo
