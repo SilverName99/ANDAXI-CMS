@@ -435,8 +435,20 @@ if ($node === '') {
     file_put_contents($lucru . '/verificare.json', json_encode($verificare2, JSON_UNESCAPED_UNICODE));
     $c2 = $raportCjs($lucru . '/r1/dovezi-p2-http.json', $lucru . '/raport-felie');
     $shaFelie = (string) ($c2['raport']['sha256'] ?? '');
+    // Numerele cu virgulă ale unui raport (diferențe de pixeli, dreptunghiuri, durate) în forma lui JSON.stringify, semnat ca semnatura()
+    // din raport.cjs: json_encode le-ar scrie altfel (1.2e-5, 1.0e+21) și pasul 11 ar refuza un raport bun.
+    $numere = $lucru . '/raport-numere.json';
+    $p = proc_open([$node, '-e', 'const fs=require("fs"),c=require("crypto");const r=JSON.parse(fs.readFileSync(process.argv[1]));'
+        . 'r.proba_numere={mici:[0.000012,1.5e-7,-3.75e-9,0.1],mari:[1e21,1e20,123456789012345680000,2.5e+25],fractii:[12.25,0.30000000000000004,123.5]};'
+        . 'r.sha256=c.createHash("sha256").update(JSON.stringify({...r,sha256:""})).digest("hex");fs.writeFileSync(process.argv[2],JSON.stringify(r,null,1));'
+        . 'process.stdout.write(r.sha256)', $bun, $numere], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipe, $radacina);
+    $shaNumere = trim((string) stream_get_contents($pipe[1]) . (string) stream_get_contents($pipe[2]));
+    fclose($pipe[1]);
+    fclose($pipe[2]);
+    proc_close($p);
     $cazuri = [
         'raportul bun, cu sha256-ul dat' => [$pb($bun, $shaBun), []],
+        'un raport bun cu numere mici, mari și cu virgulă (forma lui JSON.stringify)' => [$pb($numere, $shaNumere), []],
         'fără --sha-paritate' => [$pb($bun, null), ['lipsește --sha-paritate']],
         'alt sha256 dat' => [$pb($bun, str_repeat('0', 64)), ['nu e cel pe care ți l-am dat']],
         'un raport „picat”' => [$pb($lucru . '/raport-diferit/raport.json', (string) ($b['raport']['sha256'] ?? '')), ['verdictul raportului de paritate e „picat”']],

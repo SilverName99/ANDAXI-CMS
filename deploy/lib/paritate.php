@@ -14,7 +14,8 @@ declare(strict_types=1);
  *    site/privat/paritate.json, când există).
  *
  * Deploy-ul nu are Node: sha256-ul se recalculează aici, cu aceeași formă a JSON-ului ca JSON.stringify (obiectele rămân obiecte,
- * ordinea cheilor, fără „\/”, Unicode și separatorii de rând nescăpați, numerele întregi fără „.0”).
+ * ordinea cheilor, fără „\/”, Unicode și separatorii de rând nescăpați, numerele întregi fără „.0”, iar numerele cu virgulă în forma
+ * Number.prototype.toString: `0.000012`, nu `1.2e-5` ca json_encode; `1e+21`, nu `1.0e+21`; `100000000000000000000`).
  */
 
 namespace Platforma\Deploy;
@@ -28,7 +29,64 @@ final class RaportParitate
     {
         $copie = clone $raport;
         $copie->sha256 = '';
-        return hash('sha256', (string) json_encode($copie, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_LINE_TERMINATORS));
+        return hash('sha256', self::json($copie));
+    }
+
+    /** JSON.stringify(v) al unei valori citite cu json_decode(…, false). */
+    public static function json(mixed $v): string
+    {
+        if ($v instanceof \stdClass) {
+            $p = [];
+            foreach (get_object_vars($v) as $k => $x) {
+                $p[] = self::json((string) $k) . ':' . self::json($x);
+            }
+            return '{' . implode(',', $p) . '}';
+        }
+        if (is_array($v)) {
+            return '[' . implode(',', array_map([self::class, 'json'], $v)) . ']';
+        }
+        if (is_float($v)) {
+            return self::numarJs($v);
+        }
+        return (string) json_encode($v, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_LINE_TERMINATORS);
+    }
+
+    /** Un număr cu virgulă ca Number.prototype.toString (ECMAScript, Number::toString): cifrele cele mai scurte, apoi forma lor. */
+    public static function numarJs(float $f): string
+    {
+        if (is_nan($f) || is_infinite($f)) {
+            return 'null';
+        }
+        if ($f == 0.0) {
+            return '0';
+        }
+        $vechi = ini_get('serialize_precision');
+        ini_set('serialize_precision', '-1');
+        $r = strtolower(var_export(abs($f), true));
+        ini_set('serialize_precision', (string) $vechi);
+        $exp = 0;
+        if (str_contains($r, 'e')) {
+            [$r, $e] = explode('e', $r, 2);
+            $exp = (int) $e;
+        }
+        [$intreg, $fractie] = array_pad(explode('.', $r, 2), 2, '');
+        $cifre = $intreg . $fractie;
+        $n = strlen($intreg) + $exp;
+        $fara = ltrim($cifre, '0');
+        $n -= strlen($cifre) - strlen($fara);
+        $cifre = rtrim($fara, '0');
+        $k = strlen($cifre);
+        if ($k <= $n && $n <= 21) {
+            $t = $cifre . str_repeat('0', $n - $k);
+        } elseif (0 < $n && $n <= 21) {
+            $t = substr($cifre, 0, $n) . '.' . substr($cifre, $n);
+        } elseif (-6 < $n && $n <= 0) {
+            $t = '0.' . str_repeat('0', -$n) . $cifre;
+        } else {
+            $e = $n - 1;
+            $t = $cifre[0] . ($k > 1 ? '.' . substr($cifre, 1) : '') . 'e' . ($e >= 0 ? '+' : '-') . abs($e);
+        }
+        return ($f < 0 ? '-' : '') . $t;
     }
 
     /**

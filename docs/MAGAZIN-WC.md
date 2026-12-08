@@ -1241,7 +1241,7 @@ pe referință scenariul nu face nimic, la candidat rulează într-un context al
 doar pe o oglindă locală și doar spre originea ei, și se judecă după verificările lui (sonda `scenariu`). Pe referință un `clic` pe un
 link, un formular sau un câmp e refuzat și orice navigare pornită de scenariu e abortată. Raportul feliei (`raport.cjs`, cu dovezile
 P2-http ale lui N1) e intrarea **pasului 11**: `deploy/adopta-wp.sh … --paritate-ok=<raport.json> --sha-paritate=<sha256>`
-(`deploy/lib/paritate.php`, fără Node: sha256-ul recalculat ca `raport.cjs verifica`, verdictul „trecut”, niciun punct „în așteptare”,
+(`deploy/lib/paritate.php`, fără Node: sha256-ul recalculat ca `raport.cjs verifica`, cu numerele cu virgulă în forma lui JSON.stringify, verdictul „trecut”, niciun punct „în așteptare”,
 commit-ul versiunii adoptate, `config_sha256` = sha256 al lui `site/privat/paritate.json` de pe server); obligatoriu când acel fișier
 există (NU la verificări, deci nicio schimbare).
 
