@@ -1125,8 +1125,10 @@ rând) și lista fișierelor până la ultima cale scrisă; ce era la jumătate 
 600`), cu semnul exportului; `mentenanta=opreste` o scoate doar pe aceea (una a unei actualizări WordPress rămâne). Ultimul rând:
 `GATA: … sha256 manifest.json: <sha256>`, ancora restaurării.
 
-**Restaurarea** (`scripts/restaureaza-export-wp.php --export=<dosar> --sha-manifest=<sha256> --oglinda=<dosar> --baza=<nume>
---utilizator=<u> [--gazda=] [--privat=] [--anonimizeaza] [--fara-fisiere] --plan|--aplica`; `App\Support\ImportWordPress\Oglinda`):
+**Restaurarea** (`tools/migrare-wordpress/restaureaza-export-wp.php --export=<dosar> --sha-manifest=<sha256> --oglinda=<dosar> --baza=<nume>
+--utilizator=<u> [--gazda=] [--privat=] [--anonimizeaza] [--fara-fisiere] [--curata-oglinda] --plan|--aplica`; clasele
+`App\Support\ImportWordPress\Oglinda\…` din `tools/migrare-wordpress/oglinda/`, rulate din clona repo-ului: trimit DDL doar în baza
+oglinzii, deci stau în afara codului de pe site-uri pe care îl păzește `tools/dev/verifica-migrari.php`, ca încărcarea copiei de verificare):
 site-ul vechi poate fi compromis, deci exportul e de neîncredere. `Restaurare::manifest` verifică lanțul (sha256-ul manifestului dat,
 apoi al fiecărei bucăți și părți), tabelele doar din `Restaurare::TABELE` (aceeași listă ca a exportatorului; poarta le compară), cu
 numele `<prefix><tabel>`. `CititorSql` desface fiecare `CREATE TABLE` pe o gramatică închisă (tipurile din `TIPURI`, setul de caractere,
@@ -1140,7 +1142,8 @@ cerere. Baza oglinzii trebuie să fie doar a ei (un tabel care nu e `<prefix><ta
 se recitește din oglindă în ordinea cheii: numărul rândurilor și hash-ul conținutului fiecărei bucăți = manifestul (altfel NU);
 `CHECKSUM TABLE` = cel de la export pe tabelele copiate întregi (un server de altă versiune îl poate calcula altfel: spus, nu NU).
 Fișierele oglinzii (aduse cu rsync) = `fisiere.tsv`: fiecare există, fără legături simbolice pe drum, cu mărimea și sha256-ul lui; în
-`wp-content/uploads/` și verificările lui `Media` (cel mult 200 MB, fără cod PHP: `Media::motivPhp`); un fișier în plus e NU.
+`wp-content/uploads/` și verificările lui `Media` (cel mult 200 MB, fără cod PHP: `Media::motivPhp`); un fișier în plus e NU, afară de
+`--curata-oglinda` (după un export nou în aceeași oglindă: șters la `--aplica`, doar numărat la plan).
 `wp-config.php` sintetic (0600): doar baza oglinzii (un socket ca `localhost:/cale`), prefixul și WP_HOME, WP_SITEURL, UPLOADS ale
 site-ului vechi; fără sări; nimic nu-l rulează (oglinda stă în afara oricărui docroot: restaurarea refuză altfel). `mailpoet-export.json`
 în `privat/` al site-ului (0600), unde îl ia importul. `--anonimizeaza` (`Oglinda\Anonimizare`, după verificare): emailurile

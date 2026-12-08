@@ -10,7 +10,7 @@ use PDO;
 
 /**
  * Restaurarea exportului de pe găzduirea veche (deploy/gazda-veche/exporta.php) într-o OGLINDĂ WordPress pe găzduirea noastră
- * (scripts/restaureaza-export-wp.php; docs/MAGAZIN-WC.md, „M”): o bază a oglinzii cu tabelele exportate și un dosar cu fișierele
+ * (tools/migrare-wordpress/restaureaza-export-wp.php; docs/MAGAZIN-WC.md, „M”): o bază a oglinzii cu tabelele exportate și un dosar cu fișierele
  * WordPress (aduse cu rsync din `fisiere.lista`) și un `wp-config.php` sintetic, deci `SursaWordPress`, captura și importul merg pe
  * oglindă neschimbate (`--wp=<oglinda>`).
  *
@@ -315,11 +315,12 @@ final class Restaurare
     /**
      * Fișierele oglinzii față de `fisiere.tsv`: fiecare fișier din listă există, e obișnuit (nicio legătură simbolică pe drum), are
      * mărimea și sha256-ul din listă; în `wp-content/uploads/` trece și verificările lui Media (fără cod PHP înăuntru, cel mult
-     * 200 MB). Un fișier în plus față de listă (în afara lui wp-config.php și .htaccess-ului oglinzii) e și el NU.
+     * 200 MB). Un fișier în plus față de listă (în afara lui wp-config.php și a semnului oglinzii) e NU; cu `$inPlus` = 'sterge' (după
+     * un export nou, `--curata-oglinda --aplica`) se șterge, cu 'numara' (aceeași opțiune, la plan) doar se numără.
      *
-     * @return array{numar: int, octeti: int, probleme: list<string>}
+     * @return array{numar: int, octeti: int, probleme: list<string>, in_plus: int}
      */
-    public static function verificaFisiere(string $export, string $oglinda): array
+    public static function verificaFisiere(string $export, string $oglinda, string $inPlus = 'nu'): array
     {
         $oglinda = rtrim($oglinda, '/');
         $rad = realpath($oglinda);
@@ -377,15 +378,25 @@ final class Restaurare
         }
         fclose($h);
         $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($rad, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::SELF_FIRST);
+        $deSters = [];
         foreach ($it as $x) {
             $rel = substr((string) $x->getPathname(), strlen($rad) + 1);
             if ($x->isLink()) {
                 $probleme[] = $rel . ': legătură simbolică în oglindă';
-            } elseif ($x->isFile() && !isset($lista[$rel]) && !in_array($rel, ['wp-config.php', '.htaccess-oglinda', '.andaxi-oglinda.json'], true)) {
-                $probleme[] = $rel . ': în oglindă, dar nu în export';
+            } elseif ($x->isFile() && !isset($lista[$rel]) && !in_array($rel, ['wp-config.php', '.andaxi-oglinda.json'], true)) {
+                if ($inPlus === 'nu') {
+                    $probleme[] = $rel . ': în oglindă, dar nu în export (după un export nou: --curata-oglinda)';
+                } else {
+                    $deSters[] = (string) $x->getPathname();
+                }
             }
         }
-        return ['numar' => $numar, 'octeti' => $octeti, 'probleme' => $probleme];
+        if ($inPlus === 'sterge' && $probleme === []) {
+            foreach ($deSters as $f) {
+                unlink($f);
+            }
+        }
+        return ['numar' => $numar, 'octeti' => $octeti, 'probleme' => $probleme, 'in_plus' => count($deSters)];
     }
 
     /**
@@ -398,7 +409,7 @@ final class Restaurare
     public static function scrieConfig(string $oglinda, array $m, array $baza): void
     {
         $e = static fn (string $v): string => "'" . strtr($v, ['\\' => '\\\\', "'" => "\\'"]) . "'";
-        $text = "<?php\n// Oglinda exportului WordPress (scripts/restaureaza-export-wp.php): doar datele bazei oglinzii. Nu se rulează.\n"
+        $text = "<?php\n// Oglinda exportului WordPress (tools/migrare-wordpress/restaureaza-export-wp.php): doar datele bazei oglinzii. Nu se rulează.\n"
             . "define('DB_NAME', " . $e($baza['nume']) . ");\ndefine('DB_USER', " . $e($baza['utilizator']) . ");\n"
             . "define('DB_PASSWORD', " . $e($baza['parola']) . ");\ndefine('DB_HOST', " . $e($baza['gazda']) . ");\ndefine('DB_CHARSET', 'utf8mb4');\n";
         foreach (['WP_HOME', 'WP_SITEURL', 'UPLOADS'] as $c) {

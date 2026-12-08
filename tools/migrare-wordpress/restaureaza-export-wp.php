@@ -8,13 +8,14 @@ declare(strict_types=1);
  * dosarul oglinzii (fișierele WordPress aduse cu rsync din `fisiere.lista`) primește un wp-config.php sintetic, iar
  * mailpoet-export.json ajunge în privat/ al site-ului. După ea, captura și importul rulează neschimbate cu `--wp=<oglinda>`.
  *
- *   php scripts/restaureaza-export-wp.php --export=<dosar> --sha-manifest=<sha256> --oglinda=<dosar> --baza=<nume> --utilizator=<u>
- *       [--gazda=localhost] [--privat=<dosar>] [--anonimizeaza] [--fara-fisiere] --plan|--aplica
+ *   php tools/migrare-wordpress/restaureaza-export-wp.php --export=<dosar> --sha-manifest=<sha256> --oglinda=<dosar> --baza=<nume> --utilizator=<u>
+ *       [--gazda=localhost] [--privat=<dosar>] [--anonimizeaza] [--fara-fisiere] [--curata-oglinda] --plan|--aplica
  *
  * Parola bazei oglinzii se cere pe ecran (nu se vede când o scrii); la o reluare se ia din wp-config.php-ul oglinzii. `--plan`
  * verifică lanțul (manifestul, fiecare bucată, fiecare rând SQL, fișierele) fără să scrie nimic. `--anonimizeaza` (repetiția pe
  * copia de verificare, decizia 5) înlocuiește după verificare emailurile, numele, telefoanele, adresele, IP-urile, jetoanele și
- * hash-urile, la fel în toate tabelele. Ieșirea are doar numere și nume de tabele.
+ * hash-urile, la fel în toate tabelele. `--curata-oglinda` (după un export nou în aceeași oglindă) șterge fișierele oglinzii care nu
+ * mai sunt în export; fără ea, un fișier în plus e NU. Ieșirea are doar numere și nume de tabele.
  *
  * Coduri de ieșire: 0 gata (sau planul fără NU), 1 NU, 2 folosire greșită.
  */
@@ -24,7 +25,12 @@ if (PHP_SAPI !== 'cli') {
     exit;
 }
 
-require_once __DIR__ . '/../bootstrap.php';
+require_once dirname(__DIR__, 2) . '/bootstrap.php';
+// Restaurarea trimite DDL (CREATE/DROP TABLE) doar în baza oglinzii, nu în a site-ului: stă cu uneltele mutării, în afara codului de pe
+// site-uri pe care îl păzește tools/dev/verifica-migrari.php (docs/MIGRARI.md, „Verificarea fișierelor de migrare”), ca încărcarea copiei.
+require_once __DIR__ . '/oglinda/CititorSql.php';
+require_once __DIR__ . '/oglinda/Restaurare.php';
+require_once __DIR__ . '/oglinda/Anonimizare.php';
 
 use App\Support\ImportWordPress\EroareImport;
 use App\Support\ImportWordPress\Oglinda\Anonimizare;
@@ -32,13 +38,13 @@ use App\Support\ImportWordPress\Oglinda\Restaurare;
 use App\Support\Paths;
 
 $o = ['export' => null, 'sha-manifest' => null, 'oglinda' => null, 'baza' => null, 'utilizator' => null, 'gazda' => 'localhost', 'privat' => null,
-    'anonimizeaza' => false, 'fara-fisiere' => false, 'plan' => false, 'aplica' => false];
-$folosire = "Folosire: php scripts/restaureaza-export-wp.php --export=<dosar> --sha-manifest=<sha256> --oglinda=<dosar> --baza=<nume> "
+    'anonimizeaza' => false, 'fara-fisiere' => false, 'curata-oglinda' => false, 'plan' => false, 'aplica' => false];
+$folosire = "Folosire: php tools/migrare-wordpress/restaureaza-export-wp.php --export=<dosar> --sha-manifest=<sha256> --oglinda=<dosar> --baza=<nume> "
     . "--utilizator=<u> [--gazda=…] [--privat=<dosar>] [--anonimizeaza] [--fara-fisiere] --plan|--aplica\n";
 foreach (array_slice($argv, 1) as $a) {
     if (preg_match('/^--(export|sha-manifest|oglinda|baza|utilizator|gazda|privat)=(.+)$/', $a, $m) === 1) {
         $o[$m[1]] = $m[2];
-    } elseif (in_array($a, ['--anonimizeaza', '--fara-fisiere', '--plan', '--aplica'], true)) {
+    } elseif (in_array($a, ['--anonimizeaza', '--fara-fisiere', '--curata-oglinda', '--plan', '--aplica'], true)) {
         $o[substr($a, 2)] = true;
     } else {
         fwrite(STDERR, 'Argument necunoscut: ' . $a . "\n" . $folosire);
@@ -119,14 +125,15 @@ try {
         throw new EroareImport('exportul n-are lista fișierelor (exportat cu fara_fisiere): restaurarea cu --fara-fisiere');
     }
     if (!$o['fara-fisiere']) {
-        $f = Restaurare::verificaFisiere($export, $oglinda);
+        $f = Restaurare::verificaFisiere($export, $oglinda, $o['curata-oglinda'] ? ($o['aplica'] ? 'sterge' : 'numara') : 'nu');
         foreach (array_slice($f['probleme'], 0, 20) as $p) {
             $scrie('  NU', 'fișierele: ' . $p);
         }
         if ($f['probleme'] !== []) {
             throw new EroareImport(count($f['probleme']) . ' fișiere ale oglinzii nu sunt cele din export (rsync-ul cu fisiere.lista, din nou)');
         }
-        $scrie('  OK', 'fișierele oglinzii: ' . $f['numar'] . ' (' . round($f['octeti'] / 1048576, 1) . ' MB), fiecare cu sha256-ul din export');
+        $scrie('  OK', 'fișierele oglinzii: ' . $f['numar'] . ' (' . round($f['octeti'] / 1048576, 1) . ' MB), fiecare cu sha256-ul din export'
+            . ($f['in_plus'] > 0 ? '; ' . $f['in_plus'] . ' care nu mai sunt în export ' . ($o['aplica'] ? 'șterse' : 'de șters la --aplica') : ''));
     } elseif (!is_dir($oglinda) && $o['aplica'] && !@mkdir($oglinda, 0700, true)) {
         throw new EroareImport('nu pot face ' . $oglinda);
     }

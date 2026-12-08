@@ -46,6 +46,6 @@ Forma lui `privat/import-wordpress.json`, cu valori inventate:
 
 **Mutarea datelor** (pista M; [docs/DEPLOY.md](../../docs/DEPLOY.md), „Mutarea de pe altă găzduire”): site-ul stă pe altă găzduire,
 deci baza și fișierele vin printr-un export (`deploy/gazda-veche/exporta.php`, rulat de proprietar cu `wp eval-file`), restaurat la noi
-ca oglindă WordPress (`scripts/restaureaza-export-wp.php`). Exportul are hash-urile parolelor și datele clienților: stă doar în
+ca oglindă WordPress (`tools/migrare-wordpress/restaureaza-export-wp.php`). Exportul are hash-urile parolelor și datele clienților: stă doar în
 `~/domains/<domeniu>/site/export-wp*/` (0700) și în oglindă, niciodată în `privat/` al pachetului, în git sau în chat. Restaurarea pune
 `mailpoet-export.json` în `site/privat/` de pe server (nu în pachet).

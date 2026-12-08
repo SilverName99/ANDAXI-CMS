@@ -7,7 +7,7 @@ namespace App\Support\ImportWordPress\Oglinda;
 use PDO;
 
 /**
- * Anonimizarea oglinzii (`scripts/restaureaza-export-wp.php --anonimizeaza`; decizia 5: repetiția pe copia de verificare): adresele de
+ * Anonimizarea oglinzii (`tools/migrare-wordpress/restaureaza-export-wp.php --anonimizeaza`; decizia 5: repetiția pe copia de verificare): adresele de
  * email, numele, telefoanele, adresele poștale, IP-urile, jetoanele și hash-urile parolelor clienților devin valori inventate, ACEEAȘI
  * valoare veche → aceeași valoare nouă în toate tabelele (o cheie HMAC aleatoare a rulării, nepăstrată), deci legăturile (contul și
  * comenzile lui, abonatul MailPoet și clientul) rămân și importul face același plan, cu altă identitate. Emailurile devin

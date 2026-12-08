@@ -15,7 +15,7 @@ declare(strict_types=1);
  *     wp-config.php cu sările și parola, jurnalele, copiile de siguranță);
  *  4. lista albă acoperă tot ce citesc importatorii: static (fiecare tabel, opțiune și setare MailPoet numite în
  *     src/Support/ImportWordPress) și dinamic (fiecare tabel, opțiune și meta a contului citite de planul importului pe fixtură);
- *  5. restaurarea (scripts/restaureaza-export-wp.php): lanțul sha256, cititorul strict, CHECKSUM TABLE la fel la întoarcere (aceeași
+ *  5. restaurarea (tools/migrare-wordpress/restaureaza-export-wp.php): lanțul sha256, cititorul strict, CHECKSUM TABLE la fel la întoarcere (aceeași
  *     versiune de server), conținutul rând cu rând, fișierele, wp-config.php sintetic, mailpoet-export.json în privat/;
  *  6. planul importului din oglindă = planul din WordPress (produsele, conturile, comenzile, cupoanele, newsletter-ul, paginile);
  *  7. cititorul refuză tot ce nu e un CREATE TABLE sau un INSERT permis (încărcături plantate), un tabel din afara listei, o bucată
@@ -44,6 +44,9 @@ foreach (['site/storage', 'site/privat', 'pachet', 'licenta'] as $d) {
 define('PLATFORMA_SITE_DIR', $lucru . '/site');
 require_once $radacina . '/bootstrap.php';
 require_once __DIR__ . '/lib/wordpress-proba.php';
+require_once $radacina . '/tools/migrare-wordpress/oglinda/CititorSql.php';
+require_once $radacina . '/tools/migrare-wordpress/oglinda/Restaurare.php';
+require_once $radacina . '/tools/migrare-wordpress/oglinda/Anonimizare.php';
 
 use App\Support\DateSite;
 use App\Support\ImportWordPress\EroareImport;
@@ -438,7 +441,7 @@ foreach (array_filter(explode("\n", (string) file_get_contents($exp . '/fisiere.
 $root->exec('DROP DATABASE IF EXISTS cms_exp_oglinda');
 $root->exec('CREATE DATABASE cms_exp_oglinda CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
 $restaureaza = static function (array $arg) use ($ruleaza, $radacina, $socket, $utilizator, $parolaDb, $lucru): array {
-    return $ruleaza(array_merge([$radacina . '/tools/dev/php.sh', 'scripts/restaureaza-export-wp.php', '--utilizator=' . $utilizator, '--gazda=' . $socket,
+    return $ruleaza(array_merge([$radacina . '/tools/dev/php.sh', 'tools/migrare-wordpress/restaureaza-export-wp.php', '--utilizator=' . $utilizator, '--gazda=' . $socket,
         '--privat=' . $lucru . '/site/privat'], $arg), ['SITE_DATE_DOSAR' => $lucru . '/pachet'], $parolaDb . "\n");
 };
 [$cod, $out] = $restaureaza(['--export=' . $exp, '--sha-manifest=' . $sha, '--oglinda=' . $oglinda, '--baza=cms_exp_oglinda', '--plan']);
@@ -495,6 +498,11 @@ $planMp = static function (string $dosar) use ($lucru): string {
 };
 $mpDirect = $planMp($dosarWp);
 $mpOglinda = $planMp($oglinda);
+// Planurile țin o tranzacție READ ONLY pe baza oglinzii (SursaWordPress): închise aici, altfel o restaurare din nou (DROP TABLE) așteaptă.
+$planOglinda = null;
+$planDirect = null;
+$pdoRec = null;
+gc_collect_cycles();
 $verifica('planul newsletter-ului MailPoet (abonații, listele, campaniile, cozile, linkurile, setările, automatizările) din oglindă = din WordPress',
     $mpDirect === $mpOglinda && str_contains($mpDirect, '"abonati":1') === false && preg_match('/"abonati":[1-9]/', $mpDirect) === 1,
     substr($mpDirect, 0, 300) . ' ≠ ' . substr($mpOglinda, 0, 300));
@@ -597,8 +605,14 @@ $verifica('restaurarea refuză oglinda sub un docroot (public_html) și baza alt
 file_put_contents($oglinda . '/wp-content/uploads/2024/05/plantat.jpg', "\xFF\xD8\xFF<?php system(\$_GET['c']); ?>");
 file_put_contents($lucru . '/fisiere-plus.tsv', '');
 [$cod, $out] = $restaureaza(['--export=' . $exp, '--sha-manifest=' . $sha, '--oglinda=' . $oglinda, '--baza=cms_exp_oglinda', '--plan']);
-unlink($oglinda . '/wp-content/uploads/2024/05/plantat.jpg');
 $verifica('un fișier în plus în oglindă (o poză cu PHP plantată): NU', $cod === 1 && str_contains($out, 'plantat.jpg'), $out);
+[$codP, $outP] = $restaureaza(['--export=' . $exp, '--sha-manifest=' . $sha, '--oglinda=' . $oglinda, '--baza=cms_exp_oglinda', '--curata-oglinda', '--plan']);
+$ramas = is_file($oglinda . '/wp-content/uploads/2024/05/plantat.jpg');
+[$codA, $outA] = $restaureaza(['--export=' . $exp, '--sha-manifest=' . $sha, '--oglinda=' . $oglinda, '--baza=cms_exp_oglinda', '--curata-oglinda', '--aplica']);
+clearstatcache();
+$verifica('--curata-oglinda (după un export nou): la plan doar numărat, la --aplica fișierul în plus șters', $codP === 0 && $ramas
+    && str_contains($outP, '1 care nu mai sunt în export de șters') && $codA === 0 && !is_file($oglinda . '/wp-content/uploads/2024/05/plantat.jpg'),
+    $outP . $outA);
 
 // ---------------------------------------------------------------------------------------------------------------------
 $scrie('');

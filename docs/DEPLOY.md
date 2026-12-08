@@ -1607,11 +1607,11 @@ O bază nouă, doar a oglinzii (hPanel → Databases → o bază și un utilizat
 
 ```sh
 cd ~/platforma/repo
-$PHP scripts/restaureaza-export-wp.php --export=$HOME/domains/<d>/site/export-wp --sha-manifest=<sha256 de la pasul 2> \
+$PHP tools/migrare-wordpress/restaureaza-export-wp.php --export=$HOME/domains/<d>/site/export-wp --sha-manifest=<sha256 de la pasul 2> \
     --oglinda=$HOME/domains/<d>/site/oglinda-wp --baza=<baza oglinzii> --utilizator=<utilizatorul ei> \
     --privat=$HOME/domains/<d>/site/privat --plan
 #   întreabă parola bazei oglinzii (nu se vede); rânduri OK pentru manifest, SQL, bază, fișiere; ultimul: „PLAN: nimic scris…”
-$PHP scripts/restaureaza-export-wp.php … aceleași … --aplica
+$PHP tools/migrare-wordpress/restaureaza-export-wp.php … aceleași … --aplica
 #   câte un rând OK pe tabel („conținutul = exportul”, „CHECKSUM TABLE = exportul” sau „diferit (alt server)”), wp-config.php al
 #   oglinzii, mailpoet-export.json în site/privat/; ultimul rând: „GATA: oglinda e în …/oglinda-wp; captura și importul: --wp=…”
 ```
@@ -1641,7 +1641,8 @@ wp eval-file ~/exporta.php iesire=$HOME/export-wp-final mentenanta=porneste
 #   „OK    WordPress în mentenanță …”, apoi ca la pasul 2: ultimul rând cu sha256-ul manifestului
 ```
 
-Apoi pașii 3 și 4 cu `export-wp-final` (rsync-ul fișierelor aduce doar ce s-a schimbat de la repetiție) și importul. **Adoptarea din
+Apoi pașii 3 și 4 cu `export-wp-final`, în aceeași oglindă (rsync-ul fișierelor aduce doar ce s-a schimbat de la repetiție; restaurarea
+cu `--curata-oglinda` șterge din oglindă fișierele care nu mai sunt pe site-ul vechi) și importul. **Adoptarea din
 oglindă (`deploy/adopta-wp.sh --din-export=`) nu e încă scrisă** ([MAGAZIN-WC.md](MAGAZIN-WC.md), „M”, „Ce nu e încă”): până atunci
 noaptea comutării nu se face; după ea, schimbarea DNS (la registrar: înregistrările A/AAAA ale domeniului spre găzduirea nouă).
 WordPress rămâne în mentenanță pe găzduirea veche, deci nicio comandă nu mai ajunge acolo cât DNS-ul se propagă.
@@ -1694,5 +1695,6 @@ când nu mai e nevoie de comparație.
   `tools/dev/php.sh tools/dev/test-formulare-wp.php` (formularele și căutarea) și `tools/dev/php.sh tools/dev/test-deploy-wp.php`
   (repetiția cap-coadă, cu revenirea).
 - Mutarea de pe altă găzduire: exportatorul `deploy/gazda-veche/exporta.php` (de sine stătător, rulat cu `wp eval-file` pe găzduirea
-  veche), restaurarea `scripts/restaureaza-export-wp.php` (`App\Support\ImportWordPress\Oglinda`), comenzile venite după mutare
+  veche), restaurarea `tools/migrare-wordpress/restaureaza-export-wp.php` (clasele din `tools/migrare-wordpress/oglinda/`: DDL doar în baza
+  oglinzii, deci în afara codului păzit de `verifica-migrari.php`), comenzile venite după mutare
   (`App\Support\MagazinWc\ComenziDupaMutare`); testul `tools/dev/php.sh tools/dev/test-export-wp.php` (poarta **G-export-wp**).
