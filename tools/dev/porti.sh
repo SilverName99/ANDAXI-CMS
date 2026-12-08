@@ -340,11 +340,12 @@ declare -A PORTI=(
     # G-capturat), migrarea 0079 și copia de verificare (G-mig, G-verif) și cele care arată că pe orice alt site totul e ca înainte
     # (G-cmp, G-plug, G-smoke, G-seo, G-php).
     [MAGAZIN-WC-K]="G-rute G-evenimente G-wc-cos G-wc-import G-regiuni G-compat G-capturat G-wp G-mig G-verif G-plug G-cmp G-smoke G-seo G-php"
-    # Pista J (automatizările cu declanșatorii WooCommerce și importul automatizărilor MailPoet): migrarea automatizari/0091 (G-mig),
-    # motorul cu declanșatorii, acordul și ritmul (G-automatizari, partea W; G-limita-smtp, bugetul comun), importul (G-mp-import,
-    # partea J), adresele vechi ale cozilor automatizărilor (G-mailpoet-compat), checkout-ul și contul cu evenimentul „cont nou” (G-wc-cos),
-    # rutele și pluginurile (G-rute, G-plug) și cele care arată că pe orice alt site totul e ca înainte (G-cmp, G-smoke, G-seo, G-php).
-    [MAGAZIN-WC-J]="G-rute G-mig G-automatizari G-limita-smtp G-mp-import G-mailpoet-compat G-wc-cos G-plug G-cmp G-smoke G-seo G-php"
+    # Pista J (automatizările cu declanșatorii WooCommerce și importul automatizărilor MailPoet): migrarea automatizari/0091 și copia
+    # de verificare (G-mig, G-verif, ca AUT și SMTP), motorul cu declanșatorii, acordul și ritmul (G-automatizari, partea W; G-limita-smtp,
+    # bugetul comun), importul (G-mp-import, partea J; G-wp: Importator și scriptul importului, cu conflictele automatizărilor), adresele
+    # vechi ale cozilor automatizărilor (G-mailpoet-compat), checkout-ul și contul cu evenimentul „cont nou” (G-wc-cos), rutele și
+    # pluginurile (G-rute, G-plug) și cele care arată că pe orice alt site totul e ca înainte (G-cmp, G-smoke, G-seo, G-php).
+    [MAGAZIN-WC-J]="G-rute G-mig G-verif G-automatizari G-limita-smtp G-mp-import G-wp G-mailpoet-compat G-wc-cos G-plug G-cmp G-smoke G-seo G-php"
 )
 ORDINE_WP="WP-01 WP-02 WP-03 WP-04 WP-05 WP-06 WP-07 WP-08a WP-08 WP-09 WP-10 WP-11 WP-11b BV-pachet WP-12 WP-12b WP-13 WP-14
 WP-15 WP-16 WP-17 WP-18 WP-19 WP-20 WP-21 WP-22 WP-23 WP-24 WP-25 WP-26 WP-27 WP-28 WP-29 WP-30 WP-31 WP-32 WP-33

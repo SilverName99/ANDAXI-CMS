@@ -1078,8 +1078,8 @@ numără pe trimiterea cozii, deci în statisticile automatizării; „vezi în 
 id-ul și hash-ul MailPoet și arată randarea MailPoet cu linkurile cozii (fără ea, emailul din builder); dezabonarea din coada unui email
 de automatizare își notează emailul (`newsletter_dezabonari.email_automatizare_id`).
 
-**Poarta**: `tools/dev/porti.sh --wp=MAGAZIN-WC-J` (G-rute G-mig G-automatizari G-limita-smtp G-mp-import G-mailpoet-compat G-wc-cos
-G-plug G-cmp G-smoke G-seo G-php): G-automatizari, partea W (`tools/dev/lib/test-automatizari-wc.php`: „Abonat nou” prin routerul
+**Poarta**: `tools/dev/porti.sh --wp=MAGAZIN-WC-J` (G-rute G-mig G-verif G-automatizari G-limita-smtp G-mp-import G-wp G-mailpoet-compat
+G-wc-cos G-plug G-cmp G-smoke G-seo G-php): G-automatizari, partea W (`tools/dev/lib/test-automatizari-wc.php`: „Abonat nou” prin routerul
 MailPoet, o singură cale, orice listă; lista părăsită; „Cont nou” din checkout; emailul după cumpărare cu un produs virtual și
 descărcabil; ritmul; nivelul „basic”); G-mp-import, partea J (`tools/dev/test-import-mailpoet.php`, pe fixtura inventată
 `tools/dev/fixturi-wp/mailpoet.sql` și `mailpoet-export.json`); G-mailpoet-compat, partea J din runda 2 (cozile automatizărilor). Pe
