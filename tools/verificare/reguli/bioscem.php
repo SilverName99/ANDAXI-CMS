@@ -128,7 +128,8 @@ return [
     // WordPress golit, pe cupoane descrierea anonimizată și adresele permise golite; notele comenzilor și datele liniilor (pot
     // numi participanți) anonimizate, cu cheile lor păstrate; id-urile WooCommerce, stările, regulile cupoanelor și fișierele
     // produselor (ale magazinului) păstrate.
-    'versiune' => 32,
+    // 33 (date_evenimente/0079, pista K): datele produselor-eveniment (zilele, orele, nota scrisă de magazin), copiate.
+    'versiune' => 33,
     'schema' => 'Nou-site-bioscem@c47f270 (tools/dev/migrari/vechi/bs.sql) + database/migrari/asteptat.json',
     // Pachetul de pluginuri pus pe copie (config/plugins.php → licente_dev) și pachetul site-ului (site-uri/<pachet>/).
     'licenta' => 'bioscem',
@@ -147,6 +148,8 @@ return [
             'product_templates', 'product_template_fields', 'product_warnings', 'product_brands', 'product_tags', 'product_tag_links',
             // 32: fișierele produselor descărcabile (descarcari/0075).
             'produse_fisiere',
+            // 33: datele produselor-eveniment (date_evenimente/0079; o dată arată spre un produs, fără chei străine).
+            'produse_date',
             // 23: concurenții și prețurile lor (o celulă arată spre un produs, fără chei străine).
             'competition_partners', 'competition_prices'],
         // După catalog și conținut: o campanie arată spre o pagină și spre produse (id-uri, fără chei străine).
@@ -356,6 +359,11 @@ return [
         // 32 (descarcari/0090, pista I): calea fișierului în dosarul privat și mărimea lui (fișierul însuși nu e în bază).
         'produse_fisiere' => ['mod' => 'copiaza', 'pastreaza' => ['id', 'product_id', 'wc_download_id', 'nume', 'cale', 'ordine', 'created_at', 'fisier', 'marime'],
             'motive' => ['nume' => 'numele fișierului unui produs (de exemplu „Materialul atelierului”), dat de magazin']],
+        // 33 (date_evenimente/0079, pista K): datele unui produs-eveniment (zilele, orele, nota arătată lângă dată, ale magazinului).
+        'produse_date' => ['mod' => 'copiaza', 'pastreaza' => ['id', 'product_id', 'data_inceput', 'data_sfarsit', 'ora_inceput', 'ora_sfarsit', 'toata_ziua',
+            'nota', 'ordine', 'activ', 'wc_cheie', 'created_at', 'updated_at'],
+            'motive' => ['nota' => 'nota unei date a evenimentului (programul, locul), scrisă de magazin'],
+            'emailuri_publice' => 'nota unei date poate avea adresa magazinului'],
         'product_extra_fields' => ['mod' => 'copiaza', 'pastreaza' => ['id', 'name', 'field_key', 'field_type', 'placeholder', 'default_value',
             'is_required', 'sort_order', 'is_active', 'created_at', 'updated_at', 'template_only'], 'motive' => ['name' => 'numele unui câmp al produselor']],
         'product_extra_field_values' => ['mod' => 'copiaza', 'pastreaza' => ['id', 'product_id', 'field_id', 'value', 'created_at', 'updated_at'],

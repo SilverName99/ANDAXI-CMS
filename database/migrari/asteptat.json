@@ -9677,6 +9677,119 @@
             },
             "motor": "InnoDB"
         },
+        "produse_date": {
+            "colatie": "utf8mb4_unicode_ci",
+            "coloane": {
+                "activ": {
+                    "extra": "",
+                    "implicit": "1",
+                    "null": false,
+                    "tip": "tinyint(1)"
+                },
+                "created_at": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "datetime"
+                },
+                "data_inceput": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "date"
+                },
+                "data_sfarsit": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "date"
+                },
+                "id": {
+                    "extra": "auto_increment",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "int unsigned"
+                },
+                "nota": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "text"
+                },
+                "ora_inceput": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "time"
+                },
+                "ora_sfarsit": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "time"
+                },
+                "ordine": {
+                    "extra": "",
+                    "implicit": "0",
+                    "null": false,
+                    "tip": "smallint unsigned"
+                },
+                "product_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "int unsigned"
+                },
+                "toata_ziua": {
+                    "extra": "",
+                    "implicit": "0",
+                    "null": false,
+                    "tip": "tinyint(1)"
+                },
+                "updated_at": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "datetime"
+                },
+                "wc_cheie": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "varchar(20)"
+                }
+            },
+            "fk": [],
+            "indecsi": {
+                "PRIMARY": {
+                    "coloane": [
+                        "id"
+                    ],
+                    "unic": true
+                },
+                "idx_produse_date_produs": {
+                    "coloane": [
+                        "product_id",
+                        "data_inceput"
+                    ],
+                    "unic": false
+                },
+                "idx_produse_date_zi": {
+                    "coloane": [
+                        "data_inceput"
+                    ],
+                    "unic": false
+                },
+                "uniq_produse_date_wc": {
+                    "coloane": [
+                        "product_id",
+                        "wc_cheie"
+                    ],
+                    "unic": true
+                }
+            },
+            "motor": "InnoDB"
+        },
         "produse_fisiere": {
             "colatie": "utf8mb4_unicode_ci",
             "coloane": {

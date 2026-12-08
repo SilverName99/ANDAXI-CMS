@@ -919,6 +919,8 @@ site din cont (verificat înainte de conexiune) și e goală sau are `_verificar
    conținutul înghețat al unui pachet (`order_items.cadou_*`, `bundle_components_json`) și bifele produselor
    (`bundle_stock_from_components`, `campanie_arata_ascuns`) se copiază cum sunt: sunt ale magazinului, nu ale clientului (regulile
    Bioscem 30, 5 decembrie 2026; până atunci scanerul le refuza ca „fără regulă”, deci o copie a unei baze cu ele nu se încărca).
+   Din regulile Bioscem 33 (pista K): datele produselor-eveniment (`produse_date`, migrarea `date_evenimente/0079`: zilele, orele, nota
+   scrisă de magazin) se copiază, ca fișierele produselor.
    Din regulile Bioscem 32 (pista D, un site mutat de pe WooCommerce): cheia comenzii WooCommerce (`orders.wc_order_key`, deschide
    comanda unui oaspete) devine o referință, numele de utilizator WordPress (`users.wp_login`) și adresele permise ale unui cupon
    (`coupons.wc_emailuri_json`) se golesc, descrierea cuponului, notele comenzilor (`order_notes`: textul și autorul) și valorile

@@ -334,6 +334,8 @@ $oracolPublice = ['_platforma_migrari', '_platforma_stare', 'pages', 'seo_pages'
     'cadouri', 'cadouri_continut',
     // Regulile Bioscem 32 (descarcari/0075): fișierele produselor descărcabile (ale magazinului).
     'produse_fisiere',
+    // Regulile Bioscem 33 (date_evenimente/0079): datele produselor-eveniment (ale magazinului).
+    'produse_date',
     'order_promo_items', 'order_product_warnings', 'newsletter_lists', 'newsletter_list_subscribers', 'newsletter_templates', 'newsletter_optin_forms',
     'newsletter_campaigns'];
 $tipuriText = ['char', 'varchar', 'tinytext', 'text', 'mediumtext', 'longtext', 'json', 'binary', 'varbinary', 'tinyblob', 'blob', 'mediumblob', 'longblob', 'set'];

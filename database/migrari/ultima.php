@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 return [
     'ord' => 90,
-    'amprenta' => '2b2fa31c71baacecc0583f57ed33629d903ec73498ecfcd0d28993b48941974d',
+    'amprenta' => '736616db281e5e8324e84dc730d53985a29aa3e42c2e713b4ba8e6d69220d21d',
     'migrari' => [
         'nucleu/0001_baza_nucleu',
         'catalog/0002_baza_catalog',
@@ -84,6 +84,7 @@ return [
         'conturi_clienti/0076_conturi_wp',
         'newsletter/0077_mailpoet',
         'automatizari/0078_automatizari',
+        'date_evenimente/0079_date_produse',
         'cupoane/0080_cupoane_wc',
         'newsletter/0082_etichete_abonati',
         'nucleu/0083_limita_smtp',
