@@ -64,13 +64,14 @@ final class Cos
     }
 
     /**
-     * Cheia rândului (ca `WC_Cart::generate_cart_id`: md5 din id și, cu date, din amprenta lor; cu o dată aleasă a unui eveniment,
-     * pista K, și din id-ul ei: aceeași dată adună cantitatea, alta face un rând nou).
+     * Cheia rândului (ca `WC_Cart::generate_cart_id`: md5 din id și, cu date, din amprenta lor). Cu o dată aleasă a unui eveniment
+     * (pista K) doar din id-ul produsului și al datei: aceeași dată adună cantitatea, alta face un rând nou, chiar dacă între timp
+     * s-au schimbat datele ei arătate (nota, ora, etichetele din setare; coșul le ia la fiecare citire din data de acum).
      */
     public static function cheie(int $wcId, array $date = [], ?int $dataId = null): string
     {
         if ($dataId !== null) {
-            return md5($wcId . '_' . md5((string) json_encode(['date' => $date, 'data_id' => $dataId])));
+            return md5($wcId . '_' . md5((string) json_encode(['data_id' => $dataId])));
         }
         return md5($date === [] ? (string) $wcId : $wcId . '_' . md5((string) json_encode($date)));
     }

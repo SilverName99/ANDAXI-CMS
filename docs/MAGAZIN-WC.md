@@ -964,7 +964,8 @@ opțiunile = id-urile datelor care urmează, cu eticheta în română; `?selecte
 `?add-to-cart=<id>&selected_date=<zi>` (linkurile calendarului), API-ul scripturilor (`wcpc_selected_date` sau `selected_date`) și
 `cos-plutitor.js` (trimite câmpul listei). Refuzul: mesajul WooCommerce în coș sau în panoul coșului („Te rog alege o dată pentru
 „…”.”, „Data aleasă pentru „…” nu mai este disponibilă. Te rog alege altă dată.”, „Ne pare rău, „…” nu are acum nicio dată la care
-să te poți înscrie.”). Rândul coșului ține id-ul datei (`data_id`; aceeași dată adună cantitatea, alta face un rând nou) și perechile
+să te poți înscrie.”). Rândul coșului ține id-ul datei (`data_id`; cheia rândului e din produs și id-ul datei, deci aceeași dată adună cantitatea și după ce
+s-au schimbat nota, ora sau etichetele, iar alta face un rând nou) și perechile
 arătate, refăcute la fiecare citire (`Cos::linii` → `Alegere::verificaRand`): o dată ascunsă, ștearsă, a altui produs sau trecută scoate
 rândul, cu mesajul lui. La plasare, datele se citesc încă o dată sub lacăt (`SELECT … FOR UPDATE`, `Checkout::verificaSubLacat`); o
 plasare refuzată care golește coșul arată mesajul în coș. Linia comenzii primește perechile arătate (`order_item_meta`: eticheta zilei
