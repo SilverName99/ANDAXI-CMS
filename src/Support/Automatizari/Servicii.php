@@ -118,7 +118,7 @@ final class Servicii
     /** Linkul de oprire e unul făcut de noi (declanșator de serviciu, amprentă, semnătură cu o cheie nouă)? */
     public static function verificaOprire(string $tip, string $amprenta, string $token): bool
     {
-        if (!array_key_exists($tip, Catalog::DECLANSATOARE) || !Catalog::eServiciu($tip) || preg_match('/^[a-f0-9]{64}$/', $amprenta) !== 1
+        if (!Catalog::areOprire($tip) || preg_match('/^[a-f0-9]{64}$/', $amprenta) !== 1
             || $token === '' || strlen($token) > 200) {
             return false;
         }
@@ -137,12 +137,15 @@ final class Servicii
     {
         $email = strtolower(trim((string) ($rulare['email'] ?? '')));
         $declansator = (string) ($automatizare['declansator'] ?? '');
-        $motiv = self::verificaAdresa($db, $declansator, $email, ($rulare['utilizator_id'] ?? null) !== null ? (int) $rulare['utilizator_id'] : null);
+        // Emailul de serviciu după cumpărare (pista J) pleacă la adresa de facturare a comenzii: contul comenzii nu contează.
+        $cont = Catalog::eServiciu($declansator) && ($rulare['utilizator_id'] ?? null) !== null ? (int) $rulare['utilizator_id'] : null;
+        $motiv = self::verificaAdresa($db, $declansator, $email, $cont);
         if ($motiv !== null) {
             return ['iese', $motiv];
         }
         $abonat = Rulari::abonatActiv($db, $email);
-        $urmarit = $abonat !== null && !$abonat['fara_urmarire'];
+        // Nivelul „basic” al urmăririi MailPoet (pista J) oprește urmărirea pentru toți, ca la campanii.
+        $urmarit = $abonat !== null && !$abonat['fara_urmarire'] && !Trimitere::faraUrmarire($db, (int) $abonat['id']);
         return ['ok', ['id' => $abonat['id'] ?? 0, 'email' => $email, 'name' => (string) ($abonat['name'] ?? ''), 'urmarit' => $urmarit,
             'fara_urmarire' => !$urmarit]];
     }
@@ -359,6 +362,9 @@ final class Servicii
         $date = NewsletterService::dateSubsol();
         $marca = (string) $date['marca'];
         $site = (string) $date['site'] !== '' ? (string) $date['site'] : $marca;
+        if (Catalog::emailServiciuPermis($declansator)) {
+            return 'Primești acest email pentru că ai cumpărat de pe ' . $site . '.';
+        }
         return match (Catalog::pluginSursa($declansator)) {
             'membri' => 'Primești acest email pentru că ai un cont de membru la ' . $marca . '.',
             'donatii' => 'Primești acest email pentru că ai donat pentru ' . $marca . '.',

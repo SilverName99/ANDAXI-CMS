@@ -255,6 +255,17 @@ final class Flux
             if ($pas['tip'] === 'email' && !in_array((int) ($s['email_id'] ?? 0), $emailuri, true)) {
                 $probleme[] = 'Un pas „Trimite email” nu are emailul făcut.';
             }
+            // Emailul de serviciu după cumpărare (pista J): doar la declanșatorii comenzilor și doar imediat după declanșator (înaintea
+            // oricărei așteptări, condiții sau acțiuni; alte emailuri de serviciu pot sta înaintea lui), ca emailurile tranzacționale ale
+            // MailPoet: altfel n-ar mai fi răspunsul la cumpărare, ci un email de marketing trimis și celor care nu sunt abonați.
+            if ($pas['tip'] === 'email' && !empty($s['serviciu']) && !$serviciu) {
+                if (!Catalog::emailServiciuPermis((string) $automatizare['declansator'])) {
+                    $probleme[] = 'Un email de serviciu după cumpărare se poate trimite doar într-un flux pornit de o comandă.';
+                } elseif (!self::doarEmailuriDeServiciuInainte($pasi, (string) $pas['cheie'])) {
+                    $probleme[] = 'Un email de serviciu după cumpărare trebuie să fie chiar după declanșator, înaintea oricărei așteptări, condiții sau '
+                        . 'altui email.';
+                }
+            }
             if (in_array($pas['tip'], ['eticheta_adauga', 'eticheta_scoate'], true) && (int) ($s['eticheta_id'] ?? 0) <= 0) {
                 $probleme[] = 'Un pas cu etichetă nu are eticheta aleasă.';
             }
@@ -316,6 +327,44 @@ final class Flux
             return null;
         };
         return $cauta(self::primul($pasi), []) ?? [];
+    }
+
+    /**
+     * Fluxul are un email de serviciu după cumpărare (un pas „Trimite email” bifat ca de serviciu, la un declanșator al comenzilor)?
+     * Atunci intră în el orice cumpărător, abonat sau nu (Rulari::intra), iar emailurile de marketing ale fluxului își verifică
+     * abonatul la trimitere.
+     *
+     * @param array<string, array<string, mixed>> $pasi
+     */
+    public static function areEmailServiciu(string $declansator, array $pasi): bool
+    {
+        if (!Catalog::emailServiciuPermis($declansator)) {
+            return false;
+        }
+        foreach ($pasi as $pas) {
+            if (($pas['tip'] ?? '') === 'email' && !empty($pas['setari']['serviciu'])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Pe drumul de la începutul fluxului până la pas stau doar emailuri de serviciu (sau nimic)? @param array<string, array<string, mixed>> $pasi */
+    private static function doarEmailuriDeServiciuInainte(array $pasi, string $cheie): bool
+    {
+        $curent = self::primul($pasi);
+        $vazute = [];
+        while ($curent !== null && isset($pasi[$curent]) && !isset($vazute[$curent])) {
+            if ($curent === $cheie) {
+                return true;
+            }
+            $vazute[$curent] = true;
+            if ($pasi[$curent]['tip'] !== 'email' || empty($pasi[$curent]['setari']['serviciu'])) {
+                return false;
+            }
+            $curent = $pasi[$curent]['urmator'] ?? null;
+        }
+        return false;
     }
 
     /** @return list<int> */

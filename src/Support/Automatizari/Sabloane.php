@@ -173,7 +173,7 @@ final class Sabloane
                 return ['nume' => 'Automatizare nouă', 'declansator' => 'abonat_confirmat', 'setari' => [], 'pasi' => [], 'emailuri' => []];
             case 'bun_venit':
                 return [
-                    'nume' => 'Bun venit abonaților noi', 'declansator' => 'abonat_confirmat', 'setari' => ['lista_id' => 0],
+                    'nume' => 'Bun venit abonaților noi', 'declansator' => 'abonat_confirmat', 'setari' => ['liste' => []],
                     'emailuri' => [
                         'e1' => $email('Bun venit', 'Bine ai venit, {{prenume}}!', 'Bine ai venit!',
                             "Salut, {{prenume}}!\n\nMulțumim că te-ai abonat la noutățile {{magazin}}. Îți scriem rar și doar cu lucruri utile: produse noi, sfaturi și oferte pentru abonați.",
@@ -224,7 +224,7 @@ final class Sabloane
                     'text_color' => self::culoare('inchisa'), 'link_url' => $spreMagazin, 'padding_top' => 4, 'padding_bottom' => 12,
                     'padding_left' => 16, 'padding_right' => 16]]);
                 return [
-                    'nume' => 'Cod de bun venit cu amintire', 'declansator' => 'abonat_confirmat', 'setari' => ['lista_id' => 0, 'doar_noi' => true],
+                    'nume' => 'Cod de bun venit cu amintire', 'declansator' => 'abonat_confirmat', 'setari' => ['liste' => [], 'doar_noi' => true],
                     'emailuri' => [
                         'e1' => $email('Codul de bun venit', '{{cod_reducere_valoare}} reducere pentru tine, {{prenume}}', 'Bine ai venit!',
                             "Salut, {{prenume}}!\n\nMulțumim că te-ai abonat la noutățile {{magazin}}. Ca să începi cu dreptul, ai o reducere doar pentru tine, valabilă la o comandă.",

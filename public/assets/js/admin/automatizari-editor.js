@@ -186,9 +186,11 @@
     const d = D.declansatoare[S.declansator] || { eticheta: S.declansator };
     let sub = '';
     switch (S.declansator) {
-      case 'abonat_confirmat':
-        sub = (Number(s.lista_id) > 0 ? 'în lista „' + numeLista(s.lista_id) + '”' : 'în orice listă') + (s.doar_noi ? ' · doar abonați noi' : '');
+      case 'abonat_confirmat': {
+        const liste = (s.liste || []).map(numeLista).filter((n) => n);
+        sub = (liste.length ? 'în lista „' + liste.join('” sau „') + '”' : 'în orice listă') + (s.doar_noi ? ' · doar abonați noi' : '');
         break;
+      }
       case 'comanda_plasata': sub = filtruProduse(s); break;
       case 'comanda_finalizata': sub = filtruProduse(s) + (s.doar_prima ? ' · doar prima comandă' : ''); break;
       case 'cos_abandonat': sub = 'după ' + durata(s.dupa || 60, s.unitate || 'minute'); break;
@@ -560,8 +562,8 @@
     bucati.push(camp('Ce o pornește', alegere));
     switch (S.declansator) {
       case 'abonat_confirmat':
-        bucati.push(camp('Doar pentru', select(s.lista_id || 0, optiuniListe(true, 'Orice listă'), (v) => seteaza(s, 'lista_id', Number(v)))),
-          nota('Pornește când omul confirmă abonarea din emailul primit (dubla confirmare).'),
+        bucati.push(...bifeListe(s, 'Doar pentru listele'),
+          nota('Pornește când omul confirmă abonarea din emailul primit (dubla confirmare). La fiecare email, abonatul trebuie să fie încă pe lista care a pornit fluxul.'),
           bifa('Doar adresele abonate prima dată (n-au mai fost niciodată abonate)', s.doar_noi, (v) => seteaza(s, 'doar_noi', v)),
           nota('Bifat: cine s-a mai abonat vreodată nu intră, de exemplu cine s-a dezabonat și revine, un abonat mai vechi decât automatizarea sau o adresă ștearsă din abonați. Așa un cod de reducere de bun venit ajunge doar la abonații noi.'));
         break;
@@ -678,6 +680,22 @@
     return bucati;
   }
   /** Bifele categoriilor de membru (niciuna bifată = toate categoriile). */
+  /** Listele declanșatorului „Abonat nou” (`liste`; nicio listă bifată = oricare). */
+  function bifeListe(s, eticheta) {
+    s.liste = (s.liste || []).map(Number);
+    if (Number(s.lista_id) > 0 && !s.liste.includes(Number(s.lista_id))) s.liste.push(Number(s.lista_id));
+    delete s.lista_id;
+    const lista = h('div', { class: 'af-lista-bife', role: 'group', 'aria-label': eticheta });
+    D.liste.filter((l) => !l.implicita).forEach((l) => {
+      const i = h('input', { type: 'checkbox', onchange: (ev) => {
+        s.liste = ev.target.checked ? s.liste.concat([l.id]) : s.liste.filter((x) => x !== l.id);
+        schimbat(); deseneaza(false);
+      } });
+      i.checked = s.liste.includes(l.id);
+      lista.appendChild(h('label', null, i, l.nume));
+    });
+    return [h('div', { class: 'af-camp' }, eticheta, lista, nota('Nicio listă bifată = orice listă.'))];
+  }
   function bifeCategorii(s, eticheta) {
     s.categorii = s.categorii || [];
     const lista = h('div', { class: 'af-lista-bife', role: 'group', 'aria-label': eticheta });
@@ -777,6 +795,12 @@
           window.location.href = '/admin/emails/builder?type=automatizare&id=' + encodeURIComponent(id);
         } }));
         b.push(nota('Se deschide același editor ca la newsletter (varianta C). Blocul „Produse automat” arată produse potrivite pentru fiecare client. Codurile: ' + ((S.declansator === D.declansator && D.coduri_flux) || Object.keys(D.coduri)).join(' ')));
+        if ((D.email_serviciu || []).includes(S.declansator) && !eServiciu()) {
+          b.push(bifa('Email de serviciu după cumpărare (îl primește orice cumpărător, abonat sau nu)', s.serviciu, (v) => { seteaza(s, 'serviciu', v); panou(); }),
+            nota(s.serviciu
+              ? 'Pleacă și celor care nu sunt abonați, cu subsolul „de ce primești acest email” și linkul „Nu mai vreau aceste emailuri”. Pune-l chiar după declanșator; emailurile de după el rămân doar pentru abonați.'
+              : 'Doar pentru abonații activi ai newsletterului (verificați la trimitere).'));
+        }
         if (e) {
           const adresa = h('input', { type: 'email', value: D.email_test || '', 'aria-label': 'Adresa pentru test', placeholder: 'adresa@exemplu.ro' });
           b.push(h('div', { class: 'af-camp' }, 'Trimite un test', h('div', { class: 'af-rand' }, adresa, h('span', { class: 'af-ingust' },

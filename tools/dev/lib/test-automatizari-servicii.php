@@ -89,8 +89,12 @@ $verifica('linkul de oprire: fără adresă, cu amprenta și semnătura; verific
 $verifica('linkul de oprire stricat: alt declanșator, altă amprentă, semnătură schimbată, declanșator necunoscut sau de marketing → refuzat',
     !Servicii::verificaOprire('cotizatie_expirata', $amprentaA2, $tokenA2) && !Servicii::verificaOprire('cotizatie_expira', str_repeat('a', 64), $tokenA2)
     && !Servicii::verificaOprire('cotizatie_expira', $amprentaA2, $tokenA2 . 'x') && !Servicii::verificaOprire('nu_exista', $amprentaA2, $tokenA2)
-    && !Servicii::verificaOprire('comanda_plasata', $amprentaA2, NewsletterService::semneaza('automatizare|o|comanda_plasata|' . $amprentaA2))
+    && !Servicii::verificaOprire('abonat_confirmat', $amprentaA2, NewsletterService::semneaza('automatizare|o|abonat_confirmat|' . $amprentaA2))
     && !Servicii::verificaOprire('cotizatie_expira', strtoupper($amprentaA2), $tokenA2));
+// Pista J: declanșatorii comenzilor au emailuri de serviciu după cumpărare, deci și linkul lor de oprire.
+$verifica('linkul de oprire al emailurilor după cumpărare (pista J): acceptat la „Comanda e livrată”, cu semnătura lui',
+    Servicii::verificaOprire('comanda_finalizata', $amprentaA2, NewsletterService::semneaza('automatizare|o|comanda_finalizata|' . $amprentaA2))
+    && !Servicii::verificaOprire('comanda_finalizata', $amprentaA2, $tokenA2));
 $valoriA2 = Trimitere::valoriCoduri(['prenume' => 'Ana <b>', 'cod_membru' => 'M-1'], 'a@exemplu.ro', $setari);
 $verifica('codurile: necunoscutele ies goale, cele fără valoare goale, valorile scăpate în HTML',
     Trimitere::faraCoduriRamase(Trimitere::inlocuiesteCodurile('Salut {{prenume}} {{nu_exista}} {{data_expirarii}}|{{ X }}', $valoriA2, true))

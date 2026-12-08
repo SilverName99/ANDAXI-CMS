@@ -229,6 +229,12 @@ final class ContWcController
             return;
         }
         $id = Conturi::creeaza($db, $r['email'], $r['prenume'], $r['nume'], $r['telefon'], $parola, \App\Support\IpClient::adresa());
+        // Contul nou, anunțat pluginurilor (automatizările „Cont nou creat”, pista J), ca înregistrarea din contul CMS-ului.
+        try {
+            \App\Support\Hooks::ruleaza('cont.creat', $db, $id, mb_strtolower(trim($r['email'])));
+        } catch (\Throwable $e) {
+            error_log('ANDAXI-CMS: contul nou: cont.creat (' . get_class($e) . ')');
+        }
         CustomerAuth::login($id);
         Cadru::mesaj('succes', 'Contul tău a fost creat. Bine ai venit!');
         $this->redirect($dupa !== '' ? (string) Setari::get($db, 'pagina_checkout') : $c);

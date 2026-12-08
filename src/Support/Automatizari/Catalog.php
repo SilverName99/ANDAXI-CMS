@@ -71,6 +71,15 @@ final class Catalog
     public const REINTRARE_MEREU = ['cotizatie_expira', 'cotizatie_expirata', 'cotizatie_platita', 'donatie_noua', 'donatie_oprita',
         'donatie_esuata'];
 
+    /**
+     * Declanșatorii la care un pas „Trimite email” poate fi un email de serviciu după cumpărare (pista J, decembrie 2026: emailurile
+     * `automation_transactional` ale MailPoet): îl primește orice cumpărător, abonat sau nu, cu subsolul de serviciu și linkul „Nu mai
+     * vreau aceste emailuri”; celelalte emailuri ale aceluiași flux rămân de marketing (doar abonații activi). Fluxul care are un
+     * asemenea pas primește orice cumpărător (Rulari::intra), iar emailul de serviciu stă imediat după declanșator, înaintea oricărei
+     * așteptări sau condiții (Flux::problemePornire), ca la MailPoet.
+     */
+    public const DECLANSATOARE_EMAIL_SERVICIU = ['comanda_finalizata', 'comanda_plasata'];
+
     /** Declanșatorii veniți odată cu emailurile de serviciu (30 nov 2026): înaintea fiecărui pas, Servicii::motivIesire. */
     public const NOI = ['cerere_aprobata', 'cotizatie_expira', 'cotizatie_expirata', 'cotizatie_platita', 'donatie_noua', 'donatie_oprita',
         'donatie_esuata', 'donator_inactiv', 'adresa_neconfirmata', 'fara_logare'];
@@ -193,7 +202,8 @@ final class Catalog
         return match ($declansator) {
             'cos_abandonat' => $text . ', după ' . (int) ($s['dupa'] ?? 60) . (($s['unitate'] ?? 'minute') === 'ore' ? ' h' : ' min'),
             'client_inactiv' => 'Client fără comandă de ' . (int) ($s['zile'] ?? 90) . ' de zile',
-            'abonat_confirmat' => $text . (!empty($s['doar_noi']) ? ' (doar abonați noi)' : ''),
+            'abonat_confirmat' => $text . (count(self::iduri($s['liste'] ?? [])) > 1 ? ' (' . count(self::iduri($s['liste'] ?? [])) . ' liste)' : '')
+                . (!empty($s['doar_noi']) ? ' (doar abonați noi)' : ''),
             'comanda_finalizata' => $text . (!empty($s['doar_prima']) ? ' (doar prima comandă)' : ''),
             'cotizatie_expira' => 'Cotizația expiră în ' . $zile((int) ($s['zile'] ?? 14)),
             'cotizatie_expirata' => 'Cotizația a expirat de ' . $zile((int) ($s['zile'] ?? 3)),
@@ -210,6 +220,29 @@ final class Catalog
     public static function eServiciu(string $declansator): bool
     {
         return (self::DECLANSATOARE[$declansator]['public'] ?? 'abonati') === 'serviciu';
+    }
+
+    /** Un pas „Trimite email” al acestui declanșator poate fi un email de serviciu după cumpărare (DECLANSATOARE_EMAIL_SERVICIU)? */
+    public static function emailServiciuPermis(string $declansator): bool
+    {
+        return in_array($declansator, self::DECLANSATOARE_EMAIL_SERVICIU, true);
+    }
+
+    /**
+     * Pasul de email e unul de serviciu: tot fluxul e de serviciu sau pasul e un email de serviciu după cumpărare (bifa pasului, doar
+     * la declanșatorii DECLANSATOARE_EMAIL_SERVICIU).
+     *
+     * @param array<string, mixed> $setariPas
+     */
+    public static function emailDeServiciu(string $declansator, array $setariPas): bool
+    {
+        return self::eServiciu($declansator) || (!empty($setariPas['serviciu']) && self::emailServiciuPermis($declansator));
+    }
+
+    /** Un link „Nu mai vreau aceste emailuri” se poate face pentru acest declanșator (fluxurile de serviciu și emailurile după cumpărare)? */
+    public static function areOprire(string $declansator): bool
+    {
+        return array_key_exists($declansator, self::DECLANSATOARE) && (self::eServiciu($declansator) || self::emailServiciuPermis($declansator));
     }
 
     /** Un declanșator venit cu emailurile de serviciu (ieșirile lui se verifică înaintea fiecărui pas: Servicii::motivIesire)? */
@@ -361,9 +394,11 @@ final class Catalog
     public static function setariDeclansator(string $declansator, array $cfg): array
     {
         return match ($declansator) {
-            // `doar_noi`: doar adresele care n-au mai fost niciodată abonate (Declansatoare::abonareAnterioara).
-            'abonat_confirmat' => ['lista_id' => self::intre($cfg['lista_id'] ?? 0, 0, PHP_INT_MAX, 0),
-                'doar_noi' => self::bifa($cfg['doar_noi'] ?? false)],
+            // `liste`: listele pe care o abonare pornește fluxul (gol = oricare; pista J, decembrie 2026: în locul unei singure liste,
+            // ca `segment_ids` al MailPoet). O setare salvată înainte, cu `lista_id`, se citește ca lista ei. `doar_noi`: doar adresele
+            // care n-au mai fost niciodată abonate (Declansatoare::abonareAnterioara).
+            'abonat_confirmat' => ['liste' => self::iduri(array_merge(self::iduri($cfg['liste'] ?? []),
+                [self::intre($cfg['lista_id'] ?? 0, 0, PHP_INT_MAX, 0)])), 'doar_noi' => self::bifa($cfg['doar_noi'] ?? false)],
             'comanda_plasata' => [
                 'produse' => self::iduri($cfg['produse'] ?? []),
                 'categorii' => self::iduri($cfg['categorii'] ?? []),
@@ -454,7 +489,9 @@ final class Catalog
                 }
                 return $curat;
             case 'email':
-                return ['email_id' => self::intre($cfg['email_id'] ?? 0, 0, PHP_INT_MAX, 0)];
+                // `serviciu`: email de serviciu după cumpărare (DECLANSATOARE_EMAIL_SERVICIU), doar când e bifat (altfel setările
+                // rămân cele de dinainte).
+                return ['email_id' => self::intre($cfg['email_id'] ?? 0, 0, PHP_INT_MAX, 0)] + (self::bifa($cfg['serviciu'] ?? false) ? ['serviciu' => true] : []);
             case 'anunta':
                 $adrese = [];
                 foreach (preg_split('/[\s,;]+/', self::text($cfg['destinatari'] ?? '', 500)) ?: [] as $adresa) {

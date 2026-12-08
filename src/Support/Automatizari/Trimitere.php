@@ -94,8 +94,10 @@ final class Trimitere
      * @return array{subiect: string, html: string, dezabonare: string}
      */
     public static function compune(array $email, array $abonat, array $context, array $setari, bool $test = false, ?string $declansator = null,
-        int $comandaId = 0): array
+        int $comandaId = 0, bool $serviciu = false): array
     {
+        // Un email de serviciu: al unui flux de serviciu sau un email după cumpărare (pista J; Catalog::emailDeServiciu).
+        $serviciu = $declansator !== null && ($serviciu || Catalog::eServiciu($declansator));
         $blocuri = json_decode((string) ($email['blocks_json'] ?? ''), true);
         $subiect = (string) ($email['subiect'] ?? '');
         $html = is_array($blocuri) && $blocuri !== []
@@ -110,17 +112,58 @@ final class Trimitere
         $valori = self::valoriCoduri($context, (string) $abonat['email'], $setari);
         $html = self::faraCoduriRamase(self::inlocuiesteCodurile($html, $valori, true));
         $subiect = self::faraCoduriRamase(self::inlocuiesteCodurile($subiect, $valori, false));
-        if ($declansator !== null && Catalog::eServiciu($declansator)) {
+        if ($serviciu) {
             // Emailul de serviciu: subsolul cu „de ce primești” și linkul „Nu mai trimite” (oprirea acestui fel de email pentru
             // adresa asta), nu dezabonarea de la newsletter.
-            $oprire = $test ? '#' : Servicii::urlOprire($declansator, (string) $abonat['email']);
-            $eticheta = (string) (Catalog::DECLANSATOARE[$declansator]['eticheta'] ?? '');
-            $html = NewsletterService::withServiceFooter($html, Servicii::deCe($declansator), $test ? null : $oprire, $test, $eticheta);
+            $oprire = $test ? '#' : Servicii::urlOprire((string) $declansator, (string) $abonat['email']);
+            $eticheta = (string) (Catalog::DECLANSATOARE[(string) $declansator]['eticheta'] ?? '');
+            $html = NewsletterService::withServiceFooter($html, Servicii::deCe((string) $declansator), $test ? null : $oprire, $test, $eticheta);
             return ['subiect' => $subiect !== '' ? $subiect : 'Email', 'html' => $html, 'dezabonare' => $oprire];
         }
         $dezabonare = $test ? '#' : NewsletterService::unsubscribeUrlForSubscriber(['id' => $abonat['id'], 'email' => $abonat['email']]);
         $html = NewsletterService::withNewsletterFooter($html, $test ? null : $dezabonare, $test);
         return ['subiect' => $subiect !== '' ? $subiect : 'Email', 'html' => $html, 'dezabonare' => $dezabonare];
+    }
+
+    /**
+     * Emailul e al unui pas de serviciu: al unui flux de serviciu sau al unui pas „Trimite email” bifat ca email după cumpărare (pista J).
+     * Pentru previzualizare și test (subsolul de serviciu în locul celui de dezabonare).
+     *
+     * @param array<string, mixed> $email
+     * @param array<string, mixed>|null $automatizare
+     */
+    public static function emailDeServiciu(PDO $db, array $email, ?array $automatizare): bool
+    {
+        if ($automatizare === null) {
+            return false;
+        }
+        $declansator = (string) $automatizare['declansator'];
+        if (Catalog::eServiciu($declansator)) {
+            return true;
+        }
+        foreach (Flux::pasi($db, (int) $automatizare['id']) as $pas) {
+            if ($pas['tip'] === 'email' && (int) ($pas['setari']['email_id'] ?? 0) === (int) ($email['id'] ?? 0)
+                && Catalog::emailDeServiciu($declansator, $pas['setari'])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Fără urmărire pentru abonatul acesta, pe un site mutat de pe MailPoet: a refuzat-o acolo sau nivelul urmăririi importat e „basic”
+     * (NewsletterService::faraUrmarireMailPoet, ca la campanii; pista J). Pe orice alt site, false, fără nicio interogare.
+     */
+    public static function faraUrmarire(PDO $db, int $abonatId): bool
+    {
+        if (!\App\Support\WpCompat::mailpoet()) {
+            return false;
+        }
+        try {
+            return NewsletterService::faraUrmarireMailPoet($db, [$abonatId]) !== [];
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     /** Pixelul și linkurile de clic, semnate cu id-ul trimiterii. */
@@ -158,14 +201,14 @@ final class Trimitere
      * dacă `urmarit`, tipul în istoric `automatizare_serviciu`.
      */
     public static function trimite(PDO $db, array $email, array $abonat, array $rulare, string $pas, int $trimitereId, array $setari,
-        bool $rezervat = false, ?string $declansator = null): void
+        bool $rezervat = false, ?string $declansator = null, bool $serviciu = false): void
     {
         if (NewsletterService::appBaseUrl() === '') {
             // Fără adresa site-ului linkul de dezabonare ar fi mort: nu pleacă nimic (ca la campanii).
             throw new RuntimeException('Adresa site-ului (APP_URL) lipsește, deci linkul de dezabonare n-ar funcționa.');
         }
-        if ($declansator !== null && Catalog::eServiciu($declansator)) {
-            $compus = self::compune($email, $abonat, (array) $rulare['context'], $setari, false, $declansator, (int) ($rulare['comanda_id'] ?? 0));
+        if ($declansator !== null && ($serviciu || Catalog::eServiciu($declansator))) {
+            $compus = self::compune($email, $abonat, (array) $rulare['context'], $setari, false, $declansator, (int) ($rulare['comanda_id'] ?? 0), true);
             $html = !empty($abonat['urmarit']) ? self::cuUrmarire($compus['html'], $trimitereId) : $compus['html'];
             OrderMailer::sendCustom((string) $abonat['email'], $compus['subiect'], $html, $setari, $db, [
                 'email_type' => self::TIP_ISTORIC_SERVICIU,
@@ -199,7 +242,7 @@ final class Trimitere
         }
         $automatizare = Flux::citeste($db, (int) ($email['automatizare_id'] ?? 0));
         $compus = self::compune($email, ['id' => 0, 'email' => $adresa], Servicii::exemple(), $setari, true,
-            $automatizare !== null ? (string) $automatizare['declansator'] : null);
+            $automatizare !== null ? (string) $automatizare['declansator'] : null, 0, self::emailDeServiciu($db, $email, $automatizare));
         OrderMailer::sendCustom($adresa, '[Test] ' . $compus['subiect'], $compus['html'], $setari, $db, [
             'email_type' => 'newsletter_automatizare_test',
             'source' => 'automatizare_test',

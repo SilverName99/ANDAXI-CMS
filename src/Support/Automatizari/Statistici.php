@@ -272,7 +272,9 @@ final class Statistici
             }
         }
 
-        $serviciu = Catalog::eServiciu((string) $automatizare['declansator']);
+        // Și un flux al comenzilor cu un email de serviciu după cumpărare (pista J): cine nu e abonat l-a primit fără urmărire.
+        $serviciu = Catalog::eServiciu((string) $automatizare['declansator'])
+            || Flux::areEmailServiciu((string) $automatizare['declansator'], Flux::pasi($db, (int) $automatizare['id']));
         $acum = Ceas::acum()->format('Y-m-d H:i:s');
         $randuri = [];
         foreach ($rulari as $r) {

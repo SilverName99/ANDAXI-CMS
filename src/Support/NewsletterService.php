@@ -873,6 +873,15 @@ final class NewsletterService
             return false;
         }
         $mailpoet = WpCompat::mailpoet();
+        if ($mailpoet) {
+            // Rândul de dinaintea confirmării, pentru agățările lui `abonare.confirmata` (automatizările: „Doar adresele abonate prima
+            // dată”; stareInainteConfirmare). Doar pe un site mutat de pe MailPoet, unde automatizările ascultă acest punct.
+            $inainte = $db->prepare('SELECT status, confirmed_at, email FROM newsletter_subscribers WHERE id = ?');
+            $inainte->execute([$id]);
+            $r = $inainte->fetch(PDO::FETCH_ASSOC);
+            self::$stariInainte[$id] = is_array($r) ? ['status' => (string) $r['status'], 'confirmed_at' => (string) ($r['confirmed_at'] ?? ''),
+                'suprimat' => self::esteSuprimat($db, (string) $r['email'])] : null;
+        }
         $q = $db->prepare('UPDATE newsletter_subscribers SET status = "active", confirmed_at = NOW(), last_subscribed_at = NOW(), pending_at = NULL'
             . ($mailpoet ? ', confirmed_ip = ?' : '') . ' WHERE id = ? AND status IN (' . implode(',', array_fill(0, count($stari), '?')) . ')'
             . ($cuPending ? ' AND pending_at IS NOT NULL' : ''));
@@ -892,6 +901,8 @@ final class NewsletterService
         foreach ($idListe as $l) {
             self::abonareConfirmata($db, $id, $l, $sursa);
         }
+        // Starea de dinainte contează doar pentru evenimentele acestei confirmări.
+        unset(self::$stariInainte[$id]);
         return true;
     }
 
@@ -905,6 +916,21 @@ final class NewsletterService
             WHERE ls.subscriber_id = ? AND l.is_default = 0 ORDER BY ls.created_at, ls.list_id');
         $q->execute([$id]);
         return array_map('intval', $q->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    /** @var array<int, array{status: string, confirmed_at: string, suprimat: bool}|null> rândul abonaților chiar înaintea confirmării lor */
+    private static array $stariInainte = [];
+
+    /**
+     * Rândul abonatului chiar înaintea confirmării lui (confirmaAbonat, pe un site mutat de pe MailPoet), cât rulează evenimentele
+     * `abonare.confirmata` ale ei: `{status, confirmed_at, suprimat}`, ca `$inainte` al lui `newsletter.abonare_confirmata`; null în
+     * afara lor (de pildă o listă nouă a unui abonat deja activ).
+     *
+     * @return array{status: string, confirmed_at: string, suprimat: bool}|null
+     */
+    public static function stareInainteConfirmare(int $abonatId): ?array
+    {
+        return self::$stariInainte[$abonatId] ?? null;
     }
 
     /** Punctul de legătură al confirmării (App\Support\Hooks): o abonare confirmată pe o listă. */
