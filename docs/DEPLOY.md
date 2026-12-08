@@ -1700,7 +1700,7 @@ planul importului și comparația (pista N), fără nicio dată reală a clienț
 - repetiția (pasul 6) a trecut, iar pașii 1–4 s-au făcut cel puțin o dată cu datele reale, în `~/domains/<d>/site/oglinda-wp`;
 - la noi: site-ul `<d>` adăugat în hPanel (Websites → Add website: `~/domains/<d>/public_html`, gol sau cu pagina pusă de găzduire) și
   **adresa lui temporară** (`<temporar>`, de exemplu `https://<nume>.hostingersite.com`, din hPanel → Websites → `<d>`): acolo se vede
-  site-ul nou până la schimbarea DNS; versiunea de cod urcată (`deploy/release.sh`, „O versiune de cod”, ultimul rând `<v>`), licența în
+  site-ul nou până la schimbarea DNS (nu `https://<d>` și nici `https://www.<d>`: adoptarea le refuză, duc încă la găzduirea veche); versiunea de cod urcată (`deploy/release.sh`, „O versiune de cod”, ultimul rând `<v>`), licența în
   `~/domains/<d>/site/storage/licenta/`, baza nouă (o bază goală din hPanel, alta decât a oglinzii):
   `deploy/adopta-wp.sh --site=ateliere --domeniu=<d> --din-export=$HOME/domains/<d>/site/oglinda-wp --baza-noua`;
 - **paritatea** (pista N, „Comparația site vechi – site nou” mai sus): `site/privat/paritate.json` de la noi (0600); N1 rulat de tine pe

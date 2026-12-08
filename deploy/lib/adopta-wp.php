@@ -147,8 +147,13 @@ final class AdoptareWp
             throw new Oprire('--adresa-verificare e o adresă https fără cale (de exemplu https://<nume>.hostingersite.com)', 2);
         }
         $this->adresaVerificare = rtrim($adresa, '/');
-        if (Http::origine($this->adresaVerificare) === Http::origine($this->url)) {
-            throw new Oprire('--adresa-verificare e chiar adresa publică (' . $this->url . '), care până la schimbarea DNS duce la găzduirea veche', 2);
+        // Și varianta cu sau fără www (sau alt port) a domeniului public: DNS-ul ei duce tot la găzduirea veche, pe care adoptarea din
+        // export n-o atinge niciodată (cererile verificării, cu jetonul deploy-ului, ar pleca acolo). Pe calculatorul tău (repetiția) doar
+        // originea întreagă contează.
+        $faraWww = static fn (string $u): string => (string) preg_replace('/^www\./', '', strtolower(trim((string) parse_url($u, PHP_URL_HOST), '[]')));
+        if (Http::origine($this->adresaVerificare) === Http::origine($this->url) || (!$locala && $faraWww($this->adresaVerificare) === $faraWww($this->url))) {
+            throw new Oprire('--adresa-verificare e chiar adresa publică (' . $this->url . ', cu sau fără www), care până la schimbarea DNS duce la găzduirea '
+                . 'veche', 2);
         }
     }
 

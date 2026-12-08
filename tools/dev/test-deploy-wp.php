@@ -741,6 +741,10 @@ PHP);
         'fără --sha-export' => [$fara($adoptaN, '--sha-export='), 'cere --sha-export'],
         'cu --fara-sonda-web' => [array_merge($adoptaN, ['--fara-sonda-web']), 'nu merge cu --fara-sonda-web'],
         'adresa de verificare = adresa publică' => [array_merge($fara($adoptaN, '--adresa-verificare='), ['--adresa-verificare=' . $url]), 'chiar adresa publică'],
+        'adresa de verificare = adresa publică cu www (tot găzduirea veche)' => [array_merge($fara($fara($adoptaN, '--adresa-verificare='), '--url='),
+            ['--url=https://magazin.exemplu.test', '--adresa-verificare=https://www.magazin.exemplu.test']), 'chiar adresa publică'],
+        'adresa de verificare = adresa publică pe alt port' => [array_merge($fara($fara($adoptaN, '--adresa-verificare='), '--url='),
+            ['--url=https://www.magazin.exemplu.test', '--adresa-verificare=https://magazin.exemplu.test:8443']), 'chiar adresa publică'],
         'o adresă de verificare pe http, nu locală' => [array_merge($fara($adoptaN, '--adresa-verificare='), ['--adresa-verificare=http://verificare.exemplu.test']), 'https'],
         '--adresa-verificare fără --din-export' => [$fara($adoptaN, '--din-export='), 'sunt ale adoptării din export'],
     ];

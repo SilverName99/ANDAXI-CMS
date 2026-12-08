@@ -1170,7 +1170,8 @@ FINAL (`--sha-export`; o oglindă anonimizată sau a altui export e NU), fișier
 un `public_html` al site-ului pe găzduirea noastră care nu e WordPress (gol sau pagina pusă de găzduire). Adresa publică (`--url`,
 implicit `https://<d>`) rămâne cea a site-ului (APP_URL, importul), dar până la schimbarea DNS duce la găzduirea veche, deci nu se cere
 niciodată: fiecare cerere a adoptării (sonda web, verificarea, deschiderea) merge la `--adresa-verificare`, adresa la care găzduirea
-noastră servește `public_html` înainte de DNS (domeniul temporar Hostinger, `https://<nume>.hostingersite.com`; sonda web pusă o clipă în
+noastră servește `public_html` înainte de DNS (domeniul temporar Hostinger, `https://<nume>.hostingersite.com`; adresa publică însăși,
+varianta ei cu sau fără `www` și ea pe alt port sunt refuzate, fiindcă DNS-ul lor duce la găzduirea veche; sonda web pusă o clipă în
 `public_html` și cerută acolo arată că e chiar acel dosar, deci `--fara-sonda-web` e refuzat); o redirecționare spre adresa publică se
 urmează tot pe adresa de verificare (`Http::$doarOrigine` în `deploy/lib/deploy.php`), spre altă gazdă deloc. Faza `copie` nu copiază
 WordPress-ul (e neatins pe găzduirea veche; sursa e exportul): ține minte oglinda în `site/deploy/copii/<data>-din-export/sursa.json`.
