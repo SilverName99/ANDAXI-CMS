@@ -842,6 +842,8 @@ deploy/adopta-wp.sh --site=<slug> --domeniu=<domeniu> --versiune=<v> --cheie-lic
     [--url=https://<domeniu>] [--sha-captura=<sha256>] [--captura=<dosar>] [--cron-vechi=<fișier>]
 deploy/adopta-wp.sh … aceleași … --aplica
 # un site cu site/privat/paritate.json (pista N) cere și raportul de paritate (pasul 11), de la noi: … --paritate-ok=<raport.json> --sha-paritate=<sha256>
+# WordPress pe ALTĂ găzduire (exportul restaurat în oglindă): … --din-export=<oglinda> --sha-export=<sha256> --adresa-verificare=<adresa>
+#   (mai jos, „Mutarea de pe altă găzduire”: nimic nu se atinge pe găzduirea veche, comutarea e schimbarea DNS)
 ```
 
 **Înainte** (o dată, pe server; planul le verifică pe fiecare și spune NU unde lipsește ceva):
@@ -1554,7 +1556,10 @@ fișierele cerute de pagini și fontul Google, `site/privat/`, o bază nouă cu 
 de test, un server `php -S` cu routerul .htaccess-urilor), `--baza-noua` pe stdin, planul (niciun NU), `--aplica` până la `deschidere`,
 apoi paginile, foile (cu adresele relative), fontul, un formular trimis (scris în baza nouă, emailul prins), căutarea, adresele
 vechi (301), `/wp-admin/` și `/wp-login.php` (410), `diagnostic.php --capturat`, iar la sfârșit `revino.sh --aplica`: WordPress octet
-cu octet ca înainte (fiecare fișier și drepturile lui) și baza lui neatinsă (CHECKSUM TABLE).
+cu octet ca înainte (fiecare fișier și drepturile lui) și baza lui neatinsă (CHECKSUM TABLE). Apoi, pe același WordPress ca găzduire
+veche, adoptarea din export (`--din-export`, „Mutarea de pe altă găzduire”, mai jos) pe a doua găzduire simulată: exportul final cu
+mentenanța, restaurarea în oglindă, pasul 11, `--aplica` până la deschidere la adresa de verificare, fără nicio cerere spre găzduirea
+veche, și `revino.sh` doar cu pașii DNS.
 
 ### Comparația site vechi – site nou (pista N)
 
@@ -1613,7 +1618,9 @@ sunt refuzate, merge doar `wp eval-file`), datele nu se citesc pe loc: un **expo
 ca o **oglindă** WordPress (o bază și un dosar ale ei, în afara docroot-ului), pe care captura și importul o citesc ca pe un WordPress
 (`--wp=<oglinda>`). Comutarea e o schimbare DNS pe care o faci tu, iar revenirea e DNS-ul înapoi. Codul și regulile:
 [MAGAZIN-WC.md](MAGAZIN-WC.md), „M”. Mai jos: `<gazda-veche>` și `<port>` sunt SSH-ul găzduirii vechi, `<rădăcina-wp>` dosarul WordPress
-de acolo (cel cu `wp-config.php`), `<d>` domeniul.
+de acolo (cel cu `wp-config.php`), `<d>` domeniul, `<temporar>` adresa temporară a site-ului nou la noi (pasul 7). Adoptarea însăși e
+`deploy/adopta-wp.sh … --din-export=<oglinda>` (pasul 7): sursa e oglinda, site-ul nou se verifică la `<temporar>`, iar găzduirea veche
+nu primește nicio cerere și nu se schimbă nimic pe ea.
 
 **Ce e în export și ce nu.** Doar tabelele, opțiunile și setările pe care le citește importul (lista albă din exportator), plus lista
 fișierelor și randările emailurilor MailPoet. Niciodată `wp-config.php` (sările, parola bazei), cheile Stripe, SMTP, Site Kit, sesiunile,
@@ -1674,9 +1681,11 @@ nou ce spune (pasul 3) și repeți. Restaurarea se poate repeta oricând (tabele
 
 Captura site-ului live se face ca la „Adoptarea unui site WordPress” (doar GET, fără coș, formulare sau logare), cu WordPress-ul de pe
 disc = oglinda: `$PHP scripts/captureaza-wordpress.php --url=https://<d> --wp=$HOME/domains/<d>/site/oglinda-wp
---iesire=$HOME/domains/<d>/site/capturat --fonturi --ritm=2 --buget=450 --raspunsuri-ua=2 --plan`, apoi cu `--aplica`. Lista adreselor
-o mai dă și `export-wp/adrese.json` (cu produsele și categoriile lor), pentru `--lista=`. O faci înainte de noaptea comutării, cu
-WordPress needitat de atunci (în mentenanță site-ul răspunde 503).
+--iesire=$HOME/domains/<d>/site/capturat --fonturi --ritm=2 --buget=450 --raspunsuri-ua=2 --plan`, apoi cu `--aplica`; ultimul rând
+dă sha256-ul lui `raport-captura.json` (`<sha-captura>`, ancora capturii la adoptare și la N1). Lista adreselor o mai dă și
+`export-wp/adrese.json` (cu produsele, categoriile lor și paginile WooCommerce): `--lista=` în locul lui `--wp=` (cu
+`--fara-integritate=<motiv>`), iar comparația HTTP (N1) o primește cu `--adrese=` și cere de pe live doar ce lipsește din captură.
+Captura o faci înainte de noaptea comutării, cu WordPress needitat de atunci (în mentenanță site-ul răspunde 503).
 
 ### 6. Repetiția pe staging (decizia 5)
 
@@ -1686,26 +1695,101 @@ planul importului și comparația (pista N), fără nicio dată reală a clienț
 
 ### 7. Noaptea comutării
 
+**Înainte** (în zilele dinainte; site-ul vechi nu se schimbă):
+
+- repetiția (pasul 6) a trecut, iar pașii 1–4 s-au făcut cel puțin o dată cu datele reale, în `~/domains/<d>/site/oglinda-wp`;
+- la noi: site-ul `<d>` adăugat în hPanel (Websites → Add website: `~/domains/<d>/public_html`, gol sau cu pagina pusă de găzduire) și
+  **adresa lui temporară** (`<temporar>`, de exemplu `https://<nume>.hostingersite.com`, din hPanel → Websites → `<d>`): acolo se vede
+  site-ul nou până la schimbarea DNS; versiunea de cod urcată (`deploy/release.sh`, „O versiune de cod”, ultimul rând `<v>`), licența în
+  `~/domains/<d>/site/storage/licenta/`, baza nouă (o bază goală din hPanel, alta decât a oglinzii):
+  `deploy/adopta-wp.sh --site=ateliere --domeniu=<d> --din-export=$HOME/domains/<d>/site/oglinda-wp --baza-noua`;
+- **paritatea** (pista N, „Comparația site vechi – site nou” mai sus): `site/privat/paritate.json` de la noi (0600); N1 rulat de tine pe
+  repetiție (cu `--adrese=<dosarul exportului>/adrese.json`, cât site-ul vechi e deschis: produsele și categoriile se cer de pe live), N2
+  și N4 rulate de noi; din ele raportul de paritate al versiunii `<v>`, pe care îl pui în `~/domains/<d>/site/privat/paritate-raport.json`
+  (0600), cu sha256-ul lui scris de noi pe alt drum (`<sha-paritate>`);
+- captura site-ului live (pasul 5) după ultima editare în WordPress, cu sha256-ul lui `raport-captura.json` (`<sha-captura>`);
+- la registrar, cu o zi înainte: TTL-ul înregistrărilor A/AAAA ale domeniului la 300 de secunde (schimbarea DNS și întoarcerea ei se
+  văd în câteva minute).
+
+**Noaptea**, în ordine. De la pasul a până la schimbarea DNS (h) vizitatorii văd mentenanța site-ului vechi; un NU oprește totul, iar
+drumul înapoi e pasul 8 (înainte de DNS: doar `mentenanta=opreste`).
+
 ```sh
-# pe găzduirea veche: WordPress în mentenanță (12 ore; coșul și comenzile sunt oprite), apoi exportul final
+# a) pe găzduirea veche (SSH), din <rădăcina-wp>: WordPress în mentenanță (coșul și comenzile se opresc), apoi exportul final
 wp eval-file ~/exporta.php iesire=$HOME/export-wp-final mentenanta=porneste
-#   „OK    WordPress în mentenanță …”, apoi ca la pasul 2: ultimul rând cu sha256-ul manifestului
+#   „OK    WordPress în mentenanță …”, apoi ultimul rând „GATA: … sha256 manifest.json: <sha-export>”: îl copiezi
+
+# b) la noi (SSH pe găzduirea noastră): aducerea; aceeași comandă reia un transfer căzut, iar fișierele vin doar cele schimbate
+export PHP="/opt/alt/php83/usr/bin/php -d extension=sodium.so"
+mkdir -p ~/domains/<d>/site/export-wp-final && chmod 700 ~/domains/<d>/site/export-wp-final
+rsync -rt --partial -e "ssh -p <port>" <gazda-veche>:export-wp-final/ ~/domains/<d>/site/export-wp-final/
+rsync -rt --partial --files-from=$HOME/domains/<d>/site/export-wp-final/fisiere.lista -e "ssh -p <port>" \
+    <gazda-veche>:<rădăcina-wp>/ ~/domains/<d>/site/oglinda-wp/
+
+# c) restaurarea exportului final în aceeași oglindă (fără --anonimizeaza; --curata-oglinda scoate ce nu mai e pe site-ul vechi)
+cd ~/platforma/repo
+$PHP tools/migrare-wordpress/restaureaza-export-wp.php --export=$HOME/domains/<d>/site/export-wp-final --sha-manifest=<sha-export> \
+    --oglinda=$HOME/domains/<d>/site/oglinda-wp --baza=<baza oglinzii> --utilizator=<utilizatorul ei> \
+    --privat=$HOME/domains/<d>/site/privat --curata-oglinda --plan
+$PHP tools/migrare-wordpress/restaureaza-export-wp.php … aceleași … --aplica
+#   ultimul rând: „GATA: oglinda e în …/oglinda-wp; captura și importul: --wp=…”
+
+# d) captura și importul: captura e cea de seara (WordPress needitat de atunci); planul adoptării face planul importului din oglindă
+#    și al fișierelor statice și verifică raportul de paritate (pasul 11); nimic nu se schimbă
+deploy/adopta-wp.sh --site=ateliere --domeniu=<d> --versiune=<v> --cheie-licenta=<cheia> --admin-email=<adresa> \
+    --din-export=$HOME/domains/<d>/site/oglinda-wp --sha-export=<sha-export> --adresa-verificare=<temporar> \
+    --sha-captura=<sha-captura> --paritate-ok=$HOME/domains/<d>/site/privat/paritate-raport.json --sha-paritate=<sha-paritate>
+#   rânduri OK: „oglinda exportului final”, „pasul 11: raportul de paritate e „trecut” …”, „PHP-ul site-ului (web): … sodium da”,
+#   „planul importului: fără probleme”; ultimul: „PLAN: site-ul n-a fost schimbat (…; găzduirea veche nu s-a atins) …”
+
+# e) adoptarea: instalarea, importul din oglindă, comutarea pe găzduirea noastră, verificarea la <temporar>, deschiderea acolo
+deploy/adopta-wp.sh … aceleași de la d) … --aplica
+#   ultimul titlu „GATA”: „Site-ul nou <d> e gata pe găzduirea noastră …, verificat la <temporar>”; adminul nou e la
+#   <temporar>/admin/login până la DNS (parola: cat ~/domains/<d>/site/deploy/parola-admin.txt)
+
+# f) comparația pe datele finale, la <temporar> (decizia 8: N1 și N3 le rulezi tu); site-ul vechi e în mentenanță, deci N1 doar
+#    din captură (--buget=0), iar N3 compară oglinda cu baza nouă și prețurile și zilele de pe paginile site-ului nou
+mkdir -p ~/paritate && chmod 700 ~/paritate
+$PHP tools/verificare/paritate-http.php --vechi=https://<d> --captura=$HOME/domains/<d>/site/capturat --sha-captura=<sha-captura> \
+    --nou=<temporar> --buget=0 --config=$HOME/domains/<d>/site/privat/paritate.json --iesire=$HOME/paritate/http-noaptea-$(date +%H%M)
+$PHP ~/platforma/bin/platforma --site=<d> scripts/compara-date-wp.php --wp=$HOME/domains/<d>/site/oglinda-wp \
+    --iesire=$HOME/paritate/date-noaptea-$(date +%H%M) --url=<temporar> --calendar=/<pagina calendarului>/
+#   ambele: ultimul rând „REZULTAT: LA FEL”. „DIFERĂ”: nu schimbi DNS-ul; ne trimiți paritate-http.txt și compara-date.txt
 ```
 
-Apoi pașii 3 și 4 cu `export-wp-final`, în aceeași oglindă (rsync-ul fișierelor aduce doar ce s-a schimbat de la repetiție; restaurarea
-cu `--curata-oglinda` șterge din oglindă fișierele care nu mai sunt pe site-ul vechi) și importul. **Adoptarea din
-oglindă (`deploy/adopta-wp.sh --din-export=`) nu e încă scrisă** ([MAGAZIN-WC.md](MAGAZIN-WC.md), „M”, „Ce nu e încă”): până atunci
-noaptea comutării nu se face; după ea, schimbarea DNS (la registrar: înregistrările A/AAAA ale domeniului spre găzduirea nouă).
-WordPress rămâne în mentenanță pe găzduirea veche, deci nicio comandă nu mai ajunge acolo cât DNS-ul se propagă.
+g) **Verificarea ta, în browser**, la `<temporar>` (fereastră privată, pe calculator și pe telefon): prima pagină, un produs cu
+calendarul, coșul plutitor, finalizarea până la pagina plății (fără s-o plătești), contul cu parola ta de client (aceeași ca pe
+WordPress). Comenzile de probă nu se plasează aici (N4 a fost pe repetiție).
+
+h) **Schimbarea DNS**, la registrar: înregistrările A (și AAAA, dacă există) ale lui `<d>` și `www.<d>` spre adresa IP a găzduirii
+noastre (hPanel → Websites → `<d>` → detaliile planului: „IP address”). WordPress rămâne în mentenanță pe găzduirea veche, deci un
+vizitator cu DNS-ul vechi încă în cache vede mentenanța, nu un coș: nicio comandă nu se pierde între două site-uri.
+
+```sh
+# i) după câteva minute: domeniul duce la noi și certificatul e al lui (hPanel → Security → SSL, dacă nu apare singur)
+dig +short <d>                                      # adresa IP a găzduirii noastre (și de pe calculatorul tău)
+curl -s https://<d>/_andaxi/ping                    # {"ok":true,…,"cod":"<v>",…}
+# j) N1 după comutare (domeniul e al site-ului nou): față de captura de dinainte, fără nicio cerere spre site-ul vechi
+$PHP tools/verificare/paritate-http.php --vechi=https://<d> --captura=$HOME/domains/<d>/site/capturat --sha-captura=<sha-captura> \
+    --nou=https://<d> --buget=0 --config=$HOME/domains/<d>/site/privat/paritate.json --iesire=$HOME/paritate/http-dupa-$(date +%H%M)
+#   „REZULTAT: LA FEL”; cronurile din GATA (pasul e) le pui acum în hPanel
+```
+
+k) **Primele 48 de ore**: Admin → Comenzi arată „Comenzi venite după mutare” (numărul, „Vezi lista”, „Descarcă CSV”): comenzile
+plasate pe site-ul nou de la import. Nu faci nimic cu ele, afară de o revenire (pasul 8), când le reintroduci de mână în
+WooCommerce. După cele 48 de ore mesajul dispare singur.
 
 ### 8. Revenirea pe găzduirea veche
 
-DNS-ul înapoi spre găzduirea veche și `wp eval-file ~/exporta.php mentenanta=opreste` (acolo, din `<rădăcina-wp>`; dacă WP-CLI refuză
-cu mentenanța pornită: `rm <rădăcina-wp>/.maintenance`). Comenzile plasate între timp pe site-ul nou NU se duc singure în WooCommerce
-(decizia 7): primele 48 de ore de la mutare, Admin → Comenzi arată „Comenzi venite după mutare” cu numărul lor, „Vezi lista” și
-„Descarcă CSV”; le reintroduci de mână în WooCommerce din CSV. După o mutare reușită (cele 48 de ore trecute): `rm -rf ~/export-wp
-~/export-wp-final ~/exporta.php` pe găzduirea veche și `rm -rf ~/domains/<d>/site/export-wp*` la noi; oglinda (și baza ei) le ștergi
-când nu mai e nevoie de comparație.
+Înainte de schimbarea DNS (un NU la pașii a–g, sau o diferență la f): doar `wp eval-file ~/exporta.php mentenanta=opreste` pe găzduirea
+veche (din `<rădăcina-wp>`; dacă WP-CLI refuză cu mentenanța pornită: `rm <rădăcina-wp>/.maintenance`); la noi nu e nimic de întors
+(site-ul nou n-a primit niciun vizitator). După schimbarea DNS: DNS-ul înapoi spre găzduirea veche (aceleași înregistrări, cu IP-ul
+de dinainte) și aceeași `mentenanta=opreste`. `deploy/revino.sh --site=ateliere --domeniu=<d>` (planul) îți arată pașii; în modul
+acesta nu schimbă nimic la noi (`--aplica` refuză): WordPress-ul n-a stat niciodată aici. Comenzile plasate între timp pe site-ul nou
+NU se duc singure în WooCommerce (decizia 7): primele 48 de ore de la mutare, Admin → Comenzi arată „Comenzi venite după mutare” cu
+numărul lor, „Vezi lista” și „Descarcă CSV”; le reintroduci de mână în WooCommerce din CSV. După o mutare reușită (cele 48 de ore
+trecute): `rm -rf ~/export-wp ~/export-wp-final ~/exporta.php` pe găzduirea veche și `rm -rf ~/domains/<d>/site/export-wp*` la noi;
+oglinda (și baza ei) le ștergi când nu mai e nevoie de comparație.
 
 ## Ce nu face (încă)
 

@@ -199,6 +199,9 @@ newsletter” al site-ului nou, cu rulările și istoricul lor. Abaterile:
   se mută: plățile, emailurile și urmărirea se configurează din nou pe site-ul nou.
 - În noaptea mutării, site-ul vechi intră în mentenanță câteva minute pentru exportul final și rămâne așa până la schimbarea DNS (nicio
   comandă nu se pierde între două site-uri). Mutarea însăși e schimbarea DNS a domeniului.
+- Înainte de schimbarea DNS, site-ul nou e adoptat și verificat la adresa lui temporară de pe găzduirea nouă (paginile, prețurile, zilele
+  calendarului, coșul, contul; comparația cu site-ul vechi „la fel”). Dacă ceva nu e la fel, DNS-ul nu se schimbă, iar site-ul vechi iese
+  din mentenanță; după mutare, întoarcerea e tot o schimbare DNS. Pe găzduirea veche nu se schimbă nimic altceva.
 - Comenzile plasate pe site-ul nou nu se mai trimit înapoi în WooCommerce. În primele 48 de ore, lista comenzilor din admin arată
   „Comenzi venite după mutare”, cu lista și CSV-ul lor: dacă site-ul se întoarce pe WordPress (DNS-ul înapoi), ele se reintroduc de mână.
 

@@ -1115,7 +1115,7 @@ imagine a bazei (`START TRANSACTION READ ONLY, WITH CONSISTENT SNAPSHOT`, cu rez
 | coloanele golite | `users.user_activation_key`, `wc_download_log.user_ip_address` (VC-MAG-06) | NULL sau șirul gol |
 | rândurile Action Scheduler | doar `hook = 'mailpoet/automation/step'` (pașii programați ai automatizărilor, citiți de pista J) | |
 | `mailpoet-export.json` | formatul `andaxi-mailpoet-export/1` al importului (pista E) | randarea fiecărui email standard și al automatizărilor cu randatorul MailPoet al instalării (`ContainerWrapper` → `NewslettersRepository`, `Renderer`), partajarea (`ShareVisibility::canShare`, `Url::getPublicShareIdentifier`) și emailul de confirmare din editor; ce nu se poate randa lipsește, iar planul importului spune NU unde îi trebuie |
-| `adrese.json` | lista capturii (`{"adrese": [{"fel", "cale"}]}`, felurile `ListaAdrese::FELURI`, plus `tip` și `wp_id`) | făcută de WordPress: prima pagină, paginile (cu cardul embed), articolele, produsele și proiectele publicate fără parolă, categoriile și etichetele cu postări (și ale produselor), paginile WooCommerce (magazinul, coșul, checkout-ul, contul), 404-ul, căutarea, robots, sitemap-urile, fluxurile; `captureaza-wordpress.php --lista=` o primește |
+| `adrese.json` | lista capturii (`{"format": "andaxi-adrese/1", "adrese": [{"fel", "cale"}]}`, felurile `ListaAdrese::FELURI`, plus `tip` și `wp_id`; aceeași formă o cere și comparația HTTP, N1) | făcută de WordPress: prima pagină, paginile (cu cardul embed), articolele, produsele și proiectele publicate fără parolă, categoriile și etichetele cu postări (și ale produselor), paginile WooCommerce (magazinul, coșul, checkout-ul, contul), 404-ul, căutarea, robots, sitemap-urile, fluxurile; `captureaza-wordpress.php --lista=` o primește |
 | `fisiere.tsv`, `fisiere.lista` | cale, mărime, sha256 / doar căile (pentru `rsync --files-from=`) | tot ce e sub rădăcina WordPress, în ordinea parcurgerii (reluabil), fără `wp-config*.php` (în afara lui `wp-config-sample.php`), `.maintenance`, `.env`, copiile bazei și jurnalele (`*.sql*`, `*.log`, `debug.log`, `error_log`, `*.wpress`, `*.bak`), arhivele din afara `uploads/`, dosarele copiilor de siguranță, jurnalelor și cache-ului (`EXCLUSE_DOSARE`), `.git`, legăturile simbolice (numărate); `.htaccess`, codul, temele, pluginurile și `uploads/` (cu `woocommerce_uploads/`) intră |
 | `manifest.json` | fără date personale | formatul, prefixul, WP_HOME, WP_SITEURL, WP_CONTENT_DIR, UPLOADS, versiunile, imaginea, mentenanța, pe tabel rândurile, coloanele, cheia, `CHECKSUM TABLE` și numărul rândurilor la început și la sfârșit (`schimbat`), bucățile cu sha256; sha256-ul fiecărei părți; listele albe; problemele (un tabel schimbat în timpul exportului, emailurile MailPoet fără randare) |
 
@@ -1158,9 +1158,21 @@ deasupra câte comenzi ale site-ului (fără `wc_id`) au venit de atunci, cu „
 (`/admin/orders/export?dupa_mutare=1`, CSV-ul obișnuit al comenzilor). Pe orice alt site filtrul nu potrivește nimic și mesajul lipsește.
 La o revenire pe WordPress, proprietarul le reintroduce de mână din CSV ([DEPLOY.md](DEPLOY.md), „Revenirea pe găzduirea veche”).
 
-**Ce nu e încă**: adoptarea din oglindă (`deploy/adopta-wp.sh --din-export=<oglinda>`): `adopta-wp` presupune WordPress-ul în
-`public_html` al aceluiași cont (verificările, copia, comutarea, revenirea) și verifică site-ul nou la adresa domeniului, care înaintea
-schimbării DNS duce încă la găzduirea veche. Până la el, oglinda servește repetiția (captura, planul importului) și comparația (pista N).
+**Adoptarea din oglindă** (`deploy/adopta-wp.sh … --din-export=<oglinda> --sha-export=<sha256 al manifest.json>
+--adresa-verificare=<adresa>`; capul lui `deploy/lib/adopta-wp.php`): fazele adoptării obișnuite, cu sursa = oglinda și fără să atingă
+găzduirea veche. Verificările cer semnul oglinzii (`.andaxi-oglinda.json`, scris de restaurare) cu sha256-ul manifestului exportului
+FINAL (`--sha-export`; o oglindă anonimizată sau a altui export e NU), fișierele WordPress în ea, oglinda în afara oricărui docroot și
+un `public_html` al site-ului pe găzduirea noastră care nu e WordPress (gol sau pagina pusă de găzduire). Adresa publică (`--url`,
+implicit `https://<d>`) rămâne cea a site-ului (APP_URL, importul), dar până la schimbarea DNS duce la găzduirea veche, deci nu se cere
+niciodată: fiecare cerere a adoptării (sonda web, verificarea, deschiderea) merge la `--adresa-verificare`, adresa la care găzduirea
+noastră servește `public_html` înainte de DNS (domeniul temporar Hostinger, `https://<nume>.hostingersite.com`; sonda web pusă o clipă în
+`public_html` și cerută acolo arată că e chiar acel dosar, deci `--fara-sonda-web` e refuzat); o redirecționare spre adresa publică se
+urmează tot pe adresa de verificare (`Http::$doarOrigine` în `deploy/lib/deploy.php`), spre altă gazdă deloc. Faza `copie` nu copiază
+WordPress-ul (e neatins pe găzduirea veche; sursa e exportul): ține minte oglinda în `site/deploy/copii/<data>-din-export/sursa.json`.
+La comutare, ce era în `public_html` trece neatins în `public_html.vechi`, iar fișierele de verificare a domeniului și `.well-known/` vin
+din oglindă. Pasul 11 (`--paritate-ok=`, pista N) e același. Comutarea pentru vizitatori e schimbarea DNS a proprietarului, iar
+revenirea DNS-ul înapoi: `deploy/revino.sh` nu pune nimic la loc în acest mod (planul spune pașii: DNS-ul, `mentenanta=opreste` pe
+găzduirea veche, comenzile venite după mutare; `--aplica` refuză, cod 1); oprită înainte de comutare, șterge doar `public_html.nou`.
 
 **Poarta**: **G-export-wp** (`tools/dev/test-export-wp.php`; exportatorul rulat ca `wp eval-file` de `tools/dev/lib/exporta-proba.php`,
 cu un `$wpdb` peste PDO și un MailPoet de probă cu forma API-ului folosit, `tools/dev/lib/exporta-proba-mailpoet.php`), pe WordPress-ul de
@@ -1170,8 +1182,12 @@ importatorii (static: fiecare `->t('…')`, `areTabel`, `numar`, `optiune`, `$o`
 calculate știute; dinamic: planul întreg, cu o conexiune care înregistrează fiecare tabel, opțiune și meta a contului citite), restaurarea
 (lanțul, `CHECKSUM TABLE` la fel dus-întors pe fiecare tabel copiat întreg, wp-config.php, privat/), planul importului și al
 newsletter-ului din oglindă = din WordPress, cititorul strict (încărcături plantate), refuzurile restaurării, `--anonimizeaza`,
-mentenanța, `adrese.json`, comenzile venite după mutare. Grupul: `tools/dev/porti.sh --wp=MAGAZIN-WC-M` (G-rute G-export-wp G-wp
-G-wc-import G-mp-import G-captura G-deploy-wp G-php).
+mentenanța, `adrese.json` (primit și de comparația HTTP, N1: `ParitateHttp::citesteAdrese`, fără nicio adresă refuzată de
+`AdreseSigure`), wp-config.php-ul oglinzii citit ca la N3, comenzile venite după mutare; **G-deploy-wp** (`tools/dev/test-deploy-wp.php`,
+secțiunea 5): adoptarea din export cap-coadă pe două găzduiri simulate (exportul final cu mentenanța, aducerea fișierelor, restaurarea,
+raportul de paritate al pasului 11 făcut de `raport.cjs`, refuzurile, `--aplica` până la deschidere la adresa de verificare, niciun rând
+în jurnalul serverului găzduirii vechi, WordPress-ul și oglinda neatinse, `revino.sh` doar cu pașii DNS). Grupul: `tools/dev/porti.sh
+--wp=MAGAZIN-WC-M` (G-rute G-export-wp G-wp G-wc-import G-mp-import G-captura G-deploy-wp G-php).
 
 **Ce rămâne de văzut pe găzduirea veche** (la repetiția pe staging): API-ul MailPoet al versiunii instalate (numele claselor folosite
 mai sus sunt ale lui MailPoet 5; o randare care lipsește se vede ca NU în planul importului), WP-CLI în mentenanță (dacă `wp eval-file`
@@ -1200,7 +1216,8 @@ live: urma și `?add-to-cart=`, routerul MailPoet, descărcările); singura exce
 
 **N1, `tools/verificare/paritate-http.php`** (capul lui `lib/paritate-http.php`): lista adreselor din captura verificată
 (`DosarCapturi::deschideVerificat`, cu sha256-ul lui `raport-captura.json`) și din `adrese.json` al exportului (pista M: lista capturii
-plus produsele, categoriile de produse și paginile WooCommerce). Site-ul vechi se citește din captură; doar golurile ei se cer de pe
+plus produsele, categoriile de produse și paginile WooCommerce, în forma ei: formatul `andaxi-adrese/1`, felurile capturii, un produs
+`postare` cu `tip` „product”; un alt fel sau alt format e refuzat, cod 2). Site-ul vechi se citește din captură; doar golurile ei se cer de pe
 live: doar GET, fără cookie-uri, fără redirecționări urmate, cel mult o cerere pe secundă (fără opțiune care s-o micșoreze), în buget
 (`--buget`, implicit 200; la buget atins „PARȚIAL”). Site-ul nou (copia de verificare cu parola porții, oglinda locală sau, după comutare,
 domeniul cu `--buget=0`) se cere la fel. Pe fiecare adresă: codul, `Location` (un salt), `Cache-Control`, numele cookie-urilor, felul,

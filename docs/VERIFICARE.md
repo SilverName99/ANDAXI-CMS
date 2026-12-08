@@ -1300,7 +1300,10 @@ vizitator și Google. Rulează din clona repo-ului (nu atinge nicio bază, nu ci
 
 - **Adresele**: din captura verificată (`--captura=<dosar> --sha-captura=<sha256 al raport-captura.json>`: orice octet schimbat
   oprește, cod 2) și din `adrese.json` al exportului (`--adrese=`, pista M: lista capturii plus produsele, categoriile de produse și
-  paginile WooCommerce, `{"adrese": [{"fel": …, "cale": "/…"}]}`; `{aleator}` = calea capturii cu același fel). Fără oembed (o adresă
+  paginile WooCommerce, în forma exportatorului `deploy/gazda-veche/exporta.php`: `{"format": "andaxi-adrese/1", "adrese": [{"fel": …,
+  "cale": "/…", "tip": …, "wp_id": …}]}`, cu felurile capturii, `ListaAdrese::FELURI`, ca să-l primească și `captureaza-wordpress.php
+  --lista=`; alt fel sau alt format: cod 2; `{aleator}` = calea capturii cu același fel). G-export-wp trece adrese.json-ul scris de
+  exportator prin cititorul acesta. Fără oembed (o adresă
   `/wp-json/`); fiecare trece prin `lib/adrese-sigure.php`: una refuzată nu se cere de pe niciun site, doar se numără pe feluri.
 - **Site-ul vechi** se citește din captură; doar golurile ei se cer de pe live: doar GET, fără cookie-uri, fără redirecționări urmate,
   UA-ul răspunsului de referință al capturii, cel mult o cerere pe secundă (fără opțiune care s-o micșoreze), cel mult `--buget` cereri
