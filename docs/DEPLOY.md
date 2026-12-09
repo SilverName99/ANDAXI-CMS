@@ -1406,10 +1406,15 @@ cu date demo: P, pagina simplă `/?mailpoet_page=subscriptions` (servită cum e 
 (`/?mailpoet_page=subscriptions&mailpoet_router&endpoint=subscription&action=manage&data=eyJwcmV2aWV3IjoxfQ`), cu regulile ei din
 `import-wordpress.json` (pachetul `ateliere`: `head > title` → jetonul titlului, `h1.entry-title` → `mailpoet:pagina` 0,
 `div.entry-content` → `mailpoet:pagina` 1); din R se iau sufixul titlului și numele câmpurilor formularului. Din amândouă importul
-scoate numele și legătura autorului din linia `p.post-meta` a temei (`CadreMailPoet`, VC-MP-25; rămâne data). Până la o reparație
-a pistei A (atributele `data-automation-id` și `data-parsley-*` ale formularului de administrare în politica HTML-ului capturat),
-cadrul R al unei capturi reale e NU, cu motivul lui; a doua (textul RCDATA al lui `<title>` primit de jetonul titlului la tăiere)
-s-a făcut la unirea pistelor cu codul comun (decembrie 2026; testul: G-regiuni și G-mailpoet-compat). Exportul MailPoet (exportatorul din PLAN §7.1, rulat
+scoate numele și legătura autorului din linia `p.post-meta` a temei (`CadreMailPoet`, VC-MP-25; rămâne data). Politica HTML-ului
+capturat primește cadrul R al unei capturi reale: formularul de administrare al MailPoet 5.x poartă doar `data-automation-id`,
+`data-parsley-errors-container` și `data-parsley-names` (fără câmpuri personalizate, NU oricum la import, n-are `data-parsley-required`,
+`-type`, `-minlength`…), toate trei în `SchemaDivi4` de la runda 1 de reparații a pistei A (SPEC-A-03, [MAGAZIN-WC.md](MAGAZIN-WC.md),
+„Schema dialectului”), iar textul RCDATA al lui `<title>` îl primește jetonul titlului la tăiere de la unirea pistelor cu codul comun
+(decembrie 2026); testul: G-regiuni și G-mailpoet-compat (cadrul R prin `dinCaptura`, fără nicio problemă). Rămâne NU **dovada** regiunii
+`mailpoet:pagina` pe cadrul R al unei capturi reale: formularul lui MailPoet se trimite la `/wp-admin/admin-post.php`, fără câmpul `_ax`,
+iar al nostru la propria adresă (VC-MP-03), deci randatorul diferă de captură până când lista închisă a normalizărilor pistei A
+(`Regiuni::NORMALIZARI`) primește acțiunea și câmpul `_ax` ale formularului de administrare (G-mailpoet-compat îl arată ca INFO). Exportul MailPoet (exportatorul din PLAN §7.1, rulat
 în WordPress, în `site/privat/mailpoet-export.json`, 0600; `--export-mailpoet=<fișier>` altfel) are forma
 `{"format": "andaxi-mailpoet-export/1", "newslettere": {"<id>": {"html", "text", "partajare"}}, "confirmare": {"subiect", "html", "text"}}`:
 randările cu codurile pe loc ale emailurilor fără corp păstrat în coadă (și ale emailurilor automatizărilor), identificatorul adresei

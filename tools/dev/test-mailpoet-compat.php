@@ -284,18 +284,24 @@ foreach ($pagini as $pg) {
     $taieri[$pg['cale']] = $t;
 }
 $pc->dinCaptura($dosarC, $reguli, $paginiDoc, [$caleRCaptura], ['modul' => 'et_pb_text_0_tb_footer', 'an' => date('Y')]);
-// Cadrul R, tăiat aici ca paginile (cu regulile lui), fiindcă dinCaptura îl refuză azi: schema dialectului (pista A, SchemaDivi4)
-// nu știe atributele formularului de administrare al MailPoet (data-automation-id, data-parsley-*), pe care le are și captura reală.
-// Până la lărgirea ei (sau la scoaterea interiorului regiunilor din verificare), importul real al cadrului R e NU; aici se verifică
-// doar că acelea sunt singurele probleme, iar restul drumului (tăierea, autorul, P1, dovada regiunii, servirea) merge.
+// Cadrul R, tăiat aici ca paginile (cu regulile lui), pentru pașii de mai jos (autorul, P1, dovada regiunii, servirea). Schema
+// dialectului (pista A, SchemaDivi4, runda 1 de reparații, SPEC-A-03) are atributele formularului de administrare al MailPoet 5.x:
+// data-automation-id, data-parsley-errors-container și data-parsley-names, singurele pe care le poartă și captura reală (fără câmpuri
+// personalizate, NU oricum la import, formularul n-are data-parsley-required, -type, -minlength…). Deci politica nu refuză nimic din el,
+// iar dinCaptura, cu regulile cadrului (ca importul real), îl taie fără nicio problemă.
 $rR = $dosarC->dupaCale($caleRCaptura);
 $rdR = (new Divi4($dosarC))->transforma((string) $rR?->corp, $url, $reguliR, $caleRCaptura);
 $problemeR = array_map(static fn ($pb): string => $pb->linie(), \App\Support\HtmlCapturat::verifica($rdR->html, $pc->politica, 'import'));
-$doarMailPoet = array_filter($problemeR, static fn (string $l): bool => preg_match('/atributul „data-(automation-id|parsley-[a-z-]+)” la </u', $l) !== 1) === [];
-$scrie('  INFO  cadrul R capturat față de schema dialectului (pista A, SchemaDivi4): ' . ($problemeR === [] ? 'primit'
-    : count($problemeR) . ' atribute ale formularului MailPoet refuzate (data-automation-id, data-parsley-*): importul real al cadrului R e NU până la lărgirea schemei'));
-$verifica('cadrul R: singurele probleme HtmlCapturat ale capturii sunt atributele formularului MailPoet (dependența de pista A), sau niciuna',
-    $rdR->probleme === [] && $doarMailPoet, implode(' | ', array_merge($rdR->probleme, array_slice($problemeR, 0, 3))));
+$verifica('cadrul R: politica HtmlCapturat (`import`) primește formularul de administrare al MailPoet (data-automation-id, data-parsley-errors-container, '
+    . 'data-parsley-names), fără nicio problemă', $rdR->probleme === [] && $problemeR === []
+    && str_contains($rdR->html, 'data-automation-id=') && str_contains($rdR->html, 'data-parsley-errors-container=') && str_contains($rdR->html, 'data-parsley-names='),
+    implode(' | ', array_merge($rdR->probleme, array_slice($problemeR, 0, 3))));
+$pcR = new PlanCapturat();
+$pcR->dinCaptura($dosarC, $reguliR, $paginiDoc, [], ['modul' => 'et_pb_text_0_tb_footer', 'an' => date('Y')]);
+$docR = array_filter($pcR->documente, static fn (array $x): bool => ($x['valori_import']['cale'] ?? null) === $caleRCaptura);
+$verifica('cadrul R prin dinCaptura, ca la importul real (regulile lui, fără să fie scos): documentul tăiat, fără nicio problemă a lui',
+    count($docR) === 1 && array_filter($pcR->probleme, static fn (string $l): bool => str_contains($l, $caleRCaptura)) === [],
+    implode(' | ', array_slice($pcR->probleme, 0, 3)));
 $tR = Divi4Taiere::taie($rdR, ['tip' => 'arhiva', 'cale' => $caleRCaptura, 'an' => ['modul' => 'et_pb_text_0_tb_footer', 'an' => date('Y')],
     'regiuni' => PlanCapturat::regiuniDocument($reguliR, 'arhiva', $caleRCaptura), 'stare' => $pc->stareCaptura($dosarC, $caleRCaptura)]);
 $pc->adaugaDocument('arhiva:' . substr(hash('sha256', $caleRCaptura), 0, 16), 'arhiva', $tR, ['titlu' => $caleRCaptura, 'cale' => $caleRCaptura, 'status' => 200,
