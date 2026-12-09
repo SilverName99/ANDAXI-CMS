@@ -9783,6 +9783,20 @@ final class AdminController
                     'awb_vechi' => $awbInlocuit,
                     'awb_nou' => $awb,
                 ]);
+                // ERP-ul află AWB-ul nou ca la aprobare (reportAwb): altfel rămâne
+                // în el cel vechi, anulat sau de anulat la FAN.
+                try {
+                    $numarSite = trim((string) ($order['order_number'] ?? ''));
+                    if ($numarSite !== '') {
+                        \App\Support\ErpClient::fromSettings($settings)?->reportAwb(
+                            $numarSite,
+                            $awb,
+                            FanCourierGateway::trackingUrl($awb)
+                        );
+                    }
+                } catch (Throwable) {
+                    // ERP-ul poate fi oprit; AWB-ul rămâne oricum pe comandă aici.
+                }
             }
             if ($previousStatus !== 'completed') {
                 $this->applyOrderLoyaltyTransitions($db, $orderId, $previousStatus, 'completed');
@@ -10000,9 +10014,10 @@ final class AdminController
         // Trecerea pe „Standard" ar pierde încasarea rambursului, deci nu se
         // face când AWB-ul chiar are ramburs. Un colet secundar (ramburs 0)
         // al unei comenzi COD poate totuși cădea pe Standard.
-        $paymentMethod = strtolower(trim((string) ($order['payment_method'] ?? '')));
+        // Oricare ar fi metoda de plată: și restul unei comenzi plătite doar în
+        // parte, pus ramburs la emitere, s-ar pierde pe „Standard".
         $payloadCod = (float) ($payload['shipments'][0]['info']['cod'] ?? 0);
-        if ($paymentMethod === 'cod' && $payloadCod > 0) {
+        if ($payloadCod > 0) {
             return false;
         }
 
