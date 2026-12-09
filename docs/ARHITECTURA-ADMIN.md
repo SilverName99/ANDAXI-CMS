@@ -107,6 +107,17 @@ tabul „SEO Google” primește secțiunea „Livrare și retur în Google” (
 jetonul formularului, acțiunea `save_livrare_retur_google`): ce spune site-ul lui Google despre livrare și retur, peste
 condițiile din pachetul site-ului; câmpurile goale arată, estompat, valoarea din pachet. `docs/SEO.md` §5.
 
+## Adresa firmei pentru Google (9 decembrie 2026)
+
+Nicio pagină nouă. Setări magazin / Setări site → tab-ul „SEO și Google” primește, pe orice site (nucleu, fără plugin),
+secțiunea „Adresa firmei pentru Google” (`/admin/settings/store?tab=seo#setari-adresa-google`, după „SEO Google (global)”; un
+formular separat, cu jetonul formularului, acțiunea `save_adresa_google`): strada și numărul, localitatea, județul (sau
+sectorul), codul poștal, țara (cod de două litere, goală = RO) și tipul firmei („Ca în pachetul site-ului”, Organizație, Asociație /
+ONG, Companie, Magazin online, Firmă locală, Organizație medicală, Organizație educațională). Deasupra, un rând spune ce primește
+Google acum. Cât adresa e goală, câmpurile propun adresa expeditorului din Setări livrare (cu o notă; nimic nu pleacă până la
+„Salvează adresa”), iar sediul din Datele firmei se arată ca ajutor. Firma din datele structurate ale primei pagini primește
+adresa doar cu strada și localitatea; goală, pagina e ca înainte. `docs/SEO.md` §5.
+
 ## Redirecționări și 404 (WP-38, 1 noiembrie)
 
 O pagină nouă în **Setări**, după Setări magazin: „Redirecționări și 404” (`/admin/seo/redirectionari`, nucleu, doar

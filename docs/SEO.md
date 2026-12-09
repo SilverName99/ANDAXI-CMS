@@ -281,7 +281,7 @@ Doar date care se văd în pagină; adrese absolute (din `APP_URL`).
 
 | Pagina | Ce se scrie |
 |---|---|
-| prima pagină (nucleu) | `Organization` (nume, adresa site-ului, logo, email, telefon, `sameAs`; tipul din `seo.json` → `organizatie.tip`, de exemplu `NGO` la vertij, WP-39 VT-S1) și `WebSite` |
+| prima pagină (nucleu) | `Organization` (nume, adresa site-ului, logo, email, telefon, adresa poștală `address` când e scrisă în admin, `sameAs`; tipul din `seo.json` → `organizatie.tip`, de exemplu `NGO` la vertij, WP-39 VT-S1, sau cel ales în admin) și `WebSite` |
 | produs (catalog) | `BreadcrumbList` (Acasă → categorie → produs); `Product` după regulile de mai jos (cu `gtin8/12/13/14` din codul EAN valid al produsului, WP-39) |
 | categorie (catalog) | `BreadcrumbList` (Acasă → categorie) și `ItemList` (WP-39) |
 | `/magazin` (pagina catalogului), marcă, etichetă (catalog) | `ItemList` (WP-39): adresele produselor afișate, în ordinea din pagină, cel mult 50; nu pe căutare |
@@ -331,6 +331,32 @@ Doar date care se văd în pagină; adrese absolute (din `APP_URL`).
 `mailto:`/`tel:` din antet și subsol; logo doar dacă are cel puțin 112×112 px și e
 aproape pătrat (cel mult 1,5:1): întâi pozele din `seo.json` → `organizatie.logo`,
 apoi iconița site-ului; `sameAs` doar cu profiluri sociale reale din antet și subsol.
+
+**Adresa firmei și tipul ei** (9 decembrie 2026, cerut de grafoanaytis după un audit SEO, pentru orice site): Setări magazin /
+Setări site → tab-ul „SEO și Google” → „Adresa firmei pentru Google” (`/admin/settings/store?tab=seo#setari-adresa-google`, un
+formular separat, cu jetonul formularului, acțiunea `save_adresa_google`). Câmpurile: strada și numărul (`streetAddress`),
+localitatea (`addressLocality`), județul sau sectorul (`addressRegion`), codul poștal (`postalCode`), țara ca un cod de două
+litere (`addressCountry`, goală = `RO`); setările `seo_adresa_strada`, `seo_adresa_localitate`, `seo_adresa_judet`,
+`seo_adresa_cod_postal`, `seo_adresa_tara` (`JsonLd::SETARI_ADRESA`; nu sunt în `Settings::DEFAULTS`: lipsa = gol). Firma primește
+`"address": {"@type": "PostalAddress", …}` (după telefon) **doar cu strada și localitatea** completate; un câmp gol lipsește. Fiecare
+câmp e text simplu, ca restul nodului (`JsonLd::text`: fără HTML, entitățile decodate, spațiile strânse), tăiat la 200 (strada) și
+100 (localitatea, județul) de caractere; codul poștal doar litere, cifre, spații și „-” (cel mult 12), altfel lipsește; o țară care
+nu e un cod de două litere devine `RO` (`JsonLd::adresa`, `JsonLd::campAdresa`, aceeași regulă la salvare). Blocul e scris cu
+`JSON_HEX_TAG | JSON_HEX_AMP`, deci un „</script>” scris de cineva nu închide eticheta. Tot acolo, **tipul firmei**
+(`seo_organizatie_tip`, unul din `JsonLd::TIPURI_ORGANIZATIE`: Organization, NGO, Corporation, OnlineStore, LocalBusiness,
+MedicalOrganization, EducationalOrganization): gol = cel din `seo.json` → `organizatie.tip`, altfel `Organization`
+(`JsonLd::tipOrganizatie`). Pentru `LocalBusiness` Google cere adresa; salvarea fără ea o spune.
+
+**Neatins până îl scrie cineva:** pe orice site fără aceste setări (adică pe toate, la trecere) prima pagină iese octet cu octet ca
+înainte (`tools/dev/test-seo.php` E3). Cât adresa e goală, formularul **propune** adresa expeditorului din Setări livrare
+(`fan_sender_street` + `fan_sender_street_no`, `fan_sender_locality`, `fan_sender_county`, `fan_sender_zip_code`, dacă strada și
+localitatea lui sunt scrise), cu o notă; Google nu primește nimic până la „Salvează adresa” (expeditorul poate fi un depozit, deci
+nu e o valoare implicită a datelor structurate). Sediul din Datele firmei (`gdpr_operator_sediu`, un singur rând de text) se arată
+doar ca ajutor. Salvarea golește cache-ul paginilor.
+
+Datele structurate de aici sunt ale paginilor făcute de CMS (`views/layout.php`). Un document capturat de pe un site WordPress
+(drumul capturat al adoptării WordPress, altă linie de cod) își păstrează JSON-LD-ul din captură (al pluginului SEO de acolo), iar
+prima pagină capturată nu primește și firma din nucleu: setarea nu ajunge acolo.
 
 ## 5b. Ce intră în Google: noindex, canonicalul pe 404, H1
 
@@ -707,7 +733,11 @@ discul serverului, și `public/assets/img/optimizate/`), conținutul AIRCALL și
   fiecare adresă din fiecare sitemap 200, cu canonicalul spre ea, fără noindex; `<lastmod>` pe fiecare; pozele produselor și
   articolelor; ce nu intră (pagina ștearsă, ciorna, doar pentru membri, de sistem, produsul inactiv, categoria de blog
   „noindex”, eticheta de blog fără articole); datele structurate pe tipuri (Product cu gtin13, BreadcrumbList, BlogPosting,
-  Event, Organization și NGO, ItemList; nimic pe o pagină doar pentru membri); livrarea și returul din admin; codul EAN din
+  Event, Organization și NGO, ItemList; nimic pe o pagină doar pentru membri); adresa firmei (9 decembrie 2026: PostalAddress cu
+  toate câmpurile, doar cu strada și localitatea, goală sau fără localitate = nodul octet cu octet cel de dinainte, escaparea și
+  tăierea, codul poștal și țara greșite; tipul ales peste cel din pachet; din admin: fără jeton nimic, LocalBusiness cu adresa,
+  golită = prima pagină octet cu octet cea de dinainte, propunerea din adresa expeditorului FAN fără nimic trimis lui Google);
+  livrarea și returul din admin; codul EAN din
   editor (unul greșit nu se salvează); lista blogului (căutarea, filtrele, paginile 2+); `/produse?categorie=` pe catalogul
   GR; `verifica-redirecturi.php` pe 40 de adrese inventate (30 × 200, 6 × 301, 3 × 410 voit, o problemă voită);
 - `tools/dev/test-seo.php` E4 (WP-40, `tools/dev/lib/test-seo-viteza.php`): sesiunea (paginile publice fără fișier și fără
