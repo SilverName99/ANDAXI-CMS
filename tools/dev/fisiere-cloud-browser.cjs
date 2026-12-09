@@ -2,7 +2,7 @@
 // testului, cu zona bunny.net falsă: fișiere lăsate pe pagină și pe un folder (și un folder întreg, cu subfolder, prin intrările
 // webkitGetAsEntry ale tragerii), progresul; `DownloadURL` pus la începutul tragerii unui fișier (adresa cu drag=1, care dă fișierul cu
 // sesiunea și 403 fără ea); „Descarcă” pe fiecare fișier; un fișier tras cu mausul pe un folder (mutarea, întrebarea, „Anulează”);
-// „Mută în…” cu alegerea folderului; „Descarcă selecția (ZIP)”. Fără nicio cerere spre alt server; nicio eroare în consolă.
+// „Mută în…” cu alegerea folderului (și cu tastatura: focusul în fereastră, Esc); „Descarcă selecția (ZIP)”. Fără nicio cerere spre alt server; nicio eroare în consolă.
 // Variabile: CMS_DEV_URL, CMS_DEV_ADMIN_EMAIL, CMS_DEV_PAROLA, CMS_DEV_ZONA (dosarul zonei false, ca să vadă fișierele), CMS_DEV_ZIP (unde
 // salvează arhiva primită, pe care testul o deschide apoi cu ZipArchive). Scrie pe stdout un JSON.
 'use strict';
@@ -147,6 +147,17 @@ const asteapta = async (conditie, ms = 8000) => {
     // 6. „Mută în…”: bifa, fereastra, alegerea folderului, „Mută aici”.
     dialoguri.length = 0;
     await pagina.check('[data-bunny-item="file"][data-path="browser/al-doilea.txt"] .bunny-item-checkbox');
+    await pagina.click('#bunny-move-open');
+    await pagina.locator('#bunny-move-lista button', { hasText: 'destinatie' }).waitFor();
+    // Fereastra devine vizibilă după primul pas al tranziției ei (0,2 s): focusul intră atunci.
+    const focusInauntru = await pagina.waitForFunction(() => !!document.activeElement && !!document.activeElement.closest('#bunny-move-modal'),
+      null, { timeout: 2000 }).then(() => true, () => false);
+    await pagina.keyboard.press('Escape');
+    const inchisaCuEsc = !(await pagina.locator('#bunny-move-modal').evaluate((n) => n.classList.contains('open')))
+      && await pagina.evaluate(() => !!document.activeElement && document.activeElement.id === 'bunny-move-open');
+    nota('I „Mută în…” cu tastatura: fereastra e un dialog (role, aria-modal), focusul intră în ea, Esc o închide și îl pune înapoi pe buton',
+      focusInauntru && inchisaCuEsc && await pagina.locator('#bunny-move-modal [role="dialog"][aria-modal="true"]').count() === 1,
+      JSON.stringify({ focusInauntru, inchisaCuEsc }));
     await pagina.click('#bunny-move-open');
     await pagina.locator('#bunny-move-lista button', { hasText: 'destinatie' }).click();
     await pagina.locator('#bunny-move-cale button', { hasText: 'destinatie' }).waitFor();

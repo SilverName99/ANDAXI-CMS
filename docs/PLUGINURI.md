@@ -2705,7 +2705,8 @@ de abonament (`client`: îl pune CRM-ul în licență doar unui site care îl fo
     există, niciodată peste un fișier („-1”); peste 64 MB refuzat înainte de trimitere; peste 500 de fișiere, o întrebare întâi; un
     folder gol din calculator nu se creează. Un rând `bunny_upload` în Jurnal activitate (și la formularul „Urcă fișiere”);
   - **din pagină pe desktop**: o copie, niciodată o mutare. În Chrome și Edge, un fișier tras din pagină (unul pe tragere) poartă
-    `DownloadURL` cu adresa `/admin/bunny/download?path=…&drag=1`, pe care browserul o descarcă el. **Autentificarea**: browserul
+    `DownloadURL` cu adresa `/admin/bunny/download?path=…&drag=1`, pe care browserul o descarcă el (un „:” din nume devine „_”:
+    e despărțitorul câmpurilor). **Autentificarea**: browserul
     trimite cookie-ul sesiunii (`SameSite=Lax`) la descărcarea trasă, deci nu e nevoie de un bilet de unică folosință (decizia 8 a
     proprietarului îl cerea doar altfel). Verificat în codul Chromium: `content/browser/download/drag_download_file.cc` face cererea
     din cadrul paginii (`CreateDownloadUrlParameters`, inițiatorul = originea paginii, adnotarea „cookies_allowed: YES”), iar
@@ -2726,7 +2727,9 @@ de abonament (`client`: îl pune CRM-ul în licență doar unui site care îl fo
     browserul întrerupe cererea sau o oprește `max_execution_time` (`BunnyStorage::fisierTemporar`, la finalul cererii: PHP se
     oprește atunci la primul `echo`, fără blocurile `finally`). Rând `bunny_zip`. Merge și fără script;
   - **mutarea** (fișiere și foldere): trase pe un folder, pe o bucată din calea de sus sau pe „↰ Sus” (cele bifate, dacă se trage
-    unul bifat), ori „Mută în…” cu folderele răsfoite pe rând (`GET /admin/bunny/folders/list`). `POST /admin/bunny/move`, un
+    unul bifat), ori „Mută în…” cu folderele răsfoite pe rând (`GET /admin/bunny/folders/list`; doar răspunsul ultimului folder
+    ales contează; fereastra e un dialog, `role="dialog"`, cu tastatura: focusul intră în ea și rămâne acolo cu Tab, Esc o
+    închide și îl pune înapoi pe „Mută în…”). `POST /admin/bunny/move`, un
     element pe cerere: întâi `simulare=1` pentru toate (o singură întrebare cu avertismentele), apoi mutarea. Nume luat = „-1”, ca la
     urcare. Refuzuri: din sau în `_versiuni`; sursa sau destinația închisă cu parolă; destinația lipsă; un folder în el însuși; un
     fișier preluat de altcineva (lacătul propriu merge după fișier); la un folder, ca la redenumire: un subfolder cu parolă închis,

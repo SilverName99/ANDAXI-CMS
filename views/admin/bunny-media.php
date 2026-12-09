@@ -655,10 +655,10 @@ admin_componenta('antet-pagina', [
 <?php if ($listaVizibila): ?>
 <?php // Tragerea și mutarea (public/assets/js/admin/fisiere-cloud.js): fereastra „Mută în…”, zona de lăsat fișierele, progresul, „Anulează”. ?>
 <div class="modal-overlay" id="bunny-move-modal">
-    <div class="modal-card" style="max-width:560px;">
+    <div class="modal-card" style="max-width:560px;" role="dialog" aria-modal="true" aria-labelledby="bunny-move-title">
         <div class="modal-head">
             <h3 id="bunny-move-title">Mută în…</h3>
-            <button type="button" class="icon-btn" data-close="bunny-move-modal">✕</button>
+            <button type="button" class="icon-btn" data-close="bunny-move-modal" aria-label="Închide">✕</button>
         </div>
         <nav class="bunny-move-cale" id="bunny-move-cale" aria-label="Folderul ales"></nav>
         <ul class="bunny-move-lista" id="bunny-move-lista" aria-live="polite"></ul>

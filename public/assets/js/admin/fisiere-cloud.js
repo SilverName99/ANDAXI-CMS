@@ -323,8 +323,9 @@
             if (element.type === 'file' && card.dataset.download) {
                 // Un singur fișier pe tragere (Chrome, Edge): „tipul:numele:adresa absolută”. Lăsat pe desktop, browserul îl
                 // descarcă el, cu cookie-ul sesiunii; fișierul rămâne în bunny.net.
+                // Numele nu are voie să aibă „:” (despărțitorul): altfel browserul ar lua restul drept adresă și n-ar descărca nimic.
                 const adresa = new URL(card.dataset.download, window.location.href).href;
-                e.dataTransfer.setData('DownloadURL', 'application/octet-stream:' + (card.dataset.name || 'fisier') + ':' + adresa);
+                e.dataTransfer.setData('DownloadURL', 'application/octet-stream:' + (card.dataset.name || 'fisier').replace(/:/g, '_') + ':' + adresa);
             }
             card.classList.add('is-dragging');
         });
@@ -504,12 +505,34 @@
     });
     arataAnularea();
 
-    // ── „Mută în…”: alegerea folderului, răsfoit pe rând ──
+    // ── „Mută în…”: alegerea folderului, răsfoit pe rând (și cu tastatura: focusul intră în fereastră, rămâne în ea cu Tab,
+    // Esc o închide și îl pune înapoi pe „Mută în…”) ──
     const butonMuta = $('bunny-move-open');
     const fereastra = $('bunny-move-modal');
     let caleAleasa = CALE;
     let deMutatAles = [];
+    let cerereFoldere = 0;
+    let deschisaDe = null;
+    // Fereastra devine vizibilă abia după primul pas al tranziției ei (app.css, .modal-overlay: 0,2 s): până atunci focus() nu prinde.
+    const focuseaza = (nod) => {
+        if (!nod) {
+            return;
+        }
+        nod.focus();
+        if (document.activeElement !== nod) {
+            window.setTimeout(() => fereastra.classList.contains('open') && nod.focus(), 220);
+        }
+    };
+    const inchideFereastra = () => {
+        fereastra.classList.remove('open');
+        if (deschisaDe && document.contains(deschisaDe)) {
+            deschisaDe.focus();
+        }
+        deschisaDe = null;
+    };
     const deschideFolder = async (cale) => {
+        // Doar răspunsul ultimului folder ales contează (unul mai vechi, venit după, ar arăta alte subfoldere).
+        const cerere = ++cerereFoldere;
         caleAleasa = cale;
         const lista = $('bunny-move-lista');
         const nav = $('bunny-move-cale');
@@ -541,10 +564,14 @@
         } catch {
             raspuns = { status: 0, json: { ok: false, error: 'Nu am putut citi folderele.' } };
         }
+        if (cerere !== cerereFoldere) {
+            return;
+        }
         lista.textContent = '';
         if (!raspuns.json.ok) {
             avertisment.textContent = raspuns.json.error || 'Nu pot deschide folderul.';
             avertisment.hidden = false;
+            focuseaza(nav.lastElementChild);
             return;
         }
         const ales = new Set(deMutatAles.filter((e) => e.type === 'folder').map((e) => e.path));
@@ -560,6 +587,10 @@
             rand.append(buton);
             lista.append(rand);
         });
+        // Butonul apăsat a dispărut odată cu lista: focusul merge pe primul subfolder (sau pe folderul ales, în cale).
+        if (fereastra.classList.contains('open')) {
+            focuseaza(lista.querySelector('button') || nav.lastElementChild);
+        }
     };
     if (butonMuta && fereastra && POATE_MUTA) {
         butonMuta.hidden = false;
@@ -571,8 +602,38 @@
             }
             $('bunny-move-title').textContent = 'Mută ' + (deMutatAles.length === 1
                 ? '„' + deMutatAles[0].path.split('/').pop() + '”' : deMutatAles.length + ' elemente') + ' în…';
+            deschisaDe = butonMuta;
             fereastra.classList.add('open');
+            focuseaza($('bunny-move-aici'));
             deschideFolder(CALE);
+        });
+        fereastra.querySelectorAll('[data-close]').forEach((buton) => buton.addEventListener('click', () => inchideFereastra()));
+        document.addEventListener('keydown', (e) => {
+            if (!fereastra.classList.contains('open') || e.defaultPrevented) {
+                return;
+            }
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                inchideFereastra();
+                return;
+            }
+            if (e.key !== 'Tab') {
+                return;
+            }
+            const focusabile = Array.from(fereastra.querySelectorAll('button:not([disabled])')).filter((b) => b.offsetParent !== null);
+            if (focusabile.length === 0) {
+                return;
+            }
+            const primul = focusabile[0];
+            const ultimul = focusabile[focusabile.length - 1];
+            const inauntru = fereastra.contains(document.activeElement);
+            if (e.shiftKey && (!inauntru || document.activeElement === primul)) {
+                e.preventDefault();
+                ultimul.focus();
+            } else if (!e.shiftKey && (!inauntru || document.activeElement === ultimul)) {
+                e.preventDefault();
+                primul.focus();
+            }
         });
         $('bunny-move-aici')?.addEventListener('click', () => {
             const lista = deMutatAles.filter((element) => element.path !== caleAleasa);
