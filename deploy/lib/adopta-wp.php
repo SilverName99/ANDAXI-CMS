@@ -831,7 +831,12 @@ function verificariWp(AdoptareWp $a): void
         Iesire::titlu('Planul importului WordPress (scripts/importa-wordpress.php --plan, doar citire)');
         // Exportul MailPoet: randările pe care doar un WordPress pornit le poate face (emailurile fără HTML păstrat, emailul de confirmare
         // din editor); fără el, planul importului spune NU doar unde îi trebuie (docs/DEPLOY.md, „Newsletter-ul MailPoet la import”).
-        if (($mailpoet = $a->exportMailPoet()) !== null) {
+        // O legătură simbolică nu se dă planului (exportMailPoet), dar importul de la --aplica, pe dosarul adevărat al site-ului, ar lua-o
+        // singur (implicitul lui, privat/ lângă .env): planul și importul ar lucra cu altceva, deci NU.
+        if (is_link($s->site . '/privat/mailpoet-export.json')) {
+            $nu($s->site . '/privat/mailpoet-export.json e o legătură simbolică: pune fișierul însuși (install -m 600 …; docs/DEPLOY.md, '
+                . '„Newsletter-ul MailPoet la import”)');
+        } elseif (($mailpoet = $a->exportMailPoet()) !== null) {
             Iesire::ok('exportul MailPoet: ' . $mailpoet . ' (dat importului cu --export-mailpoet)');
         } else {
             Iesire::info('exportul MailPoet: nu e în ' . $s->site . '/privat/mailpoet-export.json (pe un site cu MailPoet, planul importului spune '

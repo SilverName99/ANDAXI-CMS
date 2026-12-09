@@ -430,6 +430,15 @@ PHP);
     $verifica('planul: exportul MailPoet din site/privat/ găsit și dat planului importului (--export-mailpoet), deși planul rulează pe un dosar de site temporar',
         str_contains($o, 'exportul MailPoet: ' . $site . '/privat/mailpoet-export.json (dat importului cu --export-mailpoet)')
         && str_contains($o, 'exportul MailPoet (randările emailurilor și emailul de confirmare): ' . $site . '/privat/mailpoet-export.json'), $scurt($o));
+    // Ca legătură simbolică, planul nu l-ar da importului, iar --aplica (pe dosarul adevărat al site-ului) l-ar lua singur: NU.
+    rename($site . '/privat/mailpoet-export.json', $lucru . '/mailpoet-export.json');
+    symlink($lucru . '/mailpoet-export.json', $site . '/privat/mailpoet-export.json');
+    [$c, $o] = $deploy('adopta-wp', $adopta);
+    unlink($site . '/privat/mailpoet-export.json');
+    rename($lucru . '/mailpoet-export.json', $site . '/privat/mailpoet-export.json');
+    $verifica('planul: exportul MailPoet ca legătură simbolică e NU (planul și --aplica ar lucra cu altceva), nedat importului; nimic schimbat',
+        $c !== 0 && str_contains($o, '/privat/mailpoet-export.json e o legătură simbolică') && !str_contains($o, '(dat importului cu --export-mailpoet)')
+        && $amprentaArbore($public) === $amprentaWp, $scurt($o));
     // Întâi până după pregătire (ca o noapte în doi pași), apoi pregătirea din nou: APP_KEY se scrie o dată, rămâne la o reluare,
     // stă doar în site/.env (0600) și nu apare în nicio ieșire.
     [$c0, $o0] = $deploy('adopta-wp', array_merge($adopta, ['--aplica']), '', ['PLATFORMA_TEST_OPRESTE_DUPA' => 'inainte-instalare']);
