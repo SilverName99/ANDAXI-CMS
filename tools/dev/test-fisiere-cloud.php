@@ -76,6 +76,8 @@ $bazaDev = (string) getenv('DB_DATABASE');
 $sufixBaze = (int) (getenv('CMS_DEV_PORT') ?: 8701) === 8701 ? '' : '_' . (int) getenv('CMS_DEV_PORT');
 $baze = ['vechi' => 'cms_fc_vechi' . $sufixBaze, 'nou' => 'cms_fc_nou' . $sufixBaze];
 $dosarTest = $dosarDev . '/fisiere-cloud';
+// Folderul temporar al serverului codului comun (TMPDIR): fișierele temporare ale descărcărilor și arhivelor ZIP se văd aici.
+$tmpNou = $dosarTest . '/tmp-nou';
 $pachetCopie = $dosarTest . '/pachet';
 $dosarLicenta = $dosarTest . '/licenta';
 $portBaza = (int) (getenv('CMS_DEV_PORT') ?: 8701);
@@ -414,8 +416,8 @@ try {
         $pornite = $pornite && $porneste([PHP_BINARY, '-S', '127.0.0.1:' . $porturiBunny[$parte], $radacina . '/tools/dev/lib/bunny-fals.php'], $dosarTest,
             ['BUNNY_FALS_DOSAR' => $dosarZona, 'BUNNY_FALS_CHEIE' => $cheieZona, 'BUNNY_FALS_ZONA' => $zona, 'PATH' => (string) getenv('PATH')], $porturiBunny[$parte]);
         $pornite = $pornite && $porneste(array_merge([PHP_BINARY], $ini, ['-S', '127.0.0.1:' . $porturi[$parte], '-t', $cod . '/public',
-            $radacina . '/tools/dev/router.php']), $cod, $mediu($parte, ['APP_URL' => 'http://127.0.0.1:' . $porturi[$parte], 'PHP_CLI_SERVER_WORKERS' => '4']),
-            $porturi[$parte]);
+            $radacina . '/tools/dev/router.php']), $cod, $mediu($parte, ['APP_URL' => 'http://127.0.0.1:' . $porturi[$parte], 'PHP_CLI_SERVER_WORKERS' => '4']
+            + ($parte === 'nou' && (is_dir($tmpNou) || mkdir($tmpNou, 0770, true)) ? ['TMPDIR' => $tmpNou] : [])), $porturi[$parte]);
     }
     $verifica('serverele pornesc: codul Biovitality (+44) și codul comun (+45), fiecare cu zona lui falsă (+46, +47)', $pornite);
     if (!$pornite) {
@@ -748,7 +750,7 @@ try {
         };
         $c('GET', '/admin/login');
         $c('POST', '/admin/login', ['email' => $email, 'password' => $parolaAdmin]);
-        return [$c];
+        return [$c, $borcan];
     };
     $r = $php('nou', 'tools/dev/licenta.php', ['biovitality']);
     [$adm] = $sesiune('admin@exemplu.ro');
@@ -1408,6 +1410,75 @@ try {
         (string) $x['cod']);
     $x = $adm('POST', '/admin/bunny/zip', ['path' => 'mutari', 'paths' => ['mutari/x.txt']]);
     $verifica('H ZIP fără jeton: refuzat', $x['cod'] === 302 && !str_contains($x['antete'], 'application/zip'));
+    // Numele din zonă pot fi oricum (puse din panoul bunny.net sau prin FTP): nicio intrare nu iese din folderul dezarhivat.
+    foreach (['zip-nume/a:b.txt' => "doi puncte\n", "zip-nume/ctl\x01\x1F.txt" => "control\n", 'zip-nume/.. ./sus.txt' => "puncte\n",
+        'zip-nume/C:/win.txt' => "disc\n"] as $cale => $continut) {
+        @mkdir(dirname($zonaNou . '/' . $cale), 0770, true);
+        file_put_contents($zonaNou . '/' . $cale, $continut);
+    }
+    $x = $adm('POST', '/admin/bunny/zip', ['path' => '', '_csrf' => $jAdm, 'folders' => ['zip-nume']]);
+    $zip = $deschideZip($x['corp']);
+    $verifica('H ZIP cu nume ciudate în zonă („:”, caractere de control, un folder „.. .”, „C:”): intrările rămân în folderul arhivei',
+        $zip !== null && array_keys($zip) === ['zip-nume/C_/win.txt', 'zip-nume/a_b.txt', 'zip-nume/ctl.txt', 'zip-nume/sus.txt']
+        && ($zip['zip-nume/sus.txt'] ?? '') === "puncte\n", json_encode(array_keys($zip ?? [])));
+    require_once $radacina . '/src/Support/ZipFlux.php';
+    $octeti = '';
+    $flux = new App\Support\ZipFlux(static function (string $b) use (&$octeti): void {
+        $octeti .= $b;
+    });
+    $sursaZip = $dosarTest . '/sursa-zip.txt';
+    file_put_contents($sursaZip, str_repeat("continut\n", 100));
+    foreach (['../../afara.txt', '/radacina/abs.txt', '\\\\server\\share\\x.txt', "nul\0.txt", 'a/ . /../b.txt', str_repeat('n', 70000) . '.txt']
+        as $nume) {
+        $flux->adaugaFisier($nume, $sursaZip, time());
+    }
+    $flux->inchide();
+    $zip = $deschideZip($octeti);
+    $octeti = '';
+    $flux = new App\Support\ZipFlux(static function (string $b) use (&$octeti): void {
+        $octeti .= $b;
+    });
+    (fn () => $this->scrisi = 0xFFFFFFFF - 2000)->call($flux);
+    try {
+        $flux->adaugaFisier('ultimul.txt', $sursaZip, time());
+        $refuzat = false;
+    } catch (RuntimeException) {
+        $refuzat = true;
+    }
+    $verifica('H ZipFlux: „..”, căile absolute, „\\”, NUL, segmentele lungi (cel mult 255 de octeți) curățate, arhiva bună; aproape de 4 GB, '
+        . 'intrarea următoare refuzată înainte de primul ei octet', $zip !== null && array_keys($zip) === ['a/b.txt', 'afara.txt', str_repeat('n', 255),
+        'nul.txt', 'radacina/abs.txt', 'server/share/x.txt'] && $refuzat && $octeti === '',
+        json_encode(array_map(static fn (string $n): string => mb_substr($n, 0, 40), array_keys($zip ?? []))) . ' refuzat ' . var_export($refuzat, true)
+        . ', scris ' . strlen($octeti));
+    // O arhivă întreruptă de browser nu lasă fișiere temporare (PHP se oprește la `echo`, fără blocurile `finally`): serverul
+    // codului comun are TMPDIR-ul lui, în care după fiecare cerere nu rămâne nimic al nostru.
+    @mkdir($zonaNou . '/zip-mare', 0770, true);
+    for ($i = 0; $i < 4; $i++) {
+        file_put_contents($zonaNou . '/zip-mare/mare-' . $i . '.bin', random_bytes(1024 * 1024));
+    }
+    [$admZip, $borcanZip] = $sesiune('admin@exemplu.ro');
+    $jZip = $jetonDin($admZip);
+    $primiti = 0;
+    $h = curl_init('http://127.0.0.1:' . $porturi['nou'] . '/admin/bunny/zip');
+    curl_setopt_array($h, [CURLOPT_PROXY => '', CURLOPT_NOPROXY => '*', CURLOPT_TIMEOUT => 30, CURLOPT_COOKIEFILE => $borcanZip,
+        CURLOPT_POSTFIELDS => http_build_query(['path' => '', '_csrf' => $jZip, 'folders' => ['zip-mare']]),
+        CURLOPT_WRITEFUNCTION => static function ($h, string $bucata) use (&$primiti): int {
+            $primiti += strlen($bucata);
+            // Altă lungime decât cea primită: curl închide legătura, ca un browser oprit din descărcare.
+            return $primiti > 64 * 1024 ? 0 : strlen($bucata);
+        }]);
+    curl_exec($h);
+    curl_close($h);
+    $ramase = [];
+    for ($i = 0; $i < 50; $i++) {
+        usleep(100000);
+        $ramase = glob($tmpNou . '/{zip,descarca,bunny}-*', GLOB_BRACE) ?: [];
+        if ($ramase === []) {
+            break;
+        }
+    }
+    $verifica('H arhiva ZIP întreruptă de browser după primii octeți: niciun fișier temporar rămas pe server', $primiti > 64 * 1024 && $ramase === [],
+        $primiti . ' ' . json_encode($ramase));
 
     // ── I: în Chromium (tools/dev/fisiere-cloud-browser.cjs) ──
     $scrie('');

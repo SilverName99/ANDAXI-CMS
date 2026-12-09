@@ -378,7 +378,9 @@ final class BunnyStorage
 
     /**
      * Un fișier temporar gol, în folderul de sistem sau (rezervă) în stocarea site-ului; niciodată sub public/.
-     * Cine îl cere îl și șterge.
+     * Cine îl cere îl și șterge; plasa de siguranță e la finalul cererii (`register_shutdown_function`): o descărcare sau o
+     * arhivă ZIP întreruptă de browser (PHP se oprește la următorul `echo`, fără blocurile `finally`) ori oprită de
+     * `max_execution_time` nu lasă pe discul găzduirii fișiere de zeci de MB.
      */
     public static function fisierTemporar(string $prefix): string
     {
@@ -388,12 +390,27 @@ final class BunnyStorage
             }
             $cale = @tempnam($folder, $prefix);
             if (is_string($cale) && $cale !== '') {
+                if (self::$temporare === []) {
+                    register_shutdown_function(static function (): void {
+                        foreach (array_keys(self::$temporare) as $ramas) {
+                            if (is_file($ramas)) {
+                                @unlink($ramas);
+                            }
+                        }
+                        self::$temporare = [];
+                    });
+                }
+                self::$temporare[$cale] = true;
+
                 return $cale;
             }
         }
 
         throw new RuntimeException('Nu am unde ține fișierul temporar pe server (folderul temporar e blocat).');
     }
+
+    /** @var array<string, true> fișierele temporare făcute în cererea asta (șterse la final, dacă au rămas) */
+    private static array $temporare = [];
 
     /**
      * Există deja un folder cu numele ăsta?

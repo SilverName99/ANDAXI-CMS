@@ -2716,7 +2716,13 @@ de abonament (`client`: îl pune CRM-ul în licență doar unui site care îl fo
     (`App\Support\ZipFlux`: deflate, CRC-ul și mărimile după date, directorul central la final; fără ZIP64), fiecare fișier adus
     din Bunny într-un fișier temporar și trecut în bucăți de 1 MB: nimic întreg în memorie. Înainte de primul octet: un folder
     închis cu parolă (oricât de adânc) oprește tot, cu mesaj; `_versiuni` intră doar din interiorul ei; cel mult 1000 de fișiere și
-    2 GB. Un fișier care nu se poate citi la mijloc intră în `_ERORI.txt`. Rând `bunny_zip`. Merge și fără script;
+    2 GB. Un fișier care nu se poate citi la mijloc intră în `_ERORI.txt`, ca și unul care ar trece arhiva de 4 GB (refuzat
+    înainte de primul lui octet, deci arhiva rămâne bună). Numele intrărilor (din zonă, unde pot fi oricum: puse din panoul
+    bunny.net sau prin FTP) nu ies din folderul dezarhivat pe niciun sistem: fără `..`, `/` la început, `\`, segmente doar din
+    puncte și spații, `:` (devine `_`: litera de disc, fluxurile NTFS), caractere de control, UTF-8 stricat; segmente de cel mult
+    255 de octeți. Fără comprimarea ieșirii de către PHP. Fișierele temporare (aici, la descărcare, la mutare) se șterg și când
+    browserul întrerupe cererea sau o oprește `max_execution_time` (`BunnyStorage::fisierTemporar`, la finalul cererii: PHP se
+    oprește atunci la primul `echo`, fără blocurile `finally`). Rând `bunny_zip`. Merge și fără script;
   - **mutarea** (fișiere și foldere): trase pe un folder, pe o bucată din calea de sus sau pe „↰ Sus” (cele bifate, dacă se trage
     unul bifat), ori „Mută în…” cu folderele răsfoite pe rând (`GET /admin/bunny/folders/list`). `POST /admin/bunny/move`, un
     element pe cerere: întâi `simulare=1` pentru toate (o singură întrebare cu avertismentele), apoi mutarea. Nume luat = „-1”, ca la
@@ -2805,7 +2811,9 @@ de abonament (`client`: îl pune CRM-ul în licență doar unui site care îl fo
   redenumire (browser și aplicație) și ștergere; F urcarea din script (subfoldere, parola și arhiva pe folderul final, 64 MB,
   CSRF, alt site, 401 fără sesiune); G mutarea (fiecare refuz, „-1”, lacătele, copiile din `_versiuni`, Galeria, parola, anularea,
   „Cloud user”; cu Bunny care pică la mijloc, prin `refuza.txt` al zonei false: lista destinației necitită, copierea sau
-  ștergerea originalului unui folder cu parolă picate; anularea după delogare pe același calculator); H descărcarea (`drag=1` fără redirecționare) și arhiva ZIP (deschisă cu ZipArchive, parolele, `_versiuni`, garda);
+  ștergerea originalului unui folder cu parolă picate; anularea după delogare pe același calculator); H descărcarea (`drag=1` fără redirecționare) și arhiva ZIP (deschisă cu ZipArchive, parolele, `_versiuni`, garda; numele
+  ciudate din zonă și din `ZipFlux` direct, garda de 4 GB, o arhivă întreruptă de browser fără fișiere temporare rămase, în
+  TMPDIR-ul serverului de test);
   I în Chromium (`tools/dev/fisiere-cloud-browser.cjs`: fișiere și un folder trase pe pagină și pe un folder, `DownloadURL`,
   „Descarcă”, un fișier tras cu mausul pe un folder, „Anulează” după reîncărcare, „Mută în…”, arhiva ZIP; fără erori în consolă);
   plus, în A, scriptul de roluri pe o copie făcută ca la adoptare.

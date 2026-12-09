@@ -1368,15 +1368,19 @@ final class FisiereCloudController
         $numeArhiva = count($foldere) === 1 && $fisiere === []
             ? basename($foldere[0])
             : ($path !== '' ? basename($path) : 'fisiere') . '-' . date('Ymd-Hi');
+        $numeArhiva = BunnyStorage::sanitizeName($numeArhiva);
         if (session_status() === PHP_SESSION_ACTIVE) {
             session_write_close();
         }
         @set_time_limit(0);
+        // Fiecare bucată pleacă imediat: fără comprimarea ieșirii de către PHP (ar ține arhiva în buffer) și fără bufferele paginii.
+        @ini_set('zlib.output_compression', '0');
         while (ob_get_level() > 0) {
             ob_end_clean();
         }
         header('Content-Type: application/zip');
-        header('Content-Disposition: ' . $this->dispozitie(BunnyStorage::sanitizeName($numeArhiva) . '.zip'));
+        header('Content-Disposition: ' . $this->dispozitie(($numeArhiva !== '' ? $numeArhiva : 'fisiere') . '.zip'));
+        header('X-Accel-Buffering: no');
         header('Cache-Control: no-store');
         header('X-Content-Type-Options: nosniff');
 
