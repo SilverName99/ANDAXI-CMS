@@ -66,7 +66,9 @@ ale endpointurilor contului); schimbarea `woocommerce-no-js` → `woocommerce-js
 al WooCommerce, nu o regiune.
 
 Documentele noi ale capturii (coloana `pagini_capturate.tip`, `VARCHAR`, fără DDL): `produs` (o adresă capturată sub
-`/product/<slug>/`, `PlanCapturat::RE_PRODUS`, cheia `produs:<sha16>`, regulile cu `"document": "produs:*"`) și șabloanele
+`/product/<slug>/`, `PlanCapturat::RE_PRODUS`, cheia `produs:<sha16>`, regulile cu `"document": "produs:*"`; lista capturii din
+inventar le pune singură, cu felul `postare`; categoriile produselor cu produse au felul `arhiva` (documente `arhiva` ale importului),
+iar cadrele P și R ale paginii MailPoet tot `postare`: [DEPLOY.md](DEPLOY.md), „Captura”; nu e nevoie de un fel nou) și șabloanele
 `sablon_articol`, `sablon_categorie`, `sablon_cautare` (un articol, o categorie și o căutare capturate) și `sablon_comanda` (comanda
 primită, `/checkout/order-received/<n>/?key=…`; rezervat, nefolosit: pista L face comanda primită o pagină nouă, „L”), câte unul pe intrarea din
 `privat/import-wordpress.json` → `sabloane`, cu cheia `sablon:<fel>`, fără cale (nu se servește la o adresă) și regulile
@@ -830,6 +832,16 @@ de azi; finalizarea comenzii, pagina de mulțumire de după comandă și paginil
 de azi. Emailurile contului sunt ale CMS-ului (BrandedEmail). Pe site-ul capturat nu se pot captura oricum: checkout-ul cere un coș plin
 (cu coșul gol, WooCommerce trimite la coș), comanda primită o comandă reală, paginile contului o logare.
 
+**Captura și importul paginii de finalizare** (`woocommerce_checkout_page_id`): captura nu adaugă niciodată ceva în coș, deci pagina
+răspunde 302 la coș. Lista capturii (`ListaAdrese::checkout`, din inventar: pagina de finalizare și pagina coșului, `woocommerce_cart_page_id`)
+îi dă `spre` = adresa coșului; captura notează în `index.json` redirecționarea așteptată (`redirectionare_asteptata`: `spre`,
+`potrivita`), cu un rând de informare, iar un alt răspuns decât 200 sau 302 la coș e ATENȚIE. Importul (`Plan::sariCheckout`), cu
+`wp-compat.json` → `magazin_wc`, nu scrie pagina când captura ei e 302 la pagina coșului: o trece la cele neimportate, cu motivul („o face
+pista L”), deci fără NU-ul dialectului („statusul 302”) și fără răspunsul înghețat sau cardul embed peste ruta `GET /checkout`. Ruta nu
+cere nimic din captura paginii: doar documentul paginii contului (`pagina_cont`, cadrul de mai jos). Fără `magazin_wc`, sau cu alt
+răspuns capturat (alt status, 302 în altă parte), pagina rămâne una de importat, ca înainte. Poarta: G-captura (serverul de probă trimite
+finalizarea fără coș la coș) și G-wc-import (5b: planul capturat, cu și fără `magazin_wc`, și un 302 în altă parte).
+
 **Cadrul** (`MagazinWc\Cadru`, `MagazinWc\RandareCont`, regiunea `wc:cont`): documentul capturat al paginii contului
 (`pagina_cont`, `/my-account/`), cu regula publică pe tot conținutul paginii (`div.et-l--post > div.et_builder_inner_content`, exact bucata
 conținutului, deci fără să treacă peste o margine a tăierii) și cu jetoanele `clase_body` și `titlu`. La o cerere, controllerul pregătește
@@ -1098,8 +1110,14 @@ câteva minute; comutarea e o schimbare DNS a proprietarului, iar revenirea DNS-
 WooCommerce: primele 48 de ore, lista comenzilor arată ce a venit pe site-ul nou (decizia 7). Pașii proprietarului: [DEPLOY.md](DEPLOY.md),
 „Mutarea de pe altă găzduire”.
 
+**Revizuit (9 decembrie 2026):** site-ul `ateliere` stă pe același cont de găzduire cu platforma, deci se adoptă pe drumul obișnuit
+(`deploy/adopta-wp.sh` fără `--din-export`; [DEPLOY.md](DEPLOY.md), „Adoptarea unui site WordPress”): baza WordPress se citește direct,
+fără export și fără oglindă. Din exportator îi trebuie cel mult `mailpoet-export.json`, făcut cu `doar_mailpoet` (mai jos; DEPLOY.md,
+„Exportul MailPoet pe același cont”). Pista M rămâne drumul unui site de pe altă găzduire.
+
 **Exportatorul** (`deploy/gazda-veche/exporta.php`, `wp eval-file exporta.php iesire=<dosar> [mentenanta=porneste] [piesa_kb=<n>]
-[fara_fisiere]`; argumentele poziționale, fiindcă WP-CLI nu primește alte opțiuni la eval-file): scris pentru PHP-ul găzduirii vechi
+[fara_fisiere]`, sau `iesire=<dosar> doar_mailpoet`; argumentele poziționale, fiindcă WP-CLI nu primește alte opțiuni la
+eval-file): scris pentru PHP-ul găzduirii vechi
 (7.4 sau mai nou; poarta refuză orice construcție PHP 8), fără spațiu de nume, `declare`, `__FILE__` sau `__DIR__` (WP-CLI rulează
 fișierul cu eval), doar cu `$wpdb` și câteva funcții WordPress (`get_permalink`, `get_term_link`, `home_url`, `wc_get_page_id`, MailPoet).
 Refuză un dosar de ieșire sub docroot (rădăcina WordPress și orice dosar de deasupra ei cu nume de docroot: `public_html`, `www`,
@@ -1118,6 +1136,12 @@ imagine a bazei (`START TRANSACTION READ ONLY, WITH CONSISTENT SNAPSHOT`, cu rez
 | `adrese.json` | lista capturii (`{"format": "andaxi-adrese/1", "adrese": [{"fel", "cale"}]}`, felurile `ListaAdrese::FELURI`, plus `tip` și `wp_id`; aceeași formă o cere și comparația HTTP, N1) | făcută de WordPress: prima pagină, paginile (cu cardul embed), articolele, produsele și proiectele publicate fără parolă, categoriile și etichetele cu postări (și ale produselor), paginile WooCommerce (magazinul, coșul, checkout-ul, contul), 404-ul, căutarea, robots, sitemap-urile, fluxurile; `captureaza-wordpress.php --lista=` o primește |
 | `fisiere.tsv`, `fisiere.lista` | cale, mărime, sha256 / doar căile (pentru `rsync --files-from=`) | tot ce e sub rădăcina WordPress, în ordinea parcurgerii (reluabil), fără `wp-config*.php` (în afara lui `wp-config-sample.php`), `.maintenance`, `.env`, `.htpasswd`, cheile private (`*.pem`, `*.key`, `id_rsa`…), copiile bazei și jurnalele (`*.sql*`, `*.log`, `debug.log`, `error_log`, `*.wpress`, `*.bak`), arhivele din afara `uploads/`, dosarele copiilor de siguranță, jurnalelor și cache-ului (`EXCLUSE_DOSARE`), `.git`, legăturile simbolice (numărate); `.htaccess`, codul, temele, pluginurile și `uploads/` (cu `woocommerce_uploads/`) intră |
 | `manifest.json` | fără date personale | formatul, prefixul, WP_HOME, WP_SITEURL, WP_CONTENT_DIR, UPLOADS, versiunile, imaginea, mentenanța, pe tabel rândurile, coloanele, cheia, `CHECKSUM TABLE` și numărul rândurilor la început și la sfârșit (`schimbat`), bucățile cu sha256; sha256-ul fiecărei părți; listele albe; problemele (un tabel schimbat în timpul exportului, valorile opțiunilor ieșite goale, emailurile MailPoet fără randare) |
+
+`doar_mailpoet` (adoptarea pe același cont, unde importul citește baza direct): numai `mailpoet-export.json`, cu aceleași randări ca al
+exportului întreg, într-un dosar nou sau gol (ori unul doar cu fișierul unei rulări de dinainte, înlocuit), cu aceleași refuzuri ale
+docroot-ului și aceleași drepturi; nicio tabelă, nicio listă, niciun `stare.json` sau `manifest.json`, deci niciun hash de parolă și nicio
+adresă. Se dă doar cu `iesire=` (cu `mentenanta`, `piesa_kb` sau `fara_fisiere`: codul 2); fără MailPoet pornit: NU, codul 1, cu motivul.
+Opțiunea `woocommerce_permalinks` (bazele adreselor produselor și ale categoriilor, citite de lista capturii) e în `OPTIUNI`.
 
 O rulare oprită (SSH-ul căzut, procesul omorât) se reia cu aceeași comandă: `stare.json` ține bucățile terminate (cu cheia ultimului
 rând) și lista fișierelor până la ultima cale scrisă; ce era la jumătate se scrie din nou. Un export terminat nu se scrie peste.

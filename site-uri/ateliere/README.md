@@ -45,8 +45,12 @@ Forma lui `privat/import-wordpress.json`, cu valori inventate:
 }
 ```
 
-**Mutarea datelor** (pista M; [docs/DEPLOY.md](../../docs/DEPLOY.md), „Mutarea de pe altă găzduire”): site-ul stă pe altă găzduire,
-deci baza și fișierele vin printr-un export (`deploy/gazda-veche/exporta.php`, rulat de proprietar cu `wp eval-file`), restaurat la noi
-ca oglindă WordPress (`tools/migrare-wordpress/restaureaza-export-wp.php`). Exportul are hash-urile parolelor și datele clienților: stă doar în
-`~/domains/<domeniu>/site/export-wp*/` (0700) și în oglindă, niciodată în `privat/` al pachetului, în git sau în chat. Restaurarea pune
-`mailpoet-export.json` în `site/privat/` de pe server (nu în pachet).
+**Mutarea datelor** ([docs/DEPLOY.md](../../docs/DEPLOY.md), „Adoptarea unui site WordPress”): site-ul stă pe același cont de găzduire
+cu platforma, deci se adoptă pe drumul obișnuit, `deploy/adopta-wp.sh` fără `--din-export`: importul citește baza WordPress direct (doar
+citită), iar WordPress rămâne întreg în `public_html.vechi/`. Captura, din clona repo-ului, cu `--wp=<public_html>`: lista din inventar
+are produsele, categoriile lor, paginile WooCommerce și cadrele P și R ale paginii MailPoet; finalizarea comenzii (302 la coș fără coș)
+e așteptată și n-o scrie importul (o face pista L). Singurul fișier de la WordPress-ul pornit e `site/privat/mailpoet-export.json`
+(randările MailPoet, când planul importului îl cere), făcut cu exportatorul în modul `doar_mailpoet` (doar acel fișier: nicio parolă,
+nicio adresă; DEPLOY.md, „Exportul MailPoet pe același cont”); planul adoptării spune dacă l-a găsit și îl dă importului. Exportul
+întreg și oglinda (pista M, „Mutarea de pe altă găzduire”) nu se folosesc aici: ar avea hash-urile parolelor și datele clienților
+(stau doar în `~/domains/<domeniu>/site/export-wp*/`, 0700, niciodată în `privat/` al pachetului, în git sau în chat).

@@ -192,18 +192,22 @@ newsletter” al site-ului nou, cu rulările și istoricul lor. Abaterile:
 | VC-J-08 | „Cont nou” | Pornește la contul nou din finalizarea comenzii („Creează-mi un cont”) și din „Contul meu”. | Ca azi (înregistrarea unui utilizator WordPress), pe paginile noi ale contului (VC-L-05). |
 | VC-J-09 | Ce nu trece | Coșul abandonat MailPoet, filtrele pașilor, ramurile „dacă / altfel”, blocurile de cupon și emailurile de tipuri vechi (bun venit, automate, notificări de articole): dacă există, importul se oprește și le numește (pe site-ul de azi nu era niciunul la citirea din 8 decembrie 2026). La fel, înainte de mutare: un flux „cumpără un produs” fără produse ales, o setare a unui pas pe care importul n-o știe, o rulare în curs la un pas scos din flux, un link sau un buton dintr-un email care nu duce la o adresă obișnuită (http, https, email, telefon, o pagină a site-ului). | Decizia proprietarului; nu se pierde nimic pe tăcute. |
 
-## Mutarea datelor de pe găzduirea veche (pista M)
+## Mutarea datelor (pe același cont de găzduire)
 
-- Datele vin printr-un export de pe găzduirea de acum (produsele, clienții cu parola lor, comenzile, cupoanele, abonații, automatizările,
-  fișierele); clienții intră pe site-ul nou cu aceeași parolă. Cheile de plată, SMTP-ul, sesiunile, jurnalele și copiile de siguranță nu
-  se mută: plățile, emailurile și urmărirea se configurează din nou pe site-ul nou.
-- În noaptea mutării, site-ul vechi intră în mentenanță câteva minute pentru exportul final și rămâne așa până la schimbarea DNS (nicio
-  comandă nu se pierde între două site-uri). Mutarea însăși e schimbarea DNS a domeniului.
-- Înainte de schimbarea DNS, site-ul nou e adoptat și verificat la adresa lui temporară de pe găzduirea nouă (paginile, prețurile, zilele
-  calendarului, coșul, contul; comparația cu site-ul vechi „la fel”). Dacă ceva nu e la fel, DNS-ul nu se schimbă, iar site-ul vechi iese
-  din mentenanță; după mutare, întoarcerea e tot o schimbare DNS. Pe găzduirea veche nu se schimbă nimic altceva.
+- Site-ul stă pe același cont de găzduire cu platforma, deci se adoptă pe drumul obișnuit (`deploy/adopta-wp.sh`): datele se citesc
+  direct din baza WordPress, doar citită (produsele, clienții cu parola lor, comenzile, cupoanele, abonații, automatizările), iar
+  fișierele se copiază de pe disc; clienții intră pe site-ul nou cu aceeași parolă. Nu e nevoie de un export al bazei, nici de o
+  schimbare DNS. WordPress rămâne întreg lângă site-ul nou (`public_html.vechi/`): revenirea îl pune la loc. Cheile de plată, SMTP-ul,
+  sesiunile, jurnalele și copiile de siguranță nu se mută: plățile, emailurile și urmărirea se configurează din nou pe site-ul nou.
+- Emailurile MailPoet randate (campaniile trimise al căror HTML nu mai e în coadă, emailul de confirmare făcut în editor) le poate face
+  doar WordPress-ul pornit: când planul importului le cere, proprietarul rulează o dată exportatorul în modul `doar_mailpoet`, care
+  scrie numai fișierul randărilor (nicio parolă, nicio adresă de abonat). Fără el, emailurile trimise ale automatizărilor fără randare se
+  văd în „vezi în browser” în forma din builder, iar campaniile nu păstrează adresa publică de partajare.
+- Pagina „Finalizare comandă” de azi nu se mută: captura (un vizitator fără coș) primește doar trimiterea WooCommerce la coș, iar pe
+  site-ul nou pagina e cea nouă (VC-L-01), la aceeași adresă; cu coșul gol duce tot la coș, ca azi.
 - Comenzile plasate pe site-ul nou nu se mai trimit înapoi în WooCommerce. În primele 48 de ore, lista comenzilor din admin arată
-  „Comenzi venite după mutare”, cu lista și CSV-ul lor: dacă site-ul se întoarce pe WordPress (DNS-ul înapoi), ele se reintroduc de mână.
+  „Comenzi venite după mutare”, cu lista și CSV-ul lor: dacă site-ul se întoarce pe WordPress (revenirea), ele se reintroduc de mână.
+- Exportul de pe altă găzduire (pista M: exportul întreg, oglinda, schimbarea DNS) nu se folosește pentru acest site.
 
 ## Verificarea mutării: comparația site vechi – site nou (pista N)
 

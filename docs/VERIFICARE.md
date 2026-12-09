@@ -1302,7 +1302,7 @@ vizitator și Google. Rulează din clona repo-ului (nu atinge nicio bază, nu ci
   oprește, cod 2) și din `adrese.json` al exportului (`--adrese=`, pista M: lista capturii plus produsele, categoriile de produse și
   paginile WooCommerce, în forma exportatorului `deploy/gazda-veche/exporta.php`: `{"format": "andaxi-adrese/1", "adrese": [{"fel": …,
   "cale": "/…", "tip": …, "wp_id": …}]}`, cu felurile capturii, `ListaAdrese::FELURI`, ca să-l primească și `captureaza-wordpress.php
-  --lista=`; alt fel sau alt format: cod 2; `{aleator}` = calea capturii cu același fel). G-export-wp trece adrese.json-ul scris de
+  --lista=`, singur sau cu `--wp=`; alt fel sau alt format: cod 2; `{aleator}` = calea capturii cu același fel). G-export-wp trece adrese.json-ul scris de
   exportator prin cititorul acesta. Fără oembed (o adresă
   `/wp-json/`); fiecare trece prin `lib/adrese-sigure.php`: una refuzată nu se cere de pe niciun site, doar se numără pe feluri.
 - **Site-ul vechi** se citește din captură; doar golurile ei se cer de pe live: doar GET, fără cookie-uri, fără redirecționări urmate,

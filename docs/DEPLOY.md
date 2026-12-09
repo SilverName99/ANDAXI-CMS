@@ -867,6 +867,15 @@ deploy/adopta-wp.sh … aceleași … --aplica
   comandă cu `--aplica` (15–20 de minute; „Captura”, mai jos). **Fără `--public`**: fișierele statice le copiază adoptarea. Ultimul rând
   dă sha256-ul lui `raport-captura.json`: îl dai adoptării cu `--sha-captura=` (ancora lanțului; fără ea, adoptarea ia sha256-ul
   raportului din dosar). Planul spune NU dacă lipsește `manifest.json` sau `raport-captura.json`.
+  **Un site WooCommerce cu MailPoet** (de exemplu `ateliere`, pe același cont): aceeași comandă; lista din inventar are în plus produsele
+  publicate (`/product/<slug>/`), categoriile produselor cu produse (`/product-category/…/`) și cele două cadre ale paginii MailPoet
+  (`/?mailpoet_page=<slug>` și administrarea în previzualizare), fiecare pe 6 UA × 2, deci 12 cereri în plus pe produs și pe categorie:
+  dă un `--buget=` cât spune `--plan` (rândul „cereri planificate”; cel mult 2000), de exemplu `--buget=900` pentru câteva zeci de
+  produse. Finalizarea comenzii (`woocommerce_checkout_page_id`) răspunde fără coș cu 302 la coș: rândul ei din plan spune „302 la
+  /cos/, așteptat”, captura o notează așa (nimic nu se adaugă vreodată în coș), iar importul n-o scrie (o face pista L, mai jos).
+  `--lista=<adrese.json>` se poate da și **cu** `--wp=`: adresele vin din fișier, iar integritatea, sha256-ul fișierelor de pe disc și
+  avertismentele inventarului din `--wp` (un ATENȚIE pentru adresele din fișier pe care inventarul nu le știe și pentru documentele
+  inventarului care lipsesc din fișier).
 - **`.htaccess`-ul WordPress nu trece**: docroot-ul nou are `.htaccess`-ul stub-ului. Rândurile puse de mână în `.htaccess`-ul
   WordPress (în afara blocurilor `# BEGIN …` / `# END …` ale WordPress și ale pluginurilor de cache: redirecționări, antete) apar în
   plan ca ATENȚIE, cu primele 8; le muți tu (o redirecționare în Admin → Setări → Redirecționări) sau ne scrii. `.user.ini` și
@@ -997,7 +1006,12 @@ pagini, la adresa lui, prin serverul web (200, aceiași octeți): un fișier car
   captură (mai jos), iar politica listei albe le verifică (NU pe pagină); head-ul și antetul/subsolul sunt ale capturii (fără
   setările `design_*`), SEO-ul primește valorile AIOSEO exacte, iar dintre trackere rămân doar ID-urile, fără fanioanele de
   pornire (bannerul nucleului oprit: `cookie_banner_enabled=0`). Paginile private sau cu parolă nu se importă (n-au captură:
-  ATENȚIE). Fiecare document se taie apoi în cele cinci bucăți (mai jos): `pages.html_content` primește doar conținutul, iar
+  ATENȚIE). Pagina de finalizare a comenzii WooCommerce (`woocommerce_checkout_page_id`), capturată cu 302 la pagina coșului
+  (WooCommerce, fără coș), nu se importă cu `wp-compat.json` → `magazin_wc`: `GET /checkout` e al pistei L, în cadrul paginii
+  contului, fără nimic din captura ei ([MAGAZIN-WC.md](MAGAZIN-WC.md), „L”); planul o arată la „sarit”, cu motivul, iar redirecționarea
+  ei capturată și cardul embed nu se îngheață peste ruta pistei. Fără `magazin_wc`, sau cu alt răspuns (alt status, 302 în altă parte),
+  pagina rămâne una de importat (un 302 e NU: „statusul 302”).
+  Fiecare document se taie apoi în cele cinci bucăți (mai jos): `pages.html_content` primește doar conținutul, iar
   restul (și 404-ul, cardurile embed ale paginilor importate, arhivele, răspunsurile înghețate, fragmentele, formularele,
   galeriile) tabelele capturii (migrarea `nucleu/0070`), în aceeași tranzacție, cu `hash_import` pe fiecare rând: un rând editat
   de om după importul de dinainte e NU fără `--suprascrie`, ca paginile. **P1 la import:** fiecare document se randează din
@@ -1007,7 +1021,7 @@ pagini, la adresa lui, prin serverul web (200, aceiași octeți): un fișier car
   managerului de pe Cookie Policy (`ax-cmplz-sablon`) le pune cadrul doar la răspuns, deci P1 nu depinde de fișierul privat. Un
   reimport (același rând, cu `--plan` și `--aplica`) pe o bază deja importată scrie peste rândurile importului de dinainte.
 
-**Captura** (`scripts/captureaza-wordpress.php --url=https://<site> --wp=<dosar> | --lista=<adrese.json>
+**Captura** (`scripts/captureaza-wordpress.php --url=https://<site> --wp=<dosar> [--lista=<adrese.json>] | --lista=<adrese.json>
 --fara-integritate=<motiv> --plan|--aplica`; `App\Support\ImportWordPress\Captura`): cere site-ul live prin HTTP, fără browser,
 cum îl vede un vizitator: doar GET, fără cookie-uri și fără autentificare, cel mult o cerere pe secundă (`--ritm=`, cel puțin 1),
 cu un buget fix de cereri (`--buget=`, implicit 300, cel mult 2000: fiecare încercare se numără, iar planul, cu rezerve pentru ce
@@ -1016,7 +1030,18 @@ multe la rând. Nicio cerere spre trackere (Clarity, Google Analytics, Tag Manag
 (și, cu `--fonturi`, gazdele fonturilor Google; la integritate, api.wordpress.org și downloads.wordpress.org); niciun formular
 trimis. Lista adreselor vine din baza WordPress, doar citită (pe server), sau dintr-un fișier (când captura se face din mediul
 nostru și HTML-ul se urcă): paginile publicate rămase, un 404 aleator, cardul embed și oEmbed-ul fiecărei pagini, robots,
-sitemap-urile (cu sub-sitemap-urile și XSL-ul găsite în index), feed-urile. Documentele HTML se cer pe șase UA × 2
+sitemap-urile (cu sub-sitemap-urile și XSL-ul găsite în index), feed-urile; pe un site WooCommerce (cu pluginul pornit) și produsele
+publicate (`postare`, la baza din `woocommerce_permalinks`, implicit `/product/`; o bază cu `%product_cat%` nu se calculează: ATENȚIE,
+lista se dă cu `--lista=`) și categoriile lor cu produse publicate, ierarhic (`arhiva`, fără pagina 2: lista e a randatorului
+`wc:magazin_lista`); pe un site cu MailPoet (pluginul pornit) cadrele P și R ale fiecărei pagini MailPoet publicate (`postare`;
+regulile pachetului `ateliere` sunt pe R). Un site fără WooCommerce și fără MailPoet are lista de dinainte, octet cu octet (G-captura
+și G-wp o verifică pe WordPress-ul de probă). Fișierul listei e `{"adrese": [{"fel", "cale"}]}` sau `adrese.json` al exportatorului
+(`"format": "andaxi-adrese/1"`; un alt format, sau un `url` cu altă gazdă sau alt port decât `--url`, e refuzat: lista altui site);
+cu `--wp=` și `--lista=` împreună, adresele sunt ale fișierului, iar inventarul dă integritatea, sha256-urile de pe disc, avertismentele
+lui, un ATENȚIE pentru fiecare adresă pe care n-o știe (capturată cum e dată) și unul pentru documentele lui care lipsesc din fișier
+(necapturate). Finalizarea comenzii WooCommerce (`woocommerce_checkout_page_id`): fără coș WooCommerce o trimite la coș cu 302, deci
+captura (care nu adaugă nimic în coș) are doar redirecționarea; `index.json` o notează (`redirectionare_asteptata`: `spre`, `potrivita`),
+un rând de informare o spune, iar un alt răspuns decât 200 sau 302 la coș e ATENȚIE. Documentele HTML se cer pe șase UA × 2
 (`--raspunsuri-ua=2`: răspunsurile înghețate pe două UA × 2, când bugetul e mic) și se compară după **normalizarea declarată**
 (`Captura\Normalizare`, DECIZIE §6.7): nonce-urile (și în textul scripturilor) devin jetoane, clasele de sistem puse de server pe
 `<body>` după UA se scot, adresele proprii absolute devin relative în atribute, CSS și JSON (head-ul SEO, sitemap-urile și robots
@@ -1403,6 +1428,33 @@ planul (cu baza site-ului) și aplicarea îi raportează doar după id. Invers, 
 schimbat pe site-ul nou (nu există un export de revenire: „Mutarea de pe altă găzduire”, „Revenirea pe găzduirea veche”). Ieșirea are doar numere și id-uri. Poarta:
 **G-mp-import** (`tools/dev/test-import-mailpoet.php`, pe fixtura `tools/dev/fixturi-wp/mailpoet.sql`).
 
+**Exportul MailPoet pe același cont** (adoptarea obișnuită, fără `--din-export`): baza WordPress se citește direct, dar randările
+emailurilor le face doar un WordPress pornit (randatorul MailPoet al instalării), deci `site/privat/mailpoet-export.json` îl faci tu, o
+dată, cu exportatorul. **Îți trebuie** când planul importului spune NU pentru: o campanie trimisă al cărei HTML nu mai e în coada ei
+(„n-are HTML-ul păstrat în coadă, iar exportul (PLAN §7.1) n-are randarea ei: --export-mailpoet=…”), sau emailul de confirmare făcut în
+editorul MailPoet (`signup_confirmation.use_mailpoet_editor`; „emailul de confirmare e făcut în editorul MailPoet, iar exportul … n-are
+randarea lui”). Fără el, restul trece, cu două pierderi spuse: emailurile trimise ale automatizărilor fără randare (nici în export, nici
+în coadă) arată în „vezi în browser” emailul din builder (ATENȚIE), iar campaniile partajabile n-au adresa publică de partajare
+(`mailpoet_partajare` NULL). Planul adoptării spune dacă l-a găsit (rândul „exportul MailPoet: …”), iar planul și `--aplica` îl dau
+importului cu `--export-mailpoet=` (planul rulează pe un dosar de site temporar, unde implicitul importului nu l-ar găsi). Îl faci cu
+exportatorul din versiunea urcată, în modul care scrie NUMAI acest fișier (nicio tabelă, nicio parolă, nicio adresă de abonat, niciun
+manifest):
+
+```sh
+cd ~/domains/<d>/public_html     # WordPress-ul site-ului, încă pornit, cu MailPoet pornit
+wp eval-file ~/platforma/repo/deploy/gazda-veche/exporta.php iesire=$HOME/export-mailpoet doar_mailpoet
+#   „OK    mailpoet-export.json: <n> emailuri randate …”, ultimul rând „GATA: …/export-mailpoet/mailpoet-export.json (0600); sha256: …”
+#   „NU … MailPoet nu e pornit”: pornești pluginul și repeți; „NU … e sub docroot”: iesire= în afara lui ~/domains/
+install -m 600 $HOME/export-mailpoet/mailpoet-export.json ~/domains/<d>/site/privat/mailpoet-export.json && rm -r $HOME/export-mailpoet
+```
+
+`iesire=` stă în afara lui `~/domains/` (exportatorul refuză orice dosar de sub un docroot) și e un dosar nou sau gol (o a doua rulare în
+același dosar înlocuiește fișierul). Cu un exportator mai vechi, fără `doar_mailpoet`: `wp eval-file … iesire=$HOME/export-mp fara_fisiere`
+scrie și tot exportul bazei, **cu hash-urile parolelor clienților**, deci copiezi doar `mailpoet-export.json`, ca mai sus, și ștergi
+imediat restul (`rm -r $HOME/export-mp`). Îl faci din nou după o campanie trimisă sau o schimbare a emailului de confirmare, înaintea
+planului. Poarta: G-export-wp (`doar_mailpoet`: același fișier ca al exportului întreg, nimic altceva scris, refuzurile) și G-deploy-wp
+(planul îl găsește și îl dă importului).
+
 **Magazinul WooCommerce la import** (pista D; `ImportWordPress\WooCommerce`, [MAGAZIN-WC.md](MAGAZIN-WC.md), „D. Datele
 magazinului”): un site WordPress cu WooCommerce are partea `magazin` planificată de `PlanWooCommerce` (în locul NU-ului generic),
 doar cu `wp-compat.json` → `magazin_wc` (altfel NU, ieșirea fiind `--fara-magazin`):
@@ -1613,7 +1665,7 @@ live nu se atinge niciodată.
 
 ## Mutarea de pe altă găzduire (exportul WordPress, pista M)
 
-Când WordPress-ul stă pe ALTĂ găzduire decât site-ul nou (de exemplu `ateliere`: acolo `proc_open` e oprit, `wp db query` și `mysql`
+Când WordPress-ul stă pe ALTĂ găzduire decât site-ul nou (de exemplu una pe care `proc_open` e oprit, `wp db query` și `mysql`
 sunt refuzate, merge doar `wp eval-file`), datele nu se citesc pe loc: un **export** făcut pe găzduirea veche se restaurează la noi
 ca o **oglindă** WordPress (o bază și un dosar ale ei, în afara docroot-ului), pe care captura și importul o citesc ca pe un WordPress
 (`--wp=<oglinda>`). Comutarea e o schimbare DNS pe care o faci tu, iar revenirea e DNS-ul înapoi. Codul și regulile:
@@ -1621,6 +1673,9 @@ ca o **oglindă** WordPress (o bază și un dosar ale ei, în afara docroot-ului
 de acolo (cel cu `wp-config.php`), `<d>` domeniul, `<temporar>` adresa temporară a site-ului nou la noi (pasul 7). Adoptarea însăși e
 `deploy/adopta-wp.sh … --din-export=<oglinda>` (pasul 7): sursa e oglinda, site-ul nou se verifică la `<temporar>`, iar găzduirea veche
 nu primește nicio cerere și nu se schimbă nimic pe ea.
+Un site de pe **același cont** cu platforma (de exemplu `ateliere`) nu trece pe aici: se adoptă pe drumul obișnuit („Adoptarea unui
+site WordPress”, mai sus), iar din exportator îi trebuie cel mult `mailpoet-export.json` (`doar_mailpoet`, „Exportul MailPoet pe același
+cont”).
 
 **Ce e în export și ce nu.** Doar tabelele, opțiunile și setările pe care le citește importul (lista albă din exportator), plus lista
 fișierelor și randările emailurilor MailPoet. Niciodată `wp-config.php` (sările, parola bazei), cheile Stripe, SMTP, Site Kit, sesiunile,
@@ -1683,8 +1738,10 @@ Captura site-ului live se face ca la „Adoptarea unui site WordPress” (doar G
 disc = oglinda: `$PHP scripts/captureaza-wordpress.php --url=https://<d> --wp=$HOME/domains/<d>/site/oglinda-wp
 --iesire=$HOME/domains/<d>/site/capturat --fonturi --ritm=2 --buget=450 --raspunsuri-ua=2 --plan`, apoi cu `--aplica`; ultimul rând
 dă sha256-ul lui `raport-captura.json` (`<sha-captura>`, ancora capturii la adoptare și la N1). Lista adreselor o mai dă și
-`export-wp/adrese.json` (cu produsele, categoriile lor și paginile WooCommerce): `--lista=` în locul lui `--wp=` (cu
-`--fara-integritate=<motiv>`), iar comparația HTTP (N1) o primește cu `--adrese=` și cere de pe live doar ce lipsește din captură.
+`export-wp/adrese.json` (făcută de WordPress: cu produsele, categoriile și etichetele lor și paginile WooCommerce): `--lista=` împreună
+cu `--wp=<oglinda>` (adresele din fișier, discul, integritatea și avertismentele inventarului din oglindă, plus un ATENȚIE pentru ce
+lipsește din fișier sau nu știe inventarul) sau în locul lui (cu `--fara-integritate=<motiv>`), iar comparația HTTP (N1) o primește cu
+`--adrese=` și cere de pe live doar ce lipsește din captură.
 Captura o faci înainte de noaptea comutării, cu WordPress needitat de atunci (în mentenanță site-ul răspunde 503).
 
 ### 6. Repetiția pe staging (decizia 5)
