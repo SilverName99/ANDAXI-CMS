@@ -16,7 +16,8 @@ declare(strict_types=1);
  *    neplătită (niciodată).
  * B. Emiterea (POST /admin/orders/{id}/fan-awb, la FAN-ul fals): bifată, cu o sumă trimisă de mână (ignorată): rambursul =
  *    restul, serviciul cu ramburs, contul (IBAN-ul), linkul pentru diferență anulat, jurnalul, „Rest pe ramburs, AWB …” în
- *    fereastra comenzii; reemisă fără bifă: fără ramburs, raportată în ERP; comanda cu ramburs: aceeași cerere, cu sau fără bifă.
+ *    fereastra comenzii; un link nou pentru diferență refuzat, pagina linkului anulat („se plătește curierului”), linkul
+ *    anulat plătit totuși („Plătită de două ori”, cu AWB-ul), și cât se cerea AWB-ul (verificarea de după emitere); reemisă fără bifă: fără ramburs, raportată în ERP; comanda cu ramburs: aceeași cerere, cu sau fără bifă.
  * C. După „Înregistrează încasarea”: nimic.
  * D. Căderea pe „Standard” a FAN: oprită cu ramburs, făcută ca înainte fără.
  * E. Aprobarea din ERP: aceeași bifă implicită (cu link deschis: fără ramburs); pe colete separate, doar primul.
@@ -386,6 +387,35 @@ $verifica('fereastra comenzii: „Rest pe ramburs, AWB …”, cu „Înregistre
     str_contains($listaPagina, '&quot;rest_ramburs_awb&quot;:&quot;' . $awb1028 . '&quot;') && str_contains($listaPagina, '&quot;rest_ramburs_suma&quot;:&quot;65.00&quot;')
     && str_contains($listaPagina, 'Rest pe ramburs, AWB <strong>${esc(order.rest_ramburs_awb)}</strong>')
     && str_contains($listaPagina, 'doar după ce FAN a virat banii'));
+// Un link nou pentru diferență, cât AWB-ul de acum încasează restul: refuzat (clientul ar plăti de două ori).
+$r = $cerere('POST', '/admin/orders/' . $id1028 . '/payment-link', $jarAdmin, ['_csrf' => $csrf], ['X-CSRF-Token: ' . $csrf]);
+$verifica('… „Trimite link de plată pentru diferență” refuzat cât AWB-ul încasează restul ramburs (niciun link nou)',
+    ($r['json']['ok'] ?? true) === false && str_contains((string) ($r['json']['error'] ?? ''), $awb1028)
+    && $unu("SELECT COUNT(*) FROM order_payment_links WHERE order_id = $id1028") === '1', $r['corp']);
+$r = $cerere('GET', '/plata/' . rawurlencode($unu('SELECT token FROM order_payment_links WHERE id = :id', ['id' => $idLink])));
+$verifica('… pagina linkului anulat îi spune clientului că diferența se plătește curierului, la livrare',
+    str_contains($r['corp'], 'Diferența se plătește curierului, la livrare (ramburs)'), $r['cod'] . ' ' . mb_substr(strip_tags($r['corp']), 0, 300));
+// Linkul anulat, plătit totuși (clientul era deja pe pagina procesatorului; confirmarea vine după emitere): suma se socotește,
+// dar comanda primește nota „Plătită de două ori”, cu AWB-ul care încasează și el restul.
+$confirmare = PaymentLink::confirmaPlataDetaliat($db, (array) PaymentLink::dupaId($db, $idLink), 'EPTEST-AR-1', 'A1');
+$c = $comanda('1028');
+$verifica('… linkul anulat plătit după emitere: suma socotită, nota „Plătită de două ori” cu AWB-ul care încasează și el restul',
+    $confirmare['nou'] === true && $confirmare['eroare'] === false && $c['paid_amount'] === '187.80' && PaymentLink::platitaDeDouaOri($c)
+    && str_contains((string) $c['payment_error'], 'AWB-ul ' . $awb1028) && str_contains((string) $c['payment_error'], 'EPTEST-AR-1'),
+    json_encode([$confirmare, $c['paid_amount'], $c['payment_error']], JSON_UNESCAPED_UNICODE));
+// Plata confirmată cât se cerea AWB-ul la FAN (înaintea jurnalului): verificarea de după emitere o prinde.
+$db->exec("UPDATE orders SET payment_error = NULL WHERE id = $id1028");
+$dupaAwb = new ReflectionMethod(AdminController::class, 'dupaAwbCuRestRamburs');
+$dupaAwb->setAccessible(true);
+$mesaj = (string) $dupaAwb->invoke(new AdminController(), $db, $comanda('1028'), $awb1028, 65.0);
+$c = $comanda('1028');
+$verifica('… plata încrucișată cu emiterea (confirmată înaintea jurnalului): mesajul „ATENȚIE” și nota „Plătită de două ori”',
+    str_contains($mesaj, 'ATENȚIE') && str_contains($mesaj, $awb1028) && PaymentLink::platitaDeDouaOri($c)
+    && str_contains((string) $c['payment_error'], 'EPTEST-AR-1'), $mesaj . ' | ' . $c['payment_error']);
+// Înapoi la comanda plătită în parte, cu linkul anulat, pentru restul testului.
+$db->prepare("UPDATE orders SET paid_amount = 122.80, payment_error = NULL WHERE id = :id")->execute(['id' => $id1028]);
+$db->prepare("UPDATE order_payment_links SET status = 'cancelled', paid_at = NULL, ep_id = NULL, approval = NULL WHERE id = :id")
+    ->execute(['id' => $idLink]);
 // Reemisă fără bifă: fără ramburs, iar ERP-ul află AWB-ul nou (ca la aprobare).
 $inainteErp = count($awbRaportate());
 $r = $emite($id1028, ['ramburs_rest' => '0']);

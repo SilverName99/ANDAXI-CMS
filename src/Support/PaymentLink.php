@@ -553,6 +553,9 @@ final class PaymentLink
                     self::scrieNotaDubla($db, $comanda, number_format(min($peste, $suma), 2, ',', '.') . ' lei din ' . $platiiLinkului,
                         'restul încasărilor comenzii (încasat acum ' . number_format((float) $dupa['paid_amount'], 2, ',', '.') . ' lei, la un total de '
                         . number_format((float) $dupa['total'], 2, ',', '.') . ' lei)', $procesator);
+                } elseif (($awbRamburs = self::awbCuRestPeRamburs($db, $orderId, (string) ($comanda['fan_awb'] ?? ''))) !== null) {
+                    // Restul pleacă deja ramburs pe AWB-ul de acum: FAN îl încasează a doua oară la livrare.
+                    self::scrieNotaDublaRamburs($db, $comanda, $awbRamburs, $platiiLinkului, $procesator);
                 }
             }
             $stmt = $db->prepare('SELECT id, total, paid_amount, payment_status FROM orders WHERE id = :id');
@@ -875,7 +878,7 @@ final class PaymentLink
             return '';
         }
         try {
-            $stmt = $db->prepare('SELECT total, paid_amount, payment_status FROM orders WHERE id = :id AND deleted_at IS NULL LIMIT 1');
+            $stmt = $db->prepare('SELECT total, paid_amount, payment_status, fan_awb FROM orders WHERE id = :id AND deleted_at IS NULL LIMIT 1');
             $stmt->execute(['id' => (int) ($link['order_id'] ?? 0)]);
             $comanda = $stmt->fetch();
         } catch (Throwable) {
@@ -886,6 +889,11 @@ final class PaymentLink
         }
         if (self::esteIntegral($link)) {
             return 'Comanda a fost deja plătită; nu e nevoie să plătești din nou.';
+        }
+        // Linkul anulat la emiterea unui AWB care încasează restul ramburs: clientul nu cere altul, plătește curierului.
+        if (self::restDeIncasat($comanda) > 0.009
+            && self::awbCuRestPeRamburs($db, (int) ($link['order_id'] ?? 0), (string) ($comanda['fan_awb'] ?? '')) !== null) {
+            return 'Diferența se plătește curierului, la livrare (ramburs); nu e nevoie să plătești aici.';
         }
         return round((float) ($link['amount'] ?? 0), 2) > self::restDeIncasat($comanda) + 0.009
             ? 'Diferența a fost deja încasată; nu e nevoie să plătești din nou.' : '';
@@ -1039,6 +1047,125 @@ final class PaymentLink
             self::PROCESATOR_STRIPE => 'Stripe',
             default => 'EuPlătesc',
         };
+    }
+
+    /**
+     * AWB-ul de acum al comenzii încasează ramburs restul ei („Încasează restul de X lei ramburs” din „Emitere AWB FAN”;
+     * jurnalul `awb_ramburs_rest`, AdminController::dupaAwbCuRestRamburs)? AWB-ul și suma, altfel null. Un AWB emis din
+     * nou (alt număr) fără ramburs nu mai contează.
+     *
+     * @return array{awb: string, suma: string}|null
+     */
+    public static function awbCuRestPeRamburs(PDO $db, int $orderId, string $awbAcum): ?array
+    {
+        return self::awburiCuRestPeRamburs($db, [$orderId => $awbAcum])[$orderId] ?? null;
+    }
+
+    /**
+     * Ca awbCuRestPeRamburs, pentru mai multe comenzi deodată (lista comenzilor): id comandă => AWB-ul ei de acum. Se caută
+     * în jurnal după AWB (numerele FAN nu se repetă), deci contează doar AWB-ul de acum, oricâte intrări ar avea comanda.
+     *
+     * @param array<int, string> $awbPeComanda
+     * @return array<int, array{awb: string, suma: string}>
+     */
+    public static function awburiCuRestPeRamburs(PDO $db, array $awbPeComanda): array
+    {
+        $cautate = [];
+        foreach ($awbPeComanda as $orderId => $awb) {
+            $awb = trim((string) $awb);
+            if ((int) $orderId > 0 && $awb !== '') {
+                $cautate[(int) $orderId] = $awb;
+            }
+        }
+        if ($cautate === []) {
+            return [];
+        }
+        $conditii = [];
+        $parametri = [];
+        foreach (array_values(array_unique($cautate)) as $i => $awb) {
+            $conditii[] = 'context_json LIKE :a' . $i;
+            $parametri['a' . $i] = '%"awb":' . addcslashes((string) json_encode($awb, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), '%_\\') . '%';
+        }
+        $gasite = [];
+        try {
+            $stmt = $db->prepare("SELECT context_json FROM admin_activity_log WHERE action = 'awb_ramburs_rest' AND ("
+                . implode(' OR ', $conditii) . ') ORDER BY id DESC');
+            $stmt->execute($parametri);
+            foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) ?: [] as $json) {
+                $context = json_decode((string) $json, true);
+                $id = is_array($context) ? (int) ($context['comanda_id'] ?? 0) : 0;
+                if ($id > 0 && isset($cautate[$id]) && !isset($gasite[$id]) && (string) ($context['awb'] ?? '') === $cautate[$id]) {
+                    $gasite[$id] = ['awb' => $cautate[$id], 'suma' => (string) ($context['suma'] ?? '')];
+                }
+            }
+        } catch (Throwable) {
+            return [];
+        }
+        return $gasite;
+    }
+
+    /**
+     * Emiterea unui AWB cu restul pe ramburs s-a încrucișat cu plata diferenței (confirmată cât se cerea AWB-ul la FAN, deci
+     * înainte de jurnalul pe care îl citește confirmaPlataDetaliat): restul de acum e sub suma pusă ramburs. Nota „Plătită de
+     * două ori”, cu ultimul link de diferență plătit. Întoarce true dacă s-a încrucișat.
+     *
+     * @param array{awb: string, suma: string} $awbRamburs
+     */
+    public static function verificaPlataInTimpulAwb(PDO $db, int $orderId, array $awbRamburs): bool
+    {
+        try {
+            $stmt = $db->prepare('SELECT * FROM orders WHERE id = :id LIMIT 1');
+            $stmt->execute(['id' => $orderId]);
+            $comanda = $stmt->fetch();
+            if (!is_array($comanda) || self::restDeIncasat($comanda) + 0.009 >= (float) $awbRamburs['suma']) {
+                return false;
+            }
+            $stmt = $db->prepare("SELECT * FROM order_payment_links WHERE order_id = :o AND status = :platit
+                AND referinta NOT REGEXP '-PI[0-9]+$' ORDER BY paid_at DESC, id DESC LIMIT 1");
+            $stmt->execute(['o' => $orderId, 'platit' => self::STATUS_PLATIT]);
+            $link = $stmt->fetch();
+            $descriere = is_array($link)
+                ? self::descrierePlata(self::procesator($link), (string) ($link['ep_id'] ?? ''), (float) $link['amount'], 'linkul ' . (string) $link['referinta'])
+                : 'o încasare consemnată între timp (restul e acum ' . number_format(self::restDeIncasat($comanda), 2, ',', '.') . ' lei)';
+            self::scrieNotaDublaRamburs($db, $comanda, $awbRamburs, $descriere, is_array($link) ? self::procesator($link) : '');
+            return true;
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * O diferență plătită (un link) pe o comandă al cărei AWB de acum încasează deja restul ramburs: clientul plătește de
+     * două ori (linkul anulat la emiterea AWB-ului, dar plătit totuși: era deja pe pagina procesatorului, ori confirmarea a
+     * venit după emitere). Suma linkului rămâne socotită pe comandă; nota „Plătită de două ori” spune ce e de făcut.
+     *
+     * @param array<string, mixed> $comanda
+     * @param array{awb: string, suma: string} $awbRamburs
+     */
+    public static function scrieNotaDublaRamburs(PDO $db, array $comanda, array $awbRamburs, string $platiiLinkului, string $procesator): void
+    {
+        $cum = $procesator === '' ? 'pe drumul pe care a venit' : match (self::procesator(['procesator' => $procesator])) {
+            self::PROCESATOR_STRIPE => 'din panoul Stripe, pe sesiunea de mai sus',
+            self::PROCESATOR_BT => 'din fereastra comenzii, la plata BT de mai sus („Rambursează”)',
+            default => 'din panoul EuPlătesc, pe ep_id-ul de mai sus',
+        };
+        $suma = number_format((float) $awbRamburs['suma'], 2, ',', '.');
+        $parte = 'Diferența a fost plătită prin ' . $platiiLinkului . ', dar AWB-ul ' . $awbRamburs['awb'] . ' o încasează și ramburs ('
+            . $suma . ' lei) la livrare. Dacă coletul n-a plecat: anulează AWB-ul ' . $awbRamburs['awb'] . ' în SelfAWB și emite-l din nou, '
+            . 'fără „Încasează restul…”. Altfel, după ce FAN virează rambursul, rambursează clientului plata de mai sus, ' . $cum . '.';
+        $acum = trim((string) ($comanda['payment_error'] ?? ''));
+        $nota = str_starts_with($acum, self::NOTA_DUBLA)
+            ? (str_contains($acum, $platiiLinkului) ? $acum : $acum . ' | ' . $parte)
+            : self::NOTA_DUBLA . '. ' . $parte;
+        $db->prepare('UPDATE orders SET payment_error = :nota WHERE id = :id')->execute([
+            'nota' => mb_substr($nota, 0, 2000),
+            'id' => (int) ($comanda['id'] ?? 0),
+        ]);
+        AdminActivityLog::log($db, 'order_platita_de_doua_ori', [
+            'order_id' => (int) ($comanda['id'] ?? 0),
+            'de_rambursat' => mb_substr($platiiLinkului, 0, 300),
+            'socotita' => mb_substr('rambursul AWB-ului ' . $awbRamburs['awb'] . ', ' . $suma . ' lei', 0, 300),
+        ]);
     }
 
     /**

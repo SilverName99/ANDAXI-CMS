@@ -1032,8 +1032,15 @@ dispar, iar linkurile spre el se scot din pagini.
   pleacă: AWB-ul se refuză înainte de FAN (`refuzRestFaraCont`; previzualizarea are atunci `rest_ramburs.fara_cont`), iar
   comenzile cu plata la livrare merg ca înainte. Pe AWB-urile per depozit, doar pe primul. Aprobarea din ERP (AWB-ul emis singur) folosește bifa implicită. Un AWB cu
   restul pe ramburs anulează linkurile de plată pentru diferență încă neplătite (clientul nu plătește de două ori) și lasă în
-  jurnal `awb_ramburs_rest` (comanda, AWB-ul, suma, linkurile anulate); din el fereastra comenzii arată „Rest pe ramburs, AWB …”,
-  cât AWB-ul de acum e acela, cu „Înregistrează încasarea” (Ramburs la curier) doar după ce FAN a virat banii. O comandă cu
+  jurnal `awb_ramburs_rest` (comanda, AWB-ul, suma, linkurile anulate); din el (căutat după numărul AWB-ului de acum,
+  `PaymentLink::awbCuRestPeRamburs`) fereastra comenzii arată „Rest pe ramburs, AWB …”, cu „Înregistrează încasarea” (Ramburs la
+  curier) doar după ce FAN a virat banii. Cât AWB-ul de acum încasează restul: „Trimite link de plată pentru diferență” se refuză,
+  pagina unui link anulat spune „Diferența se plătește curierului, la livrare”, iar o diferență plătită totuși (linkul anulat,
+  dar clientul era deja pe pagina procesatorului, ori confirmarea vine după emitere) se socotește și lasă nota „Plătită de două
+  ori” (AWB-ul, suma, plata linkului; de făcut: AWB-ul anulat și emis din nou fără ramburs, sau plata linkului rambursată după
+  virarea FAN). O plată confirmată chiar cât se cerea AWB-ul la FAN o prinde verificarea de după emitere
+  (`PaymentLink::verificaPlataInTimpulAwb`): aceeași notă și „ATENȚIE” în mesajul emiterii. La BT, o plată a linkului anulat
+  autorizată după emitere se eliberează singură, iar una deja încasată cere rambursarea (alerta plăților BT). O comandă cu
   cardul neplătită nu pleacă niciodată ramburs. Comenzile cu plata la livrare (`cod`) rămân exact ca înainte (bifa nu apare,
   cererea la FAN e aceeași). Căderea singură pe „Standard” (FAN cere ramburs pe serviciul ales) nu se mai face pe niciun AWB cu
   ramburs, oricare ar fi metoda de plată. Un AWB emis din nou din Comenzi se raportează în ERP (`reportAwb`, ca la aprobare;
@@ -1139,8 +1146,10 @@ dispar, iar linkurile spre el se scot din pagini.
   (`tools/dev/lib/bt-fals.php`).
 - **Diferența ramburs, pe AWB** (9 dec 2026, pluginul `livrare_fan`, mai sus): un link pentru diferență încă neplătit lasă
   nebifată implicit „Încasează restul de X lei ramburs” din „Emitere AWB FAN”; un AWB emis cu restul pe ramburs anulează
-  linkurile pentru diferență încă neplătite, ca clientul să nu plătească de două ori. După „Rest pe ramburs, AWB …” nu se mai
-  trimite link pentru diferență (fereastra comenzii o spune), iar „Înregistrează încasarea” se face doar după ce FAN a virat banii.
+  linkurile pentru diferență încă neplătite, ca clientul să nu plătească de două ori. Cât AWB-ul de acum încasează restul, un link
+  nou pentru diferență se refuză (POST `/admin/orders/{id}/payment-link`), iar pagina linkului anulat spune că diferența se
+  plătește curierului; o diferență plătită totuși lasă nota „Plătită de două ori” (mai sus). „Înregistrează încasarea” se face
+  doar după ce FAN a virat banii.
 - **Are nevoie de**: magazin și cel puțin o plată cu cardul.
 - **Se oprește**: nu se mai trimit linkuri noi; cele trimise se pot plăti.
 - **Oprit**: butonul dispare, `/plata/…` dă 404.

@@ -7960,7 +7960,7 @@ final class AdminController
 
         $stmt = $db->prepare(
             'SELECT id, order_number, total, paid_amount, payment_status, status,
-                    billing_first_name, billing_last_name, billing_email
+                    billing_first_name, billing_last_name, billing_email, fan_awb
              FROM orders WHERE id = :id AND deleted_at IS NULL LIMIT 1'
         );
         $stmt->execute(['id' => $orderId]);
@@ -7973,6 +7973,16 @@ final class AdminController
         $rest = \App\Support\PaymentLink::restDeIncasat($order);
         if ($rest <= 0) {
             echo json_encode(['ok' => false, 'error' => 'Comanda nu are diferență de încasat.']);
+            return;
+        }
+        // Restul pleacă deja ramburs pe AWB-ul de acum („Încasează restul…” la emitere): un link l-ar încasa a doua oară.
+        $awbRamburs = \App\Support\PaymentLink::awbCuRestPeRamburs($db, $orderId, (string) ($order['fan_awb'] ?? ''));
+        if ($awbRamburs !== null) {
+            echo json_encode([
+                'ok' => false,
+                'error' => 'Restul comenzii se încasează ramburs pe AWB-ul ' . $awbRamburs['awb'] . ': un link pentru diferență l-ar încasa '
+                    . 'a doua oară. Dacă vrei totuși link, anulează AWB-ul în SelfAWB și emite-l din nou fără „Încasează restul…”.',
+            ], JSON_UNESCAPED_UNICODE);
             return;
         }
 
@@ -20912,13 +20922,20 @@ HTML;
             'suma' => number_format($suma, 2, '.', ''),
             'linkuri_anulate' => $anulate,
         ]);
+        // Diferența plătită cât se cerea AWB-ul la FAN (după ce s-a socotit restul): FAN o încasează a doua oară.
+        if (\App\Support\PaymentLink::verificaPlataInTimpulAwb($db, $orderId, ['awb' => $awb, 'suma' => number_format($suma, 2, '.', '')])) {
+            return ' ATENȚIE: clientul a plătit diferența cât se emitea AWB-ul ' . $awb . ', care o încasează și ramburs ('
+                . number_format($suma, 2, ',', '.') . ' lei): anulează-l în SelfAWB și emite-l din nou, fără „Încasează restul…”'
+                . ' (nota „Plătită de două ori” e pe comandă).';
+        }
         return ' Restul comenzii (' . number_format($suma, 2, ',', '.') . ' lei) se încasează ramburs pe AWB.'
             . ($anulate > 0 ? ' Linkul de plată pentru diferență a fost anulat.' : '');
     }
 
     /**
      * AWB-urile cu restul comenzii pe ramburs, din jurnal (dupaAwbCuRestRamburs), pentru fereastra comenzilor date:
-     * id comandă => [awb, suma]. Doar cel mai nou pe comandă, și doar dacă e AWB-ul de acum (reemis fără ramburs = nimic).
+     * id comandă => [awb, suma]. Doar dacă e AWB-ul de acum (reemis fără ramburs = nimic), căutat după numărul lui
+     * (PaymentLink::awburiCuRestPeRamburs), oricât de vechi ar fi intrarea.
      *
      * @param array<int, array<string, mixed>> $orders
      * @return array<int, array{awb: string, suma: string}>
@@ -20933,24 +20950,7 @@ HTML;
                 $cautate[(int) ($order['id'] ?? 0)] = $awb;
             }
         }
-        if ($cautate === []) {
-            return [];
-        }
-        $gasite = [];
-        try {
-            $stmt = $db->query("SELECT context_json FROM admin_activity_log WHERE action = 'awb_ramburs_rest' ORDER BY id DESC LIMIT 1000");
-            foreach (($stmt !== false ? $stmt->fetchAll(PDO::FETCH_COLUMN) : []) as $json) {
-                $context = json_decode((string) $json, true);
-                $id = is_array($context) ? (int) ($context['comanda_id'] ?? 0) : 0;
-                if ($id <= 0 || !isset($cautate[$id]) || isset($gasite[$id])) {
-                    continue;
-                }
-                $gasite[$id] = ['awb' => (string) ($context['awb'] ?? ''), 'suma' => (string) ($context['suma'] ?? '')];
-            }
-        } catch (Throwable) {
-            return [];
-        }
-        return array_filter($gasite, static fn (array $g, int $id): bool => $g['awb'] === $cautate[$id], ARRAY_FILTER_USE_BOTH);
+        return \App\Support\PaymentLink::awburiCuRestPeRamburs($db, $cautate);
     }
 
     private function buildFanShipmentPayload(array $order, array $settings, int $clientId, array $override = []): array
