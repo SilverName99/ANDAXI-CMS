@@ -607,9 +607,11 @@ admin_componenta('antet-pagina', [
         </section>
             <?php
             // Adresa firmei pentru Google (9 decembrie 2026; docs/SEO.md §5): PostalAddress în datele structurate ale firmei (prima
-            // pagină) și tipul firmei peste cel din pachet (JsonLd::SETARI_ADRESA, JsonLd::SETARE_TIP). Goală = ca înainte. Cât e
-            // goală, câmpurile propun adresa expeditorului FAN din Setări livrare (doar strada și localitatea scrise acolo); Google nu
-            // primește nimic până la „Salvează adresa”. Sediul din Datele firmei (un singur rând de text) se arată doar ca ajutor.
+            // pagină) și tipul firmei peste cel din pachet (JsonLd::SETARI_ADRESA, JsonLd::SETARE_TIP). Goală = ca înainte. Până la
+            // prima salvare a formularului (niciun rând seo_adresa_* în setări), câmpurile propun adresa expeditorului FAN din Setări
+            // livrare (doar cu strada și localitatea scrise acolo); Google nu primește nimic până la „Salvează adresa”. După o salvare,
+            // chiar goală, câmpurile arată ce e salvat: o adresă golită cu bună știință nu revine și nu pleacă la Google cu o salvare
+            // făcută doar pentru tip. Sediul din Datele firmei (un singur rând de text) se arată doar ca ajutor.
             $agValori = [];
             foreach (array_keys(\App\Support\JsonLd::SETARI_ADRESA) as $agCheie) {
                 $agValori[$agCheie] = trim((string) ($settings[$agCheie] ?? ''));
@@ -619,7 +621,8 @@ admin_componenta('antet-pagina', [
             if ($agFanStrada !== '' && $agFanNumar !== '') {
                 $agFanStrada .= preg_match('/^nr\b/iu', $agFanNumar) === 1 ? ', ' . $agFanNumar : ', nr. ' . $agFanNumar;
             }
-            $agPropusa = implode('', $agValori) === '' && $agFanStrada !== '' && trim((string) ($settings['fan_sender_locality'] ?? '')) !== '';
+            $agSalvata = array_intersect_key($settings, \App\Support\JsonLd::SETARI_ADRESA) !== [];
+            $agPropusa = !$agSalvata && $agFanStrada !== '' && trim((string) ($settings['fan_sender_locality'] ?? '')) !== '';
             $agFormular = $agPropusa ? [
                 'seo_adresa_strada' => $agFanStrada,
                 'seo_adresa_localitate' => trim((string) ($settings['fan_sender_locality'] ?? '')),

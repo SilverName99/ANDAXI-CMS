@@ -114,9 +114,10 @@ secțiunea „Adresa firmei pentru Google” (`/admin/settings/store?tab=seo#set
 formular separat, cu jetonul formularului, acțiunea `save_adresa_google`): strada și numărul, localitatea, județul (sau
 sectorul), codul poștal, țara (cod de două litere, goală = RO) și tipul firmei („Ca în pachetul site-ului”, Organizație, Asociație /
 ONG, Companie, Magazin online, Firmă locală, Organizație medicală, Organizație educațională). Deasupra, un rând spune ce primește
-Google acum. Cât adresa e goală, câmpurile propun adresa expeditorului din Setări livrare (cu o notă; nimic nu pleacă până la
-„Salvează adresa”), iar sediul din Datele firmei se arată ca ajutor. Firma din datele structurate ale primei pagini primește
-adresa doar cu strada și localitatea; goală, pagina e ca înainte. `docs/SEO.md` §5.
+Google acum. Până la prima salvare a formularului, câmpurile propun adresa expeditorului din Setări livrare (cu o notă; nimic nu
+pleacă până la „Salvează adresa”; după o salvare, chiar goală, nu mai revine), iar sediul din Datele firmei se arată ca ajutor.
+Firma din datele structurate ale primei pagini primește adresa doar cu strada și localitatea; goală, pagina e ca înainte.
+`docs/SEO.md` §5.
 
 ## Redirecționări și 404 (WP-38, 1 noiembrie)
 

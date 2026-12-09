@@ -347,12 +347,14 @@ nu e un cod de două litere devine `RO` (`JsonLd::adresa`, `JsonLd::campAdresa`,
 MedicalOrganization, EducationalOrganization): gol = cel din `seo.json` → `organizatie.tip`, altfel `Organization`
 (`JsonLd::tipOrganizatie`). Pentru `LocalBusiness` Google cere adresa; salvarea fără ea o spune.
 
-**Neatins până îl scrie cineva:** pe orice site fără aceste setări (adică pe toate, la trecere) prima pagină iese octet cu octet ca
-înainte (`tools/dev/test-seo.php` E3). Cât adresa e goală, formularul **propune** adresa expeditorului din Setări livrare
-(`fan_sender_street` + `fan_sender_street_no`, `fan_sender_locality`, `fan_sender_county`, `fan_sender_zip_code`, dacă strada și
-localitatea lui sunt scrise), cu o notă; Google nu primește nimic până la „Salvează adresa” (expeditorul poate fi un depozit, deci
-nu e o valoare implicită a datelor structurate). Sediul din Datele firmei (`gdpr_operator_sediu`, un singur rând de text) se arată
-doar ca ajutor. Salvarea golește cache-ul paginilor.
+**Neatins până îl scrie cineva:** pe orice site fără aceste setări (adică pe toate, la actualizare) prima pagină iese octet cu
+octet ca înainte (`tools/dev/test-seo.php` E3). Până la prima salvare a formularului (niciun rând `seo_adresa_*` în setări),
+formularul **propune** adresa expeditorului din Setări livrare (`fan_sender_street` + `fan_sender_street_no`,
+`fan_sender_locality`, `fan_sender_county`, `fan_sender_zip_code`, dacă strada și localitatea lui sunt scrise), cu o notă; Google
+nu primește nimic până la „Salvează adresa” (expeditorul poate fi un depozit, deci nu e o valoare implicită a datelor
+structurate). După o salvare, chiar goală, câmpurile arată ce e salvat: o adresă golită cu bună știință nu revine și nu pleacă la
+Google cu o salvare făcută doar pentru tip. Sediul din Datele firmei (`gdpr_operator_sediu`, un singur rând de text) se arată doar
+ca ajutor. Salvarea golește cache-ul paginilor.
 
 Datele structurate de aici sunt ale paginilor făcute de CMS (`views/layout.php`). Un document capturat de pe un site WordPress
 (drumul capturat al adoptării WordPress, altă linie de cod) își păstrează JSON-LD-ul din captură (al pluginului SEO de acolo), iar
@@ -736,7 +738,8 @@ discul serverului, și `public/assets/img/optimizate/`), conținutul AIRCALL și
   Event, Organization și NGO, ItemList; nimic pe o pagină doar pentru membri); adresa firmei (9 decembrie 2026: PostalAddress cu
   toate câmpurile, doar cu strada și localitatea, goală sau fără localitate = nodul octet cu octet cel de dinainte, escaparea și
   tăierea, codul poștal și țara greșite; tipul ales peste cel din pachet; din admin: fără jeton nimic, LocalBusiness cu adresa,
-  golită = prima pagină octet cu octet cea de dinainte, propunerea din adresa expeditorului FAN fără nimic trimis lui Google);
+  golită = prima pagină octet cu octet cea de dinainte, propunerea din adresa expeditorului FAN fără nimic trimis lui Google,
+  apoi, după o salvare goală, nicio propunere);
   livrarea și returul din admin; codul EAN din
   editor (unul greșit nu se salvează); lista blogului (căutarea, filtrele, paginile 2+); `/produse?categorie=` pe catalogul
   GR; `verifica-redirecturi.php` pe 40 de adrese inventate (30 × 200, 6 × 301, 3 × 410 voit, o problemă voită);

@@ -376,16 +376,29 @@ try {
         . 'cea de dinainte (două cereri de dinainte sunt și ele la fel)', $acasaInainte['corp'] === $acasaInainte2['corp']
         && $blocuriJsonLd($faraLocalitate) === $blocuriJsonLd($acasaInainte['corp']) && !str_contains($faraLocalitate, 'PostalAddress')
         && $acasaGoala['corp'] === $acasaInainte['corp'] && $acasaGoala['cod'] === $acasaInainte['cod'] && $blocuriJsonLd($acasaInainte['corp']) !== '');
-    // Propunerea din adresa expeditorului FAN (Setări livrare): în câmpuri, cu nota ei; Google tot nu primește nimic.
+    // Propunerea din adresa expeditorului FAN (Setări livrare): până la prima salvare (niciun rând seo_adresa_*), în câmpuri, cu
+    // nota ei; Google tot nu primește nimic. După o salvare, chiar goală, nu mai revine (altfel o salvare făcută doar pentru tip ar
+    // trimite lui Google adresa expeditorului, poate un depozit).
+    $db->exec("DELETE FROM settings WHERE `key` IN ('" . implode("', '", array_keys(JsonLd::SETARI_ADRESA)) . "')");
     Settings::save($db, ['fan_sender_street' => 'Strada Demo', 'fan_sender_street_no' => '7', 'fan_sender_locality' => 'Brașov',
         'fan_sender_county' => 'Brașov', 'fan_sender_zip_code' => '500001']);
     \App\Support\ResponseCache::purgePageCache();
     $paginaPropusa = $cerere($port, 'GET', '/admin/settings/store?tab=seo', [], $jarE3)['corp'];
-    $verifica('adresa goală și expeditorul FAN scris: câmpurile propun adresa lui („Strada Demo, nr. 7”, Brașov, 500001) cu nota „propuse”, '
-        . 'iar prima pagină rămâne fără adresă', str_contains($paginaPropusa, 'data-adresa-google-propusa')
+    $verifica('adresa nesalvată încă și expeditorul FAN scris: câmpurile propun adresa lui („Strada Demo, nr. 7”, Brașov, 500001) cu nota '
+        . '„propuse”, iar prima pagină rămâne fără adresă', str_contains($paginaPropusa, 'data-adresa-google-propusa')
         && str_contains($paginaPropusa, 'name="seo_adresa_strada" maxlength="200" value="Strada Demo, nr. 7"')
         && str_contains($paginaPropusa, 'name="seo_adresa_cod_postal" maxlength="12" value="500001"')
         && $blocuriJsonLd($cerere($port, 'GET', '/')['corp']) === $blocuriJsonLd($acasaInainte['corp']));
+    $cerere($port, 'POST', '/admin/settings/store', [], $jarE3, ['_csrf' => $jetonAdresa, 'action' => 'save_adresa_google', 'seo_adresa_strada' => '',
+        'seo_adresa_localitate' => '', 'seo_adresa_judet' => '', 'seo_adresa_cod_postal' => '', 'seo_adresa_tara' => '', 'seo_organizatie_tip' => 'NGO']);
+    $paginaDupaGolire = $cerere($port, 'GET', '/admin/settings/store?tab=seo', [], $jarE3)['corp'];
+    $acasaDoarTip = $jsonLd($cerere($port, 'GET', '/')['corp']);
+    $verifica('adresa salvată goală (doar tipul ales), cu expeditorul FAN tot scris: nicio propunere și câmpurile goale (o nouă salvare nu '
+        . 'trimite adresa expeditorului), prima pagină cu tipul ales și fără adresă', !str_contains($paginaDupaGolire, 'data-adresa-google-propusa')
+        && str_contains($paginaDupaGolire, 'name="seo_adresa_strada" maxlength="200" value=""')
+        && str_contains($paginaDupaGolire, 'Google nu primește acum nicio adresă')
+        && isset($acasaDoarTip['NGO']) && !isset($acasaDoarTip['NGO']['address']) && !isset($acasaDoarTip['Organization']),
+        json_encode(array_keys($acasaDoarTip), JSON_UNESCAPED_UNICODE));
 } finally {
     $db->exec("DELETE FROM settings WHERE `key` IN ('" . implode("', '", $cheiAdresa) . "')");
     $puneRand = $db->prepare('INSERT INTO settings (`key`, `value`) VALUES (?, ?)');
