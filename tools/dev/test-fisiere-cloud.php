@@ -1297,6 +1297,59 @@ try {
         $r['cod'] === 200 && in_array('mutari/seif', array_column($lista['folders'] ?? [], 'path'), true) && $r2['cod'] === 423
         && !in_array('_versiuni', array_column(json_decode($r3['corp'], true)['folders'] ?? [], 'path'), true), $r['corp'] . ' ' . $r2['cod']);
 
+    // Bunny care pică la mijloc (tools/dev/lib/bunny-fals.php, refuza.txt): nimic scris peste altceva, nimic lăsat fără parolă.
+    $refuza = static function (array $cereri) use ($zonaNou): void {
+        file_put_contents(dirname($zonaNou) . '/refuza.txt', implode("\n", $cereri) . ($cereri !== [] ? "\n" : ''));
+    };
+    foreach (['mutari/lista/doc.txt' => "vechi\n", 'mutari/sursa/doc.txt' => "nou\n", 'mutari/seif3/a.txt' => "a seif3\n",
+        'mutari/seif4/a.txt' => "a seif4\n", 'mutari/seif5/a.txt' => "a seif5\n", 'mutari/seif5/z.txt' => "z seif5\n", 'mutari/c/.bunny-folder' => "bunny\n"] as $cale => $continut) {
+        @mkdir(dirname($zonaNou . '/' . $cale), 0770, true);
+        file_put_contents($zonaNou . '/' . $cale, $continut);
+    }
+    $refuza(['GET /zona-test/mutari/lista/']);
+    $m = $muta($jAdmJ, 'mutari/sursa/doc.txt', 'mutari/lista');
+    $u = $jAdmJ('/admin/bunny/upload', ['path' => 'mutari/lista', 'files[0]' => $fisierLocal('doc.txt', "urcat\n")]);
+    $refuza([]);
+    $verifica('G lista destinației nu se poate citi (Bunny pică): mutarea și urcarea se refuză (502), nimic scris peste „doc.txt” de acolo',
+        $m['r']['cod'] === 502 && $u['cod'] === 502 && file_get_contents($zonaNou . '/mutari/lista/doc.txt') === "vechi\n"
+        && is_file($zonaNou . '/mutari/sursa/doc.txt'), $m['r']['corp'] . ' ' . $u['cod'] . ' ' . $u['corp']);
+    foreach (['mutari/seif3' => 'parola-seif3', 'mutari/seif4' => 'parola-seif4', 'mutari/seif5' => 'parola-seif5'] as $folder => $parolaF) {
+        $protejeaza->execute([$folder, hash('sha256', 'folder:' . $folder), password_hash($parolaF, PASSWORD_DEFAULT)]);
+        $adm('POST', '/admin/bunny/folders/unlock', ['target' => $folder, 'path' => 'mutari', 'password' => $parolaF, '_csrf' => $jAdm]);
+    }
+    $protectii = static fn (string $folder): array => $dbNou->query('SELECT id FROM bunny_protected_folders WHERE folder_path = '
+        . $dbNou->quote($folder))->fetchAll(PDO::FETCH_COLUMN);
+    $idSeif4 = $protectii('mutari/seif4');
+    $refuza(['DELETE /zona-test/mutari/seif3/']);
+    $m = $muta($jAdmJ, 'mutari/seif3', 'mutari/c', 'folder');
+    $refuza([]);
+    $x = $mag('GET', '/admin/bunny/download?drag=1&path=' . rawurlencode('mutari/c/seif3/a.txt'));
+    $verifica('G un folder cu parolă copiat, dar originalul nu se poate șterge: 502 cu mesajul, folderul în ambele locuri, amândouă cu parola '
+        . '(copia închisă pentru ceilalți), rândul din jurnal marcat', $m['r']['cod'] === 502 && str_contains((string) ($m['j']['error'] ?? ''), 'în ambele locuri')
+        && is_file($zonaNou . '/mutari/seif3/a.txt') && is_file($zonaNou . '/mutari/c/seif3/a.txt') && count($protectii('mutari/seif3')) === 1
+        && count($protectii('mutari/c/seif3')) === 1 && $x['cod'] === 403 && !str_contains($x['corp'], 'a seif3')
+        && ($ultimulDin($jurnal('bunny_move'))['original_ramas'] ?? false) === true, $m['r']['corp'] . ' ' . $x['cod']);
+    $refuza(['PUT /zona-test/mutari/c/seif5/z.txt']);
+    $m = $muta($jAdmJ, 'mutari/seif5', 'mutari/c', 'folder');
+    $refuza([]);
+    $verifica('G copierea unui folder cu parolă pică la mijloc: 502, copia începută ștearsă, originalul neatins, nicio parolă rămasă pe calea copiei',
+        $m['r']['cod'] === 502 && !is_dir($zonaNou . '/mutari/c/seif5') && is_file($zonaNou . '/mutari/seif5/z.txt')
+        && $protectii('mutari/c/seif5') === [] && count($protectii('mutari/seif5')) === 1, $m['r']['corp']);
+    $m = $muta($jAdmJ, 'mutari/seif4', 'mutari/c', 'folder');
+    $verifica('G un folder cu parolă mutat: parola merge după el (același rând, deci și numărătoarea greșelilor), nimic rămas pe calea veche',
+        $m['r']['cod'] === 200 && is_file($zonaNou . '/mutari/c/seif4/a.txt') && !is_dir($zonaNou . '/mutari/seif4')
+        && $protectii('mutari/c/seif4') === $idSeif4 && $protectii('mutari/seif4') === [], $m['r']['corp'] . ' ' . json_encode([$idSeif4, $protectii('mutari/c/seif4')]));
+    [$comun] = $sesiune('admin@exemplu.ro');
+    $jComun = $jetonDin($comun, '/admin/bunny?path=mutari');
+    $m = $muta($jsonDe($comun, $jComun), 'mutari/sursa/doc.txt', 'mutari/c');
+    $comun('POST', '/admin/logout', ['_csrf' => $jComun]);
+    $comun('GET', '/admin/login');
+    $comun('POST', '/admin/login', ['email' => 'magazin@exemplu.ro', 'password' => $parolaAdmin]);
+    $r = $jsonDe($comun, $jetonDin($comun, '/admin/bunny?path=mutari'))('/admin/bunny/move/undo', ['path' => 'mutari', 'id' => (string) ($m['j']['anulare'] ?? '')]);
+    $verifica('G „Anulează” pe un calculator comun: după delogare, colegul logat în aceeași sesiune nu anulează mutarea (410)',
+        $m['r']['cod'] === 200 && $r['cod'] === 410 && is_file($zonaNou . '/' . (string) ($m['j']['to'] ?? '-'))
+        && !is_file($zonaNou . '/mutari/sursa/doc.txt'), $m['r']['corp'] . ' ' . $r['cod'] . ' ' . $r['corp']);
+
     // ── H: descărcarea (și trasă pe desktop) și arhiva ZIP ──
     $scrie('');
     $scrie('H. Descărcarea (drag=1 fără redirecționare) și „Descarcă selecția (ZIP)”');

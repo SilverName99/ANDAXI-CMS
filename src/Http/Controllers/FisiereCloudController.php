@@ -400,7 +400,13 @@ final class FisiereCloudController
             return;
         }
 
-        $taken = $this->bunnyExistingNames($client, $folder);
+        try {
+            $taken = $this->numeOcupate($client, $folder);
+        } catch (Throwable $e) {
+            $refuz('Nu pot citi folderul din bunny.net, deci nu știu ce nume sunt luate (n-am urcat nimic, ca să nu scriu peste '
+                . 'un fișier): ' . $e->getMessage(), 502);
+            return;
+        }
         $done = 0;
         $errors = [];
         $urcate = [];
@@ -1423,6 +1429,8 @@ final class FisiereCloudController
         if (!$this->formularValid($this->bunnyMediaUrl($path))) {
             return;
         }
+        // Copierea și ștergerea originalului merg până la capăt și dacă browserul închide cererea între timp.
+        @ignore_user_abort(true);
 
         $db = $this->db();
         $client = $this->bunnyClient();
@@ -1454,6 +1462,7 @@ final class FisiereCloudController
             return;
         }
 
+        @ignore_user_abort(true);
         $id = (string) ($_POST['id'] ?? '');
         $mutari = $this->mutariRecente();
         $mutare = $mutari[$id] ?? null;
@@ -1840,16 +1849,6 @@ final class FisiereCloudController
         return $crumbs;
     }
 
-    /**
-     * Numele deja ocupate într-un folder Bunny, ca să nu suprascriem la urcare.
-     *
-     * @return array<string, true>
-     */
-    private function bunnyExistingNames(BunnyStorage $client, string $path): array
-    {
-        return $client->existingNames($path);
-    }
-
     /** @param array<string, true> $taken */
     private function bunnyFreeName(string $name, array $taken): string
     {
@@ -2116,6 +2115,23 @@ final class FisiereCloudController
         return implode('/', array_slice($segmente, 0, 20));
     }
 
+    /**
+     * Numele ocupate dintr-un folder (litere mici), ca `BunnyStorage::existingNames`, dar o listă care nu se poate citi e o
+     * eroare, nu „folder gol”: altfel „-1” n-ar ști de nimic și fișierul nou ar scrie peste cel de acolo.
+     *
+     * @return array<string, true>
+     */
+    private function numeOcupate(BunnyStorage $client, string $folder): array
+    {
+        $continut = $client->listPath($folder);
+        $ocupate = [];
+        foreach ([...$continut['folders'], ...$continut['files']] as $element) {
+            $ocupate[strtolower((string) $element['name'])] = true;
+        }
+
+        return $ocupate;
+    }
+
     private function mesajArhivaMutare(): string
     {
         return 'Folderul „' . FileVersions::ARCHIVE_FOLDER . '” ține copiile de siguranță ale fișierelor: nu se mută nimic din el '
@@ -2172,6 +2188,7 @@ final class FisiereCloudController
             if ($isFolder ? !$client->folderExists($target) : !$client->exists($target)) {
                 return $refuz(404, ($isFolder ? 'Folderul' : 'Fișierul') . ' „' . basename($target) . '” nu mai există. Reîncarcă pagina.');
             }
+            $ocupate = $this->numeOcupate($client, $destination);
         } catch (Throwable $e) {
             return $refuz(502, $e->getMessage());
         }
@@ -2194,7 +2211,7 @@ final class FisiereCloudController
             }
         }
 
-        $final = BunnyStorage::pickFreeName($nume, $client->existingNames($destination));
+        $final = BunnyStorage::pickFreeName($nume, $ocupate);
         $to = $destination === '' ? $final : $destination . '/' . $final;
 
         // Avertismentele: pozele din Galerie care arată spre adresa veche de pe CDN; ieșirea dintr-un folder cu parolă.
@@ -2232,9 +2249,35 @@ final class FisiereCloudController
             return $date + ['simulare' => true, 'mutat' => false];
         }
 
+        $jurnal = static fn (array $date, array $inPlus = []): array => array_filter([
+            'from' => $target,
+            'to' => $to,
+            'folder' => $isFolder,
+            'files' => $date['files'] ?? null,
+            'scos_din_folder_cu_parola' => $iesire ? (string) $paznicSursa['folder_path'] : null,
+            'galerie' => $galerie > 0 ? $galerie : null,
+            'anulare' => $anulare ?: null,
+        ] + $inPlus, static fn ($v): bool => $v !== null);
+        $acoperire = [];
         try {
             if ($isFolder) {
-                $date['files'] = $client->moveFolder($target, $to, 400, true);
+                // Copia primește parolele originalului cât se face (și rămâne cu ele dacă originalul nu se poate șterge):
+                // altfel `dest/contracte`, pe jumătate copiat, ar sta minute întregi fără parolă la vederea oricui.
+                $acoperire = FolderPasswords::acoperaCopia($db, $target, $to);
+                try {
+                    $date['files'] = $client->copyFolder($target, $to, 400, true);
+                } catch (Throwable $e) {
+                    FolderPasswords::uitaAcoperirea($db, $acoperire);
+                    return $refuz(502, $e->getMessage());
+                }
+                try {
+                    $client->deleteFolder($target);
+                } catch (Throwable $e) {
+                    AdminActivityLog::log($db, 'bunny_move', $jurnal($date, ['original_ramas' => true]));
+                    return $refuz(502, 'Folderul a fost copiat în „' . ($destination === '' ? 'rădăcină' : $destination) . '” (ca „' . $final
+                        . '”), dar originalul n-a putut fi șters: ' . $e->getMessage() . ' Acum e în ambele locuri, cu aceleași parole; '
+                        . 'verifică și șterge-l de mână pe cel vechi.');
+                }
             } else {
                 $client->moveFileStreamed($target, $to);
             }
@@ -2245,23 +2288,15 @@ final class FisiereCloudController
         if ($isFolder) {
             FileLocks::repathPrefix($db, $target, $to);
             FileVersions::repathPrefix($db, $target, $to);
-            FolderPasswords::repathPrefix($db, $target, $to);
+            FolderPasswords::inlocuiesteAcoperirea($db, $acoperire, $target, $to);
         } else {
             FileLocks::repath($db, $target, $to);
             FileVersions::repath($db, $target, $to);
         }
+        // Rândul din jurnal înaintea copiilor din `_versiuni` (multe, la un folder cu istoric): mutarea s-a făcut deja.
+        AdminActivityLog::log($db, 'bunny_move', $jurnal($date));
         // Copiile din `_versiuni` merg după fișier (sau folder): păzite de parola noului loc, nu lăsate sub calea veche.
         FileVersions::moveArchive($db, $client, $target, $to);
-
-        AdminActivityLog::log($db, 'bunny_move', array_filter([
-            'from' => $target,
-            'to' => $to,
-            'folder' => $isFolder,
-            'files' => $date['files'] ?? null,
-            'scos_din_folder_cu_parola' => $iesire ? (string) $paznicSursa['folder_path'] : null,
-            'galerie' => $galerie > 0 ? $galerie : null,
-            'anulare' => $anulare ?: null,
-        ], static fn ($v): bool => $v !== null));
 
         return $date + ['mutat' => true];
     }
@@ -2294,20 +2329,27 @@ final class FisiereCloudController
     {
         $mutari = $this->mutariRecente();
         $id = bin2hex(random_bytes(8));
-        $mutari[$id] = ['from' => $from, 'to' => $to, 'folder' => $folder, 'la' => time()];
+        $mutari[$id] = ['from' => $from, 'to' => $to, 'folder' => $folder, 'la' => time(), 'admin' => (int) (Auth::id() ?? 0)];
         $_SESSION['bunny_mutari'] = array_slice($mutari, -30, null, true);
 
         return $id;
     }
 
-    /** @return array<string, array{from: string, to: string, folder: bool, la: int}> mutările din ultimele ANULARE_MINUTE minute */
+    /**
+     * Mutările din ultimele ANULARE_MINUTE minute ale adminului logat acum: delogarea lasă sesiunea (doar cheile adminului
+     * pleacă), deci pe un calculator comun colegul logat după el n-are voie să-i anuleze mutările.
+     *
+     * @return array<string, array{from: string, to: string, folder: bool, la: int, admin: int}>
+     */
     private function mutariRecente(): array
     {
         $mutari = $_SESSION['bunny_mutari'] ?? [];
         if (!is_array($mutari)) {
             return [];
         }
+        $eu = (int) (Auth::id() ?? 0);
 
-        return array_filter($mutari, static fn ($m): bool => is_array($m) && (int) ($m['la'] ?? 0) >= time() - self::ANULARE_MINUTE * 60);
+        return array_filter($mutari, static fn ($m): bool => is_array($m) && (int) ($m['la'] ?? 0) >= time() - self::ANULARE_MINUTE * 60
+            && $eu > 0 && (int) ($m['admin'] ?? 0) === $eu);
     }
 }

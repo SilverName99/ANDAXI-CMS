@@ -485,6 +485,29 @@ final class BunnyStorage
         if ($from === $to) {
             return 0;
         }
+        $mutate = $this->copyFolder($from, $to, $maxItems, $prinDisc);
+        $this->deleteFolder($from);
+
+        return $mutate;
+    }
+
+    /**
+     * Prima jumătate a lui `moveFolder`: copia întreagă sub `$to` (care nu are voie să existe), fără ștergerea originalului.
+     * Dacă pică ceva la mijloc, copia începută se șterge și originalul rămâne neatins. Mutarea din admin o folosește direct,
+     * ca să știe dacă a picat copierea sau ștergerea de după (atunci folderul e în ambele locuri).
+     *
+     * @return int câte fișiere s-au copiat
+     */
+    public function copyFolder(string $from, string $to, int $maxItems = 400, bool $prinDisc = false): int
+    {
+        $from = self::normalizePath($from);
+        $to = self::normalizePath($to);
+        if ($from === '' || $to === '') {
+            throw new RuntimeException('Calea veche sau cea nouă lipsește.');
+        }
+        if ($from === $to) {
+            return 0;
+        }
         // Un folder nu poate ajunge în propriul lui interior: ar copia la
         // nesfârșit în ce tocmai a copiat.
         if (str_starts_with($to . '/', $from . '/')) {
@@ -519,8 +542,6 @@ final class BunnyStorage
 
             throw new RuntimeException('Mutarea folderului a eșuat, iar folderul vechi a rămas neatins: ' . $e->getMessage());
         }
-
-        $this->deleteFolder($from);
 
         return count($tree['files']);
     }

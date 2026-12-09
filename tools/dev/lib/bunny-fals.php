@@ -14,7 +14,9 @@ declare(strict_types=1);
  *
  * Cere antetul `AccessKey` = BUNNY_FALS_CHEIE (altfel 401), zona = BUNNY_FALS_ZONA (altfel 404). Fișierele stau în
  * BUNNY_FALS_DOSAR. Nicio cale cu „..”, NUL sau „\” (400). Fiecare cerere se notează în BUNNY_FALS_DOSAR/../cereri.log
- * (metoda și calea), ca testul să numere ce trimite fiecare cod. Doar în dezvoltare; nu ajunge pe un site (tools/).
+ * (metoda și calea), ca testul să numere ce trimite fiecare cod. O cerere scrisă în BUNNY_FALS_DOSAR/../refuza.txt („METODA
+ * /zona/cale”, câte una pe rând, calea ca în cerere) primește 500, ca Bunny când pică: testul încearcă așa ce se întâmplă
+ * când o listare sau o ștergere nu merge. Doar în dezvoltare; nu ajunge pe un site (tools/).
  */
 
 if (PHP_SAPI !== 'cli-server') {
@@ -41,6 +43,12 @@ if ($dosar === '' || $cheie === '' || $zona === '') {
 }
 if (!hash_equals($cheie, (string) ($_SERVER['HTTP_ACCESSKEY'] ?? ''))) {
     $raspunde(401, ['HttpCode' => 401, 'Message' => 'Unauthorized']);
+    return true;
+}
+
+$refuzate = @file(dirname($dosar) . '/refuza.txt', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
+if (in_array($metoda . ' ' . $caleBruta, $refuzate, true)) {
+    $raspunde(500, ['HttpCode' => 500, 'Message' => 'refuzat de test']);
     return true;
 }
 

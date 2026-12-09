@@ -567,6 +567,92 @@ final class FolderPasswords
     }
 
     /**
+     * Mutarea unui folder din admin (copiere, apoi ștergerea originalului): cât se copiază, copia primește aceleași parole ca
+     * originalul (rânduri noi pentru `$newPrefix`, cu aceeași amprentă de parolă și același indiciu). Altfel, minute întregi
+     * la un folder mare, `dest/contracte` ar sta fără parolă la vederea oricui, iar dacă originalul nu se poate șterge după
+     * copiere, copia ar rămâne așa. După mutare, `inlocuiesteAcoperirea` le scoate și mută rândurile vechi (cu id-ul lor,
+     * deci și cu numărătoarea greșelilor); dacă a picat copierea, `uitaAcoperirea` le scoate.
+     *
+     * @return list<int> id-urile rândurilor noi
+     */
+    public static function acoperaCopia(PDO $db, string $oldPrefix, string $newPrefix): array
+    {
+        $oldPrefix = BunnyStorage::normalizePath($oldPrefix);
+        $newPrefix = BunnyStorage::normalizePath($newPrefix);
+        if ($oldPrefix === '' || $newPrefix === '' || $oldPrefix === $newPrefix) {
+            return [];
+        }
+
+        $ids = [];
+        foreach (self::all($db) as $record) {
+            $vechi = BunnyStorage::normalizePath((string) $record['folder_path']);
+            if (!self::subPrefix($vechi, $oldPrefix)) {
+                continue;
+            }
+            $nou = $newPrefix . substr($vechi, strlen($oldPrefix));
+            try {
+                $db->prepare(
+                    'INSERT INTO bunny_protected_folders
+                        (folder_path, path_hash, password_hash, hint, created_by, created_by_email)
+                     VALUES (:folder_path, :path_hash, :password_hash, :hint, :created_by, :created_by_email)'
+                )->execute([
+                    'folder_path' => mb_substr($nou, 0, 700),
+                    'path_hash' => self::hash($nou),
+                    'password_hash' => (string) $record['password_hash'],
+                    'hint' => $record['hint'] ?? null,
+                    'created_by' => $record['created_by'] ?? null,
+                    'created_by_email' => $record['created_by_email'] ?? null,
+                ]);
+                $ids[] = (int) $db->lastInsertId();
+            } catch (Throwable) {
+                // Calea nouă are deja un rând (cheia unică): e păzită oricum.
+            }
+        }
+        self::resetCache();
+
+        return $ids;
+    }
+
+    /** Scoate rândurile puse de `acoperaCopia` (copierea a picat, copia s-a șters). @param list<int> $ids */
+    public static function uitaAcoperirea(PDO $db, array $ids): void
+    {
+        foreach ($ids as $id) {
+            try {
+                $db->prepare('DELETE FROM bunny_protected_folders WHERE id = :id')->execute(['id' => $id]);
+            } catch (Throwable) {
+            }
+        }
+        self::resetCache();
+    }
+
+    /**
+     * După o mutare reușită: rândurile puse de `acoperaCopia` pleacă și rândurile originale se mută pe calea nouă, într-o
+     * tranzacție (nimeni nu vede copia fără parolă nici între cele două).
+     *
+     * @param list<int> $ids
+     */
+    public static function inlocuiesteAcoperirea(PDO $db, array $ids, string $oldPrefix, string $newPrefix): int
+    {
+        $tranzactie = !$db->inTransaction() && $db->beginTransaction();
+        try {
+            self::uitaAcoperirea($db, $ids);
+            $mutate = self::repathPrefix($db, $oldPrefix, $newPrefix);
+            if ($tranzactie) {
+                $db->commit();
+            }
+        } catch (Throwable $e) {
+            if ($tranzactie && $db->inTransaction()) {
+                $db->rollBack();
+            }
+            self::resetCache();
+
+            throw $e;
+        }
+
+        return $mutate;
+    }
+
+    /**
      * Uită protecția unui folder șters, cu tot cu subfolderele lui.
      *
      * @return int câte protecții s-au șters

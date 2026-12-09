@@ -2722,12 +2722,19 @@ de abonament (`client`: îl pune CRM-ul în licență doar unui site care îl fo
     element pe cerere: întâi `simulare=1` pentru toate (o singură întrebare cu avertismentele), apoi mutarea. Nume luat = „-1”, ca la
     urcare. Refuzuri: din sau în `_versiuni`; sursa sau destinația închisă cu parolă; destinația lipsă; un folder în el însuși; un
     fișier preluat de altcineva (lacătul propriu merge după fișier); la un folder, ca la redenumire: un subfolder cu parolă închis,
-    un fișier preluat de altcineva dinăuntru, peste 400 de elemente. Copierea prin fișiere temporare, apoi ștergerea originalului;
-    lacătele, istoricul, parolele și copiile din `_versiuni` merg după el (intrat într-un folder cu parolă, copiile lui sunt păzite
-    de ea). **Avertismente, nu refuzuri**: pozele din Galerie care folosesc adresa CDN de acum (numărul lor; pe site nu se mai văd
+    un fișier preluat de altcineva dinăuntru, peste 400 de elemente. Numele ocupate la destinație se citesc din Bunny înainte; dacă
+    lista nu se poate citi, mutarea (și urcarea) se refuză cu 502, altfel „-1” n-ar ști de nimic și s-ar scrie peste fișierul de
+    acolo. Copierea prin fișiere temporare, apoi ștergerea originalului; lacătele, istoricul, parolele și copiile din `_versiuni`
+    merg după el (intrat într-un folder cu parolă, copiile lui sunt păzite de ea). Cât se copiază un folder cu parolă (pe el sau
+    pe un subfolder), copia are aceleași parole (rânduri temporare în `bunny_protected_folders`, `FolderPasswords::acoperaCopia`):
+    altfel, minute întregi la un folder mare, copia începută ar sta fără parolă la vederea oricui. Pică copierea: copia începută
+    se șterge, cu rândurile ei. Pică ștergerea originalului: folderul rămâne în ambele locuri, amândouă cu parola, cu mesaj
+    (502) și rândul `bunny_move` marcat `original_ramas`. Reușește: rândurile temporare pleacă și cele vechi se mută (același id,
+    deci și numărătoarea greșelilor), într-o tranzacție. **Avertismente, nu refuzuri**: pozele din Galerie care folosesc adresa CDN de acum (numărul lor; pe site nu se mai văd
     până nu sunt puse din nou, iar CDN-ul poate da adresa veche încă o vreme); ieșirea dintr-un folder cu parolă (cu întrebare și
     marcată în jurnal: `scos_din_folder_cu_parola`); intrarea în unul. Rând `bunny_move` (de unde, unde, fișierele, Galeria).
-    **„Anulează”**: 10 minute, doar în sesiunea care a mutat (`POST /admin/bunny/move/undo`), cu aceleași verificări, înapoi în
+    **„Anulează”**: 10 minute, doar în sesiunea care a mutat și doar adminul care a mutat (delogarea păstrează sesiunea: pe un
+    calculator comun, colegul logat după el primește 410), `POST /admin/bunny/move/undo`, cu aceleași verificări, înapoi în
     folderul de unde a plecat (cu „-1” dacă între timp numele s-a luat); butonul rămâne și după reîncărcarea paginii.
 - **Aplicația de desktop** (`/admin/bunny/app`): fiecare administrator își face chei (`bvd_` + 48 hex, arătate o singură dată; în bază
   rămâne doar amprenta sha256), câte una pe calculator (cel mult 10 active), și le retrage; Administratorul General le vede și le
@@ -2797,7 +2804,8 @@ de abonament (`client`: îl pune CRM-ul în licență doar unui site care îl fo
   oprit, CSRF, „Cloud user”; D revizia de securitate, punct cu punct; E copiile din `_versiuni` ale unui folder cu parolă după
   redenumire (browser și aplicație) și ștergere; F urcarea din script (subfoldere, parola și arhiva pe folderul final, 64 MB,
   CSRF, alt site, 401 fără sesiune); G mutarea (fiecare refuz, „-1”, lacătele, copiile din `_versiuni`, Galeria, parola, anularea,
-  „Cloud user”); H descărcarea (`drag=1` fără redirecționare) și arhiva ZIP (deschisă cu ZipArchive, parolele, `_versiuni`, garda);
+  „Cloud user”; cu Bunny care pică la mijloc, prin `refuza.txt` al zonei false: lista destinației necitită, copierea sau
+  ștergerea originalului unui folder cu parolă picate; anularea după delogare pe același calculator); H descărcarea (`drag=1` fără redirecționare) și arhiva ZIP (deschisă cu ZipArchive, parolele, `_versiuni`, garda);
   I în Chromium (`tools/dev/fisiere-cloud-browser.cjs`: fișiere și un folder trase pe pagină și pe un folder, `DownloadURL`,
   „Descarcă”, un fișier tras cu mausul pe un folder, „Anulează” după reîncărcare, „Mută în…”, arhiva ZIP; fără erori în consolă);
   plus, în A, scriptul de roluri pe o copie făcută ca la adoptare.
