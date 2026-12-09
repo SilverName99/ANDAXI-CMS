@@ -1352,6 +1352,32 @@ try {
     $x = $adm('POST', '/admin/bunny/zip', ['path' => 'mutari', 'paths' => ['mutari/x.txt']]);
     $verifica('H ZIP fără jeton: refuzat', $x['cod'] === 302 && !str_contains($x['antete'], 'application/zip'));
 
+    // ── I: în Chromium (tools/dev/fisiere-cloud-browser.cjs) ──
+    $scrie('');
+    $scrie('I. În Chromium: tragerea din calculator, DownloadURL, „Descarcă”, mutarea trasă, „Mută în…”, „Anulează”, arhiva ZIP');
+    foreach (['browser/doc.txt' => "doc\n", 'browser/de-mutat.txt' => "de mutat\n", 'browser/al-doilea.txt' => "al doilea\n",
+        'browser/destinatie/.bunny-folder' => "bunny\n"] as $cale => $continut) {
+        @mkdir(dirname($zonaNou . '/' . $cale), 0770, true);
+        file_put_contents($zonaNou . '/' . $cale, $continut);
+    }
+    $zipBrowser = $dosarTest . '/browser.zip';
+    $env = ['CMS_DEV_URL=http://127.0.0.1:' . $porturi['nou'], 'CMS_DEV_ADMIN_EMAIL=admin@exemplu.ro', 'CMS_DEV_PAROLA=' . $parolaAdmin,
+        'CMS_DEV_ZONA=' . $zonaNou, 'CMS_DEV_ZIP=' . $zipBrowser, 'NO_PROXY=*', 'no_proxy=*'];
+    $iesire = [];
+    exec('env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u all_proxy ' . implode(' ', array_map('escapeshellarg', $env))
+        . ' node ' . escapeshellarg(__DIR__ . '/fisiere-cloud-browser.cjs') . ' 2>&1', $iesire, $codNode);
+    $rezultate = json_decode((string) end($iesire), true);
+    if (!is_array($rezultate) || $rezultate === []) {
+        $verifica('Chromium a rulat', false, 'cod ' . $codNode . ': ' . implode("\n", array_slice($iesire, -15)));
+    } else {
+        foreach ($rezultate as $rezultat) {
+            $verifica((string) $rezultat['eticheta'], (bool) $rezultat['ok'], (string) $rezultat['detalii']);
+        }
+    }
+    $zip = is_file($zipBrowser) ? $deschideZip((string) file_get_contents($zipBrowser)) : null;
+    $verifica('I arhiva ZIP din browser se deschide (ZipArchive, CHECKCONS): doc.txt și folderul destinatie cu ce s-a urcat în el',
+        $zip !== null && ($zip['doc.txt'] ?? '') === "doc\n" && ($zip['destinatie/Proiect-Nou/plan.txt'] ?? '') === "plan\n", json_encode(array_keys($zip ?? [])));
+
     // Paginile cu pluginul oprit: „Modulul nu este inclus în abonament” (403), meniul fără bunny.net.
     $php('nou', 'tools/dev/licenta.php', ['biovitality', 'fisiere_cloud=oprit']);
     $p = $adm('GET', '/admin/bunny');

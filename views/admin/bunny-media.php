@@ -52,8 +52,22 @@ $parentPath = '';
 if ($breadcrumbs !== []) {
     $parentPath = count($breadcrumbs) > 1 ? (string) $breadcrumbs[count($breadcrumbs) - 2]['path'] : '';
 }
+// Lista e pe pagină (fără poartă, fără eroare): atunci merg tragerea, „Mută în…” și arhiva ZIP (public/assets/js/admin/fisiere-cloud.js).
+$listaVizibila = $enabled && $client !== null && $error === '' && $lockedFolder === null;
+$poateUrca = $listaVizibila && !$inArchive;
+$urlDescarcare = static fn (string $cale): string => '/admin/bunny/download?path=' . rawurlencode($cale);
 ?>
 <link rel="stylesheet" href="/assets/css/fisiere-cloud.css?v=<?= (int) (@filemtime(\App\Support\Paths::public('assets/css/fisiere-cloud.css')) ?: 1) ?>">
+<?php if ($listaVizibila): ?>
+<div id="bunny-date" hidden
+     data-path="<?= htmlspecialchars($path, ENT_QUOTES) ?>"
+     data-csrf="<?= htmlspecialchars(\App\Support\AdminCsrf::token(), ENT_QUOTES) ?>"
+     data-max="<?= 64 * 1024 * 1024 ?>"
+     data-upload="<?= $poateUrca ? '1' : '0' ?>"
+     data-move="<?= $inArchive ? '0' : '1' ?>"
+     data-root="<?= htmlspecialchars($client->zoneName(), ENT_QUOTES) ?>"></div>
+<script src="/assets/js/admin/fisiere-cloud.js?v=<?= (int) (@filemtime(\App\Support\Paths::public('assets/js/admin/fisiere-cloud.js')) ?: 1) ?>" defer></script>
+<?php endif; ?>
 <?php ob_start(); ?>
 <?php if ($enabled && $client !== null && $lockedFolder === null && !$inArchive): ?>
     <button class="btn btn-secondary" type="button" id="bunny-open-folder-modal">+ Folder nou</button>
@@ -181,14 +195,16 @@ admin_componenta('antet-pagina', [
 
         <nav class="bunny-breadcrumbs">
             <?php if ($path !== ''): ?>
-                <a class="btn btn-secondary bunny-up" href="<?= htmlspecialchars($urlFor($parentPath), ENT_QUOTES) ?>">↰ Sus</a>
+                <a class="btn btn-secondary bunny-up" href="<?= htmlspecialchars($urlFor($parentPath), ENT_QUOTES) ?>"
+                   data-bunny-drop="<?= htmlspecialchars($parentPath, ENT_QUOTES) ?>">↰ Sus</a>
             <?php endif; ?>
-            <a href="<?= htmlspecialchars($urlFor(''), ENT_QUOTES) ?>">
+            <a href="<?= htmlspecialchars($urlFor(''), ENT_QUOTES) ?>" data-bunny-drop="">
                 <?= htmlspecialchars($client->zoneName(), ENT_QUOTES) ?><?= $client->baseFolder() !== '' ? '/' . htmlspecialchars($client->baseFolder(), ENT_QUOTES) : '' ?>
             </a>
             <?php foreach ($breadcrumbs as $crumb): ?>
                 <span>/</span>
-                <a href="<?= htmlspecialchars($urlFor((string) $crumb['path']), ENT_QUOTES) ?>"><?= htmlspecialchars((string) $crumb['name'], ENT_QUOTES) ?></a>
+                <a href="<?= htmlspecialchars($urlFor((string) $crumb['path']), ENT_QUOTES) ?>"
+                   data-bunny-drop="<?= htmlspecialchars((string) $crumb['path'], ENT_QUOTES) ?>"><?= htmlspecialchars((string) $crumb['name'], ENT_QUOTES) ?></a>
             <?php endforeach; ?>
         </nav>
 
@@ -214,16 +230,28 @@ admin_componenta('antet-pagina', [
                     // dă eroare e mai rău decât unul care lipsește.
                     $esteArhiva = \App\Support\FileVersions::isArchivePath($folderPath);
                     ?>
-                    <article class="bunny-folder<?= $protejat !== null ? ' bunny-folder--locked' : '' ?>">
+                    <article class="bunny-folder<?= $protejat !== null ? ' bunny-folder--locked' : '' ?>"
+                        <?php if (!$esteArhiva): ?>
+                             data-bunny-item="folder" data-path="<?= htmlspecialchars($folderPath, ENT_QUOTES) ?>"
+                             data-name="<?= htmlspecialchars((string) $folder['name'], ENT_QUOTES) ?>"
+                             data-bunny-drop="<?= htmlspecialchars($folderPath, ENT_QUOTES) ?>"<?= $inArchive ? '' : ' draggable="true"' ?>
+                        <?php endif; ?>>
                         <a class="bunny-folder-open" href="<?= htmlspecialchars($urlFor($folderPath), ENT_QUOTES) ?>"
                            title="<?= htmlspecialchars((string) $folder['name'], ENT_QUOTES) ?>">
                             <span class="bunny-folder-icon"><?= $protejat !== null ? '🔒' : '📁' ?></span>
                             <span class="bunny-folder-name"><?= htmlspecialchars((string) $folder['name'], ENT_QUOTES) ?></span>
                         </a>
                         <div class="bunny-folder-tools">
-                            <?php if ($esteArhiva): ?>
+                            <?php if ($esteArhiva && !$inArchive): ?>
                                 <span class="bunny-folder-tag">arhiva de versiuni</span>
                             <?php else: ?>
+                                <label class="bunny-folder-pick" title="Bifează pentru „Descarcă selecția (ZIP)”<?= $inArchive ? '' : ' sau „Mută în…”' ?>">
+                                    <input type="checkbox" name="folders[]" form="bunny-import-form" class="bunny-item-checkbox"
+                                           value="<?= htmlspecialchars($folderPath, ENT_QUOTES) ?>"
+                                           aria-label="Bifează folderul <?= htmlspecialchars((string) $folder['name'], ENT_QUOTES) ?>">
+                                </label>
+                            <?php endif; ?>
+                            <?php if (!$esteArhiva && !$inArchive): ?>
                                 <button class="icon-btn<?= $protejat !== null ? ' bunny-folder-key' : '' ?>" type="button"
                                         data-action="bunny-protect"
                                         data-target="<?= htmlspecialchars($folderPath, ENT_QUOTES) ?>"
@@ -251,13 +279,16 @@ admin_componenta('antet-pagina', [
             </div>
         <?php endif; ?>
 
-        <?php if ($files === []): ?>
+        <?php if ($files === [] && $folders === []): ?>
             <div class="gallery-empty">
                 <div class="icon">🗂</div>
                 <h3>Niciun fișier aici</h3>
-                <p><?= $searchQuery !== '' ? 'Nu există rezultate pentru căutarea ta în acest folder.' : 'Urcă fișiere sau intră într-un folder.' ?></p>
+                <p><?= $searchQuery !== '' ? 'Nu există rezultate pentru căutarea ta în acest folder.' : ($poateUrca
+                    ? 'Urcă fișiere (sau trage-le aici din calculator, cu tot cu foldere) ori intră într-un folder.'
+                    : 'Urcă fișiere sau intră într-un folder.') ?></p>
             </div>
         <?php else: ?>
+            <?php // Bifele fișierelor și ale folderelor (acestea din afara formularului, cu form=…): Galeria, arhiva ZIP, „Mută în…”. ?>
             <form method="post" action="/admin/bunny/import" id="bunny-import-form">
                 <?= \App\Support\AdminCsrf::camp() . "\n" ?>
                 <input type="hidden" name="path" value="<?= htmlspecialchars($path, ENT_QUOTES) ?>">
@@ -267,6 +298,13 @@ admin_componenta('antet-pagina', [
                         Selectează toate
                     </label>
                     <div class="bunny-toolbar-actions">
+                        <button class="btn btn-secondary" type="submit" formaction="/admin/bunny/zip" id="bunny-zip"
+                                title="Fișierele și folderele bifate într-o arhivă ZIP (cel mult 1000 de fișiere, 2 GB)">Descarcă selecția (ZIP)</button>
+                        <?php if (!$inArchive): ?>
+                            <button class="btn btn-secondary" type="button" id="bunny-move-open" hidden
+                                    title="Mută fișierele și folderele bifate în alt folder">Mută în…</button>
+                        <?php endif; ?>
+                        <?php if ($files !== []): ?>
                         <select name="folder_id">
                             <option value="">Galerie — fără folder</option>
                             <?php foreach ($galleryFolders as $galleryFolder): ?>
@@ -275,9 +313,13 @@ admin_componenta('antet-pagina', [
                         </select>
                         <button class="btn" type="submit" <?= $hasCdn && !$inProtected ? '' : 'disabled' ?>
                                 <?= $inProtected ? 'title="Fișierele dintr-un folder cu parolă nu se trimit în Galerie: acolo devin publice pe site."' : '' ?>>Trimite în Galerie</button>
+                        <?php endif; ?>
                     </div>
                 </div>
 
+                <?php if ($files === []): ?>
+                    <p class="bunny-muted">Niciun fișier direct în folderul ăsta<?= $poateUrca ? ' (le poți trage aici din calculator)' : '' ?>.</p>
+                <?php endif; ?>
                 <div class="gallery-grid bunny-files-grid">
                     <?php foreach ($files as $file): ?>
                         <?php
@@ -287,7 +329,10 @@ admin_componenta('antet-pagina', [
                         $lock = $locks[(string) $file['path']] ?? null;
                         $lockIsMine = $lock !== null && (int) ($lock['admin_id'] ?? 0) === $currentAdminId;
                         ?>
-                        <article class="bunny-card<?= $lock !== null ? ($lockIsMine ? ' is-mine' : ' is-locked') : '' ?>">
+                        <article class="bunny-card<?= $lock !== null ? ($lockIsMine ? ' is-mine' : ' is-locked') : '' ?>" draggable="true"
+                                 data-bunny-item="file" data-path="<?= htmlspecialchars((string) $file['path'], ENT_QUOTES) ?>"
+                                 data-name="<?= htmlspecialchars($fileName, ENT_QUOTES) ?>"
+                                 data-download="<?= htmlspecialchars($urlDescarcare((string) $file['path']) . '&drag=1', ENT_QUOTES) ?>">
                             <div class="bunny-card-thumb">
                                 <?php if ($mediaType === 'video' && $fileUrl !== ''): ?>
                                     <video controls preload="metadata">
@@ -301,14 +346,11 @@ admin_componenta('antet-pagina', [
                                     <span class="bunny-file-icon"><?= $mediaType === 'video' ? '🎬' : '📄' ?></span>
                                 <?php endif; ?>
 
-                                <label class="bunny-card-pick" title="<?= $mediaType === 'file' ? 'Galeria ține doar imagini și clipuri.' : 'Bifează pentru a trimite în Galerie' ?>">
-                                    <?php if ($mediaType === 'file'): ?>
-                                        <input type="checkbox" disabled>
-                                        <span class="bunny-muted">Doar link</span>
-                                    <?php else: ?>
-                                        <input type="checkbox" name="paths[]" value="<?= htmlspecialchars((string) $file['path'], ENT_QUOTES) ?>" class="bunny-item-checkbox">
-                                        <span>Selectează</span>
-                                    <?php endif; ?>
+                                <label class="bunny-card-pick" title="<?= $mediaType === 'file'
+                                    ? 'Bifează pentru arhiva ZIP sau „Mută în…” (Galeria ține doar imagini și clipuri).'
+                                    : 'Bifează pentru Galerie, arhiva ZIP sau „Mută în…”' ?>">
+                                    <input type="checkbox" name="paths[]" value="<?= htmlspecialchars((string) $file['path'], ENT_QUOTES) ?>" class="bunny-item-checkbox">
+                                    <span>Selectează</span>
                                 </label>
                             </div>
 
@@ -371,9 +413,13 @@ admin_componenta('antet-pagina', [
                                                 onclick="return confirm('Renunți la fișier fără să salvezi?');">
                                             Renunță
                                         </button>
-                                    <?php elseif ($fileUrl !== '' && !$inProtected): ?>
-                                        <button class="btn btn-secondary" type="button" data-action="bunny-copy-url" data-url="<?= htmlspecialchars($fileUrl, ENT_QUOTES) ?>">Copiază link</button>
-                                        <a class="btn btn-secondary" href="<?= htmlspecialchars($fileUrl, ENT_QUOTES) ?>" target="_blank" rel="noopener">Deschide</a>
+                                    <?php else: ?>
+                                        <a class="btn btn-secondary" href="<?= htmlspecialchars($urlDescarcare((string) $file['path']), ENT_QUOTES) ?>"
+                                           title="O copie pe calculatorul tău (fișierul rămâne aici). În Chrome și Edge îl poți și trage din pagină pe desktop.">Descarcă</a>
+                                        <?php if ($fileUrl !== '' && !$inProtected): ?>
+                                            <button class="btn btn-secondary" type="button" data-action="bunny-copy-url" data-url="<?= htmlspecialchars($fileUrl, ENT_QUOTES) ?>">Copiază link</button>
+                                            <a class="btn btn-secondary" href="<?= htmlspecialchars($fileUrl, ENT_QUOTES) ?>" target="_blank" rel="noopener">Deschide</a>
+                                        <?php endif; ?>
                                     <?php endif; ?>
 
                                     <?php if ($lock === null || $lockIsMine): ?>
@@ -413,7 +459,8 @@ admin_componenta('antet-pagina', [
             <div class="field" style="grid-column:1/-1;">
                 <label>Fișiere</label>
                 <input type="file" name="files[]" multiple required>
-                <small>Ajung în folderul <code><?= htmlspecialchars($path !== '' ? $path : '/', ENT_QUOTES) ?></code>. Numele se curăță de diacritice și spații.</small>
+                <small>Ajung în folderul <code><?= htmlspecialchars($path !== '' ? $path : '/', ENT_QUOTES) ?></code>. Numele se curăță de diacritice și spații.
+                    Poți și trage fișiere sau foldere întregi din calculator direct în pagină (sau pe un folder).</small>
             </div>
             <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px;">
                 <button class="btn btn-secondary" type="button" data-close="bunny-upload-modal">Renunță</button>
@@ -604,6 +651,43 @@ admin_componenta('antet-pagina', [
         </form>
     </div>
 </div>
+
+<?php if ($listaVizibila): ?>
+<?php // Tragerea și mutarea (public/assets/js/admin/fisiere-cloud.js): fereastra „Mută în…”, zona de lăsat fișierele, progresul, „Anulează”. ?>
+<div class="modal-overlay" id="bunny-move-modal">
+    <div class="modal-card" style="max-width:560px;">
+        <div class="modal-head">
+            <h3 id="bunny-move-title">Mută în…</h3>
+            <button type="button" class="icon-btn" data-close="bunny-move-modal">✕</button>
+        </div>
+        <nav class="bunny-move-cale" id="bunny-move-cale" aria-label="Folderul ales"></nav>
+        <ul class="bunny-move-lista" id="bunny-move-lista" aria-live="polite"></ul>
+        <p class="bunny-move-avertisment" id="bunny-move-avertisment" hidden></p>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+            <button class="btn btn-secondary" type="button" data-close="bunny-move-modal">Renunță</button>
+            <button class="btn" type="button" id="bunny-move-aici">Mută aici</button>
+        </div>
+    </div>
+</div>
+<div class="bunny-drop" id="bunny-drop" hidden>
+    <div class="bunny-drop-text" id="bunny-drop-text">Lasă fișierele aici ca să le urci în <strong><?= htmlspecialchars($path !== '' ? $path : $client->zoneName(), ENT_QUOTES) ?></strong></div>
+</div>
+<section class="bunny-progres" id="bunny-progres" hidden aria-live="polite">
+    <header>
+        <strong id="bunny-progres-titlu">Se urcă…</strong>
+        <button type="button" class="icon-btn" id="bunny-progres-inchide" title="Închide" hidden>✕</button>
+    </header>
+    <ol id="bunny-progres-lista"></ol>
+    <footer id="bunny-progres-subsol" hidden>
+        <button type="button" class="btn" id="bunny-progres-reincarca">Reîncarcă lista</button>
+    </footer>
+</section>
+<div class="bunny-anulare" id="bunny-anulare" hidden role="status">
+    <span id="bunny-anulare-text"></span>
+    <button type="button" class="btn btn-secondary" id="bunny-anulare-buton">Anulează</button>
+    <button type="button" class="icon-btn" id="bunny-anulare-inchide" title="Ascunde">✕</button>
+</div>
+<?php endif; ?>
 <?php endif; ?>
 
 <script>

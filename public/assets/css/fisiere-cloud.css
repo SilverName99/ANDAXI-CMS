@@ -560,3 +560,199 @@
     color: #94a3b8;
     font-style: italic;
 }
+
+/* ===== Tragerea și mutarea (public/assets/js/admin/fisiere-cloud.js, 9 decembrie) ===== */
+
+.bunny-folder-pick {
+    display: inline-flex;
+    align-items: center;
+    margin-right: auto;
+    cursor: pointer;
+}
+
+.bunny-card[draggable="true"],
+.bunny-folder[draggable="true"] {
+    cursor: grab;
+}
+
+.bunny-card.is-dragging,
+.bunny-folder.is-dragging {
+    opacity: .45;
+}
+
+/* Ținta peste care e acum tragerea (un folder, o bucată din cale, „↰ Sus”). */
+.bunny-drop-tinta {
+    outline: 3px dashed #0f766e;
+    outline-offset: 2px;
+    background: #ecfdf5;
+}
+
+.bunny-drop {
+    position: fixed;
+    inset: 0;
+    z-index: 900;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding: 24px;
+    pointer-events: none;
+    background: rgba(15, 118, 110, .08);
+    border: 4px dashed #0f766e;
+}
+
+.bunny-drop[hidden] {
+    display: none;
+}
+
+.bunny-drop-text {
+    background: #0f766e;
+    color: #fff;
+    border-radius: 999px;
+    padding: 10px 18px;
+    font-size: 15px;
+    box-shadow: 0 6px 20px rgba(15, 23, 42, .2);
+}
+
+.bunny-progres {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 950;
+    width: min(440px, calc(100vw - 32px));
+    max-height: 60vh;
+    display: flex;
+    flex-direction: column;
+    background: #fff;
+    border: 1px solid #d1d5db;
+    border-radius: 12px;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, .18);
+}
+
+.bunny-progres[hidden] {
+    display: none;
+}
+
+.bunny-progres header,
+.bunny-progres footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 12px;
+}
+
+.bunny-progres footer[hidden] {
+    display: none;
+}
+
+.bunny-progres ol {
+    list-style: none;
+    margin: 0;
+    padding: 0 12px;
+    overflow-y: auto;
+    font-size: 13px;
+}
+
+.bunny-progres-rand {
+    display: grid;
+    grid-template-columns: 1fr 90px;
+    gap: 2px 8px;
+    padding: 6px 0;
+    border-top: 1px solid #f1f5f9;
+}
+
+.bunny-progres-nume {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.bunny-progres-rand progress {
+    width: 90px;
+}
+
+.bunny-progres-stare {
+    grid-column: 1 / -1;
+    color: #64748b;
+}
+
+.bunny-progres-rand.is-ok .bunny-progres-stare {
+    color: #047857;
+}
+
+.bunny-progres-rand.is-eroare .bunny-progres-stare {
+    color: #b91c1c;
+}
+
+.bunny-anulare {
+    position: fixed;
+    left: 50%;
+    bottom: 16px;
+    z-index: 960;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px 8px 16px;
+    background: #0f172a;
+    color: #fff;
+    border-radius: 999px;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, .25);
+    font-size: 14px;
+}
+
+.bunny-anulare[hidden] {
+    display: none;
+}
+
+.bunny-anulare .icon-btn {
+    color: #fff;
+}
+
+.bunny-move-cale {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px;
+    margin-bottom: 8px;
+    font-size: 14px;
+}
+
+.bunny-move-segment,
+.bunny-move-folder {
+    border: 0;
+    background: none;
+    color: #0f766e;
+    cursor: pointer;
+    padding: 4px 6px;
+    border-radius: 6px;
+    font: inherit;
+    text-align: left;
+}
+
+.bunny-move-segment:hover,
+.bunny-move-folder:hover,
+.bunny-move-segment:focus-visible,
+.bunny-move-folder:focus-visible {
+    background: #ecfdf5;
+}
+
+.bunny-move-lista {
+    list-style: none;
+    margin: 0;
+    padding: 6px;
+    max-height: 320px;
+    overflow-y: auto;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+}
+
+.bunny-move-folder {
+    width: 100%;
+}
+
+.bunny-move-avertisment {
+    margin: 10px 0 0;
+    color: #b91c1c;
+    font-size: 14px;
+}
