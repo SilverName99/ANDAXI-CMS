@@ -951,11 +951,12 @@ window.orderProducts = <?= json_encode(array_map(static function (array $p): arr
             awbRestBifa.checked = r.bifat === true;
             document.getElementById('awb-modal-rest-text').textContent = `Încasează restul de ${Number(r.suma).toFixed(2)} lei ramburs`
                 + (r.fanbox ? ' (la FANbox: plata cu cardul la ridicare)' : '');
-            document.getElementById('awb-modal-rest-nota').textContent = r.fara_cont
-                ? 'În Setări livrare lipsește „IBAN ramburs”: bifat, AWB-ul nu se emite (FAN ar putea întoarce banii cash, prin curier).'
-                : (r.link_deschis
-                    ? 'Comanda are un link de plată pentru diferență încă neplătit; bifat, linkul se anulează la emitere.'
-                    : 'Comanda e plătită doar în parte. Bifat, AWB-ul pleacă pe serviciul cu ramburs, iar FAN virează banii în contul din Setări livrare.');
+            const note = [];
+            if (r.din_rambursare) note.push('Restul vine dintr-o rambursare: bifează doar dacă clientul chiar trebuie să plătească la livrare.');
+            if (r.link_deschis) note.push('Comanda are un link de plată pentru diferență încă neplătit; bifat, linkul se anulează la emitere.');
+            if (r.fara_cont) note.push('În Setări livrare lipsește „IBAN ramburs”: bifat, AWB-ul nu se emite (FAN ar putea întoarce banii cash, prin curier).');
+            document.getElementById('awb-modal-rest-nota').textContent = note.length > 0 ? note.join(' ')
+                : 'Comanda e plătită doar în parte. Bifat, AWB-ul pleacă pe serviciul cu ramburs, iar FAN virează banii în contul din Setări livrare.';
         };
         awbRestBifa?.addEventListener('change', async () => {
             awbRestAles = awbRestBifa.checked ? '1' : '0';

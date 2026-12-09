@@ -1022,7 +1022,13 @@ dispar, iar linkurile spre el se scot din pagini.
   „Emitere AWB FAN”, bifa „Încasează restul de X lei ramburs” (la FANbox și „la FANbox: plata cu cardul la ridicare”), arătată
   doar pe o comandă care nu e cu plata la livrare, plătită, cu încasatul sub total: exact „Rest de încasat” din fereastra
   comenzii (`PaymentLink::restDeIncasat`). Bifată implicit, în afară de comanda cu un link de plată pentru diferență încă
-  neplătit și neexpirat (`AdminController::restPeRambursAwb`). Bifată sau debifată, previzualizarea se cere din nou
+  neplătit și neexpirat și de comanda cu o rambursare (`AdminController::restPeRambursAwb`). Rambursarea: singurul drum pe
+  care suma încasată scade e plata Banca Transilvania socotită pe comandă (rambursată parțial sau întreg, cardul sau punctele;
+  rambursările Stripe și EuPlătesc se fac din panourile lor și nu schimbă suma încasată, iar „Înregistrează încasarea” doar o
+  crește), deci orice plată BT a comenzii cu ceva rambursat (`restRezultaDinRambursare`) lasă bifa nepusă, și când restul vine
+  apoi și dintr-un produs adăugat: restul poate fi chiar banii dați înapoi. Fereastra spune de ce („Restul vine dintr-o
+  rambursare: bifează doar dacă clientul chiar trebuie să plătească la livrare.”, `rest_ramburs.din_rambursare`); bifată de
+  mână, rambursul e restul. Bifată sau debifată, previzualizarea se cere din nou
   (`GET /admin/orders/{id}/fan-awb-preview?ramburs_rest=1|0`; răspunsul are atunci `rest_ramburs`: suma, bifa, cea implicită,
   linkul deschis, FANbox) și arată pe loc serviciul și rambursul. La emitere pleacă doar bifa (`ramburs_rest=1|0`; lipsă = cea
   implicită): suma o recalculează serverul, orice sumă trimisă în cerere se ignoră. Bifată: rambursul = restul, serviciul cu
@@ -1030,7 +1036,8 @@ dispar, iar linkurile spre el se scot din pagini.
   „Cont Colector”, la adresă), contul `fan_cod_iban` și banca, ca la comenzile cu plata la livrare (pe FANbox, Cont Colector
   primește un colet pe AWB, iar clientul plătește cu cardul la locker). Fără „IBAN ramburs” (`fan_cod_iban`) restul bifat nu
   pleacă: AWB-ul se refuză înainte de FAN (`refuzRestFaraCont`; previzualizarea are atunci `rest_ramburs.fara_cont`), iar
-  comenzile cu plata la livrare merg ca înainte. Pe AWB-urile per depozit, doar pe primul. Aprobarea din ERP (AWB-ul emis singur) folosește bifa implicită. Un AWB cu
+  comenzile cu plata la livrare merg ca înainte. Pe AWB-urile per depozit, doar pe primul. Aprobarea din ERP și emiterea în masă (AWB-ul emis fără fereastră) folosesc bifa implicită: fără ramburs pe o
+  comandă cu un link deschis sau cu o rambursare. Un AWB cu
   restul pe ramburs anulează linkurile de plată pentru diferență încă neplătite (clientul nu plătește de două ori) și lasă în
   jurnal `awb_ramburs_rest` (comanda, AWB-ul, suma, linkurile anulate); din el (căutat după numărul AWB-ului de acum,
   `PaymentLink::awbCuRestPeRamburs`) fereastra comenzii arată „Rest pe ramburs, AWB …”, cu „Înregistrează încasarea” (Ramburs la

@@ -20744,6 +20744,7 @@ HTML;
                 "bifat" => $restBifat,
                 "implicit" => $rest["implicit"],
                 "link_deschis" => $rest["link_deschis"],
+                "din_rambursare" => $rest["din_rambursare"],
                 "fanbox" => (string) ($adresa["pickupLocationId"] ?? "") !== "",
                 // Bifată fără „IBAN ramburs”, emiterea se refuză (refuzRestFaraCont): fereastra o spune dinainte.
                 "fara_cont" => $this->refuzRestFaraCont($settings, $rest["suma"]) !== "",
@@ -20849,14 +20850,17 @@ HTML;
      *    plătite integral;
      *  - `link_deschis`: comanda are un link de plată pentru diferență încă
      *    neplătit și neexpirat (clientul poate plăti pe el);
+     *  - `din_rambursare`: pe comandă există o rambursare (restRezultaDinRambursare):
+     *    restul poate fi chiar banii dați înapoi clientului, nu ceva de încasat;
      *  - `implicit`: bifa „Încasează restul…” pusă din start — doar fără un
-     *    asemenea link. Aprobarea din ERP (AWB-ul emis singur) folosește tot ea.
+     *    asemenea link și fără nicio rambursare. Aprobarea din ERP și emiterea în
+     *    masă (AWB-ul emis fără fereastră) folosesc tot ea, deci atunci nu pun ramburs.
      *
-     * @return array{suma: float, link_deschis: bool, implicit: bool}
+     * @return array{suma: float, link_deschis: bool, din_rambursare: bool, implicit: bool}
      */
     private function restPeRambursAwb(PDO $db, array $order): array
     {
-        $gol = ['suma' => 0.0, 'link_deschis' => false, 'implicit' => false];
+        $gol = ['suma' => 0.0, 'link_deschis' => false, 'din_rambursare' => false, 'implicit' => false];
         if ((string) ($order['payment_method'] ?? '') === 'cod') {
             return $gol;
         }
@@ -20880,7 +20884,37 @@ HTML;
         } catch (Throwable) {
             // Fără tabelul linkurilor (pluginul link_plata n-a fost niciodată pe site): niciun link.
         }
-        return ['suma' => $rest, 'link_deschis' => $linkDeschis, 'implicit' => !$linkDeschis];
+        $dinRambursare = $this->restRezultaDinRambursare($db, (int) ($order['id'] ?? 0));
+        return ['suma' => $rest, 'link_deschis' => $linkDeschis, 'din_rambursare' => $dinRambursare,
+            'implicit' => !$linkDeschis && !$dinRambursare];
+    }
+
+    /**
+     * Comanda are o rambursare înregistrată? Singurul drum pe care suma încasată (`paid_amount`) scade e plata Banca
+     * Transilvania socotită pe comandă (rambursare parțială sau întreagă, a cardului sau a punctelor; BtIpayPayments,
+     * `delta`): restul de încasat poate fi atunci chiar banii dați înapoi. Rambursările Stripe și EuPlătesc se fac din
+     * panourile lor și nu schimbă suma încasată; „Înregistrează încasarea” doar o crește. Orice rambursare BT a comenzii
+     * contează (și a unui link, și când restul vine apoi și dintr-un produs adăugat): mai sigur nebifat, omul bifează de
+     * mână dacă clientul chiar trebuie să plătească la livrare.
+     */
+    private function restRezultaDinRambursare(PDO $db, int $orderId): bool
+    {
+        if ($orderId <= 0) {
+            return false;
+        }
+        try {
+            $stmt = $db->prepare(
+                "SELECT 1 FROM bt_ipay_transactions
+                 WHERE order_id = :o AND (refunded_minor > 0 OR loy_refunded_minor > 0 OR refunded_at IS NOT NULL
+                   OR state IN ('refunded', 'partially_refunded'))
+                 LIMIT 1"
+            );
+            $stmt->execute(['o' => $orderId]);
+            return $stmt->fetchColumn() !== false;
+        } catch (Throwable) {
+            // Fără tabelul plăților BT (BT n-a fost niciodată pe site): nicio rambursare BT.
+            return false;
+        }
     }
 
     /**

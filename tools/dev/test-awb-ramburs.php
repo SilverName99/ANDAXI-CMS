@@ -24,7 +24,9 @@ declare(strict_types=1);
  *    colete emisă din nou: lista veche de AWB-uri ștearsă, în istoric.
  * F. Comanda cu cardul neplătită: niciodată, nici bifată. Fără „IBAN ramburs”: restul se refuză înainte de FAN (comanda cu
  *    ramburs, ca înainte).
- * G. Curățenia: toată baza pusă la loc (CHECKSUM TABLE), jurnalul PHP fără avertismente noi.
+ * G. Restul dintr-o rambursare (o plată BT rambursată parțial, care scade suma încasată): bifa nepusă implicit (fereastra spune
+ *    de ce), aprobarea din ERP fără ramburs, bifată de mână = restul; și cu un produs adăugat după (orice rambursare BT).
+ * H. Curățenia: toată baza pusă la loc (CHECKSUM TABLE), jurnalul PHP fără avertismente noi.
  *
  * Raportul: $CMS_DEV_DIR/test-awb-ramburs-raport.txt. Cod de ieșire 0 doar dacă totul a trecut. Doar date inventate.
  */
@@ -552,9 +554,51 @@ $verifica('… comanda cu ramburs, fără IBAN: ca înainte (AWB-ul pleacă, ram
     json_encode([$rez5, $cereri], JSON_UNESCAPED_UNICODE));
 $setare('fan_cod_iban', $ibanTest);
 
-// ── G. Curățenia ──────────────────────────────────────────────────────────────────────────────────────────────────────
+// ── G. Restul dintr-o rambursare ────────────────────────────────────────────────────────────────────────────────────
 $scrie('');
-$scrie('== G. Curățenia');
+$scrie('== G. Restul dintr-o rambursare');
+// 1028 înapoi la 122,80, plătită cu BT; 20,00 lei rambursați din fereastra comenzii (plata BT socotită pe comandă, rambursată
+// parțial): suma încasată scade la 102,80, deci „Rest de încasat” 20,00, dar sunt banii dați înapoi clientului.
+$db->exec("UPDATE orders SET total = 122.80, paid_amount = 102.80, fan_awb = NULL, fan_awb_list = NULL, fan_tracking_status = NULL,
+    erp_status = 'sent' WHERE id = $id1028");
+$db->prepare("INSERT INTO bt_ipay_transactions (order_id, kind, mode, bt_order_number, amount_minor, approved_minor, deposited_minor,
+    refunded_minor, state, in_comanda, refunded_at, created_at, updated_at)
+    VALUES (:o, 'order', 'live', 'TEST-AR-1028', 12280, 12280, 12280, 2000, 'partially_refunded', 1, NOW(), NOW(), NOW())")
+    ->execute(['o' => $id1028]);
+$p = $preview($id1028);
+$verifica('rambursare BT parțială (restul 20,00 din ea): bifa NEpusă implicit (din_rambursare), fără ramburs, „Standard”',
+    ($p['rest_ramburs']['suma'] ?? 0) == 20.0 && ($p['rest_ramburs']['bifat'] ?? true) === false && ($p['rest_ramburs']['implicit'] ?? true) === false
+    && ($p['rest_ramburs']['din_rambursare'] ?? false) === true && (float) ($p['trimis']['ramburs'] ?? -1) === 0.0
+    && ($p['trimis']['serviciu'] ?? '') === 'Standard', $rez($p));
+$p = $preview($id1028, '1');
+$verifica('… bifată de mână: rambursul = restul (20,00), „Cont Colector”', (float) ($p['trimis']['ramburs'] ?? 0) === 20.0
+    && ($p['trimis']['serviciu'] ?? '') === 'Cont Colector' && ($p['rest_ramburs']['bifat'] ?? false) === true, $rez($p));
+$listaPagina = $cerere('GET', '/admin/orders?search=1028', $jarAdmin)['corp'];
+$verifica('… fereastra „Emitere AWB FAN” spune de ce sub bifă',
+    str_contains($listaPagina, 'Restul vine dintr-o rambursare: bifează doar dacă clientul chiar trebuie să plătească la livrare.'));
+$inainteJurnal = $unu("SELECT COUNT(*) FROM admin_activity_log WHERE action = 'awb_ramburs_rest'");
+$a3 = $aproba->invoke($controller, $db, $id1028, $comanda('1028'), ['facturaNumar' => 'TST-AR-3']);
+$cereri = $awburiFan();
+$verifica('… aprobarea din ERP (AWB-ul emis singur): niciun ramburs, „Standard”, nimic în jurnal',
+    ($a3['ok'] ?? false) === true && count($cereri) === 1 && (float) ($cereri[0]['cod'] ?? -1) === 0.0 && ($cereri[0]['service'] ?? '') === 'Standard'
+    && $unu("SELECT COUNT(*) FROM admin_activity_log WHERE action = 'awb_ramburs_rest'") === $inainteJurnal, json_encode([$a3, $cereri], JSON_UNESCAPED_UNICODE));
+$rez7 = $creeaza->invoke($controller, $db, $id1028, false, null, true);
+$cereri = $awburiFan();
+$verifica('… emisă din nou, bifată de mână: rambursul = restul (20,00), „Cont Colector”, cu contul',
+    ($rez7['ok'] ?? false) === true && count($cereri) === 1 && (float) ($cereri[0]['cod'] ?? 0) === 20.0 && ($cereri[0]['service'] ?? '') === 'Cont Colector'
+    && ($cereri[0]['bankAccount'] ?? '') === $ibanTest, json_encode([$rez7, $cereri], JSON_UNESCAPED_UNICODE));
+// Regula: orice rambursare BT pe comandă lasă bifa nepusă, și când restul vine apoi și dintr-un produs adăugat (85,00 = 20,00 + 65,00).
+$db->exec("UPDATE orders SET total = 187.80 WHERE id = $id1028");
+$p = $preview($id1028);
+$verifica('… și cu un produs adăugat după rambursare (restul 85,00): tot nebifată implicit (orice rambursare BT pe comandă)',
+    ($p['rest_ramburs']['suma'] ?? 0) == 85.0 && ($p['rest_ramburs']['bifat'] ?? true) === false && ($p['rest_ramburs']['din_rambursare'] ?? false) === true
+    && (float) ($p['trimis']['ramburs'] ?? -1) === 0.0, $rez($p));
+$p = $preview($id1035);
+$verifica('… o comandă fără nicio rambursare rămâne neatinsă (fără rest, fără bifă)', !array_key_exists('rest_ramburs', $p), $rez($p));
+
+// ── H. Curățenia ──────────────────────────────────────────────────────────────────────────────────────────────────────
+$scrie('');
+$scrie('== H. Curățenia');
 $puneLaLoc();
 $verifica('baza pusă la loc: CHECKSUM TABLE identic pe fiecare tabel', $sumeBaza() === $sumeInainte,
     implode(', ', array_keys(array_diff_assoc($sumeBaza(), $sumeInainte))));
