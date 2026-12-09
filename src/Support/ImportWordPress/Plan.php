@@ -884,6 +884,7 @@ final class Plan
             $dosar = $convertorDialect !== null && method_exists($convertorDialect, 'captura') ? $convertorDialect->captura() : null;
             $this->capturata = new PlanCapturat();
             $anCaptura = $dosar !== null ? PlanCapturat::anCaptura($dosar) : date('Y');
+            $this->sariCheckout($i, $dosar);
             $paginiCapturate = [];
             foreach ($this->pagini as $k => $pg) {
                 $this->pagini[$k]['seo'] = $this->seoPagina($i, $ctx, $pg);
@@ -1118,6 +1119,38 @@ final class Plan
             }
             $this->pagini[$k] += ['html' => $c['html'], 'css' => $c['css'], 'js' => $c['js'], 'convertor' => $convertor->nume()];
             $this->pagini[$k]['seo'] = $this->seoPagina($i, $ctx, $pg);
+        }
+    }
+
+    /**
+     * Pagina de finalizare a comenzii WooCommerce (`woocommerce_checkout_page_id`; pista L, docs/MAGAZIN-WC.md, „L”): fără coș WooCommerce
+     * o trimite la coș (302), iar captura n-are voie să pună ceva în coș, deci are doar redirecționarea (notată de ea ca așteptată). Cu
+     * wp-compat.json → magazin_wc, pagina o face pista L (`GET /checkout`, în cadrul paginii contului, fără nimic din captura ei), deci
+     * importul n-o scrie: un 302 la pagina coșului e cel așteptat, nu un NU („statusul 302”). Pagina trece la cele neimportate, ca
+     * redirecționarea ei capturată și cardul ei embed să nu se înghețe peste ruta pistei L. Orice alt răspuns rămâne ca la orice pagină.
+     */
+    private function sariCheckout(Inventar $i, ?Captura\DosarCapturi $dosar): void
+    {
+        $checkout = Captura\ListaAdrese::checkout($i);
+        if ($checkout === null || $dosar === null || !\App\Support\WpCompat::magazinWc()) {
+            return;
+        }
+        foreach ($this->pagini as $k => $pg) {
+            if ((int) $pg['wp_id'] !== $checkout['id']) {
+                continue;
+            }
+            $r = $dosar->dupaCale($checkout['cale']);
+            if ($r === null || $r->status !== 302 || !Captura\Captura::locatiePe((string) $r->antet('location'), $dosar->url, $checkout['spre'])) {
+                return;
+            }
+            unset($this->pagini[$k]);
+            $this->pagini = array_values($this->pagini);
+            $this->neimportate[] = ['wp_id' => $checkout['id'], 'titlu' => $pg['titlu'], 'cale' => $checkout['cale'],
+                'motiv' => 'finalizarea comenzii WooCommerce: o face pista L (GET /checkout); captura, fără coș, are 302 la ' . $checkout['spre'] . ' (așteptat)',
+                'spre' => null];
+            $this->info[] = 'pagina „' . $pg['titlu'] . '” (' . $checkout['cale'] . ') e finalizarea comenzii WooCommerce: fără coș WooCommerce o trimite la coș '
+                . '(302 la ' . $checkout['spre'] . ' în captură, așteptat), iar pe site-ul nou o face pista L; nu se importă';
+            return;
         }
     }
 

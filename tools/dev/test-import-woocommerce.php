@@ -22,6 +22,9 @@ declare(strict_types=1);
  *     două comenzi cu același număr, două produse publicate cu același slug (o ciornă primește alt slug), un card al altui procesator
  *     (sărit), un cupon legat doar de produse neimportate (inactiv), o adresă din altă țară, coliziunile cu site-ul (verificaSite);
  *     importul fără wp-compat.json → magazin_wc (NU); --fara-magazin;
+ *  5b. finalizarea comenzii pe drumul capturat (pista L): pe o captură inventată în care WooCommerce trimite finalizarea fără coș la coș
+ *     (302), cu wp-compat.json → magazin_wc pagina nu se importă (o face pista L), fără NU-ul „statusul 302” și fără răspunsul
+ *     înghețat; fără magazin_wc, sau cu un 302 în altă parte decât la coș, NU-ul de dinainte;
  *  6. baza WordPress neatinsă (CHECKSUM TABLE după copia postărilor și la final);
  *  7. scriptul scripts/importa-wordpress.php cap-coadă: --plan (rândul magazinului, nicio adresă în ieșire), --aplica (a doua oară, nimic
  *     nou), --fara-magazin (partea sărită).
@@ -47,10 +50,16 @@ foreach (['site/storage', 'licenta', 'wp', 'pachet'] as $d) {
 define('PLATFORMA_SITE_DIR', $lucru . '/site');
 require_once $radacina . '/bootstrap.php';
 require_once __DIR__ . '/lib/wordpress-proba.php';
+require_once __DIR__ . '/lib/captura-divi-proba.php';
 
 use App\Support\CheckoutCalculator;
 use App\Support\DateSite;
+use App\Support\ImportWordPress\Captura\DosarCapturi;
+use App\Support\ImportWordPress\Captura\ListaAdrese;
 use App\Support\ImportWordPress\ConfigWordPress;
+use App\Support\ImportWordPress\Continut\Divi4;
+use App\Support\ImportWordPress\ImportWordPress;
+use App\Support\ImportWordPress\Inventar;
 use App\Support\ImportWordPress\Plan;
 use App\Support\ImportWordPress\SursaWordPress;
 use App\Support\ImportWordPress\WooCommerce\PlanWooCommerce;
@@ -85,15 +94,16 @@ $root = new PDO('mysql:unix_socket=' . $socket . ';charset=utf8mb4', $utilizator
     PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
 $bazaWp = 'cms_wci_wp';
 $bazaSite = 'cms_wci_site';
-register_shutdown_function(static function () use ($root, $bazaWp, $bazaSite, $lucru): void {
+$bazaWpCap = 'cms_wci_wpcap';
+register_shutdown_function(static function () use ($root, $bazaWp, $bazaSite, $bazaWpCap, $lucru): void {
     if (getenv('CMS_DEV_PASTREAZA') === '1') {
         return;
     }
-    foreach (['s', 'w', 'db', 'wp'] as $v) {
+    foreach (['s', 'w', 'db', 'wp', 'planCap'] as $v) {
         $GLOBALS[$v] = null;
     }
     gc_collect_cycles();
-    foreach ([$bazaWp, $bazaSite] as $b) {
+    foreach ([$bazaWp, $bazaSite, $bazaWpCap] as $b) {
         try {
             $root->exec('DROP DATABASE IF EXISTS `' . $b . '`');
         } catch (Throwable) {
@@ -617,6 +627,95 @@ $verifica('fără wp-compat.json → magazin_wc: NU (adoptarea doar cu --fara-ma
     $planFaraWc->magazin === null && count($planFaraWc->probleme) === 1 && str_contains($planFaraWc->probleme[0], 'cere wp-compat.json → magazin_wc')
     && $planCuWc->magazin instanceof PlanWooCommerce && $planCuWc->probleme === [], json_encode([$planFaraWc->probleme, $planCuWc->probleme], JSON_UNESCAPED_UNICODE));
 $verifica('--fara-magazin: nimic planificat, un avertisment', $planFara->magazin === null && count($planFara->avertismente) === 1 && $planFara->probleme === []);
+
+// ---------------------------------------------------------------------------------------------------------------------
+$scrie('');
+$scrie('== 5b. Finalizarea comenzii pe drumul capturat (pista L): fără coș, 302 la coș, așteptat');
+// Alt WordPress de probă (aceeași fixtură, plus paginile coșului, finalizării și contului), ca baza capitolului 6 să rămână neatinsă.
+$dosarWpCap = $lucru . '/wp-cap';
+$idsCap = wordpressProba($root, $bazaWpCap, $dosarWpCap, ['prefix' => 'wp_', 'divi4' => true]);
+$wpCap = $conectare($bazaWpCap);
+foreach (preg_split('/;\n/', (string) file_get_contents(__DIR__ . '/fixturi-wp/woocommerce.sql')) as $instr) {
+    $instr = trim((string) preg_replace('/^--.*$/m', '', $instr));
+    if ($instr !== '') {
+        $wpCap->exec($instr);
+    }
+}
+$root->exec('USE mysql');
+$paginaWc = $wpCap->prepare("INSERT INTO wp_posts (post_date, post_date_gmt, post_content, post_title, post_excerpt, post_status, post_name, to_ping, pinged,"
+    . " post_modified, post_modified_gmt, post_content_filtered, post_parent, guid, post_type) VALUES ('2024-05-10 10:00:00', '2024-05-10 10:00:00', '', ?, '',"
+    . " 'publish', ?, '', '', '2024-05-10 10:00:00', '2024-05-10 10:00:00', '', 0, '', 'page')");
+$idPaginaWc = [];
+foreach (['cos' => 'Coș', 'checkout' => 'Finalizare comandă', 'my-account' => 'Contul meu'] as $slug => $titlu) {
+    $paginaWc->execute([$titlu, $slug]);
+    $idPaginaWc[$slug] = (int) $wpCap->lastInsertId();
+}
+foreach (['woocommerce_cart_page_id' => $idPaginaWc['cos'], 'woocommerce_checkout_page_id' => $idPaginaWc['checkout'],
+    'woocommerce_myaccount_page_id' => $idPaginaWc['my-account']] as $k => $v) {
+    $wpCap->prepare('INSERT INTO wp_options (option_name, option_value) VALUES (?, ?)')->execute([$k, (string) $v]);
+}
+$wpCap->prepare("UPDATE wp_options SET option_value = ? WHERE option_name = 'active_plugins'")
+    ->execute([serialize(['all-in-one-seo-pack/all_in_one_seo_pack.php', 'woocommerce/woocommerce.php'])]);
+$wpCap = null;
+$invCap = Inventar::citeste(SursaWordPress::deschide(ConfigWordPress::citeste($dosarWpCap)));
+$dosarCap = $lucru . '/captura-checkout';
+$paginiCap = [];
+foreach (ListaAdrese::filtreaza(ListaAdrese::dinInventar($invCap, [], WP_PROBA_URL, 'x5'), ['pagina']) as $a) {
+    if ($a['cale'] !== '/checkout/') {
+        $paginiCap[] = ['cale' => $a['cale'], 'titlu' => (string) $invCap->pagini[$a['wp_id']]['titlu'], 'id' => (int) $a['wp_id']];
+    }
+}
+capturaDiviProba($dosarCap, $paginiCap, ['url' => WP_PROBA_URL, 'nonce' => 'dddd555555', 'ua' => 'windows', 'an' => date('Y'), 'antet' => $idsCap['tb_antet'],
+    'subsol' => $idsCap['tb_subsol'], 'corp404' => $idsCap['tb_corp404'], 'meniu' => [['/', 'Acasă']], 'cale404' => '/x5-inexistent/']);
+// Finalizarea comenzii ca în captura unui WooCommerce fără coș: 302 la coș (sau, a doua oară, în altă parte), corpul gol.
+$checkoutCapturat = static function (string $spre) use ($dosarCap): void {
+    $url = WP_PROBA_URL . '/checkout/';
+    $sha = hash('sha256', $url);
+    @mkdir($dosarCap . '/brut/' . $sha, 0770, true);
+    file_put_contents($dosarCap . '/brut/' . $sha . '/chrome-win-1.corp', '');
+    file_put_contents($dosarCap . '/brut/' . $sha . '/chrome-win-1.antete', "content-type: text/html; charset=UTF-8\r\nlocation: " . WP_PROBA_URL . $spre
+        . "\r\nx-redirect-by: WordPress\r\n");
+    $index = (array) json_decode((string) file_get_contents($dosarCap . '/index.json'), true);
+    $index['adrese'] = array_values(array_filter((array) $index['adrese'], static fn (array $a): bool => $a['cale'] !== '/checkout/'));
+    $index['adrese'][] = ['fel' => 'pagina', 'cale' => '/checkout/', 'url' => $url, 'referinta' => 'brut/' . $sha . '/chrome-win-1.corp', 'status' => 302,
+        'location' => WP_PROBA_URL . $spre, 'redirectionare_asteptata' => ['spre' => '/cos/', 'potrivita' => $spre === '/cos/']];
+    file_put_contents($dosarCap . '/index.json', (string) json_encode($index, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+    sigileazaCapturaProba($dosarCap, WP_PROBA_URL);
+};
+$planCapturat = static function () use ($dosarWpCap, $dosarCap): Plan {
+    return ImportWordPress::planifica($dosarWpCap, WP_PROBA_URL, [new Divi4(DosarCapturi::deschide($dosarCap))], ['fara' => ['articole']],
+        ['continut' => 'capturat', 'dialect' => 'divi4'])['plan'];
+};
+$despreCheckout = static fn (array $texte): array => array_values(array_filter($texte, static fn (string $t): bool => str_contains($t, '/checkout/')));
+$checkoutCapturat('/cos/');
+$pachet('{"slash_final": true, "magazin_wc": true}');
+$planCap = $planCapturat();
+$neimpCheckout = array_values(array_filter($planCap->neimportate, static fn (array $n): bool => $n['wp_id'] === $idPaginaWc['checkout']));
+$verifica('cu magazin_wc: finalizarea comenzii (302 la coș în captură) nu se importă (o face pista L): sărită cu motivul, fără NU-ul „statusul 302”, fără '
+    . 'răspunsul înghețat; coșul și contul se importă',
+    ListaAdrese::checkout($invCap) === ['id' => $idPaginaWc['checkout'], 'cale' => '/checkout/', 'spre' => '/cos/']
+    && !in_array($idPaginaWc['checkout'], array_column($planCap->pagini, 'wp_id'), true) && in_array($idPaginaWc['cos'], array_column($planCap->pagini, 'wp_id'), true)
+    && in_array($idPaginaWc['my-account'], array_column($planCap->pagini, 'wp_id'), true)
+    && count($neimpCheckout) === 1 && str_contains($neimpCheckout[0]['motiv'], 'pista L') && $neimpCheckout[0]['spre'] === null
+    && $despreCheckout($planCap->probleme) === [] && array_filter($planCap->probleme, static fn (string $t): bool => str_contains($t, 'statusul 302')) === []
+    && array_filter($planCap->info, static fn (string $t): bool => str_contains($t, '(/checkout/) e finalizarea comenzii WooCommerce') && str_contains($t, '302 la /cos/')) !== []
+    && array_filter((array) $planCap->capturata?->raspunsuri, static fn (array $r): bool => str_starts_with((string) $r['cale'], '/checkout')) === [],
+    json_encode([$neimpCheckout, $despreCheckout($planCap->probleme), array_slice($planCap->probleme, 0, 5)], JSON_UNESCAPED_UNICODE));
+$pachet('{"slash_final": true}');
+$planCap = $planCapturat();
+$verifica('fără magazin_wc (pista L oprită): finalizarea comenzii rămâne o pagină de importat, deci NU-ul „statusul 302” de dinainte',
+    in_array($idPaginaWc['checkout'], array_column($planCap->pagini, 'wp_id'), true)
+    && array_filter($planCap->probleme, static fn (string $t): bool => str_contains($t, '(/checkout/) are statusul 302')) !== [],
+    json_encode($despreCheckout($planCap->probleme), JSON_UNESCAPED_UNICODE));
+$checkoutCapturat('/my-account/');
+$pachet('{"slash_final": true, "magazin_wc": true}');
+$planCap = $planCapturat();
+$verifica('cu magazin_wc, dar un 302 în altă parte decât la coș: nu e redirecționarea așteptată, deci NU-ul de dinainte',
+    in_array($idPaginaWc['checkout'], array_column($planCap->pagini, 'wp_id'), true)
+    && array_filter($planCap->probleme, static fn (string $t): bool => str_contains($t, '(/checkout/) are statusul 302')) !== [],
+    json_encode($despreCheckout($planCap->probleme), JSON_UNESCAPED_UNICODE));
+$planCap = null;
+$invCap = null;
 
 // ---------------------------------------------------------------------------------------------------------------------
 $scrie('');
