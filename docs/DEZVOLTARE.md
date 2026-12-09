@@ -420,7 +420,8 @@ site=bioscem`); o face și comparația cu Bioscem, când lipsește (`compara-cu-
 
 ### Bioscem nu se schimbă: cum se dovedește
 
-Până trece pe codul comun, Bioscem merge pe codul lui (`Nou-site-bioscem`). Dovada că
+Bioscem a mers pe codul lui (`Nou-site-bioscem`) până la comutare; acum e pe codul comun (comutat, confirmat de
+proprietar, 9 decembrie 2026). Dovada că
 ANDAXI-CMS face exact ce face Bioscem e comparația cu **codul Bioscem însuși**, nu cu o
 copie veche din acest repo:
 

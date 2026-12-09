@@ -2,7 +2,7 @@
 
 Cum trece un site live de pe codul lui vechi pe codul comun, cum primește apoi versiuni noi și cum se întoarce, în
 câteva minute, dacă ceva nu merge. Primul site e Biovitality (mai jos, „Noaptea comutării Biovitality”), al doilea Bioscem
-(„Comutarea Bioscem”).
+(„Comutarea Bioscem”; comutat, confirmat de proprietar, 9 decembrie 2026).
 
 Totul se face din SSH, cu patru scripturi din `deploy/` și unul din `bin/`. Fiecare arată întâi **planul** (ce ar face,
 fără nicio schimbare) și face ceva doar cu `--aplica`.
@@ -489,6 +489,9 @@ Când apare `GATA`:
 - După 7 zile fără probleme: `public_html.vechi/` și copiile din `site/deploy/copii/` se pot șterge (ne întrebi întâi).
 
 ## Comutarea Bioscem
+
+**Stare: comutat** (confirmat de proprietar, 9 decembrie 2026): Bioscem merge pe codul comun. Pașii de mai jos sunt cei ai
+comutării; codul vechi `c47f270` de care vorbesc e cel de dinainte de ea.
 
 bioscem.ro e în același cont Hostinger ca biovitality.ro, deci `~/platforma` (repo-ul, versiunile, `bin/platforma`) e deja
 acolo. Codul vechi: `~/domains/bioscem.ro/public_html`, checkout-ul git al `Nou-site-bioscem` (ramura
