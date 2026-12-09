@@ -123,13 +123,15 @@ final class Inventar
     /**
      * Magazinul WooCommerce, pentru lista capturii (doar cu pluginul `woocommerce` pornit; altfel gol): produsele publicate fără
      * parolă, categoriile produselor cu numărul produselor publicate din ele și din subcategoriile lor, bazele adreselor
-     * (`woocommerce_permalinks` → `product_base`, `category_base`; goale: implicitele netraduse `product`, `product-category`, iar
-     * `baze_salvate` e false) și id-urile paginilor WooCommerce (`magazin`, `cos`, `checkout`, `cont`).
+     * (`woocommerce_permalinks` → `product_base`, `category_base`; una goală: implicitul ei netradus, `product` sau `product-category`,
+     * iar `baze_salvate` o spune pe fiecare, fiindcă WooCommerce ia atunci implicitul tradus al acelei baze, chiar dacă cealaltă e
+     * salvată) și id-urile paginilor WooCommerce (`magazin`, `cos`, `checkout`, `cont`).
      *
      * @var array{produse: array<int, array{id: int, slug: string, titlu: string}>, categorii: array<int, array{id: int, slug: string, parinte: int, numar: int}>,
-     *     baza_produse: string, baza_categorii: string, baze_salvate: bool, pagini: array<string, int>}
+     *     baza_produse: string, baza_categorii: string, baze_salvate: array{produse: bool, categorii: bool}, pagini: array<string, int>}
      */
-    public array $magazin = ['produse' => [], 'categorii' => [], 'baza_produse' => '', 'baza_categorii' => '', 'baze_salvate' => false, 'pagini' => []];
+    public array $magazin = ['produse' => [], 'categorii' => [], 'baza_produse' => '', 'baza_categorii' => '', 'baze_salvate' => ['produse' => false, 'categorii' => false],
+        'pagini' => []];
     /** @var array<int, array{id: int, slug: string, titlu: string}> paginile MailPoet publicate (`mailpoet_page`), doar cu pluginul `mailpoet` pornit */
     public array $paginiMailPoet = [];
     /**
@@ -574,7 +576,7 @@ final class Inventar
             $pagini = ['magazin' => max(0, (int) $s->optiune('woocommerce_shop_page_id', 0)), 'cos' => max(0, (int) $s->optiune('woocommerce_cart_page_id', 0)),
                 'checkout' => max(0, (int) $s->optiune('woocommerce_checkout_page_id', 0)), 'cont' => max(0, (int) $s->optiune('woocommerce_myaccount_page_id', 0))];
             $this->magazin = ['produse' => $publicate, 'categorii' => $categorii, 'baza_produse' => $bazaProduse !== '' ? $bazaProduse : 'product',
-                'baza_categorii' => $bazaCategorii !== '' ? $bazaCategorii : 'product-category', 'baze_salvate' => $bazaProduse !== '' || $bazaCategorii !== '',
+                'baza_categorii' => $bazaCategorii !== '' ? $bazaCategorii : 'product-category', 'baze_salvate' => ['produse' => $bazaProduse !== '', 'categorii' => $bazaCategorii !== ''],
                 'pagini' => $pagini];
         }
         if (in_array('mailpoet', $this->pluginuri, true)) {

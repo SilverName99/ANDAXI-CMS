@@ -244,10 +244,21 @@ final class ListaAdrese
         if ($produse > 0 && $i->caleProdus(['slug' => 'x']) === null) {
             $rez[] = 'produsele WooCommerce (' . $produse . ') nu sunt în lista capturii: baza adreselor lor („' . $i->magazin['baza_produse'] . '”) are o etichetă '
                 . 'WordPress pe care lista n-o calculează (dă lista adreselor cu --lista=, de exemplu adrese.json al exportatorului)';
-        } elseif ($produse > 0 && !$i->magazin['baze_salvate'] && !in_array(strtolower(substr((string) $i->site['limba'], 0, 2)), ['', 'en'], true)) {
-            $rez[] = 'bazele adreselor WooCommerce nu sunt salvate (woocommerce_permalinks): lista ia /' . $i->magazin['baza_produse'] . '/ și /'
-                . $i->magazin['baza_categorii'] . '/, implicitele netraduse, dar pe un site în ' . $i->site['limba'] . ' WooCommerce le poate traduce: '
-                . 'verifică adresa unui produs pe site (altfel --lista=)';
+        }
+        // Fiecare bază goală în woocommerce_permalinks e implicitul ei tradus în limba site-ului (wc_get_permalink_structure ia bazele
+        // nesalvate una câte una), chiar când cealaltă e salvată; lista ia implicitul netradus.
+        $implicite = [];
+        if ($produse > 0 && !$i->magazin['baze_salvate']['produse'] && $i->caleProdus(['slug' => 'x']) !== null) {
+            $implicite[] = '/' . $i->magazin['baza_produse'] . '/';
+        }
+        if (!$i->magazin['baze_salvate']['categorii'] && array_filter($i->magazin['categorii'], static fn (array $c): bool => (int) $c['numar'] > 0) !== []) {
+            $implicite[] = '/' . $i->magazin['baza_categorii'] . '/';
+        }
+        if ($implicite !== [] && !in_array(strtolower(substr((string) $i->site['limba'], 0, 2)), ['', 'en'], true)) {
+            $rez[] = (count($implicite) > 1 ? 'bazele adreselor WooCommerce nu sunt salvate' : 'baza ' . $implicite[0] . ' a adreselor WooCommerce nu e salvată')
+                . ' (woocommerce_permalinks): lista ia ' . implode(' și ', $implicite) . ', ' . (count($implicite) > 1 ? 'implicitele netraduse' : 'implicitul netradus')
+                . ', dar pe un site în ' . $i->site['limba'] . ' WooCommerce ' . (count($implicite) > 1 ? 'le' : 'o') . ' poate traduce: '
+                . 'verifică adresa unui produs și a unei categorii pe site (altfel --lista=)';
         }
         $checkout = self::checkout($i);
         if ((int) ($i->magazin['pagini']['checkout'] ?? 0) > 0 && $checkout === null) {
