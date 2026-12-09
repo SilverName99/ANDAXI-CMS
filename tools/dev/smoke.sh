@@ -705,6 +705,23 @@ if [ "$PACHET" = "toate" ]; then
     fi
 fi
 
+# Restul unei comenzi plătite doar în parte, ramburs pe AWB (livrare_fan, 9 dec 2026): tools/dev/test-awb-ramburs.php, pe licența
+# „toate”, cu al doilea server al codului (+67) spre FAN-ul fals (+65) și ERP-ul fals (+66): previzualizarea, emiterea (bifa, suma
+# recalculată de server, serviciul cu ramburs, contul, linkul anulat), reemiterea raportată în ERP, căderea pe „Standard” oprită,
+# aprobarea din ERP, comenzile cu ramburs neschimbate. Pune la loc toată baza (CHECKSUM TABLE).
+if [ "$PACHET" = "toate" ]; then
+    scrie ""
+    scrie "== Restul pe ramburs al unei comenzi plătite doar în parte (tools/dev/test-awb-ramburs.php)"
+    if "$RADACINA/tools/dev/php.sh" "$RADACINA/tools/dev/test-awb-ramburs.php" > "$TMP/test-awb-ramburs.log" 2>&1; then
+        TRECUTE=$((TRECUTE + 1))
+        scrie "  OK    $(tail -1 "$TMP/test-awb-ramburs.log" | sed 's/ Raport: .*//')"
+    else
+        ESECURI=$((ESECURI + 1))
+        scrie "  EȘEC  test-awb-ramburs.php:"
+        grep -E 'EȘEC|EROARE|Rezultat' "$TMP/test-awb-ramburs.log" | head -20 | sed 's/^/        /' | tee -a "$RAPORT"
+    fi
+fi
+
 # „Vezi” din Emailuri trimise (16 nov 2026): tools/dev/test-emailuri-trimise.php, pe licența „toate”, pe serverul pornit aici:
 # conținutul păstrat (comprimat, exact ce a plecat), emailurile de dinainte, newsletterul din campanie, rolurile, păstrarea
 # limitată, ștergerea datelor; Chromium doar cu capturi (iframe-ul izolat). Pune la loc toată baza (CHECKSUM TABLE).

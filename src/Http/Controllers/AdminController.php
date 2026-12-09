@@ -6250,6 +6250,23 @@ final class AdminController
                 unset($order);
             }
 
+            // Restul unei comenzi plătite doar în parte, pus ramburs pe AWB-ul de acum: fereastra comenzii arată
+            // „Rest pe ramburs, AWB …”, ca încasarea să nu se înregistreze înainte să vireze FAN banii. Doar pe
+            // acele comenzi (celelalte rămân neschimbate).
+            if (\App\Support\Plugins::vizibil('livrare_fan')) {
+                $peRamburs = $this->awbCuRestPeRamburs($db, $orders);
+                if ($peRamburs !== []) {
+                    foreach ($orders as &$order) {
+                        $gasit = $peRamburs[(int) ($order['id'] ?? 0)] ?? null;
+                        if ($gasit !== null) {
+                            $order['rest_ramburs_awb'] = $gasit['awb'];
+                            $order['rest_ramburs_suma'] = $gasit['suma'];
+                        }
+                    }
+                    unset($order);
+                }
+            }
+
             if ($arePrecomanda) {
                 try {
                     $stmtP = $db->query(
@@ -9684,6 +9701,7 @@ final class AdminController
         int $orderId,
         bool $trimiteEmailTracking = true,
         ?int $colete = null,
+        ?bool $incaseazaRest = null,
     ): array
     {
         if ($orderId <= 0) {
@@ -9721,11 +9739,19 @@ final class AdminController
         // `$colete` vine din fereastra de emitere sau din aprobarea din ERP,
         // când omul a schimbat numărul calculat din greutate; null = se
         // calculează ca până acum.
+        $override = $colete !== null && $colete > 0 ? ['colete' => $colete] : [];
+        // Restul unei comenzi plătite doar în parte, ramburs: bifa din fereastra
+        // de emitere (null = cea implicită, ca la aprobarea din ERP); suma o
+        // recalculează serverul.
+        $restRamburs = $this->sumaRestPeRamburs($db, $order, $incaseazaRest);
+        if ($restRamburs > 0) {
+            $override['rest_ramburs'] = $restRamburs;
+        }
         $payload = $this->buildFanShipmentPayload(
             $order,
             $settings,
             $credentials['client_id'],
-            $colete !== null && $colete > 0 ? ['colete' => $colete] : [],
+            $override,
         );
         $awbServiceFallbackNote = '';
 
@@ -9798,6 +9824,9 @@ final class AdminController
                     // ERP-ul poate fi oprit; AWB-ul rămâne oricum pe comandă aici.
                 }
             }
+            if ($restRamburs > 0) {
+                $awbServiceFallbackNote .= $this->dupaAwbCuRestRamburs($db, $order, $awb, $restRamburs);
+            }
             if ($previousStatus !== 'completed') {
                 $this->applyOrderLoyaltyTransitions($db, $orderId, $previousStatus, 'completed');
             }
@@ -9839,6 +9868,7 @@ final class AdminController
         int $orderId,
         array $colete,
         bool $trimiteEmailTracking = true,
+        ?bool $incaseazaRest = null,
     ): array
     {
         if ($orderId <= 0 || $colete === []) {
@@ -9870,6 +9900,9 @@ final class AdminController
 
         $itemsBySku = $this->orderItemsBySku($db, $orderId);
         $totalColete = count($colete);
+        // Restul unei comenzi plătite doar în parte (bifa implicită, ca la AWB-ul
+        // unic): tot pe primul colet, ca rambursul comenzilor cu plata la livrare.
+        $restRamburs = $this->sumaRestPeRamburs($db, $order, $incaseazaRest);
         $generated = [];
         $errors = [];
         $note = [];
@@ -9903,6 +9936,7 @@ final class AdminController
                 'items' => $items,
                 // Rambursul întreg pe primul colet; restul pleacă fără ramburs.
                 'cod' => $index === 0 ? null : 0.0,
+                'rest_ramburs' => $index === 0 ? $restRamburs : 0.0,
                 'declared_value' => $valoare > 0 ? round($valoare, 2) : null,
                 'content_suffix' => '— ' . $eticheta,
                 'sender_gestiune_id' => $gestiuneId,
@@ -9964,6 +9998,9 @@ final class AdminController
             EmailAutomation::sendOrderTemplateById($db, $settings, $orderId, 'shipped');
         }
 
+        if ($restRamburs > 0 && (int) ($generated[0]['colet'] ?? 0) === 1) {
+            $note[] = trim($this->dupaAwbCuRestRamburs($db, $order, (string) $generated[0]['awb'], $restRamburs));
+        }
         $listaAwb = implode(', ', array_column($generated, 'awb'));
         if ($errors !== []) {
             return [
@@ -11240,6 +11277,12 @@ final class AdminController
         // anunțat pe altă cale.
         $trimiteEmail = (string) ($_POST['trimite_email_tracking'] ?? '1') !== '0';
 
+        // Bifa „Încasează restul de X lei ramburs” (comenzile plătite doar în parte):
+        // „1” / „0”; lipsă = cea implicită. Doar bifa contează: suma o recalculează
+        // serverul, orice sumă trimisă în cerere se ignoră.
+        $bifaRest = (string) ($_POST['ramburs_rest'] ?? '');
+        $incaseazaRest = $bifaRest === '1' ? true : ($bifaRest === '0' ? false : null);
+
         try {
             $coleteAlese = (int) ($_POST['colete'] ?? 0);
             $result = $this->createFanAwbInternal(
@@ -11247,6 +11290,7 @@ final class AdminController
                 $id,
                 $trimiteEmail,
                 $coleteAlese > 0 ? $coleteAlese : null,
+                $incaseazaRest,
             );
             Flash::set(($result['ok'] ?? false) ? 'success' : 'error', (string) ($result['message'] ?? 'Nu am putut genera AWB.'));
         } catch (Throwable $exception) {
@@ -20597,8 +20641,18 @@ HTML;
         }
         $settings = Settings::all($db);
         $credentials = $this->fanCredentialsFromSettings($settings);
+        // Comanda plătită doar în parte: bifa „Încasează restul…” (ramburs_rest=1/0;
+        // lipsă = cea implicită), ca fereastra să arate pe loc serviciul și rambursul.
+        $rest = $this->restPeRambursAwb($db, $order);
+        $bifaRest = (string) ($_GET["ramburs_rest"] ?? "");
+        $restBifat = $bifaRest === "1" ? true : ($bifaRest === "0" ? false : $rest["implicit"]);
         try {
-            $payload = $this->buildFanShipmentPayload($order, $settings, (int) ($credentials["client_id"] ?? 0));
+            $payload = $this->buildFanShipmentPayload(
+                $order,
+                $settings,
+                (int) ($credentials["client_id"] ?? 0),
+                $restBifat && $rest["suma"] > 0 ? ["rest_ramburs" => $rest["suma"]] : []
+            );
         } catch (Throwable $e) {
             echo json_encode([
                 "ok" => false,
@@ -20623,7 +20677,7 @@ HTML;
             }
         }
 
-        echo json_encode([
+        $raspuns = [
             "ok" => true,
             "trimis" => [
                 "serviciu" => (string) ($info["service"] ?? ""),
@@ -20645,7 +20699,18 @@ HTML;
             "produse" => $produse,
             "fara_gramaj" => array_values(array_unique($faraGramaj)),
             "kg_max_colet" => (float) str_replace(",", ".", (string) ($settings["fan_kg_max_colet"] ?? "13")),
-        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        ];
+        // Doar pe comenzile plătite doar în parte (nu ramburs): răspunsul celorlalte rămâne cel de până acum.
+        if ($rest["suma"] > 0) {
+            $raspuns["rest_ramburs"] = [
+                "suma" => $rest["suma"],
+                "bifat" => $restBifat,
+                "implicit" => $rest["implicit"],
+                "link_deschis" => $rest["link_deschis"],
+                "fanbox" => (string) ($adresa["pickupLocationId"] ?? "") !== "",
+            ];
+        }
+        echo json_encode($raspuns, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 
     private function loadOrderForFan(PDO $db, int $orderId): ?array
@@ -20729,6 +20794,135 @@ HTML;
             ? $total
             : round((float) $incasat, 2);
         return max(0.0, round($total - $incasat, 2));
+    }
+
+    /**
+     * Restul unei comenzi plătite online doar în parte, pe care AWB-ul îl poate
+     * încasa ramburs (comanda 213278: plătită cu cardul, apoi un produs adăugat
+     * din admin, „de plătit la livrare”). Banca nu poate lua în plus: la BT se
+     * încasează cel mult suma blocată pe card, iar eliberarea ei face comanda
+     * din nou neplătită. Rămâne curierul.
+     *
+     *  - `suma`: același rest pe care îl arată fereastra comenzii („Rest de
+     *    încasat”: plătită, iar încasatul e sub total); 0 la comenzile cu plata
+     *    la livrare (ele își au rambursul lor, neschimbat), la cele neplătite
+     *    (o comandă cu cardul neplătită nu pleacă niciodată ramburs) și la cele
+     *    plătite integral;
+     *  - `link_deschis`: comanda are un link de plată pentru diferență încă
+     *    neplătit și neexpirat (clientul poate plăti pe el);
+     *  - `implicit`: bifa „Încasează restul…” pusă din start — doar fără un
+     *    asemenea link. Aprobarea din ERP (AWB-ul emis singur) folosește tot ea.
+     *
+     * @return array{suma: float, link_deschis: bool, implicit: bool}
+     */
+    private function restPeRambursAwb(PDO $db, array $order): array
+    {
+        $gol = ['suma' => 0.0, 'link_deschis' => false, 'implicit' => false];
+        if ((string) ($order['payment_method'] ?? '') === 'cod') {
+            return $gol;
+        }
+        $rest = \App\Support\PaymentLink::restDeIncasat($order);
+        if ($rest <= 0.009) {
+            return $gol;
+        }
+        $linkDeschis = false;
+        try {
+            $stmt = $db->prepare(
+                'SELECT referinta, status, created_at, expires_at FROM order_payment_links
+                 WHERE order_id = :id AND status = :asteptare'
+            );
+            $stmt->execute(['id' => (int) ($order['id'] ?? 0), 'asteptare' => \App\Support\PaymentLink::STATUS_ASTEPTARE]);
+            foreach ($stmt->fetchAll() ?: [] as $link) {
+                if (!\App\Support\PaymentLink::esteIntegral($link) && !\App\Support\PaymentLink::esteExpirat($link)) {
+                    $linkDeschis = true;
+                    break;
+                }
+            }
+        } catch (Throwable) {
+            // Fără tabelul linkurilor (pluginul link_plata n-a fost niciodată pe site): niciun link.
+        }
+        return ['suma' => $rest, 'link_deschis' => $linkDeschis, 'implicit' => !$linkDeschis];
+    }
+
+    /**
+     * Rambursul pe care îl pune AWB-ul pe restul comenzii: suma recalculată aici
+     * dacă bifa e pusă (`$bifat` null = bifa implicită), altfel 0.
+     */
+    private function sumaRestPeRamburs(PDO $db, array $order, ?bool $bifat): float
+    {
+        $rest = $this->restPeRambursAwb($db, $order);
+        $bifa = $bifat ?? $rest['implicit'];
+        return $bifa && $rest['suma'] > 0 ? $rest['suma'] : 0.0;
+    }
+
+    /**
+     * După un AWB care încasează ramburs restul comenzii: linkurile de plată
+     * pentru diferență încă neplătite se anulează (clientul nu poate plăti de
+     * două ori), iar jurnalul ține AWB-ul și suma — fereastra comenzii arată
+     * din el „Rest pe ramburs, AWB …”, ca nimeni să nu apese „Înregistrează
+     * încasarea” înainte să vireze FAN banii. Întoarce textul pentru om.
+     */
+    private function dupaAwbCuRestRamburs(PDO $db, array $order, string $awb, float $suma): string
+    {
+        $orderId = (int) ($order['id'] ?? 0);
+        $anulate = 0;
+        try {
+            $stmt = $db->prepare('SELECT id, referinta FROM order_payment_links WHERE order_id = :id AND status = :asteptare');
+            $stmt->execute(['id' => $orderId, 'asteptare' => \App\Support\PaymentLink::STATUS_ASTEPTARE]);
+            foreach ($stmt->fetchAll() ?: [] as $link) {
+                if (!\App\Support\PaymentLink::esteIntegral($link) && \App\Support\PaymentLink::anuleaza($db, (int) $link['id'])) {
+                    $anulate++;
+                }
+            }
+        } catch (Throwable) {
+            // Fără tabelul linkurilor nu e nimic de anulat.
+        }
+        AdminActivityLog::log($db, 'awb_ramburs_rest', [
+            'comanda_id' => $orderId,
+            'comanda' => (string) ($order['order_number'] ?? $orderId),
+            'awb' => $awb,
+            'suma' => number_format($suma, 2, '.', ''),
+            'linkuri_anulate' => $anulate,
+        ]);
+        return ' Restul comenzii (' . number_format($suma, 2, ',', '.') . ' lei) se încasează ramburs pe AWB.'
+            . ($anulate > 0 ? ' Linkul de plată pentru diferență a fost anulat.' : '');
+    }
+
+    /**
+     * AWB-urile cu restul comenzii pe ramburs, din jurnal (dupaAwbCuRestRamburs), pentru fereastra comenzilor date:
+     * id comandă => [awb, suma]. Doar cel mai nou pe comandă, și doar dacă e AWB-ul de acum (reemis fără ramburs = nimic).
+     *
+     * @param array<int, array<string, mixed>> $orders
+     * @return array<int, array{awb: string, suma: string}>
+     */
+    private function awbCuRestPeRamburs(PDO $db, array $orders): array
+    {
+        $cautate = [];
+        foreach ($orders as $order) {
+            $awb = trim((string) ($order['fan_awb'] ?? ''));
+            if ($awb !== '' && (string) ($order['payment_method'] ?? '') !== 'cod'
+                && \App\Support\PaymentLink::restDeIncasat($order) > 0.009) {
+                $cautate[(int) ($order['id'] ?? 0)] = $awb;
+            }
+        }
+        if ($cautate === []) {
+            return [];
+        }
+        $gasite = [];
+        try {
+            $stmt = $db->query("SELECT context_json FROM admin_activity_log WHERE action = 'awb_ramburs_rest' ORDER BY id DESC LIMIT 1000");
+            foreach (($stmt !== false ? $stmt->fetchAll(PDO::FETCH_COLUMN) : []) as $json) {
+                $context = json_decode((string) $json, true);
+                $id = is_array($context) ? (int) ($context['comanda_id'] ?? 0) : 0;
+                if ($id <= 0 || !isset($cautate[$id]) || isset($gasite[$id])) {
+                    continue;
+                }
+                $gasite[$id] = ['awb' => (string) ($context['awb'] ?? ''), 'suma' => (string) ($context['suma'] ?? '')];
+            }
+        } catch (Throwable) {
+            return [];
+        }
+        return array_filter($gasite, static fn (array $g, int $id): bool => $g['awb'] === $cautate[$id], ARRAY_FILTER_USE_BOTH);
     }
 
     private function buildFanShipmentPayload(array $order, array $settings, int $clientId, array $override = []): array
@@ -20899,6 +21093,16 @@ HTML;
         $cod = ((string) ($order['payment_method'] ?? '') === 'cod')
             ? $this->restDeIncasat($order)
             : 0.0;
+        // Comanda plătită online doar în parte (un produs adăugat după plată): restul
+        // poate pleca ramburs, dacă la emitere a rămas bifat „Încasează restul…”.
+        // Suma vine numai din restPeRambursAwb (calculată aici, pe server), nu din cerere.
+        if (
+            (string) ($order['payment_method'] ?? '') !== 'cod'
+            && isset($override['rest_ramburs'])
+            && (float) $override['rest_ramburs'] > 0
+        ) {
+            $cod = round((float) $override['rest_ramburs'], 2);
+        }
         if (array_key_exists('cod', $override) && $override['cod'] !== null) {
             $cod = (float) $override['cod'];
         }

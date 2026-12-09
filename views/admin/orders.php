@@ -819,6 +819,15 @@ admin_componenta('panou-lateral', ['mod' => 'sertar', 'id' => 'comanda-panou', '
         <div style="padding:18px 20px;display:grid;gap:14px;">
             <p id="awb-modal-text" style="margin:0;color:#334155;line-height:1.5;"></p>
             <div id="awb-modal-preview" class="awb-preview" aria-live="polite"></div>
+<?= \App\Support\Dev::marcaj('ar:awb-bifa') ?>
+            <label id="awb-modal-rest" style="display:none;align-items:flex-start;gap:8px;cursor:pointer;">
+                <input type="checkbox" id="awb-modal-rest-bifa" style="margin-top:3px;">
+                <span>
+                    <span id="awb-modal-rest-text"></span>
+                    <small id="awb-modal-rest-nota" style="display:block;color:#64748b;"></small>
+                </span>
+            </label>
+<?= \App\Support\Dev::marcaj('ar:awb-bifa', true) ?>
             <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;">
                 <input type="checkbox" id="awb-modal-email" checked style="margin-top:3px;">
                 <span>
@@ -919,14 +928,46 @@ window.orderProducts = <?= json_encode(array_map(static function (array $p): arr
 
         const awbPreview = document.getElementById('awb-modal-preview');
         const kg = (v) => `${Number(v || 0).toFixed(2)} kg`;
-        const ron = (v) => `${Number(v || 0).toFixed(2)} RON`;
+        const ron = (v) => `${Number(v || 0).toFixed(2)} RON`;<?= \App\Support\Dev::marcaj('ar:awb-rest-js') ?>
+
+        // Comanda plătită doar în parte (nu ramburs): bifa „Încasează restul de X lei ramburs”, din `rest_ramburs` al
+        // previzualizării. Bifată sau debifată, previzualizarea se cere din nou (serviciul și rambursul de atunci); la
+        // emitere pleacă doar bifa (ramburs_rest=1/0), suma o recalculează serverul. Fără ea, serverul pune bifa implicită.
+        const awbRest = document.getElementById('awb-modal-rest');
+        const awbRestBifa = document.getElementById('awb-modal-rest-bifa');
+        let awbRestAles = '';
+        let awbRestComanda = '0';
+        const puneRest = (vizibil) => { if (awbRest) awbRest.style.display = vizibil ? 'flex' : 'none'; };
+        const awbRestCerere = () => (awbRestAles !== '' ? `?ramburs_rest=${awbRestAles}` : '');
+        const arataRest = (d) => {
+            if (!awbRest || !awbRestBifa) return;
+            const r = d && d.ok === true ? d.rest_ramburs : null;
+            if (!r || Number(r.suma || 0) <= 0) {
+                puneRest(false);
+                awbRestAles = '';
+                return;
+            }
+            puneRest(true);
+            awbRestBifa.checked = r.bifat === true;
+            document.getElementById('awb-modal-rest-text').textContent = `Încasează restul de ${Number(r.suma).toFixed(2)} lei ramburs`
+                + (r.fanbox ? ' (la FANbox: plata cu cardul la ridicare)' : '');
+            document.getElementById('awb-modal-rest-nota').textContent = r.link_deschis
+                ? 'Comanda are un link de plată pentru diferență încă neplătit; bifat, linkul se anulează la emitere.'
+                : 'Comanda e plătită doar în parte. Bifat, AWB-ul pleacă pe serviciul cu ramburs, iar FAN virează banii în contul din Setări livrare.';
+        };
+        awbRestBifa?.addEventListener('change', () => {
+            awbRestAles = awbRestBifa.checked ? '1' : '0';
+            incarcaPreview(awbRestComanda);
+        });
+<?= \App\Support\Dev::marcaj('ar:awb-rest-js', true) ?>
+
 
         /** Ce pleacă spre FAN, arătat înainte de emitere. */
         const incarcaPreview = async (comandaId) => {
             if (!awbPreview) return;
             awbPreview.innerHTML = '<small class="awb-preview-load">Se încarcă ce se trimite la FAN…</small>';
             try {
-                const r = await fetch(`/admin/orders/${comandaId}/fan-awb-preview`, {
+                const r = await fetch(`/admin/orders/${comandaId}/fan-awb-preview${awbRestCerere()}`, {
                     headers: { Accept: 'application/json' },
                     credentials: 'same-origin',
                 });
@@ -944,7 +985,11 @@ window.orderProducts = <?= json_encode(array_map(static function (array $p): arr
                     awbPreview.innerHTML = `<small class="awb-preview-err">${esc(d?.message || 'Nu am putut citi ce se trimite.')}</small>`;
                     return;
                 }
-                const t = d.trimis || {};
+                const t = d.trimis || {};<?= \App\Support\Dev::marcaj('ar:awb-rest-arata') ?>
+
+                arataRest(d);
+<?= \App\Support\Dev::marcaj('ar:awb-rest-arata', true) ?>
+
                 // Numărul de colete se poate schimba aici: calculul merge doar
                 // după greutate și nu știe, de exemplu, că un bax pleacă separat.
                 const coleteCamp = Number(t.colete || 0) > 0
@@ -994,7 +1039,13 @@ window.orderProducts = <?= json_encode(array_map(static function (array $p): arr
                 e.preventDefault();
                 awbForm = form;
                 awbText.textContent = form.dataset.awbConfirm || '';
-                awbEmail.checked = true;
+                awbEmail.checked = true;<?= \App\Support\Dev::marcaj('ar:awb-rest-deschide') ?>
+
+                awbRestAles = '';
+                awbRestComanda = form.dataset.awbComanda || '0';
+                puneRest(false);
+<?= \App\Support\Dev::marcaj('ar:awb-rest-deschide', true) ?>
+
                 awbModal.classList.add('open');
                 incarcaPreview(form.dataset.awbComanda || '0');
             });
@@ -1003,7 +1054,19 @@ window.orderProducts = <?= json_encode(array_map(static function (array $p): arr
         document.getElementById('awb-modal-ok').addEventListener('click', () => {
             if (!awbForm) return;
             const camp = awbForm.querySelector('[data-awb-email]');
-            if (camp) camp.value = awbEmail.checked ? '1' : '0';
+            if (camp) camp.value = awbEmail.checked ? '1' : '0';<?= \App\Support\Dev::marcaj('ar:awb-rest-trimite') ?>
+
+            // Bifa restului pleacă doar când s-a arătat; altfel serverul o pune pe cea implicită.
+            awbForm.querySelector('input[name="ramburs_rest"]')?.remove();
+            if (awbRest && awbRest.style.display !== 'none' && awbRestBifa) {
+                const bifa = document.createElement('input');
+                bifa.type = 'hidden';
+                bifa.name = 'ramburs_rest';
+                bifa.value = awbRestBifa.checked ? '1' : '0';
+                awbForm.appendChild(bifa);
+            }
+<?= \App\Support\Dev::marcaj('ar:awb-rest-trimite', true) ?>
+
             // Coletele se trimit doar când omul le-a schimbat; altfel serverul
             // le calculează singur, ca până acum.
             const coleteInput = document.getElementById('awb-modal-colete');
@@ -1521,6 +1584,10 @@ window.orderProducts = <?= json_encode(array_map(static function (array $p): arr
                         <p style="margin:0 0 8px;color:#92400e;font-size:13px;">
                             Comanda e plătită doar în parte. Rest de încasat: <strong>${orderMoney(restDeIncasat)}</strong>.
                         </p>
+<?= \App\Support\Dev::marcaj('ar:rest-ramburs') ?>${String(order.rest_ramburs_awb || '') !== '' ? `<p style="margin:0 0 8px;padding:6px 8px;background:#fff;border:1px solid #fde68a;border-radius:5px;color:#92400e;font-size:13px;">
+                            Rest pe ramburs, AWB <strong>${esc(order.rest_ramburs_awb)}</strong>: FAN încasează ${orderMoney(toAmount(order.rest_ramburs_suma || restDeIncasat))} la livrare.
+                            „Înregistrează încasarea” (Ramburs la curier) doar după ce FAN a virat banii; nu trimite link de plată pentru diferență, clientul ar plăti de două ori.
+                        </p>` : ''}<?= \App\Support\Dev::marcaj('ar:rest-ramburs', true) ?>
 <?php if ($poateLinkPlata): ?>
                         <button type="button" onclick="sendPaymentLink(${order.id})" style="padding:6px 12px;background:#1a7a5e;color:#fff;border:none;border-radius:5px;cursor:pointer;font-size:13px;">Trimite link de plată pentru diferență</button>
                         <span id="payment-link-status-${order.id}" style="font-size:13px;margin-left:8px;"></span>

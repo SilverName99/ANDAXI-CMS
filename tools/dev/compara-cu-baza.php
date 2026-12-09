@@ -1160,6 +1160,15 @@ $deBioscem = [
         'motiv' => 'link_plata (revizuirea din 9 nov): POST /admin/orders/{id}/payment-link cere jetonul AdminCsrf (antetul X-CSRF-Token); '
             . 'site-uri/bioscem/ce-se-schimba.md',
     ],
+    // Restul unei comenzi plătite doar în parte, ramburs pe AWB (9 dec 2026): previzualizarea AWB-ului se cere cu bifa aleasă
+    // (?ramburs_rest=1/0, din marcajul ar:awb-rest-js; fără bifă, adresa de până acum).
+    [
+        'nume' => 'Admin → Comenzi: previzualizarea AWB cu bifa restului pe ramburs',
+        'cale' => ['/admin/orders', '/admin/orders?*'],
+        'nou' => '/fan-awb-preview${awbRestCerere()}`',
+        'vechi' => '/fan-awb-preview`',
+        'motiv' => 'ramburs pe rest (9 dec): GET /admin/orders/{id}/fan-awb-preview primește bifa; site-uri/bioscem/ce-se-schimba.md',
+    ],
     // Revizuirea a doua (9 nov): pe o comandă „Plătită de două ori”, „Rambursează” / „Anulează autorizarea” pe plata BT socotită
     // cere confirmarea explicită (fereastra spune care plată e socotită), apoi trimite confirm_dubla=1.
     [
@@ -1801,6 +1810,22 @@ $marcajePort = [
         . 'în fereastra comenzii (lista cu starea lor, „Trimite link de plată” pentru o comandă cu plata eșuată)'],
     'lp:linkuri-js' => ['cale' => ['/admin/orders', '/admin/orders?*'], 'motiv' => 'link_plata (9 nov): scriptul zonei '
         . '(public/assets/js/admin/link-plata.js) și jetonul anti-CSRF al trimiterii'],
+    // Restul unei comenzi plătite doar în parte, ramburs pe AWB (9 dec 2026, cerut de Bioscem după comanda 213278; nou, al pluginului
+    // livrare_fan: sursa „ar”). În fereastra „Emitere AWB FAN”, bifa „Încasează restul de X lei ramburs” (arătată doar când
+    // previzualizarea are rest_ramburs) și scriptul ei: previzualizarea cerută din nou la bifare, bifa trimisă la emitere; în
+    // fereastra comenzii, „Rest pe ramburs, AWB …” (doar pe comenzile cu rest_ramburs_awb). site-uri/bioscem/ce-se-schimba.md.
+    'ar:awb-bifa' => ['cale' => ['/admin/orders', '/admin/orders?*'], 'motiv' => 'ramburs pe rest (9 dec): bifa „Încasează restul '
+        . 'de X lei ramburs” din fereastra „Emitere AWB FAN”'],
+    'ar:awb-rest-js' => ['cale' => ['/admin/orders', '/admin/orders?*'], 'motiv' => 'ramburs pe rest (9 dec): scriptul bifei '
+        . '(rest_ramburs din previzualizare, previzualizarea cerută din nou la bifare)'],
+    'ar:awb-rest-arata' => ['cale' => ['/admin/orders', '/admin/orders?*'], 'motiv' => 'ramburs pe rest (9 dec): bifa arătată '
+        . 'după previzualizare'],
+    'ar:awb-rest-deschide' => ['cale' => ['/admin/orders', '/admin/orders?*'], 'motiv' => 'ramburs pe rest (9 dec): bifa ascunsă '
+        . 'și uitată la deschiderea ferestrei'],
+    'ar:awb-rest-trimite' => ['cale' => ['/admin/orders', '/admin/orders?*'], 'motiv' => 'ramburs pe rest (9 dec): bifa trimisă '
+        . 'la emitere (ramburs_rest=1/0), doar când s-a arătat'],
+    'ar:rest-ramburs' => ['cale' => ['/admin/orders', '/admin/orders?*'], 'motiv' => 'ramburs pe rest (9 dec): „Rest pe ramburs, '
+        . 'AWB …” în fereastra comenzii, cu „Înregistrează încasarea” doar după ce FAN a virat banii'],
     // „Vezi” din Emailuri trimise (16 nov 2026, cerut de Biovitality; nou, al nucleului, pe orice site: sursa „em”). Sub tabelul
     // istoricului: lista id-urilor rândurilor, scriptul care pune butonul „Vezi” pe fiecare rând, stilul și sertarul în care se
     // încarcă emailul (App\Support\EmailContinut; tools/dev/test-emailuri-trimise.php). Rândurile tabelului rămân cele din bază.

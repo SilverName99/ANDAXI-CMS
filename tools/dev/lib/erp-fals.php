@@ -13,8 +13,8 @@ declare(strict_types=1);
  *    secunde, apoi răspunde normal; un client cu timeout mai scurt renunță înainte);
  *  - `pauza`: secundele modului `incet` (implicit 10; se acceptă și zecimale);
  *  - `cunoscute.json`: SKU => disponibil, SKU-urile pe care ERP-ul le cunoaște; celelalte sunt „necunoscute”;
- *  - `cereri.jsonl`: scris de aici, un rând pe cerere: metoda, calea, SKU-urile cerute (la stoc) și numărul
- *    comenzii (la trimiterea unei comenzi).
+ *  - `cereri.jsonl`: scris de aici, un rând pe cerere: metoda, calea, SKU-urile cerute (la stoc), numărul
+ *    comenzii (la trimiterea unei comenzi) și numărul comenzii cu AWB-ul (la raportarea AWB-ului, /api/site/comenzi/awb).
  *
  * Răspunsuri: POST /api/site/stoc (stocul, ca ERP-ul: `sku`, `cunoscut`, `disponibil`, `existent`),
  * POST /api/comenzi-site/ingest (comanda primită, `comandaId` = FALS-<numărul comenzii>), GET /api/site/ping,
@@ -47,6 +47,10 @@ if ($cale === '/api/site/stoc') {
 }
 if ($cale === '/api/comenzi-site/ingest') {
     $rand['numar'] = (string) ($corp['numarSite'] ?? '');
+}
+if ($cale === '/api/site/comenzi/awb') {
+    $rand['numar'] = (string) ($corp['numarSite'] ?? '');
+    $rand['awb'] = (string) ($corp['awb'] ?? '');
 }
 file_put_contents($dosar . '/cereri.jsonl', json_encode($rand, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n", FILE_APPEND | LOCK_EX);
 

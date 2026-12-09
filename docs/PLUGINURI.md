@@ -1016,6 +1016,29 @@ dispar, iar linkurile spre el se scot din pagini.
   „Trimite automat emailul…” din Setări livrare (`shipping_pickup_auto_ready`, implicit `1`; bifa apare și se salvează doar cu
   pluginul `erp` vizibil); mesajul aprobării spune dacă a plecat. Adresa trimisă la BT în `orderBundle` (`postAddress`, livrare
   și facturare) e tăiată la ultimul cuvânt întreg din 50 de caractere (Bioscem `c47f270`: producția BT refuză mai lung, cod 8).
+- **Restul unei comenzi plătite doar în parte, ramburs pe AWB** (9 dec 2026, după comanda Bioscem 213278: plătită cu cardul,
+  apoi un produs adăugat din admin, de plătit la livrare). Banca nu poate lua în plus (la BT se încasează cel mult suma
+  blocată pe card, iar eliberarea ei face comanda din nou neplătită), deci restul îl încasează curierul. În fereastra
+  „Emitere AWB FAN”, bifa „Încasează restul de X lei ramburs” (la FANbox și „la FANbox: plata cu cardul la ridicare”), arătată
+  doar pe o comandă care nu e cu plata la livrare, plătită, cu încasatul sub total: exact „Rest de încasat” din fereastra
+  comenzii (`PaymentLink::restDeIncasat`). Bifată implicit, în afară de comanda cu un link de plată pentru diferență încă
+  neplătit și neexpirat (`AdminController::restPeRambursAwb`). Bifată sau debifată, previzualizarea se cere din nou
+  (`GET /admin/orders/{id}/fan-awb-preview?ramburs_rest=1|0`; răspunsul are atunci `rest_ramburs`: suma, bifa, cea implicită,
+  linkul deschis, FANbox) și arată pe loc serviciul și rambursul. La emitere pleacă doar bifa (`ramburs_rest=1|0`; lipsă = cea
+  implicită): suma o recalculează serverul, orice sumă trimisă în cerere se ignoră. Bifată: rambursul = restul, serviciul cu
+  ramburs (`fan_service_type_fanbox_ramburs`, implicit „FANbox Cont Colector”, la FANbox; `fan_service_type_ramburs`, implicit
+  „Cont Colector”, la adresă), contul `fan_cod_iban` și banca, ca la comenzile cu plata la livrare (pe FANbox, Cont Colector
+  primește un colet pe AWB, iar clientul plătește cu cardul la locker; contul trebuie completat în Setări livrare). Pe AWB-urile
+  per depozit, doar pe primul. Aprobarea din ERP (AWB-ul emis singur) folosește bifa implicită. Un AWB cu
+  restul pe ramburs anulează linkurile de plată pentru diferență încă neplătite (clientul nu plătește de două ori) și lasă în
+  jurnal `awb_ramburs_rest` (comanda, AWB-ul, suma, linkurile anulate); din el fereastra comenzii arată „Rest pe ramburs, AWB …”,
+  cât AWB-ul de acum e acela, cu „Înregistrează încasarea” (Ramburs la curier) doar după ce FAN a virat banii. O comandă cu
+  cardul neplătită nu pleacă niciodată ramburs. Comenzile cu plata la livrare (`cod`) rămân exact ca înainte (bifa nu apare,
+  cererea la FAN e aceeași). Căderea singură pe „Standard” (FAN cere ramburs pe serviciul ales) nu se mai face pe niciun AWB cu
+  ramburs, oricare ar fi metoda de plată. Un AWB emis din nou din Comenzi se raportează în ERP (`reportAwb`, ca la aprobare;
+  până acum doar AWB-ul aprobării ajungea acolo). AWB-ul automat din checkout nu se schimbă: o comandă abia plasată nu e
+  plătită doar în parte. Testele: `tools/dev/test-awb-ramburs.php` (poarta G-livrare și testul de fum), cu FAN-ul fals
+  `tools/dev/lib/fan-fals.php` și ERP-ul fals.
 - **Are nevoie de**: magazin.
 - **Se oprește**: comenzile noi nu mai primesc FANbox, tarif live și ridicarea de la sediu (rămân regulile
   de transport generale); comenzile existente își fac AWB-ul, urmărirea și
@@ -1113,6 +1136,10 @@ dispar, iar linkurile spre el se scot din pagini.
   plată întreagă, sesiunea checkout-ului comenzii se expiră (`/v1/checkout/sessions/{id}/expire`). Trimiterea linkului pentru
   diferență cere și ea jetonul AdminCsrf. Testele: `tools/dev/test-link-plata.php` (și în testul de fum), cu o bancă BT falsă
   (`tools/dev/lib/bt-fals.php`).
+- **Diferența ramburs, pe AWB** (9 dec 2026, pluginul `livrare_fan`, mai sus): un link pentru diferență încă neplătit lasă
+  nebifată implicit „Încasează restul de X lei ramburs” din „Emitere AWB FAN”; un AWB emis cu restul pe ramburs anulează
+  linkurile pentru diferență încă neplătite, ca clientul să nu plătească de două ori. După „Rest pe ramburs, AWB …” nu se mai
+  trimite link pentru diferență (fereastra comenzii o spune), iar „Înregistrează încasarea” se face doar după ce FAN a virat banii.
 - **Are nevoie de**: magazin și cel puțin o plată cu cardul.
 - **Se oprește**: nu se mai trimit linkuri noi; cele trimise se pot plăti.
 - **Oprit**: butonul dispare, `/plata/…` dă 404.
