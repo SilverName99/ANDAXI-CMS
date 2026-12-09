@@ -234,7 +234,10 @@ final class FileVersions
      *
      * Doar copiile știute de `file_versions` (singurul cod care scrie în arhivă e `archive`); dacă erau, folderul vechi
      * din arhivă se șterge apoi cu tot ce a mai rămas în el, ca nimic să nu rămână neprotejat. O copie care nu se poate
-     * muta se șterge (cu rândul ei): o copie de siguranță pierdută e mai puțin rău decât una rămasă la vedere.
+     * muta (Bunny pică la mijloc) rămâne unde e, cu rândul ei, dacă acolo e păzită cel puțin cât ar fi fost în locul nou
+     * (locul nou fără parolă, sau locul vechi încă cu parolă); atunci folderul vechi nu se mai șterge. Altfel (locul vechi
+     * și-a pierdut parola, cel nou o are: un folder cu parolă redenumit sau mutat) se șterge, cu rândul ei: o copie de
+     * siguranță pierdută e mai puțin rău decât una rămasă la vedere.
      *
      * @return int câte copii s-au mutat
      */
@@ -253,6 +256,7 @@ final class FileVersions
         $vechi = self::ARCHIVE_FOLDER . '/' . $oldPrefix;
         $nou = self::ARCHIVE_FOLDER . '/' . $newPrefix;
         $mutate = 0;
+        $ramase = 0;
         foreach ($copii as $copie) {
             $tinta = $nou . substr($copie['version_path'], strlen($vechi));
             try {
@@ -261,6 +265,10 @@ final class FileVersions
                     ->execute(['nou' => mb_substr($tinta, 0, 760), 'id' => $copie['id']]);
                 $mutate++;
             } catch (Throwable) {
+                if (FolderPasswords::guardFor($db, $tinta) === null || FolderPasswords::guardFor($db, $copie['version_path']) !== null) {
+                    $ramase++;
+                    continue;
+                }
                 try {
                     $client->deleteFile($copie['version_path']);
                 } catch (Throwable) {
@@ -271,9 +279,11 @@ final class FileVersions
                 }
             }
         }
-        try {
-            $client->deleteFolder($vechi);
-        } catch (Throwable) {
+        if ($ramase === 0) {
+            try {
+                $client->deleteFolder($vechi);
+            } catch (Throwable) {
+            }
         }
 
         return $mutate;

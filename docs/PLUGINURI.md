@@ -2686,7 +2686,9 @@ de abonament (`client`: îl pune CRM-ul în licență doar unui site care îl fo
   doar cu cea veche, verificată prin aceeași frână (Administratorul General poate fără ea, scris în jurnal); redenumirea mută parola
   după folder, literă cu literă (exact calea mutată), ștergerea o șterge; din 9 decembrie, când folderul redenumit sau șters are o
   parolă (pe el sau pe un subfolder), copiile lui din `_versiuni` (cele din `file_versions`) merg după el, respectiv se șterg cu el,
-  în browser și în aplicație: înainte rămâneau sub calea veche, fără parolă, deschise oricui (un folder cu un subfolder cu parolă închis nu se șterge
+  în browser și în aplicație: înainte rămâneau sub calea veche, fără parolă, deschise oricui (o copie care nu se poate muta, când
+  Bunny pică la mijloc, rămâne unde e dacă acolo e păzită cel puțin cât ar fi fost în locul nou, altfel se șterge; vezi
+  `FileVersions::moveArchive`; un folder cu un subfolder cu parolă închis nu se șterge
   și nu se redenumește; aici literele mari nu contează, ca să refuze mai mult). Dacă folderul a primit o parolă între afișare și
   trimiterea formularului „Pune parolă”, cererea se refuză (nu scrie peste ea). Într-un folder cu parolă nu se arată
   adresele publice și miniaturile de pe CDN, iar în Galerie nu pleacă nimic (nici deschis). Dacă lista folderelor cu parolă nu se poate

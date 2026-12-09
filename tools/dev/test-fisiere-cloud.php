@@ -1341,6 +1341,23 @@ try {
     $verifica('G un folder cu parolă mutat: parola merge după el (același rând, deci și numărătoarea greșelilor), nimic rămas pe calea veche',
         $m['r']['cod'] === 200 && is_file($zonaNou . '/mutari/c/seif4/a.txt') && !is_dir($zonaNou . '/mutari/seif4')
         && $protectii('mutari/c/seif4') === $idSeif4 && $protectii('mutari/seif4') === [], $m['r']['corp'] . ' ' . json_encode([$idSeif4, $protectii('mutari/c/seif4')]));
+    foreach (['mutari/ist/f.txt' => "f ist\n", 'mutari/ist2/g.txt' => "g ist2\n"] as $cale => $continut) {
+        @mkdir(dirname($zonaNou . '/' . $cale), 0770, true);
+        file_put_contents($zonaNou . '/' . $cale, $continut);
+    }
+    $copieF = $copie('mutari/ist/f.txt', '20260104-000000');
+    $copieG = $copie('mutari/ist2/g.txt', '20260104-000001');
+    $randuriCopie = static fn (string $cale): int => (int) $dbNou->query('SELECT COUNT(*) FROM file_versions WHERE version_path = '
+        . $dbNou->quote($cale))->fetchColumn();
+    $refuza(['PUT /zona-test/_versiuni/mutari/c/f.txt/20260104-000000-f.txt', 'PUT /zona-test/_versiuni/mutari/seif/g.txt/20260104-000001-g.txt']);
+    $m = $muta($jAdmJ, 'mutari/ist/f.txt', 'mutari/c');
+    $m2 = $muta($jAdmJ, 'mutari/ist2/g.txt', 'mutari/seif');
+    $refuza([]);
+    $verifica('G o copie din _versiuni care nu se poate muta (Bunny pică) rămâne unde e, cu rândul ei, când acolo e la fel de păzită '
+        . '(între foldere fără parolă); intrată într-un folder cu parolă, se șterge (nu rămâne la vedere)', $m['r']['cod'] === 200
+        && is_file($zonaNou . '/mutari/c/f.txt') && is_file($zonaNou . '/' . $copieF) && $randuriCopie($copieF) === 1
+        && $m2['r']['cod'] === 200 && is_file($zonaNou . '/mutari/seif/g.txt') && !is_file($zonaNou . '/' . $copieG) && $randuriCopie($copieG) === 0,
+        $m['r']['corp'] . ' ' . $m2['r']['corp']);
     [$comun] = $sesiune('admin@exemplu.ro');
     $jComun = $jetonDin($comun, '/admin/bunny?path=mutari');
     $m = $muta($jsonDe($comun, $jComun), 'mutari/sursa/doc.txt', 'mutari/c');
