@@ -239,7 +239,7 @@ declare -A PORTI=(
     # (G-designuri) și sintaxa (G-php). G-cmp nu: editoarele de cod din admin au acum lista nouă a codurilor (diferență voită față de
     # Bioscem, nedeclarată încă în compara-cu-baza.php).
     [DES]="G-rute G-plug G-admin G-tastatura G-pachet G-calc G-designuri G-php"
-    # Restul unei comenzi plătite doar în parte pe ramburs (9 dec 2026, pluginul livrare_fan, după comanda Bioscem 213278): rutele
+    # Restul unei comenzi plătite doar în parte pe ramburs (9 dec 2026, pluginul livrare_fan, după o comandă Bioscem): rutele
     # neschimbate (G-rute), Bioscem neschimbat în afara diferențelor declarate (G-cmp: marcajele ar:* și previzualizarea cu bifa),
     # pluginurile (G-plug: livrarea FAN, ridicarea de la sediu), adminul (G-admin: fereastra „Emitere AWB FAN”), poarta ei (G-livrare)
     # și testul de fum, unde rulează și ea și linkul de plată (test-link-plata.php).

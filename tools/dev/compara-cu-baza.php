@@ -1810,7 +1810,7 @@ $marcajePort = [
         . 'în fereastra comenzii (lista cu starea lor, „Trimite link de plată” pentru o comandă cu plata eșuată)'],
     'lp:linkuri-js' => ['cale' => ['/admin/orders', '/admin/orders?*'], 'motiv' => 'link_plata (9 nov): scriptul zonei '
         . '(public/assets/js/admin/link-plata.js) și jetonul anti-CSRF al trimiterii'],
-    // Restul unei comenzi plătite doar în parte, ramburs pe AWB (9 dec 2026, cerut de Bioscem după comanda 213278; nou, al pluginului
+    // Restul unei comenzi plătite doar în parte, ramburs pe AWB (9 dec 2026, cerut de Bioscem după o comandă reală; nou, al pluginului
     // livrare_fan: sursa „ar”). În fereastra „Emitere AWB FAN”, bifa „Încasează restul de X lei ramburs” (arătată doar când
     // previzualizarea are rest_ramburs) și scriptul ei: previzualizarea cerută din nou la bifare, bifa trimisă la emitere; în
     // fereastra comenzii, „Rest pe ramburs, AWB …” (doar pe comenzile cu rest_ramburs_awb). site-uri/bioscem/ce-se-schimba.md.

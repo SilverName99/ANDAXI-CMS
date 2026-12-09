@@ -20838,7 +20838,7 @@ HTML;
 
     /**
      * Restul unei comenzi plătite online doar în parte, pe care AWB-ul îl poate
-     * încasa ramburs (comanda 213278: plătită cu cardul, apoi un produs adăugat
+     * încasa ramburs (o comandă reală: plătită cu cardul, apoi un produs adăugat
      * din admin, „de plătit la livrare”). Banca nu poate lua în plus: la BT se
      * încasează cel mult suma blocată pe card, iar eliberarea ei face comanda
      * din nou neplătită. Rămâne curierul.

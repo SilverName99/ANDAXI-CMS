@@ -1016,7 +1016,7 @@ dispar, iar linkurile spre el se scot din pagini.
   „Trimite automat emailul…” din Setări livrare (`shipping_pickup_auto_ready`, implicit `1`; bifa apare și se salvează doar cu
   pluginul `erp` vizibil); mesajul aprobării spune dacă a plecat. Adresa trimisă la BT în `orderBundle` (`postAddress`, livrare
   și facturare) e tăiată la ultimul cuvânt întreg din 50 de caractere (Bioscem `c47f270`: producția BT refuză mai lung, cod 8).
-- **Restul unei comenzi plătite doar în parte, ramburs pe AWB** (9 dec 2026, după comanda Bioscem 213278: plătită cu cardul,
+- **Restul unei comenzi plătite doar în parte, ramburs pe AWB** (9 dec 2026, după o comandă Bioscem: plătită cu cardul,
   apoi un produs adăugat din admin, de plătit la livrare). Banca nu poate lua în plus (la BT se încasează cel mult suma
   blocată pe card, iar eliberarea ei face comanda din nou neplătită), deci restul îl încasează curierul. În fereastra
   „Emitere AWB FAN”, bifa „Încasează restul de X lei ramburs” (la FANbox și „la FANbox: plata cu cardul la ridicare”), arătată

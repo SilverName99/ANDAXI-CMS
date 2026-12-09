@@ -319,7 +319,7 @@ $verifica('comanda cu ramburs, plătită în parte (100,00 din 375,30): rambursu
 $p = $preview($id1028, '1');
 $verifica('comanda cu cardul plătită integral: fără ramburs („Standard”), fără bifă, și cu ramburs_rest=1',
     (float) ($p['trimis']['ramburs'] ?? -1) === 0.0 && ($p['trimis']['serviciu'] ?? '') === 'Standard' && !array_key_exists('rest_ramburs', $p), $rez($p));
-// Comanda 1028 crește cu un produs de 65,00 lei după plată (ca 213278): plătită 122,80 din 187,80.
+// Comanda 1028 crește cu un produs de 65,00 lei după plată (ca în cazul real): plătită 122,80 din 187,80.
 $db->exec("UPDATE orders SET total = 187.80 WHERE id = $id1028");
 $p = $preview($id1028);
 $verifica('plătită în parte (122,80 din 187,80): bifa pusă implicit, rambursul = restul (65,00), „Cont Colector”',
