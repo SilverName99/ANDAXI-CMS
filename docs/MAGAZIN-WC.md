@@ -54,7 +54,11 @@ câmpurile volatile doar din lista închisă `Regiuni::NORMALIZARI` (§13 din sp
 `quantity_<13 hexa>`), `nonce:<numele câmpului>` (nonce-ul de 10 hexa al unui `<input name="…">` sau al parametrului din adresă, nu
 orice hexa), `cheie_cos` (cheile de 32 hexa ale rândurilor coșului în `cart[…]`, `data-cart-item-key`, `remove_item=`,
 `undo_item=`, `fcwc-qty-…`), `recaptcha` și `atribuire_comanda` (blocurile care există doar pe live: câmpul reCAPTCHA al logării și
-`<wc-order-attribution-inputs>`). O normalizare din afara listei e NU la dovadă. Octeții capturați ai regiunii îi dă
+`<wc-order-attribution-inputs>`), `gestionare_mailpoet` (diferența declarată VC-MP-03 a formularului de administrare MailPoet,
+`form.mailpoet-manage-subscription`, doar în cele două forme întregi: a lui MailPoet, cu acțiunea `/wp-admin/admin-post.php` și fără
+`_ax`, și a noastră, cu adresa de administrare a paginii și câmpul `_ax` de 10 hexa imediat după `token`; acțiunea devine
+`{{actiune_gestionare}}`, `_ax` se scoate, iar o formă amestecată, altă acțiune, alt atribut sau alt câmp rămân NU; o alege doar
+`mailpoet:pagina`). O normalizare din afara listei e NU la dovadă. Octeții capturați ai regiunii îi dă
 `ContextRegiune::capturat()` (la o cerere din `regiuni_capturate`, la dovadă din tăiere): de pildă clasele Divi ale modulelor
 coșului, la care randatorul adaugă sau scoate `et_pb_wc_cart_empty`. Un randator care scrie în `<script type="application/ld+json">`
 (`wc:jsonld_produs`) își codează datele cu `Regiuni::jsonScript` (`<`, `>`, `&`, ghilimelele ca `\u003C`…); cadrul refuză (500)

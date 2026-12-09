@@ -385,9 +385,22 @@ final class Regiuni
      *  - `cheie_cos`: cheile rândurilor coșului WooCommerce (32 hexa) din `cart[…]`, `data-cart-item-key`, `remove_item=`, `undo_item=`
      *    și `fcwc-qty-…`, ca `{{cheie}}`;
      *  - `recaptcha`: blocul reCAPTCHA al formularului de logare (câmpul `g-recaptcha-response` și scripturile lui), scos (decizia D1);
-     *  - `atribuire_comanda`: `<wc-order-attribution-inputs></wc-order-attribution-inputs>`, scos (atribuirea comenzii nu se portează).
+     *  - `atribuire_comanda`: `<wc-order-attribution-inputs></wc-order-attribution-inputs>`, scos (atribuirea comenzii nu se portează);
+     *  - `gestionare_mailpoet`: diferența declarată VC-MP-03 a formularului de administrare MailPoet
+     *    (`<form class="mailpoet-manage-subscription" method="post" action="…" novalidate>`), doar în cele două forme întregi ale ei:
+     *    a lui MailPoet (acțiunea `/wp-admin/admin-post.php`, adresa proprie făcută relativă de Captura\Normalizare, fără `_ax`) și a
+     *    noastră (acțiunea = adresa de administrare a paginii, `…mailpoet_router&amp;endpoint=subscription&amp;action=manage&amp;data=…`,
+     *    și câmpul `<input type="hidden" name="_ax" value="<10 hexa>" />` imediat după câmpul `token`): acțiunea devine
+     *    `{{actiune_gestionare}}`, iar câmpul `_ax` se scoate. Câmpurile ascunse dintre ele rămân octet cu octet; o formă amestecată
+     *    (acțiunea MailPoet cu `_ax`, a noastră fără), altă acțiune, alt atribut al formularului sau alt câmp rămân neatinse (NU).
      */
-    public const NORMALIZARI = ['quantity_uniqid', 'nonce:*', 'cheie_cos', 'recaptcha', 'atribuire_comanda'];
+    public const NORMALIZARI = ['quantity_uniqid', 'nonce:*', 'cheie_cos', 'recaptcha', 'atribuire_comanda', 'gestionare_mailpoet'];
+
+    /** Formularul de administrare MailPoet (normalizarea `gestionare_mailpoet`): începutul, acțiunea, câmpurile ascunse până la `token`, `_ax`. */
+    private const GESTIONARE_MAILPOET = '#(?<inceput><form class="mailpoet-manage-subscription" method="post" action=")'
+        . '(?<actiune>/wp-admin/admin-post\.php|/[^"?\#\s<>]*\?(?:[^"\#\s<>]*&amp;)?mailpoet_router&amp;endpoint=subscription&amp;action=manage&amp;data=[A-Za-z0-9+/]*)'
+        . '(?<campuri>" novalidate>(?:\n  <input type="hidden" name="[^"<>]*" value="[^"<>]*" ?/>)*?\n  <input type="hidden" name="token" value="[^"<>]*" />)'
+        . '(?<ax>\n  <input type="hidden" name="_ax" value="[0-9a-f]{10}" />)?#';
 
     /** Normalizările declarate, valide? null = da; altfel motivul. @param mixed $normalizari */
     public static function normalizariGresite(mixed $normalizari): ?string
@@ -415,6 +428,11 @@ final class Regiuni
                 $html = (string) preg_replace('/<input type="hidden" name="g-recaptcha-response"[^<>]*>\s*(?:<script\b[^>]*>.*?<\/script>\s*)*/s', '', $html);
             } elseif ($n === 'atribuire_comanda') {
                 $html = str_replace('<wc-order-attribution-inputs></wc-order-attribution-inputs>', '', $html);
+            } elseif ($n === 'gestionare_mailpoet') {
+                // Doar perechile întregi: acțiunea MailPoet fără `_ax` sau acțiunea noastră cu `_ax`; o formă amestecată rămâne cum e.
+                $html = (string) preg_replace_callback(self::GESTIONARE_MAILPOET, static fn (array $m): string
+                    => ($m['actiune'] === '/wp-admin/admin-post.php') === (($m['ax'] ?? '') === '')
+                        ? $m['inceput'] . '{{actiune_gestionare}}' . $m['campuri'] : $m[0], $html);
             } elseif (str_starts_with($n, 'nonce:')) {
                 $q = preg_quote(substr($n, 6), '/');
                 $html = (string) preg_replace('/(<input\b[^<>]*\bname="' . $q . '"[^<>]*\bvalue=")[0-9a-f]{10}"/', '${1}{{nonce}}"', $html);

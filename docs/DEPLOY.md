@@ -1289,8 +1289,9 @@ foaia capturată să-l stilizeze (coșul, checkout-ul, contul, listele de artico
   e cea de dinainte.
 - **Dovada** (la import, după P1): fiecare randator, cu starea capturii, dă octeții capturați după normalizarea declarată
   (`Captura\Normalizare`, apoi normalizările randatorului pe ambele părți, alese doar din lista închisă `Regiuni::NORMALIZARI`:
-  `quantity_uniqid`, `nonce:<numele câmpului>`, `cheie_cos`, `recaptcha`, `atribuire_comanda`; una din afara ei e NU); altfel NU, cu
-  primul octet diferit, și nimic scris. Toate regiunile unui document trec prin același `ContextRegiune`, ca la o cerere, iar la
+  `quantity_uniqid`, `nonce:<numele câmpului>`, `cheie_cos`, `recaptcha`, `atribuire_comanda`, `gestionare_mailpoet`; una din afara ei
+  e NU); altfel NU, cu primul octet diferit, și nimic scris.
+  Toate regiunile unui document trec prin același `ContextRegiune`, ca la o cerere, iar la
   sfârșit clasele corpului și titlul cerute de ele trebuie să fie cele capturate (o cerere fără jetonul ei în document e tot NU).
   Ieșirea lui, pusă în documentul așteptat, nu aduce nicio problemă nouă a politicii HTML-ului capturat, iar ieșirea unui atribut se
   poate pune între ghilimele. Un randator încă neconstruit (clasa lui din catalog nu există) n-are dovadă: un document cu regiunea
@@ -1414,10 +1415,15 @@ capturat primește cadrul R al unei capturi reale: formularul de administrare al
 `data-parsley-errors-container` și `data-parsley-names` (fără câmpuri personalizate, NU oricum la import, n-are `data-parsley-required`,
 `-type`, `-minlength`…), toate trei în `SchemaDivi4` de la runda 1 de reparații a pistei A (SPEC-A-03, [MAGAZIN-WC.md](MAGAZIN-WC.md),
 „Schema dialectului”), iar textul RCDATA al lui `<title>` îl primește jetonul titlului la tăiere de la unirea pistelor cu codul comun
-(decembrie 2026); testul: G-regiuni și G-mailpoet-compat (cadrul R prin `dinCaptura`, fără nicio problemă). Rămâne NU **dovada** regiunii
-`mailpoet:pagina` pe cadrul R al unei capturi reale: formularul lui MailPoet se trimite la `/wp-admin/admin-post.php`, fără câmpul `_ax`,
-iar al nostru la propria adresă (VC-MP-03), deci randatorul diferă de captură până când lista închisă a normalizărilor pistei A
-(`Regiuni::NORMALIZARI`) primește acțiunea și câmpul `_ax` ale formularului de administrare (G-mailpoet-compat îl arată ca INFO). Exportul MailPoet (exportatorul din PLAN §7.1, rulat
+(decembrie 2026); testul: G-regiuni și G-mailpoet-compat (cadrul R prin `dinCaptura`, fără nicio problemă). Nici formularul de
+administrare nu mai oprește **dovada** regiunii `mailpoet:pagina` pe cadrul R al unei capturi reale: al lui MailPoet se trimite la
+`/wp-admin/admin-post.php`, fără câmpul `_ax`, al nostru la propria adresă, cu `_ax` (VC-MP-03), iar normalizarea
+`gestionare_mailpoet` din lista închisă a pistei A (`Regiuni::NORMALIZARI`, aleasă de `RandarePagina`) le aduce la aceiași octeți:
+doar acțiunea formularului `mailpoet-manage-subscription` (`/wp-admin/admin-post.php`, adresa proprie făcută relativă de
+`Captura\Normalizare`, sau adresa noastră de administrare) devine `{{actiune_gestionare}}` și doar câmpul nostru `_ax` (10 hexa,
+imediat după `token`) se scoate, numai în perechile întregi (acțiunea MailPoet fără `_ax`, a noastră cu el). O formă amestecată,
+`admin-post.php` pe altă gazdă, altă acțiune, metodă sau alt atribut al formularului, un câmp ascuns schimbat sau în plus rămân NU
+(G-mailpoet-compat pe randarea adevărată, G-regiuni pe fragmente inventate). Exportul MailPoet (exportatorul din PLAN §7.1, rulat
 în WordPress, în `site/privat/mailpoet-export.json`, 0600; `--export-mailpoet=<fișier>` altfel) are forma
 `{"format": "andaxi-mailpoet-export/1", "newslettere": {"<id>": {"html", "text", "partajare"}}, "confirmare": {"subiect", "html", "text"}}`:
 randările cu codurile pe loc ale emailurilor fără corp păstrat în coadă (și ale emailurilor automatizărilor), identificatorul adresei

@@ -364,6 +364,44 @@ $verifica('SPEC-A-07: normalizările din lista închisă (quantity_<uniqid>, non
     && $nz(['recaptcha'], '<p>a</p><input type="hidden" name="g-recaptcha-response" value=""><script src="/r.js"></script><p>b</p>') === '<p>a</p><p>b</p>'
     && $nz(['atribuire_comanda'], '<p>a</p><wc-order-attribution-inputs></wc-order-attribution-inputs>') === '<p>a</p>'
     && $nz([], '<label for="quantity_6745a1b2c3d4e">') === '<label for="quantity_6745a1b2c3d4e">');
+// VC-MP-03 (pista E): `gestionare_mailpoet` egalează doar cele două forme întregi ale formularului de administrare MailPoet (fragmente
+// inventate, după Captura\Normalizare): a lui MailPoet (admin-post.php, fără `_ax`) și a noastră (adresa de administrare, cu `_ax`).
+$formGestionare = static fn (string $actiune, string $ax, string $dupaToken = '', string $metoda = 'post'): string
+    => '<div class="entry-content"><form class="mailpoet-manage-subscription" method="' . $metoda . '" action="' . $actiune . "\" novalidate>\n"
+    . "  <input type=\"hidden\" name=\"action\" value=\"mailpoet_subscription_update\" />\n"
+    . "  <input type=\"hidden\" name=\"data[segments]\" value=\"\" />\n"
+    . "  <input type=\"hidden\" name=\"mailpoet_redirect\" value=\"https://site-proba.example.invalid/?mailpoet_page=subscriptions\"/>\n"
+    . "  <input type=\"hidden\" name=\"data[email]\" value=\"demo@example.invalid\" />\n"
+    . "  <input type=\"hidden\" name=\"token\" value=\"0a1b2c3d4e5f\" />" . $dupaToken
+    . ($ax === '' ? '' : "\n  <input type=\"hidden\" name=\"_ax\" value=\"" . $ax . '" />') . "\n    <p class=\"mailpoet_paragraph\">x</p></form></div>";
+$actiuneNoastra = '/?mailpoet_page=subscriptions&amp;mailpoet_router&amp;endpoint=subscription&amp;action=manage&amp;data=eyJwcmV2aWV3IjoxfQ';
+$gm = static fn (string $h): string => Regiuni::normalizeaza(['gestionare_mailpoet'], $h);
+$formaMpG = $formGestionare('/wp-admin/admin-post.php', '');
+$formaNoastraG = $formGestionare($actiuneNoastra, '0123456789');
+$alteFormeG = [
+    'acțiunea MailPoet cu _ax' => $formGestionare('/wp-admin/admin-post.php', '0123456789'),
+    'acțiunea noastră fără _ax' => $formGestionare($actiuneNoastra, ''),
+    'admin-ajax.php' => $formGestionare('/wp-admin/admin-ajax.php', ''),
+    'admin-post.php absolut' => $formGestionare('https://alt-site.example.invalid/wp-admin/admin-post.php', ''),
+    'altă acțiune a routerului' => $formGestionare(str_replace('action=manage', 'action=unsubscribe', $actiuneNoastra), '0123456789'),
+    '_ax nehexa' => $formGestionare($actiuneNoastra, '012345678z'),
+    'un câmp după token' => $formGestionare('/wp-admin/admin-post.php', '', "\n  <input type=\"hidden\" name=\"extra\" value=\"1\" />"),
+    'metoda get' => $formGestionare('/wp-admin/admin-post.php', '', '', 'get'),
+];
+// Fiecare altă formă rămâne diferită de a noastră după normalizare (NU la dovadă); cele fără perechea întreagă rămân chiar neatinse.
+$egaleG = array_keys(array_filter($alteFormeG, static fn (string $h): bool => $gm($h) === $gm($formaNoastraG)));
+$atinseG = array_keys(array_filter(array_diff_key($alteFormeG, ['un câmp după token' => 1]), static fn (string $h): bool => $gm($h) !== $h));
+$verifica('VC-MP-03: normalizarea gestionare_mailpoet (lista închisă): forma MailPoet (admin-post.php, fără _ax) = forma noastră (adresa de administrare, '
+    . 'cu _ax); o formă amestecată, altă acțiune, alt _ax, alt jeton, un câmp în plus sau altă metodă rămân diferite; alte formulare și alte normalizări nu le ating',
+    Regiuni::normalizariGresite(['gestionare_mailpoet', 'nonce:_wpnonce']) === null && in_array('gestionare_mailpoet', Regiuni::NORMALIZARI, true)
+    && $gm($formaMpG) === $gm($formaNoastraG) && $gm($formaMpG) !== $formaMpG && !str_contains($gm($formaNoastraG), '_ax')
+    && str_contains($gm($formaMpG), 'action="{{actiune_gestionare}}" novalidate>') && $egaleG === [] && $atinseG === []
+    && $gm(str_replace('value="0a1b2c3d4e5f"', 'value="0a1b2c3d4e5e"', $formaMpG)) !== $gm($formaNoastraG)
+    && $gm('<form class="woocommerce-cart-form" action="/wp-admin/admin-post.php" method="post"><input type="hidden" name="_ax" value="0123456789" /></form>')
+        === '<form class="woocommerce-cart-form" action="/wp-admin/admin-post.php" method="post"><input type="hidden" name="_ax" value="0123456789" /></form>'
+    && Regiuni::normalizeaza(['quantity_uniqid', 'nonce:_wpnonce', 'cheie_cos', 'recaptcha', 'atribuire_comanda'], $formaNoastraG) === $formaNoastraG
+    && Regiuni::normalizeaza(['quantity_uniqid', 'nonce:_wpnonce', 'cheie_cos', 'recaptcha', 'atribuire_comanda'], $formaMpG) === $formaMpG,
+    implode(', ', $atinseG));
 // SPEC-A-03: markupul WooCommerce, Stripe și MailPoet (fragmente inventate, cu atributele data-* ale capturii reale) trece de politica de import.
 $fragWc = '<div class="et_pb_module et_pb_wc_cart_products"><form class="woocommerce-cart-form" action="/cos/" method="post">'
     . '<table class="shop_table cart"><tbody><tr class="woocommerce-cart-form__cart-item cart_item"><td class="product-remove">'

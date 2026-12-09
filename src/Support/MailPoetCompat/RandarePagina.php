@@ -25,9 +25,10 @@ use PDO;
  * capturii (pe o cerere, APP_URL).
  *
  * Normalizarea dovezii, pe ambele contracte ale randatorilor:
- *  - `normalizari()` (contractul reparat al pistei A, lista închisă Regiuni::NORMALIZARI): doar `nonce:_wpnonce` (formularele opririi
- *    urmăririi și sondajului); acțiunea formularului de gestionare și câmpul lui `_ax` (VC-MP-03), butonul confirmării dezabonării
- *    (VC-MP-02) cer normalizările lor în lista închisă (dependența de pista A din raportul pistei E);
+ *  - `normalizari()` (contractul reparat al pistei A, lista închisă Regiuni::NORMALIZARI): `nonce:_wpnonce` (formularele opririi
+ *    urmăririi și sondajului) și `gestionare_mailpoet` (acțiunea formularului de gestionare și câmpul lui `_ax`, VC-MP-03: forma lui
+ *    MailPoet, cu `/wp-admin/admin-post.php` și fără `_ax`, egală cu a noastră, nimic altceva); butonul confirmării dezabonării
+ *    (VC-MP-02) cere încă normalizarea lui în lista închisă (dependența de pista A din raportul pistei E);
  *  - `normalizeaza()` (contractul de la 02c85ac): maschează câmpurile volatile sau declarate: id-urile blocurilor de eroare, acțiunea
  *    formularului de gestionare și nonce-ul lui `_ax` (VC-MP-03), originea din `mailpoet_redirect`, nonce-urile `_wpnonce`, comentariul
  *    HTML și legătura cu `onclick` a confirmării dezabonării (VC-MP-02).
@@ -61,7 +62,7 @@ final class RandarePagina implements Randator
     /** Normalizările dovezii din lista închisă a pistei A (contractul reparat). @return list<string> */
     public function normalizari(): array
     {
-        return ['nonce:_wpnonce'];
+        return ['nonce:_wpnonce', 'gestionare_mailpoet'];
     }
 
     /**

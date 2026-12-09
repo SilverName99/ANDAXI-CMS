@@ -444,13 +444,38 @@ $verifica('dovada regiunii mailpoet:pagina (cadrul R, previzualizarea; contractu
     . '): H1 și conținutul trec cu alte id-uri ale blocurilor de eroare și altă origine în mailpoet_redirect, un text schimbat = NU',
     $p0 === null && $p1 === null && is_string($p2) && str_contains($p2, 'diferă'), (string) ($p0 ?? $p1 ?? $p2));
 if ($contractReparat) {
-    // Forma lui MailPoet (acțiunea admin-post.php, fără `_ax`): diferența declarată VC-MP-03 cere normalizarea ei în lista închisă a
-    // pistei A; până atunci dovada cadrului R al unei capturi reale e NU acolo (doar raportat).
+    // Forma lui MailPoet a cadrului R al unei capturi reale (inventată aici): acțiunea absolută spre /wp-admin/admin-post.php a site-ului
+    // capturat (Captura\Normalizare o face relativă) și fără `_ax`. Diferența declarată VC-MP-03 o aduce la a noastră normalizarea
+    // `gestionare_mailpoet` din lista închisă a pistei A; orice altă diferență a formularului rămâne NU.
     $formaMp = (string) preg_replace('#\n  <input type="hidden" name="_ax" value="[^"]*" />#', '', (string) preg_replace(
-        '#(<form class="mailpoet-manage-subscription" method="post" action=")[^"]*#', '$1/wp-admin/admin-post.php', $capturatCorp));
-    $p3 = Regiuni::dovada('mailpoet:pagina', $formaMp, $pentru($ctx, 1, $formaMp), $norm);
-    $scrie('  INFO  forma MailPoet a formularului de gestionare (VC-MP-03) pe contractul reparat: ' . ($p3 === null ? 'dovedită'
-        : 'NU până la normalizarea pistei A (' . mb_substr($p3, 0, 160) . ')'));
+        '#(<form class="mailpoet-manage-subscription" method="post" action=")[^"]*#', '$1' . $url . '/wp-admin/admin-post.php', $capturatCorp));
+    $dovadaR = static fn (string $c): ?string => Regiuni::dovada('mailpoet:pagina', $c, $pentru($ctx, 1, $c), $norm);
+    $p3 = $dovadaR($formaMp);
+    $verifica('VC-MP-03: dovada cadrului R în forma lui MailPoet (acțiunea /wp-admin/admin-post.php a site-ului capturat, fără `_ax`) trece prin '
+        . 'normalizarea gestionare_mailpoet', $formaMp !== $capturatCorp && str_contains($formaMp, 'action="' . $url . '/wp-admin/admin-post.php" novalidate>')
+        && !str_contains($formaMp, 'name="_ax"') && $p3 === null, (string) $p3);
+    $tokenMp = (string) preg_replace('/^.*name="token" value="([^"]*)".*$/s', '$1', $formaMp);
+    $alteR = [
+        'altă acțiune (admin-ajax.php)' => str_replace('/wp-admin/admin-post.php"', '/wp-admin/admin-ajax.php"', $formaMp),
+        'admin-post.php pe altă gazdă' => str_replace($url . '/wp-admin/admin-post.php"', 'https://alt-site.example.invalid/wp-admin/admin-post.php"', $formaMp),
+        'acțiunea MailPoet cu un `_ax`' => str_replace('name="token" value="' . $tokenMp . '" />', 'name="token" value="' . $tokenMp . "\" />\n"
+            . '  <input type="hidden" name="_ax" value="0123456789" />', $formaMp),
+        'metoda get' => str_replace('method="post" action="' . $url, 'method="get" action="' . $url, $formaMp),
+        'fără novalidate' => str_replace('admin-post.php" novalidate>', 'admin-post.php">', $formaMp),
+        'alt câmp ascuns action' => str_replace('value="mailpoet_subscription_update"', 'value="mailpoet_subscription_altceva"', $formaMp),
+        'alt jeton' => str_replace('name="token" value="' . $tokenMp . '"', 'name="token" value="' . strrev($tokenMp) . '"', $formaMp),
+        'un câmp ascuns în plus după token' => str_replace('name="token" value="' . $tokenMp . '" />', 'name="token" value="' . $tokenMp . "\" />\n"
+            . '  <input type="hidden" name="_wp_http_referer" value="/x" />', $formaMp),
+    ];
+    $treceR = [];
+    foreach ($alteR as $eticheta => $c) {
+        $p = $c === $formaMp ? 'neschimbat' : $dovadaR($c);
+        if (!is_string($p) || !str_contains($p, 'diferă')) {
+            $treceR[] = $eticheta;
+        }
+    }
+    $verifica('VC-MP-03: cadrul R în forma lui MailPoet cu orice altă diferență a formularului (acțiunea, gazda ei, `_ax` lângă acțiunea MailPoet, metoda, '
+        . 'novalidate, un câmp ascuns schimbat sau în plus) = NU', $treceR === [], implode(', ', $treceR));
 }
 // Contractul reparat al pistei A (lista închisă a normalizărilor, octeții capturați ai regiunii): normalizari() și refolosirea id-urilor
 // capturate ale blocurilor de eroare, în ordine, plus originea capturii în mailpoet_redirect la dovadă.
@@ -464,8 +489,8 @@ $iduri = (new ReflectionMethod(RandarePagina::class, 'iduriCapturate'))->invoke(
 $origine = (new ReflectionMethod(RandarePagina::class, 'origineCapturata'))->invoke(null, $g->interiorContinut(),
     '<input type="hidden" name="mailpoet_redirect" value="https://site-capturat.example.invalid/?mailpoet_page=subscriptions"/>');
 preg_match_all('/mailpoet_error_([0-9a-z]+)/', (string) $iduri, $mi);
-$verifica('randatorul pe contractul reparat: normalizari() = [nonce:_wpnonce]; id-urile blocurilor de eroare luate din captură (aceeași ordine); la dovadă, '
-    . 'originea din mailpoet_redirect e a capturii', $randator->normalizari() === ['nonce:_wpnonce'] && count(array_unique($mg[1])) === 4
+$verifica('randatorul pe contractul reparat: normalizari() = [nonce:_wpnonce, gestionare_mailpoet]; id-urile blocurilor de eroare luate din captură (aceeași ordine); la dovadă, '
+    . 'originea din mailpoet_redirect e a capturii', $randator->normalizari() === ['nonce:_wpnonce', 'gestionare_mailpoet'] && count(array_unique($mg[1])) === 4
     && array_values(array_unique($mi[1])) === $idCapturate && preg_replace('/mailpoet_error_[0-9a-z]+/', '', (string) $iduri)
         === preg_replace('/mailpoet_error_[0-9a-z]+/', '', $g2->interiorContinut())
     && str_contains((string) $origine, 'name="mailpoet_redirect" value="https://site-capturat.example.invalid/?mailpoet_page=subscriptions')

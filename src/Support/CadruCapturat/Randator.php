@@ -21,8 +21,9 @@ namespace App\Support\CadruCapturat;
  *  - dovada (la import și în teste): cu starea capturii (ContextRegiune::stare), ieșirea trebuie să fie octeții capturați, după
  *    Captura\Normalizare și normalizările declarate de randator, alese doar din lista închisă Regiuni::NORMALIZARI (id-urile
  *    `quantity_<uniqid>`, nonce-urile după numele câmpului, cheile rândurilor coșului WooCommerce, blocurile reCAPTCHA și de
- *    atribuire a comenzii, care există doar pe live); altfel NU, cu primul octet diferit. Clasele corpului și titlul de la sfârșitul
- *    dovezii documentului trebuie să fie cele capturate.
+ *    atribuire a comenzii, care există doar pe live, acțiunea și câmpul `_ax` ale formularului de administrare MailPoet, VC-MP-03);
+ *    altfel NU, cu primul octet diferit. Clasele corpului și titlul de la sfârșitul dovezii documentului trebuie să fie cele
+ *    capturate.
  */
 interface Randator
 {
@@ -31,7 +32,8 @@ interface Randator
 
     /**
      * Normalizările câmpurilor volatile ale regiunii, aplicate la dovadă ambelor părți: chei din lista închisă Regiuni::NORMALIZARI
-     * (`quantity_uniqid`, `nonce:<numele câmpului>`, `cheie_cos`, `recaptcha`, `atribuire_comanda`). Fără câmpuri volatile: [].
+     * (`quantity_uniqid`, `nonce:<numele câmpului>`, `cheie_cos`, `recaptcha`, `atribuire_comanda`, `gestionare_mailpoet`). Fără câmpuri
+     * volatile: [].
      *
      * @return list<string>
      */
