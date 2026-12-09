@@ -646,4 +646,20 @@ return [
         'bifa' => ['ce' => 'adaugat', 'rand' => '^camp POST /admin/blog/authors input:checkbox blog_arata_autor = 1$', 'cale' => '^/admin/blog/authors$',
             'motiv' => 'bifa „Arată autorul la articole” (setarea blog_arata_autor; bifată = ca până acum)'],
     ],
+    // Adresa firmei pentru Google (9 dec 2026; docs/SEO.md §5, JsonLd::SETARI_ADRESA): în Setări magazin / Setări site → „SEO și Google”,
+    // pe orice site, un formular nou spre aceeași adresă ca restul paginii (acțiunea save_adresa_google, cu jetonul formularului):
+    // cele cinci câmpuri ale adresei, tipul firmei, rândul cu ce primește Google acum și nota propunerii din adresa expeditorului
+    // FAN (datele demo au expeditorul, deci nota apare). Ce trimite verifică tools/dev/test-seo.php E3.
+    'adresa-google' => [
+        'actiune' => ['ce' => 'adaugat', 'rand' => '^camp POST /admin/settings/store input:hidden action = save_adresa_google$',
+            'cale' => '^/admin/settings/store$', 'rol' => 'adm', 'motiv' => 'acțiunea formularului „Adresa firmei pentru Google”'],
+        'campuri' => ['ce' => 'adaugat', 'rand' => '^camp POST /admin/settings/store (input:text seo_adresa_(strada|localitate|judet|cod_postal|tara)'
+            . '|select seo_organizatie_tip)$', 'cale' => '^/admin/settings/store$', 'rol' => 'adm',
+            'motiv' => 'strada, localitatea, județul, codul poștal, țara (PostalAddress în datele structurate ale firmei) și tipul firmei'],
+        'tipuri' => ['ce' => 'adaugat', 'rand' => '^optiuni POST /admin/settings/store seo_organizatie_tip: \|Organization\|NGO\|Corporation\|OnlineStore'
+            . '\|LocalBusiness\|MedicalOrganization\|EducationalOrganization$', 'cale' => '^/admin/settings/store$', 'rol' => 'adm',
+            'motiv' => 'tipurile firmei (JsonLd::TIPURI_ORGANIZATIE; prima, goală, = ca în pachetul site-ului)'],
+        'stare' => ['ce' => 'adaugat', 'rand' => '^data data-adresa-google-(stare|propusa) = ?$', 'cale' => '^/admin/settings/store$', 'rol' => 'adm',
+            'motiv' => 'rândul „Google primește acum …” și nota adresei propuse din Setări livrare (expeditorul FAN)'],
+    ],
 ];

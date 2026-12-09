@@ -31,6 +31,27 @@ final class JsonLd
     public const TIPURI_ORGANIZATIE = ['Organization', 'NGO', 'Corporation', 'OnlineStore', 'LocalBusiness', 'MedicalOrganization',
         'EducationalOrganization'];
 
+    /**
+     * Adresa firmei pentru Google (9 decembrie 2026; Setări → SEO și Google → „Adresa firmei pentru Google”): setarea → câmpul
+     * PostalAddress. Goale pe orice site până le scrie adminul; fără strada și localitatea, firma nu primește adresă.
+     */
+    public const SETARI_ADRESA = [
+        'seo_adresa_strada' => 'streetAddress',
+        'seo_adresa_localitate' => 'addressLocality',
+        'seo_adresa_judet' => 'addressRegion',
+        'seo_adresa_cod_postal' => 'postalCode',
+        'seo_adresa_tara' => 'addressCountry',
+    ];
+
+    /** Tipul firmei ales în admin (unul din TIPURI_ORGANIZATIE); gol = cel din seo.json → organizatie.tip, altfel Organization. */
+    public const SETARE_TIP = 'seo_organizatie_tip';
+
+    /** Lungimea maximă a fiecărui câmp al adresei (caractere), la salvare și în JSON-LD. */
+    public const LUNGIMI_ADRESA = ['streetAddress' => 200, 'addressLocality' => 100, 'addressRegion' => 100, 'postalCode' => 12, 'addressCountry' => 2];
+
+    /** Țara implicită a adresei (ISO 3166-1 alpha-2), când câmpul țării e gol. */
+    public const TARA_IMPLICITA = 'RO';
+
     /** Eticheta <script> gata de pus în <head>; gol dacă nodul nu se poate scrie. */
     public static function script(array $nod): string
     {
@@ -305,7 +326,10 @@ final class JsonLd
      * Firma, pe prima pagină. Doar ce e completat în setări; sameAs doar cu
      * profiluri reale (o adresă de rețea socială fără cont după domeniu nu intră).
      *
-     * @param array{name: string, url: string, tip?: string, logo?: string, email?: string, telephone?: string, sameAs?: list<string>, returnPolicy?: array<string, mixed>} $f
+     * Adresa (`address`, un PostalAddress; vezi adresa()) doar cu strada și localitatea; fără ele, nodul e cel de dinainte.
+     *
+     * @param array{name: string, url: string, tip?: string, logo?: string, email?: string, telephone?: string,
+     *              address?: array<string, string>, sameAs?: list<string>, returnPolicy?: array<string, mixed>} $f
      */
     public static function organizatie(array $f): array
     {
@@ -323,6 +347,10 @@ final class JsonLd
                 $nod[$camp] = $valoare;
             }
         }
+        $adresa = self::adresa((array) ($f['address'] ?? []));
+        if ($adresa !== []) {
+            $nod['address'] = $adresa;
+        }
         $profiluri = array_values(array_unique(array_filter(array_map('strval', (array) ($f['sameAs'] ?? [])))));
         if ($profiluri !== []) {
             $nod['sameAs'] = $profiluri;
@@ -334,6 +362,76 @@ final class JsonLd
             $nod['hasMerchantReturnPolicy'] = $retur;
         }
         return $nod;
+    }
+
+    /**
+     * Adresa poștală a firmei (9 decembrie 2026): PostalAddress cu streetAddress, addressLocality, addressRegion, postalCode,
+     * addressCountry, din câmpurile date (cheile schema.org). Fiecare câmp e text simplu (fără HTML, spații strânse), tăiat la
+     * LUNGIMI_ADRESA; un câmp gol lipsește; un cod poștal care nu e doar litere, cifre, spații și „-” lipsește; o țară care nu e
+     * un cod de două litere devine TARA_IMPLICITA. Gol fără strada sau fără localitate (Google n-ar avea o adresă).
+     *
+     * @param array<string, mixed> $campuri
+     * @return array<string, string>
+     */
+    public static function adresa(array $campuri): array
+    {
+        $nod = ['@type' => 'PostalAddress'];
+        foreach (array_keys(self::LUNGIMI_ADRESA) as $camp) {
+            $valoare = self::campAdresa($camp, (string) ($campuri[$camp] ?? ''));
+            if ($camp === 'addressCountry' && $valoare === '') {
+                $valoare = self::TARA_IMPLICITA;
+            }
+            if ($valoare !== '') {
+                $nod[$camp] = $valoare;
+            }
+        }
+        if (!isset($nod['streetAddress'], $nod['addressLocality'])) {
+            return [];
+        }
+        return $nod;
+    }
+
+    /**
+     * Un câmp al adresei, curățat ca în JSON-LD (aceeași regulă la salvarea din admin): text simplu, tăiat la lungimea lui; codul
+     * poștal doar litere, cifre, spații și „-”; țara un cod de două litere, cu majuscule. Gol = nevalid sau necompletat.
+     */
+    public static function campAdresa(string $camp, string $valoare): string
+    {
+        $maxim = self::LUNGIMI_ADRESA[$camp] ?? 0;
+        if ($maxim === 0) {
+            return '';
+        }
+        if ($camp === 'addressCountry') {
+            $tara = strtoupper(trim($valoare));
+            return preg_match('/^[A-Z]{2}$/', $tara) === 1 ? $tara : '';
+        }
+        if ($camp === 'postalCode') {
+            $cod = trim((string) preg_replace('/\s+/u', ' ', $valoare));
+            return preg_match('/^[A-Za-z0-9][A-Za-z0-9 -]{0,11}$/', $cod) === 1 ? $cod : '';
+        }
+        return self::text($valoare, $maxim);
+    }
+
+    /** Câmpurile adresei din setări (SETARI_ADRESA), pentru adresa() / organizatie(). @return array<string, string> */
+    public static function adresaDinSetari(array $setari): array
+    {
+        return [
+            'streetAddress' => (string) ($setari['seo_adresa_strada'] ?? ''),
+            'addressLocality' => (string) ($setari['seo_adresa_localitate'] ?? ''),
+            'addressRegion' => (string) ($setari['seo_adresa_judet'] ?? ''),
+            'postalCode' => (string) ($setari['seo_adresa_cod_postal'] ?? ''),
+            'addressCountry' => (string) ($setari['seo_adresa_tara'] ?? ''),
+        ];
+    }
+
+    /**
+     * Tipul firmei pentru Google: cel ales în admin (SETARE_TIP, unul din TIPURI_ORGANIZATIE), altfel cel din pachet
+     * (seo.json → organizatie.tip, dat aici), altfel Organization (organizatie() îl pune pe orice tip necunoscut).
+     */
+    public static function tipOrganizatie(array $setari, string $tipPachet): string
+    {
+        $ales = trim((string) ($setari['seo_organizatie_tip'] ?? ''));
+        return in_array($ales, self::TIPURI_ORGANIZATIE, true) ? $ales : $tipPachet;
     }
 
     /**

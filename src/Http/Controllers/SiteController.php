@@ -10651,7 +10651,8 @@ CSS;
      * într-un pătrat): întâi pozele din seo.json → organizatie.logo, apoi iconița
      * site-ului. sameAs doar cu profiluri sociale reale din antet și subsol.
      * Cu magazinul pe site, și politica de retur a magazinului (aceeași ca pe
-     * produse, vezi PoliticaLivrare).
+     * produse, vezi PoliticaLivrare). Adresa firmei (PostalAddress) și tipul firmei
+     * din Setări → SEO și Google → „Adresa firmei pentru Google”; goale, nodul e cel de dinainte.
      *
      * @return list<array<string, mixed>>
      */
@@ -10705,11 +10706,14 @@ CSS;
                 \App\Support\JsonLd::organizatie([
                     'name' => $nume,
                     'url' => $baza,
-                    // WP-39 (VT-S1): tipul firmei din seo.json → organizatie.tip (vertij: NGO); implicit Organization.
-                    'tip' => (string) \App\Support\DateSite::seo('organizatie.tip', ''),
+                    // WP-39 (VT-S1): tipul firmei din seo.json → organizatie.tip (vertij: NGO); implicit Organization. Din 9 decembrie
+                    // 2026, peste el cel ales în Setări → SEO și Google (gol = cel din pachet, deci ca înainte).
+                    'tip' => \App\Support\JsonLd::tipOrganizatie($settings, (string) \App\Support\DateSite::seo('organizatie.tip', '')),
                     'logo' => $logo,
                     'email' => $email,
                     'telephone' => $telefon,
+                    // Adresa firmei din Setări → SEO și Google (9 decembrie 2026): doar cu strada și localitatea; goală = ca înainte.
+                    'address' => \App\Support\JsonLd::adresaDinSetari($settings),
                     'sameAs' => \App\Support\JsonLd::profiluriSociale($htmlDesign),
                     // Politica de retur e a magazinului: fără el (sau cu el oprindu-se), nu se scrie.
                     'returnPolicy' => \App\Support\Plugins::permiteInceput('magazin') && \App\Support\PoliticaLivrare::activ($settings)

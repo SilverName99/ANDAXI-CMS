@@ -11821,6 +11821,44 @@ final class AdminController
             header('Location: /admin/settings/store?tab=seo');
             return;
         }
+        if ($action === 'save_adresa_google') {
+            // Adresa firmei pentru Google (9 decembrie 2026): PostalAddress în datele structurate ale firmei (prima pagină) și
+            // tipul firmei peste cel din pachet (JsonLd::SETARI_ADRESA, JsonLd::SETARE_TIP). Gol = ca înainte.
+            if (!\App\Support\AdminCsrf::valid()) {
+                Flash::set('error', 'Formularul a expirat. Reîncarcă pagina și încearcă din nou.');
+                header('Location: /admin/settings/store?tab=seo#setari-adresa-google');
+                return;
+            }
+            $camp = static fn (string $cheie): string => trim((string) preg_replace('/\s+/u', ' ', (string) ($_POST[$cheie] ?? '')));
+            $tip = trim((string) ($_POST['seo_organizatie_tip'] ?? ''));
+            $valori = [
+                'seo_adresa_strada' => \App\Support\JsonLd::campAdresa('streetAddress', $camp('seo_adresa_strada')),
+                'seo_adresa_localitate' => \App\Support\JsonLd::campAdresa('addressLocality', $camp('seo_adresa_localitate')),
+                'seo_adresa_judet' => \App\Support\JsonLd::campAdresa('addressRegion', $camp('seo_adresa_judet')),
+                'seo_adresa_cod_postal' => \App\Support\JsonLd::campAdresa('postalCode', $camp('seo_adresa_cod_postal')),
+                'seo_adresa_tara' => \App\Support\JsonLd::campAdresa('addressCountry', $camp('seo_adresa_tara')),
+                'seo_organizatie_tip' => in_array($tip, \App\Support\JsonLd::TIPURI_ORGANIZATIE, true) ? $tip : '',
+            ];
+            Settings::save($db, $valori);
+            ResponseCache::purgePageCache();
+            $cuAdresa = \App\Support\JsonLd::adresa(\App\Support\JsonLd::adresaDinSetari($valori)) !== [];
+            $goala = implode('', array_slice($valori, 0, 5)) === '';
+            $mesaje = [$cuAdresa ? 'Adresa firmei a fost salvată: Google o vede în datele structurate ale primei pagini.'
+                : ($goala ? 'Adresa firmei e goală: Google nu primește nicio adresă.'
+                    : 'Adresa a fost salvată, dar Google o primește doar cu strada și localitatea completate.')];
+            if ($camp('seo_adresa_cod_postal') !== '' && $valori['seo_adresa_cod_postal'] === '') {
+                $mesaje[] = 'Codul poștal poate avea doar litere, cifre, spații și „-” (cel mult 12): a rămas gol.';
+            }
+            if ($camp('seo_adresa_tara') !== '' && $valori['seo_adresa_tara'] === '') {
+                $mesaje[] = 'Țara se scrie ca un cod de două litere (de exemplu RO): a rămas goală, deci România.';
+            }
+            if ($valori['seo_organizatie_tip'] === 'LocalBusiness' && !$cuAdresa) {
+                $mesaje[] = 'Pentru „Firmă locală” Google cere și adresa.';
+            }
+            Flash::set(count($mesaje) === 1 && ($cuAdresa || $goala) ? 'success' : 'error', implode(' ', $mesaje));
+            header('Location: /admin/settings/store?tab=seo#setari-adresa-google');
+            return;
+        }
         if ($action === 'save_livrare_retur_google') {
             // WP-39 (B4, PLAN-SEO D10): livrarea și returul pentru Google, peste cele din pachetul site-ului (PoliticaLivrare).
             if (!\App\Support\AdminCsrf::valid()) {

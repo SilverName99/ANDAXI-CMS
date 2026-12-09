@@ -226,6 +226,45 @@ try {
 }
 $verifica('vertij (seo.json → organizatie.tip): NGO cu name, url, logo; un tip necunoscut rămâne Organization', ($nodVt['@type'] ?? '') === 'NGO'
     && $are($nodVt, ['name', 'url', 'logo']) === [] && JsonLd::organizatie(['name' => 'X', 'url' => 'https://x.test', 'tip' => 'Ceva'])['@type'] === 'Organization');
+// Adresa firmei pentru Google (9 decembrie 2026): PostalAddress în firmă doar cu strada și localitatea; fără ele, nodul de dinainte.
+// Adresa e inventată (repo public).
+$bazaOrg = ['name' => 'Firma Demo', 'url' => 'https://exemplu.test', 'email' => 'contact@exemplu.ro', 'telephone' => '0700000000',
+    'sameAs' => ['https://www.facebook.com/firmademo']];
+$nodToate = JsonLd::organizatie($bazaOrg + ['address' => JsonLd::adresaDinSetari(['seo_adresa_strada' => 'Str. Exemplului nr. 10',
+    'seo_adresa_localitate' => 'Cluj-Napoca', 'seo_adresa_judet' => 'Cluj', 'seo_adresa_cod_postal' => '400000', 'seo_adresa_tara' => 'ro'])]);
+$verifica('adresa firmei, toate câmpurile: address = PostalAddress (streetAddress, addressLocality, addressRegion, postalCode, addressCountry; '
+    . '„ro” → „RO”), după telefon și înaintea lui sameAs', ($nodToate['address'] ?? null) === ['@type' => 'PostalAddress',
+    'streetAddress' => 'Str. Exemplului nr. 10', 'addressLocality' => 'Cluj-Napoca', 'addressRegion' => 'Cluj', 'postalCode' => '400000',
+    'addressCountry' => 'RO'] && array_keys($nodToate) === ['@type', '@id', 'name', 'url', 'email', 'telephone', 'address', 'sameAs'],
+    json_encode($nodToate, JSON_UNESCAPED_UNICODE));
+$nodPartial = JsonLd::organizatie($bazaOrg + ['address' => ['streetAddress' => 'Str. Exemplului nr. 10', 'addressLocality' => 'Cluj-Napoca',
+    'addressRegion' => '  ', 'postalCode' => '']]);
+$verifica('adresa firmei, doar strada și localitatea: fără județ și cod poștal (câmpurile goale lipsesc), țara implicită RO',
+    ($nodPartial['address'] ?? null) === ['@type' => 'PostalAddress', 'streetAddress' => 'Str. Exemplului nr. 10', 'addressLocality' => 'Cluj-Napoca',
+    'addressCountry' => 'RO'], json_encode($nodPartial['address'] ?? null, JSON_UNESCAPED_UNICODE));
+$faraAdresa = JsonLd::script(JsonLd::organizatie($bazaOrg));
+$verifica('adresa firmei goală, fără stradă sau fără localitate (și una doar din etichete HTML): nodul firmei octet cu octet cel de dinainte, fără address',
+    !str_contains($faraAdresa, 'address') && JsonLd::script(JsonLd::organizatie($bazaOrg + ['address' => JsonLd::adresaDinSetari([])])) === $faraAdresa
+    && JsonLd::script(JsonLd::organizatie($bazaOrg + ['address' => ['addressLocality' => 'Cluj-Napoca', 'addressRegion' => 'Cluj',
+        'postalCode' => '400000', 'addressCountry' => 'RO']])) === $faraAdresa
+    && JsonLd::script(JsonLd::organizatie($bazaOrg + ['address' => ['streetAddress' => 'Str. Exemplului nr. 10', 'addressLocality' => '<b> </b>']])) === $faraAdresa
+    && JsonLd::adresaDinSetari([]) === ['streetAddress' => '', 'addressLocality' => '', 'addressRegion' => '', 'postalCode' => '', 'addressCountry' => '']);
+$scriptRau = JsonLd::script(JsonLd::organizatie($bazaOrg + ['address' => [
+    'streetAddress' => '  <b>Str.</b> „Exemplului” & "Co" </script><script>alert(1)</script> a < b, nr. 10 ',
+    'addressLocality' => "Cluj-\n\tNapoca", 'addressRegion' => str_repeat('Județul Exemplu ', 20), 'postalCode' => '400<000',
+    'addressCountry' => 'Romania']]));
+$jsonRau = (string) preg_replace('#^<script type="application/ld\+json">(.*)</script>$#s', '$1', $scriptRau);
+$adresaRea = (array) ((json_decode($jsonRau, true) ?: [])['address'] ?? []);
+$verifica('adresa firmei, escaparea: HTML-ul scos, „<”, „>”, „&” ca \\u003C, \\u003E, \\u0026 (un singur </script>), spațiile strânse, județul '
+    . 'tăiat la 100 de caractere, un cod poștal cu alte semne lipsește, o țară care nu e un cod de două litere devine RO',
+    substr_count($scriptRau, '<') === 2 && substr_count($scriptRau, '>') === 2 && !str_contains($jsonRau, '&') && str_contains($jsonRau, '\\u0026')
+    && str_contains($jsonRau, '\\u003C b') && ($adresaRea['streetAddress'] ?? '') === 'Str. „Exemplului” & "Co" a < b, nr. 10' && ($adresaRea['addressLocality'] ?? '') === 'Cluj- Napoca'
+    && mb_strlen((string) ($adresaRea['addressRegion'] ?? '')) <= 101 && str_ends_with((string) ($adresaRea['addressRegion'] ?? ''), '…')
+    && !isset($adresaRea['postalCode']) && ($adresaRea['addressCountry'] ?? '') === 'RO', $scriptRau);
+$verifica('tipul firmei din admin (seo_organizatie_tip): unul din TIPURI_ORGANIZATIE câștigă peste pachet; gol sau necunoscut = cel din pachet',
+    JsonLd::tipOrganizatie(['seo_organizatie_tip' => 'LocalBusiness'], 'NGO') === 'LocalBusiness' && JsonLd::tipOrganizatie([], 'NGO') === 'NGO'
+    && JsonLd::tipOrganizatie(['seo_organizatie_tip' => ''], '') === '' && JsonLd::tipOrganizatie(['seo_organizatie_tip' => 'Restaurant'], 'NGO') === 'NGO'
+    && JsonLd::organizatie(['name' => 'X', 'url' => 'https://x.test', 'tip' => JsonLd::tipOrganizatie([], '')])['@type'] === 'Organization');
 $lista = $jsonLd($cerere($port, 'GET', '/categorie/ceaiuri')['corp']);
 $elemente = (array) ($lista['ItemList']['itemListElement'] ?? []);
 $verifica('ItemList pe categorie: itemListElement cu position și url (produsele afișate); nu pe căutare', $elemente !== []
@@ -278,6 +317,84 @@ try {
     $verifica('„Nu”: returul dispare din Organization', !isset($jsonLd($cerere($port, 'GET', '/')['corp'])['Organization']['hasMerchantReturnPolicy']));
 } finally {
     Settings::save($db, array_merge(array_fill_keys($cheiLivrare, ''), $livrareInainte));
+}
+// Adresa firmei pentru Google din admin (9 decembrie 2026; Setări → SEO și Google → „Adresa firmei pentru Google”): fără jeton nu
+// salvează; cu toate câmpurile și „Firmă locală”, LocalBusiness cu adresa întreagă; doar strada și localitatea, adresa fără ele;
+// golită, prima pagină e octet cu octet cea de dinainte. Cât e goală, formularul propune adresa expeditorului FAN, fără s-o trimită.
+// Adresele sunt inventate (repo public). La final, rândurile de dinainte (sau lipsa lor) la loc.
+$cheiAdresa = array_merge(array_keys(JsonLd::SETARI_ADRESA), [JsonLd::SETARE_TIP, 'fan_sender_street', 'fan_sender_street_no',
+    'fan_sender_locality', 'fan_sender_county', 'fan_sender_zip_code']);
+$randuriAdresa = [];
+foreach ($cheiAdresa as $cheie) {
+    $st = $db->prepare('SELECT `value` FROM settings WHERE `key` = ?');
+    $st->execute([$cheie]);
+    $randuriAdresa[$cheie] = $st->fetchColumn();
+}
+$blocuriJsonLd = static function (string $corp): string {
+    preg_match_all('#<script type="application/ld\+json">.*?</script>#s', $corp, $m);
+    return implode("\n", $m[0]);
+};
+try {
+    // Pornim de la adresa goală și fără expeditorul FAN (datele demo îl au: fără el, nicio propunere în formular).
+    $db->exec("DELETE FROM settings WHERE `key` IN ('" . implode("', '", $cheiAdresa) . "')");
+    \App\Support\ResponseCache::purgePageCache();
+    $acasaInainte = $cerere($port, 'GET', '/');
+    $acasaInainte2 = $cerere($port, 'GET', '/');
+    $paginaAdresa = $cerere($port, 'GET', '/admin/settings/store?tab=seo', [], $jarE3)['corp'];
+    preg_match('/name="_csrf" value="([0-9a-f]{64})"/', $paginaAdresa, $mJetonAdresa);
+    $jetonAdresa = (string) ($mJetonAdresa[1] ?? '');
+    $postAdresa = ['action' => 'save_adresa_google', 'seo_adresa_strada' => '  Str. Exemplului   nr. 10 ', 'seo_adresa_localitate' => 'Cluj-Napoca',
+        'seo_adresa_judet' => 'Cluj', 'seo_adresa_cod_postal' => '400000', 'seo_adresa_tara' => 'ro', 'seo_organizatie_tip' => 'LocalBusiness'];
+    $cerere($port, 'POST', '/admin/settings/store', [], $jarE3, $postAdresa);
+    $faraJetonAdresa = (string) (Settings::all($db)['seo_adresa_strada'] ?? '');
+    $r = $cerere($port, 'POST', '/admin/settings/store', [], $jarE3, ['_csrf' => $jetonAdresa] + $postAdresa);
+    $acasaCuAdresa = $jsonLd($cerere($port, 'GET', '/')['corp']);
+    $verifica('Setări → SEO și Google → „Adresa firmei pentru Google”: secțiunea există (cu „Google nu primește acum nicio adresă”), fără jeton nu '
+        . 'salvează, cu jeton și „Firmă locală” prima pagină are LocalBusiness cu adresa întreagă (spațiile strânse, „ro” → „RO”), iar WebSite rămâne',
+        str_contains($paginaAdresa, 'id="setari-adresa-google"') && str_contains($paginaAdresa, 'Google nu primește acum nicio adresă')
+        && $faraJetonAdresa === '' && $r['cod'] === 302 && str_contains((string) ($r['antete']['location'] ?? ''), 'tab=seo')
+        && ($acasaCuAdresa['LocalBusiness']['address'] ?? null) === ['@type' => 'PostalAddress', 'streetAddress' => 'Str. Exemplului nr. 10',
+            'addressLocality' => 'Cluj-Napoca', 'addressRegion' => 'Cluj', 'postalCode' => '400000', 'addressCountry' => 'RO']
+        && !isset($acasaCuAdresa['Organization']) && isset($acasaCuAdresa['WebSite']),
+        json_encode($acasaCuAdresa['LocalBusiness'] ?? array_keys($acasaCuAdresa), JSON_UNESCAPED_UNICODE));
+    $cerere($port, 'POST', '/admin/settings/store', [], $jarE3, ['_csrf' => $jetonAdresa, 'action' => 'save_adresa_google',
+        'seo_adresa_strada' => 'Str. Exemplului nr. 10', 'seo_adresa_localitate' => 'Cluj-Napoca', 'seo_adresa_judet' => '', 'seo_adresa_cod_postal' => '4000<0',
+        'seo_adresa_tara' => '', 'seo_organizatie_tip' => 'Restaurant']);
+    $setariPartial = Settings::all($db);
+    $acasaPartial = $jsonLd($cerere($port, 'GET', '/')['corp']);
+    $verifica('doar strada și localitatea (un cod poștal cu alte semne și un tip necunoscut nu se salvează): Organization cu adresa fără județ și cod, țara RO',
+        ($setariPartial['seo_adresa_cod_postal'] ?? '') === '' && ($setariPartial[JsonLd::SETARE_TIP] ?? '') === ''
+        && ($acasaPartial['Organization']['address'] ?? null) === ['@type' => 'PostalAddress', 'streetAddress' => 'Str. Exemplului nr. 10',
+            'addressLocality' => 'Cluj-Napoca', 'addressCountry' => 'RO'], json_encode($acasaPartial['Organization'] ?? null, JSON_UNESCAPED_UNICODE));
+    $cerere($port, 'POST', '/admin/settings/store', [], $jarE3, ['_csrf' => $jetonAdresa, 'action' => 'save_adresa_google',
+        'seo_adresa_strada' => 'Str. Exemplului nr. 10', 'seo_adresa_localitate' => '', 'seo_organizatie_tip' => '']);
+    $faraLocalitate = $cerere($port, 'GET', '/')['corp'];
+    $cerere($port, 'POST', '/admin/settings/store', [], $jarE3, ['_csrf' => $jetonAdresa, 'action' => 'save_adresa_google', 'seo_adresa_strada' => '',
+        'seo_adresa_localitate' => '', 'seo_adresa_judet' => '', 'seo_adresa_cod_postal' => '', 'seo_adresa_tara' => '', 'seo_organizatie_tip' => '']);
+    $acasaGoala = $cerere($port, 'GET', '/');
+    $verifica('fără localitate, apoi golită: datele structurate ale primei pagini sunt cele de dinainte; golită, toată pagina e octet cu octet '
+        . 'cea de dinainte (două cereri de dinainte sunt și ele la fel)', $acasaInainte['corp'] === $acasaInainte2['corp']
+        && $blocuriJsonLd($faraLocalitate) === $blocuriJsonLd($acasaInainte['corp']) && !str_contains($faraLocalitate, 'PostalAddress')
+        && $acasaGoala['corp'] === $acasaInainte['corp'] && $acasaGoala['cod'] === $acasaInainte['cod'] && $blocuriJsonLd($acasaInainte['corp']) !== '');
+    // Propunerea din adresa expeditorului FAN (Setări livrare): în câmpuri, cu nota ei; Google tot nu primește nimic.
+    Settings::save($db, ['fan_sender_street' => 'Strada Demo', 'fan_sender_street_no' => '7', 'fan_sender_locality' => 'Brașov',
+        'fan_sender_county' => 'Brașov', 'fan_sender_zip_code' => '500001']);
+    \App\Support\ResponseCache::purgePageCache();
+    $paginaPropusa = $cerere($port, 'GET', '/admin/settings/store?tab=seo', [], $jarE3)['corp'];
+    $verifica('adresa goală și expeditorul FAN scris: câmpurile propun adresa lui („Strada Demo, nr. 7”, Brașov, 500001) cu nota „propuse”, '
+        . 'iar prima pagină rămâne fără adresă', str_contains($paginaPropusa, 'data-adresa-google-propusa')
+        && str_contains($paginaPropusa, 'name="seo_adresa_strada" maxlength="200" value="Strada Demo, nr. 7"')
+        && str_contains($paginaPropusa, 'name="seo_adresa_cod_postal" maxlength="12" value="500001"')
+        && $blocuriJsonLd($cerere($port, 'GET', '/')['corp']) === $blocuriJsonLd($acasaInainte['corp']));
+} finally {
+    $db->exec("DELETE FROM settings WHERE `key` IN ('" . implode("', '", $cheiAdresa) . "')");
+    $puneRand = $db->prepare('INSERT INTO settings (`key`, `value`) VALUES (?, ?)');
+    foreach ($randuriAdresa as $cheie => $valoare) {
+        if ($valoare !== false) {
+            $puneRand->execute([$cheie, (string) $valoare]);
+        }
+    }
+    \App\Support\ResponseCache::purgePageCache();
 }
 // Codul EAN din editorul produsului (pe un produs adăugat aici, șters la final).
 $idProdusEan = 0;

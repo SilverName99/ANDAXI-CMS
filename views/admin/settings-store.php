@@ -605,6 +605,92 @@ admin_componenta('antet-pagina', [
             </form>
             </div>
         </section>
+            <?php
+            // Adresa firmei pentru Google (9 decembrie 2026; docs/SEO.md §5): PostalAddress în datele structurate ale firmei (prima
+            // pagină) și tipul firmei peste cel din pachet (JsonLd::SETARI_ADRESA, JsonLd::SETARE_TIP). Goală = ca înainte. Cât e
+            // goală, câmpurile propun adresa expeditorului FAN din Setări livrare (doar strada și localitatea scrise acolo); Google nu
+            // primește nimic până la „Salvează adresa”. Sediul din Datele firmei (un singur rând de text) se arată doar ca ajutor.
+            $agValori = [];
+            foreach (array_keys(\App\Support\JsonLd::SETARI_ADRESA) as $agCheie) {
+                $agValori[$agCheie] = trim((string) ($settings[$agCheie] ?? ''));
+            }
+            $agFanStrada = trim((string) ($settings['fan_sender_street'] ?? ''));
+            $agFanNumar = trim((string) ($settings['fan_sender_street_no'] ?? ''));
+            if ($agFanStrada !== '' && $agFanNumar !== '') {
+                $agFanStrada .= preg_match('/^nr\b/iu', $agFanNumar) === 1 ? ', ' . $agFanNumar : ', nr. ' . $agFanNumar;
+            }
+            $agPropusa = implode('', $agValori) === '' && $agFanStrada !== '' && trim((string) ($settings['fan_sender_locality'] ?? '')) !== '';
+            $agFormular = $agPropusa ? [
+                'seo_adresa_strada' => $agFanStrada,
+                'seo_adresa_localitate' => trim((string) ($settings['fan_sender_locality'] ?? '')),
+                'seo_adresa_judet' => trim((string) ($settings['fan_sender_county'] ?? '')),
+                'seo_adresa_cod_postal' => trim((string) ($settings['fan_sender_zip_code'] ?? '')),
+                'seo_adresa_tara' => '',
+            ] : $agValori;
+            $agSediu = trim((string) ($settings['gdpr_operator_sediu'] ?? ''));
+            $agActiva = \App\Support\JsonLd::adresa(\App\Support\JsonLd::adresaDinSetari($settings));
+            $agTipAles = trim((string) ($settings[\App\Support\JsonLd::SETARE_TIP] ?? ''));
+            $agTipPachet = (string) \App\Support\DateSite::seo('organizatie.tip', '');
+            $agTipPachet = in_array($agTipPachet, \App\Support\JsonLd::TIPURI_ORGANIZATIE, true) ? $agTipPachet : 'Organization';
+            $agTipuri = ['Organization' => 'Organizație', 'NGO' => 'Asociație / ONG', 'Corporation' => 'Companie',
+                'OnlineStore' => 'Magazin online', 'LocalBusiness' => 'Firmă locală (cu sediu deschis clienților)',
+                'MedicalOrganization' => 'Organizație medicală', 'EducationalOrganization' => 'Organizație educațională'];
+            $agCampuri = [
+                ['seo_adresa_strada', 'Strada și numărul', 'streetAddress', 'ex: Str. Exemplului nr. 10, bl. A, ap. 2'],
+                ['seo_adresa_localitate', 'Localitatea', 'addressLocality', 'ex: Cluj-Napoca'],
+                ['seo_adresa_judet', 'Județul (sau sectorul)', 'addressRegion', 'ex: Cluj'],
+                ['seo_adresa_cod_postal', 'Codul poștal', 'postalCode', 'ex: 400000'],
+                ['seo_adresa_tara', 'Țara (cod de două litere)', 'addressCountry', \App\Support\JsonLd::TARA_IMPLICITA],
+            ];
+            ?>
+        <section class="adm-sectiune" id="setari-adresa-google" aria-labelledby="setari-adresa-google-titlu">
+            <header class="adm-sectiune__antet">
+                <div>
+                    <h2 class="adm-sectiune__titlu" id="setari-adresa-google-titlu">Adresa firmei pentru Google</h2>
+                    <p class="adm-sectiune__descriere">
+                Adresa poștală a firmei, în datele structurate ale primei pagini (firma, cu numele, logo-ul, emailul și telefonul ei).
+                Google o primește doar cu strada și localitatea completate; câmpurile goale nu se trimit, iar țara goală e România (RO).
+                Tot aici, tipul firmei pentru Google.
+                    </p>
+                </div>
+            </header>
+            <div class="adm-sectiune__corp">
+            <p class="muted" style="margin:0 0 10px;" data-adresa-google-stare><?= $agActiva !== []
+                ? 'Google primește acum: ' . htmlspecialchars(implode(', ', array_slice($agActiva, 1)), ENT_QUOTES) . '.'
+                : 'Google nu primește acum nicio adresă.' ?></p>
+<?php if ($agPropusa): ?>
+            <p class="muted" style="margin:0 0 10px;" data-adresa-google-propusa>Câmpurile de mai jos sunt propuse din adresa expeditorului
+                din Setări livrare: verifică-le și apasă „Salvează adresa” (până atunci Google nu le primește).</p>
+<?php endif; ?>
+<?php if ($agSediu !== ''): ?>
+            <p class="muted" style="margin:0 0 10px;">Sediul scris în Datele firmei (tab-ul General): „<?= htmlspecialchars($agSediu, ENT_QUOTES) ?>”.</p>
+<?php endif; ?>
+            <form method="post" action="/admin/settings/store">
+                <?= \App\Support\AdminCsrf::camp() ?>
+                <input type="hidden" name="action" value="save_adresa_google">
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 16px;max-width:880px;">
+<?php foreach ($agCampuri as [$agCheie, $agEticheta, $agCamp, $agExemplu]): ?>
+                    <div class="field">
+                        <label for="<?= $agCheie ?>"><?= htmlspecialchars($agEticheta, ENT_QUOTES) ?></label>
+                        <input id="<?= $agCheie ?>" type="text" name="<?= $agCheie ?>" maxlength="<?= \App\Support\JsonLd::LUNGIMI_ADRESA[$agCamp] ?>" value="<?= htmlspecialchars((string) ($agFormular[$agCheie] ?? ''), ENT_QUOTES) ?>" placeholder="<?= htmlspecialchars($agExemplu, ENT_QUOTES) ?>">
+                    </div>
+<?php endforeach; ?>
+                    <div class="field">
+                        <label for="seo_organizatie_tip">Tipul firmei</label>
+                        <select id="seo_organizatie_tip" name="seo_organizatie_tip">
+                            <option value=""<?= $agTipAles === '' ? ' selected' : '' ?>>Ca în pachetul site-ului (<?= htmlspecialchars($agTipuri[$agTipPachet] ?? $agTipPachet, ENT_QUOTES) ?>)</option>
+<?php foreach (\App\Support\JsonLd::TIPURI_ORGANIZATIE as $agTip): ?>
+                            <option value="<?= $agTip ?>"<?= $agTipAles === $agTip ? ' selected' : '' ?>><?= htmlspecialchars($agTipuri[$agTip] ?? $agTip, ENT_QUOTES) ?></option>
+<?php endforeach; ?>
+                        </select>
+                    </div>
+                </div>
+                <div style="margin-top:10px;">
+                    <button class="btn" type="submit">Salvează adresa</button>
+                </div>
+            </form>
+            </div>
+        </section>
 <?php if (\App\Support\Plugins::vizibil('magazin')): ?>
 <!--port:seo:livrare-retur-->
             <?php
