@@ -1488,8 +1488,9 @@ final class FisiereCloudController
         $path = BunnyStorage::normalizePath((string) ($_GET['path'] ?? ''));
         $db = $this->db();
         $client = $this->bunnyClient();
+        // 409, nu 5xx: integrarea oprită sau neconfigurată e o stare a site-ului, nu o eroare a serverului.
         if ($client === null || !$db instanceof PDO) {
-            $this->jsonResponse(['ok' => false, 'error' => 'Integrarea bunny.net nu este configurată.'], 503);
+            $this->jsonResponse(['ok' => false, 'error' => 'Integrarea bunny.net nu este configurată.'], 409);
             return;
         }
         if (FileVersions::isArchivePath($path)) {
