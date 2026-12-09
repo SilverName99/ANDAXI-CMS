@@ -2663,7 +2663,8 @@ vinde pachete).
 Din Biovitality (`f5486ee` … `f9b4d78`, 26–31 august; „ultimul commit revizuit” `d95598e`), portat pe 6 noiembrie, după adoptarea
 biovitality.ro (pe codul comun, adresele lui dădeau „Modulul nu este inclus în abonament” sau 404). `App\Support\BunnyStorage`,
 `FileLocks`, `FileVersions`, `FolderPasswords`, `AppTokens` (copiate cum sunt, fără `ensureSchema`), `App\Support\FisiereCloud`,
-`FisiereCloudController` (metodele `bunny*` ale lui `AdminController` din Biovitality), `DesktopApiController` (neschimbat), migrarea
+`FisiereCloudController` (metodele `bunny*` ale lui `AdminController` din Biovitality), `DesktopApiController` (neschimbat; din 9
+decembrie mută și șterge copiile din `_versiuni` ale unui folder cu parolă, mai jos), migrarea
 `fisiere_cloud/0059`, stilurile în `public/assets/css/fisiere-cloud.css` (regulile `bunny-*` ale `app.css` din Biovitality, încărcate
 doar pe paginile lui). Pe Biovitality (`licente_dev.biovitality`, deci și licența copiei de verificare) și pe „toate”; în niciun pachet
 de abonament (`client`: îl pune CRM-ul în licență doar unui site care îl folosește).
@@ -2683,7 +2684,9 @@ de abonament (`client`: îl pune CRM-ul în licență doar unui site care îl fo
   (browserul) sau de cheia de aplicație; 5 parole greșite = 5 minute de pauză, numărate pe administrator și protecție (oricâte
   sesiuni sau chei ar avea; cheia e id-ul protecției, deci nici o redenumire nu șterge numărătoarea); schimbarea parolei închide folderul pentru toți; o parolă se pune doar pe un folder și se schimbă sau se scoate
   doar cu cea veche, verificată prin aceeași frână (Administratorul General poate fără ea, scris în jurnal); redenumirea mută parola
-  după folder, literă cu literă (exact calea mutată), ștergerea o șterge (un folder cu un subfolder cu parolă închis nu se șterge
+  după folder, literă cu literă (exact calea mutată), ștergerea o șterge; din 9 decembrie, când folderul redenumit sau șters are o
+  parolă (pe el sau pe un subfolder), copiile lui din `_versiuni` (cele din `file_versions`) merg după el, respectiv se șterg cu el,
+  în browser și în aplicație: înainte rămâneau sub calea veche, fără parolă, deschise oricui (un folder cu un subfolder cu parolă închis nu se șterge
   și nu se redenumește; aici literele mari nu contează, ca să refuze mai mult). Dacă folderul a primit o parolă între afișare și
   trimiterea formularului „Pune parolă”, cererea se refuză (nu scrie peste ea). Într-un folder cu parolă nu se arată
   adresele publice și miniaturile de pe CDN, iar în Galerie nu pleacă nimic (nici deschis). Dacă lista folderelor cu parolă nu se poate
@@ -2754,7 +2757,8 @@ de abonament (`client`: îl pune CRM-ul în licență doar unui site care îl fo
   același Content-Type, același JSON octet cu octet (momentele înlocuite), același fișier descărcat, apoi aceleași fișiere în zonă,
   aceleași rânduri în tabele și în jurnal, aceleași cereri spre Bunny (singura cerere cu alt răspuns, declarată: ștergerea unui folder
   cu un subfolder cu parolă închis, 409 → 423; pauza după greșeli e pe administrator, nu pe cheie); C doar pe codul comun: pluginul
-  oprit, CSRF, „Cloud user”; D revizia de securitate, punct cu punct; plus, în A, scriptul de roluri pe o copie făcută ca la adoptare.
+  oprit, CSRF, „Cloud user”; D revizia de securitate, punct cu punct; E copiile din `_versiuni` ale unui folder cu parolă după
+  redenumire (browser și aplicație) și ștergere; plus, în A, scriptul de roluri pe o copie făcută ca la adoptare.
 
 ### Analiza prețurilor concurenței (`concurenta`)
 

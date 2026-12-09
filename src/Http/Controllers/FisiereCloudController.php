@@ -492,8 +492,9 @@ final class FisiereCloudController
                     // Fără asta, lacătul ar rămâne agățat de o cale moartă și un
                     // fișier viitor cu același nume ar părea ocupat din prima.
                     FileLocks::forget($db, $target, $isFolder);
-                    if ($isFolder) {
-                        FolderPasswords::forgetPrefix($db, $target);
+                    // Cu parola pleacă și copiile din `_versiuni` ale folderului: altfel ar rămâne deschise oricui.
+                    if ($isFolder && FolderPasswords::forgetPrefix($db, $target) > 0) {
+                        FileVersions::forgetArchive($db, $client, $target);
                     }
                     AdminActivityLog::log($db, 'bunny_delete', ['target' => $target, 'folder' => $isFolder]);
                 }
@@ -1129,7 +1130,10 @@ final class FisiereCloudController
         FileVersions::repathPrefix($db, $target, $destination);
         // Parola merge după folder. Altfel ar rămâne agățată de o cale moartă,
         // iar folderul, sub numele nou, ar apărea deschis pentru toată lumea.
-        FolderPasswords::repathPrefix($db, $target, $destination);
+        // La fel copiile lui din `_versiuni`: sub calea veche n-ar mai avea parolă.
+        if (FolderPasswords::repathPrefix($db, $target, $destination) > 0) {
+            FileVersions::moveArchive($db, $client, $target, $destination);
+        }
 
         AdminActivityLog::log($db, 'bunny_rename_folder', [
             'from' => $target,

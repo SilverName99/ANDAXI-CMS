@@ -1082,6 +1082,52 @@ try {
         . 'dă încercări noi (throttled și cu parola bună)', $r['cod'] === 200 && $r2['cod'] === 403 && ($j($r2)['reason'] ?? '') === 'throttled',
         $r['corp'] . ' ' . $r2['corp']);
 
+    // ── E: copiile din `_versiuni` ale unui folder cu parolă, la redenumire și la ștergere (gaura din revizia mutării) ──
+    $scrie('');
+    $scrie('E. Copiile din _versiuni ale unui folder cu parolă rămân păzite după redenumire și se șterg cu el');
+    $copie = static function (string $fisier, string $stamp) use ($dbNou, $zonaNou, $idAdmin): string {
+        $cale = '_versiuni/' . $fisier . '/' . $stamp . '-' . basename($fisier);
+        @mkdir(dirname($zonaNou . '/' . $cale), 0770, true);
+        file_put_contents($zonaNou . '/' . $cale, 'copie-veche ' . $fisier . "\n");
+        $dbNou->prepare("INSERT INTO file_versions (storage, file_path, path_hash, version_path, size_bytes, admin_id, admin_email)
+            VALUES ('bunny', ?, ?, ?, 12, ?, 'admin@exemplu.ro')")->execute([$fisier, hash('sha256', 'bunny:' . $fisier), $cale, $idAdmin('admin@exemplu.ro')]);
+        return $cale;
+    };
+    $versiuniDin = static fn (string $prefix): array => array_values(array_filter($dbNou->query('SELECT version_path FROM file_versions ORDER BY id')
+        ->fetchAll(PDO::FETCH_COLUMN), static fn ($v): bool => str_starts_with((string) $v, '_versiuni/' . $prefix . '/')));
+    foreach (['taine/plan.txt' => "plan\n", 'taine/sub/nota.txt' => "nota\n", 'taine-app/x.txt' => "x\n", 'taine-sters/y.txt' => "y\n"] as $cale => $continut) {
+        @mkdir(dirname($zonaNou . '/' . $cale), 0770, true);
+        file_put_contents($zonaNou . '/' . $cale, $continut);
+    }
+    foreach (['taine' => 'parola-taine', 'taine-app' => 'parola-taine-app', 'taine-sters' => 'parola-taine-sters'] as $folder => $parolaF) {
+        $protejeaza->execute([$folder, hash('sha256', 'folder:' . $folder), password_hash($parolaF, PASSWORD_DEFAULT)]);
+    }
+    $c1 = $copie('taine/plan.txt', '20260101-000000');
+    $c2 = $copie('taine/sub/nota.txt', '20260101-000001');
+    $c3 = $copie('taine-app/x.txt', '20260101-000002');
+    $c4 = $copie('taine-sters/y.txt', '20260101-000003');
+    $adm('POST', '/admin/bunny/folders/unlock', ['target' => 'taine', 'path' => 'taine', 'password' => 'parola-taine', '_csrf' => $jAdm]);
+    $adm('POST', '/admin/bunny/rename', ['path' => '', 'target' => 'taine', 'new_name' => 'taine-noi', 'type' => 'folder', '_csrf' => $jAdm]);
+    $nouaCopie = '_versiuni/taine-noi/plan.txt/20260101-000000-plan.txt';
+    $x = $mag('GET', '/admin/bunny/download?path=' . rawurlencode($nouaCopie));
+    $p = $mag('GET', '/admin/bunny?path=_versiuni');
+    $verifica('E redenumirea din browser a unui folder cu parolă: copiile lui din _versiuni merg după el (și subfolderul), evidența la fel, '
+        . 'iar sub numele nou rămân închise pentru ceilalți', is_file($zonaNou . '/taine-noi/plan.txt') && !file_exists($zonaNou . '/' . $c1)
+        && !is_dir($zonaNou . '/_versiuni/taine') && is_file($zonaNou . '/' . $nouaCopie)
+        && is_file($zonaNou . '/_versiuni/taine-noi/sub/nota.txt/20260101-000001-nota.txt') && $versiuniDin('taine') === []
+        && $versiuniDin('taine-noi') === [$nouaCopie, '_versiuni/taine-noi/sub/nota.txt/20260101-000001-nota.txt']
+        && $x['cod'] === 302 && !str_contains($x['corp'], 'copie-veche') && !str_contains($p['corp'], 'bunny-folder-name">taine'),
+        json_encode([$versiuniDin('taine'), $versiuniDin('taine-noi'), $x['cod']]) . ' ' . $c2);
+    $nou('POST', '/api/desktop/folders/unlock', $tg, ['json' => ['path' => 'taine-app', 'password' => 'parola-taine-app']]);
+    $r = $nou('POST', '/api/desktop/rename', $tg, ['json' => ['path' => 'taine-app', 'new_name' => 'taine-app-2', 'type' => 'folder']]);
+    $r2 = $nou('GET', '/api/desktop/download?path=' . rawurlencode('_versiuni/taine-app-2/x.txt/20260101-000002-x.txt'), $tm);
+    $verifica('E redenumirea din aplicație: la fel (copia sub numele nou, 423 pentru altă cheie)', $r['cod'] === 200 && !file_exists($zonaNou . '/' . $c3)
+        && is_file($zonaNou . '/_versiuni/taine-app-2/x.txt/20260101-000002-x.txt') && $r2['cod'] === 423, $r['corp'] . ' ' . $r2['cod']);
+    $adm('POST', '/admin/bunny/folders/unlock', ['target' => 'taine-sters', 'path' => 'taine-sters', 'password' => 'parola-taine-sters', '_csrf' => $jAdm]);
+    $adm('POST', '/admin/bunny/delete', ['path' => '', 'target' => 'taine-sters', 'type' => 'folder', '_csrf' => $jAdm]);
+    $verifica('E ștergerea unui folder cu parolă îi șterge și copiile din _versiuni (cu evidența): nimic nu rămâne deschis', !is_dir($zonaNou . '/taine-sters')
+        && !file_exists($zonaNou . '/' . $c4) && !is_dir($zonaNou . '/_versiuni/taine-sters') && $versiuniDin('taine-sters') === []);
+
     // Paginile cu pluginul oprit: „Modulul nu este inclus în abonament” (403), meniul fără bunny.net.
     $php('nou', 'tools/dev/licenta.php', ['biovitality', 'fisiere_cloud=oprit']);
     $p = $adm('GET', '/admin/bunny');

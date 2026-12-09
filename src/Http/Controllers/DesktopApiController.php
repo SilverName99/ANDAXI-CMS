@@ -605,7 +605,11 @@ final class DesktopApiController
 
         FileLocks::repathPrefix($db, $path, $target);
         FileVersions::repathPrefix($db, $path, $target);
-        FolderPasswords::repathPrefix($db, $path, $target);
+        // Cu o parolă în folder (pe el sau pe un subfolder), copiile lui din `_versiuni` pleacă după el, ca să rămână
+        // păzite de aceeași parolă (docs/PLUGINURI.md, „Fișiere în cloud” → „Mutarea”).
+        if (FolderPasswords::repathPrefix($db, $path, $target) > 0) {
+            FileVersions::moveArchive($db, $client, $path, $target);
+        }
 
         AdminActivityLog::log($db, 'bunny_rename_folder', [
             'from' => $path,
@@ -770,8 +774,10 @@ final class DesktopApiController
         }
 
         FileLocks::forget($db, $path, $isFolder);
-        if ($isFolder) {
-            FolderPasswords::forgetPrefix($db, $path);
+        // Un folder cu parolă (pe el sau pe un subfolder) își ia cu el și copiile din `_versiuni`: fără protecție, ar
+        // rămâne deschise oricui.
+        if ($isFolder && FolderPasswords::forgetPrefix($db, $path) > 0) {
+            FileVersions::forgetArchive($db, $client, $path);
         }
 
         AdminActivityLog::log($db, 'bunny_delete', [

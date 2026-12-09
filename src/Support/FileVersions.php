@@ -195,6 +195,116 @@ final class FileVersions
         return $moved;
     }
 
+    /**
+     * Copiile din `_versiuni` ale unei căi (un fișier sau un folder, oricât de adânc), după evidența din `file_versions`:
+     * `_versiuni/<cale>/…`, literă cu literă (ca Bunny; LIKE din MySQL nu ține cont de literele mari, deci se filtrează aici).
+     *
+     * @return list<array{id: int, version_path: string}>
+     */
+    public static function copiiSub(PDO $db, string $prefix): array
+    {
+        $prefix = BunnyStorage::normalizePath($prefix);
+        if ($prefix === '' || self::isArchivePath($prefix)) {
+            return [];
+        }
+        $arhiva = self::ARCHIVE_FOLDER . '/' . $prefix;
+        try {
+            $stmt = $db->prepare("SELECT id, version_path FROM file_versions WHERE version_path LIKE :prefix ESCAPE '|' ORDER BY id");
+            $stmt->execute(['prefix' => FileLocks::likePrefix($arhiva)]);
+            $rows = $stmt->fetchAll() ?: [];
+        } catch (Throwable) {
+            return [];
+        }
+
+        $copii = [];
+        foreach ($rows as $row) {
+            $cale = is_array($row) ? (string) ($row['version_path'] ?? '') : '';
+            if (str_starts_with($cale, $arhiva . '/')) {
+                $copii[] = ['id' => (int) $row['id'], 'version_path' => $cale];
+            }
+        }
+
+        return $copii;
+    }
+
+    /**
+     * Mută copiile din `_versiuni` odată cu fișierul sau folderul mutat ori redenumit: `_versiuni/<vechi>/…` →
+     * `_versiuni/<nou>/…`, cu evidența lor. Altfel copiile ar rămâne sub calea veche, păzite de parola de acolo (sau de
+     * nicio parolă, după ce protecția a plecat cu folderul): orice utilizator al fișierelor le-ar putea deschide.
+     *
+     * Doar copiile știute de `file_versions` (singurul cod care scrie în arhivă e `archive`); dacă erau, folderul vechi
+     * din arhivă se șterge apoi cu tot ce a mai rămas în el, ca nimic să nu rămână neprotejat. O copie care nu se poate
+     * muta se șterge (cu rândul ei): o copie de siguranță pierdută e mai puțin rău decât una rămasă la vedere.
+     *
+     * @return int câte copii s-au mutat
+     */
+    public static function moveArchive(PDO $db, BunnyStorage $client, string $oldPrefix, string $newPrefix): int
+    {
+        $oldPrefix = BunnyStorage::normalizePath($oldPrefix);
+        $newPrefix = BunnyStorage::normalizePath($newPrefix);
+        if ($oldPrefix === '' || $newPrefix === '' || $oldPrefix === $newPrefix || self::isArchivePath($newPrefix)) {
+            return 0;
+        }
+        $copii = self::copiiSub($db, $oldPrefix);
+        if ($copii === []) {
+            return 0;
+        }
+
+        $vechi = self::ARCHIVE_FOLDER . '/' . $oldPrefix;
+        $nou = self::ARCHIVE_FOLDER . '/' . $newPrefix;
+        $mutate = 0;
+        foreach ($copii as $copie) {
+            $tinta = $nou . substr($copie['version_path'], strlen($vechi));
+            try {
+                $client->moveFileStreamed($copie['version_path'], $tinta);
+                $db->prepare('UPDATE file_versions SET version_path = :nou WHERE id = :id')
+                    ->execute(['nou' => mb_substr($tinta, 0, 760), 'id' => $copie['id']]);
+                $mutate++;
+            } catch (Throwable) {
+                try {
+                    $client->deleteFile($copie['version_path']);
+                } catch (Throwable) {
+                }
+                try {
+                    $db->prepare('DELETE FROM file_versions WHERE id = :id')->execute(['id' => $copie['id']]);
+                } catch (Throwable) {
+                }
+            }
+        }
+        try {
+            $client->deleteFolder($vechi);
+        } catch (Throwable) {
+        }
+
+        return $mutate;
+    }
+
+    /**
+     * Șterge copiile din `_versiuni` ale unui folder șters (folderul din arhivă, cu tot ce are, și evidența lor), când
+     * folderul avea parolă: protecția pleacă odată cu el, iar copiile ar rămâne deschise oricui.
+     *
+     * @return int câte copii știute s-au șters
+     */
+    public static function forgetArchive(PDO $db, BunnyStorage $client, string $prefix): int
+    {
+        $copii = self::copiiSub($db, $prefix);
+        if ($copii === []) {
+            return 0;
+        }
+        try {
+            $client->deleteFolder(self::ARCHIVE_FOLDER . '/' . BunnyStorage::normalizePath($prefix));
+        } catch (Throwable) {
+        }
+        foreach ($copii as $copie) {
+            try {
+                $db->prepare('DELETE FROM file_versions WHERE id = :id')->execute(['id' => $copie['id']]);
+            } catch (Throwable) {
+            }
+        }
+
+        return count($copii);
+    }
+
     /** Câte versiuni se păstrează, din setări. */
     public static function keepCount(array $settings): int
     {

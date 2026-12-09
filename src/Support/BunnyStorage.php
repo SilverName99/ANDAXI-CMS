@@ -345,6 +345,57 @@ final class BunnyStorage
     }
 
     /**
+     * Copiază un fișier prin server, printr-un fișier temporar de pe disc (nu în memorie): aceleași cereri spre Bunny ca
+     * `moveFile` (GET, PUT), dar un fișier de 64 MB nu mai stă întreg în memoria PHP (copiile din `_versiuni` mutate cu folderul lor, mutarea din admin).
+     */
+    public function copyFileStreamed(string $from, string $to): void
+    {
+        $from = self::normalizePath($from);
+        $to = self::normalizePath($to);
+        if ($from === '' || $to === '') {
+            throw new RuntimeException('Calea veche sau cea nouă lipsește.');
+        }
+        $temporar = self::fisierTemporar('bunny-');
+        try {
+            $this->downloadToFile($from, $temporar);
+            $this->uploadFile($to, $temporar);
+        } finally {
+            @unlink($temporar);
+        }
+    }
+
+    /** Ca `moveFile`, dar prin disc (`copyFileStreamed`), apoi ștergerea originalului. */
+    public function moveFileStreamed(string $from, string $to): void
+    {
+        $from = self::normalizePath($from);
+        $to = self::normalizePath($to);
+        if ($from === $to) {
+            return;
+        }
+        $this->copyFileStreamed($from, $to);
+        $this->deleteFile($from);
+    }
+
+    /**
+     * Un fișier temporar gol, în folderul de sistem sau (rezervă) în stocarea site-ului; niciodată sub public/.
+     * Cine îl cere îl și șterge.
+     */
+    public static function fisierTemporar(string $prefix): string
+    {
+        foreach ([sys_get_temp_dir(), Paths::stocare()] as $folder) {
+            if (!is_dir($folder) || !is_writable($folder)) {
+                continue;
+            }
+            $cale = @tempnam($folder, $prefix);
+            if (is_string($cale) && $cale !== '') {
+                return $cale;
+            }
+        }
+
+        throw new RuntimeException('Nu am unde ține fișierul temporar pe server (folderul temporar e blocat).');
+    }
+
+    /**
      * Există deja un folder cu numele ăsta?
      *
      * Se uită în listarea părintelui, nu la o cale directă: Bunny nu are
