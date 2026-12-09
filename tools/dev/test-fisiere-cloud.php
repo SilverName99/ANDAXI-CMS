@@ -38,7 +38,7 @@ declare(strict_types=1);
  *    plafonul de 10 chei și cheile celorlalți la Administratorul General; redenumirea unui folder cu un subfolder închis (refuzată),
  *    protecțiile mutate literă cu literă, numărătoarea greșelilor păstrată peste o redenumire.
  *
- * Își face și își șterge bazele cms_fc_vechi, cms_fc_nou și dosarul $CMS_DEV_DIR/fisiere-cloud. Baza de dezvoltare trebuie să fie
+ * Își face și își șterge bazele cms_fc_vechi, cms_fc_nou (cu `_<CMS_DEV_PORT>` la un port altul decât 8701) și dosarul $CMS_DEV_DIR/fisiere-cloud. Baza de dezvoltare trebuie să fie
  * făcută de tools/dev/instaleaza.sh (o citește, n-o schimbă). Raportul: $CMS_DEV_DIR/test-fisiere-cloud-raport.txt; cod de ieșire 0
  * doar dacă totul a trecut. Toate datele sunt inventate.
  */
@@ -71,7 +71,10 @@ $scrie('Test fisiere_cloud (aplicația de desktop și adminul) — ' . date('Y-m
 
 $sock = (string) (getenv('CMS_DEV_SOCK') ?: '/tmp/claude-0/maria/sock');
 $bazaDev = (string) getenv('DB_DATABASE');
-$baze = ['vechi' => 'cms_fc_vechi', 'nou' => 'cms_fc_nou'];
+// Cu alt CMS_DEV_PORT decât cel implicit (o a doua copie de lucru pe aceeași bază de date), bazele poartă portul, ca două rulări
+// deodată să nu-și șteargă una alteia bazele.
+$sufixBaze = (int) (getenv('CMS_DEV_PORT') ?: 8701) === 8701 ? '' : '_' . (int) getenv('CMS_DEV_PORT');
+$baze = ['vechi' => 'cms_fc_vechi' . $sufixBaze, 'nou' => 'cms_fc_nou' . $sufixBaze];
 $dosarTest = $dosarDev . '/fisiere-cloud';
 $pachetCopie = $dosarTest . '/pachet';
 $dosarLicenta = $dosarTest . '/licenta';

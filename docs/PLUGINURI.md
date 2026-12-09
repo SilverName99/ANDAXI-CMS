@@ -2692,6 +2692,43 @@ de abonament (`client`: îl pune CRM-ul în licență doar unui site care îl fo
   adresele publice și miniaturile de pe CDN, iar în Galerie nu pleacă nimic (nici deschis). Dacă lista folderelor cu parolă nu se poate
   citi, totul e închis. E o barieră între colegi: fișierul din bunny.net rămâne necriptat, iar adresa lui publică merge pentru cine o
   știe.
+- **Tragerea, mutarea, descărcarea** (9 decembrie, la cererea Biovitality: „drag and drop să se poată scoate și adăuga fișiere —
+  la scoatere o copie —, să se poată muta fișiere dintr-un folder în altul”; scriptul `public/assets/js/admin/fisiere-cloud.js`, fără
+  biblioteci, încărcat doar pe `/admin/bunny`, cu versiunea din data fișierului; cererile lui au `Accept: application/json` și
+  jetonul formularului în `X-CSRF-Token`, iar garda și jetonul răspund lor cu JSON, 401/403/413/422/423, nu cu redirecționări):
+  - **din calculator în pagină**: fișiere sau foldere întregi (doar o tragere care vine din sistem, cu „Files”; una din pagină nu
+    urcă nimic), lăsate pe pagină (în folderul deschis) sau pe un folder; câte un fișier pe cerere, 3 deodată, cu progresul
+    fiecăruia (deci fără limita `max_file_uploads`); folderele cu structura lor (`webkitGetAsEntry`; serverul primește `subpath`,
+    curăță fiecare segment ca un nume și verifică parola și `_versiuni` pe folderul final al fiecărui fișier), unite cu cele care
+    există, niciodată peste un fișier („-1”); peste 64 MB refuzat înainte de trimitere; peste 500 de fișiere, o întrebare întâi; un
+    folder gol din calculator nu se creează. Un rând `bunny_upload` în Jurnal activitate (și la formularul „Urcă fișiere”);
+  - **din pagină pe desktop**: o copie, niciodată o mutare. În Chrome și Edge, un fișier tras din pagină (unul pe tragere) poartă
+    `DownloadURL` cu adresa `/admin/bunny/download?path=…&drag=1`, pe care browserul o descarcă el. **Autentificarea**: browserul
+    trimite cookie-ul sesiunii (`SameSite=Lax`) la descărcarea trasă, deci nu e nevoie de un bilet de unică folosință (decizia 8 a
+    proprietarului îl cerea doar altfel). Verificat în codul Chromium: `content/browser/download/drag_download_file.cc` face cererea
+    din cadrul paginii (`CreateDownloadUrlParameters`, inițiatorul = originea paginii, adnotarea „cookies_allowed: YES”), iar
+    `components/download/internal/common/download_utils.cc`, fără `isolation_info`, pune `site_for_cookies` = adresa descărcată
+    („Treat downloads like top-level frame navigations”), deci cererea e same-site. Cu `drag=1`, orice refuz (sesiune expirată,
+    folder închis, fișier lipsă) e 403/404 cu un text scurt, niciodată redirecționarea spre logare (Explorer ar salva pagina de
+    logare sub numele fișierului). Lăsarea în Explorer nu se poate încerca aici (Chromium fără ecran, pe Linux); de verificat de mână
+    pe Windows. Pe lângă tragere, **„Descarcă” pe fiecare fișier** (și nepreluat; într-un folder cu parolă, cât e deschis);
+  - **„Descarcă selecția (ZIP)”**: fișierele și folderele bifate (bife pe fiecare fișier și folder) într-o arhivă scrisă din mers
+    (`App\Support\ZipFlux`: deflate, CRC-ul și mărimile după date, directorul central la final; fără ZIP64), fiecare fișier adus
+    din Bunny într-un fișier temporar și trecut în bucăți de 1 MB: nimic întreg în memorie. Înainte de primul octet: un folder
+    închis cu parolă (oricât de adânc) oprește tot, cu mesaj; `_versiuni` intră doar din interiorul ei; cel mult 1000 de fișiere și
+    2 GB. Un fișier care nu se poate citi la mijloc intră în `_ERORI.txt`. Rând `bunny_zip`. Merge și fără script;
+  - **mutarea** (fișiere și foldere): trase pe un folder, pe o bucată din calea de sus sau pe „↰ Sus” (cele bifate, dacă se trage
+    unul bifat), ori „Mută în…” cu folderele răsfoite pe rând (`GET /admin/bunny/folders/list`). `POST /admin/bunny/move`, un
+    element pe cerere: întâi `simulare=1` pentru toate (o singură întrebare cu avertismentele), apoi mutarea. Nume luat = „-1”, ca la
+    urcare. Refuzuri: din sau în `_versiuni`; sursa sau destinația închisă cu parolă; destinația lipsă; un folder în el însuși; un
+    fișier preluat de altcineva (lacătul propriu merge după fișier); la un folder, ca la redenumire: un subfolder cu parolă închis,
+    un fișier preluat de altcineva dinăuntru, peste 400 de elemente. Copierea prin fișiere temporare, apoi ștergerea originalului;
+    lacătele, istoricul, parolele și copiile din `_versiuni` merg după el (intrat într-un folder cu parolă, copiile lui sunt păzite
+    de ea). **Avertismente, nu refuzuri**: pozele din Galerie care folosesc adresa CDN de acum (numărul lor; pe site nu se mai văd
+    până nu sunt puse din nou, iar CDN-ul poate da adresa veche încă o vreme); ieșirea dintr-un folder cu parolă (cu întrebare și
+    marcată în jurnal: `scos_din_folder_cu_parola`); intrarea în unul. Rând `bunny_move` (de unde, unde, fișierele, Galeria).
+    **„Anulează”**: 10 minute, doar în sesiunea care a mutat (`POST /admin/bunny/move/undo`), cu aceleași verificări, înapoi în
+    folderul de unde a plecat (cu „-1” dacă între timp numele s-a luat); butonul rămâne și după reîncărcarea paginii.
 - **Aplicația de desktop** (`/admin/bunny/app`): fiecare administrator își face chei (`bvd_` + 48 hex, arătate o singură dată; în bază
   rămâne doar amprenta sha256), câte una pe calculator (cel mult 10 active), și le retrage; Administratorul General le vede și le
   retrage și pe ale celorlalți (un calculator pierdut); butonul de descărcare a programului din zonă
@@ -2758,7 +2795,12 @@ de abonament (`client`: îl pune CRM-ul în licență doar unui site care îl fo
   aceleași rânduri în tabele și în jurnal, aceleași cereri spre Bunny (singura cerere cu alt răspuns, declarată: ștergerea unui folder
   cu un subfolder cu parolă închis, 409 → 423; pauza după greșeli e pe administrator, nu pe cheie); C doar pe codul comun: pluginul
   oprit, CSRF, „Cloud user”; D revizia de securitate, punct cu punct; E copiile din `_versiuni` ale unui folder cu parolă după
-  redenumire (browser și aplicație) și ștergere; plus, în A, scriptul de roluri pe o copie făcută ca la adoptare.
+  redenumire (browser și aplicație) și ștergere; F urcarea din script (subfoldere, parola și arhiva pe folderul final, 64 MB,
+  CSRF, alt site, 401 fără sesiune); G mutarea (fiecare refuz, „-1”, lacătele, copiile din `_versiuni`, Galeria, parola, anularea,
+  „Cloud user”); H descărcarea (`drag=1` fără redirecționare) și arhiva ZIP (deschisă cu ZipArchive, parolele, `_versiuni`, garda);
+  I în Chromium (`tools/dev/fisiere-cloud-browser.cjs`: fișiere și un folder trase pe pagină și pe un folder, `DownloadURL`,
+  „Descarcă”, un fișier tras cu mausul pe un folder, „Anulează” după reîncărcare, „Mută în…”, arhiva ZIP; fără erori în consolă);
+  plus, în A, scriptul de roluri pe o copie făcută ca la adoptare.
 
 ### Analiza prețurilor concurenței (`concurenta`)
 
