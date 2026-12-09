@@ -1033,7 +1033,10 @@ nostru și HTML-ul se urcă): paginile publicate rămase, un 404 aleator, cardul
 sitemap-urile (cu sub-sitemap-urile și XSL-ul găsite în index), feed-urile; pe un site WooCommerce (cu pluginul pornit) și produsele
 publicate (`postare`, la baza din `woocommerce_permalinks`, implicit `/product/`; o bază cu `%product_cat%` nu se calculează: ATENȚIE,
 lista se dă cu `--lista=`) și categoriile lor cu produse publicate, ierarhic (`arhiva`, fără pagina 2: lista e a randatorului
-`wc:magazin_lista`); pe un site cu MailPoet (pluginul pornit) cadrele P și R ale fiecărei pagini MailPoet publicate (`postare`;
+`wc:magazin_lista`). O bază lăsată goală în `woocommerce_permalinks` (fiecare, nu doar amândouă) e la WooCommerce implicitul tradus
+în limba site-ului, deci pe un site care nu e în engleză e ATENȚIE; o bază alta decât `product` sau `product-category` e ATENȚIE
+oricum: magazinul site-ului nou servește produsele doar la `/product/<slug>/` și categoriile la `/product-category/…/`, iar sub altă
+bază importul le-ar lua ca documente simple (fără coș, lista categoriei fără filtru). Pe un site cu MailPoet (pluginul pornit) cadrele P și R ale fiecărei pagini MailPoet publicate (`postare`;
 regulile pachetului `ateliere` sunt pe R). Un site fără WooCommerce și fără MailPoet are lista de dinainte, octet cu octet (G-captura
 și G-wp o verifică pe WordPress-ul de probă). Fișierul listei e `{"adrese": [{"fel", "cale"}]}` sau `adrese.json` al exportatorului
 (`"format": "andaxi-adrese/1"`; un alt format, sau un `url` cu altă gazdă sau alt port decât `--url`, e refuzat: lista altui site);

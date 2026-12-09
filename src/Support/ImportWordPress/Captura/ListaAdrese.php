@@ -245,6 +245,21 @@ final class ListaAdrese
             $rez[] = 'produsele WooCommerce (' . $produse . ') nu sunt în lista capturii: baza adreselor lor („' . $i->magazin['baza_produse'] . '”) are o etichetă '
                 . 'WordPress pe care lista n-o calculează (dă lista adreselor cu --lista=, de exemplu adrese.json al exportatorului)';
         }
+        // Site-ul nou (magazin_wc) are adresele fixe ale magazinului: produsul la /product/<slug>/ (ruta lui și PlanCapturat::RE_PRODUS,
+        // documentul `produs`) și categoria la /product-category/…/ (lista ei, RandareProdus); sub altă bază, paginile capturate ar fi
+        // documente simple (fără coș, cu toate produsele în lista categoriei).
+        $alteBaze = [];
+        if ($produse > 0 && $i->magazin['baza_produse'] !== 'product') {
+            $alteBaze[] = 'a produselor („' . $i->magazin['baza_produse'] . '”, nu „product”)';
+        }
+        if ($i->magazin['baza_categorii'] !== 'product-category' && array_filter($i->magazin['categorii'], static fn (array $c): bool => (int) $c['numar'] > 0) !== []) {
+            $alteBaze[] = 'a categoriilor („' . $i->magazin['baza_categorii'] . '”, nu „product-category”)';
+        }
+        if ($alteBaze !== []) {
+            $rez[] = 'baza adreselor WooCommerce ' . implode(' și ', $alteBaze) . ' nu e a site-ului nou: magazinul (magazin_wc) servește produsele doar la '
+                . '/product/<slug>/ și categoriile la /product-category/…/, deci importul ar lua aceste pagini ca documente simple (fără coș, lista '
+                . 'categoriei fără filtru): adresele magazinului cer o decizie înaintea mutării (docs/MAGAZIN-WC.md, „G”)';
+        }
         // Fiecare bază goală în woocommerce_permalinks e implicitul ei tradus în limba site-ului (wc_get_permalink_structure ia bazele
         // nesalvate una câte una), chiar când cealaltă e salvată; lista ia implicitul netradus.
         $implicite = [];

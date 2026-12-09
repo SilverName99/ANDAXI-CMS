@@ -274,8 +274,12 @@ $inventarWcB = $citesteWc();
 $listaWcB = ListaAdrese::dinInventar($inventarWcB, [], WP_PROBA_URL, 'abc');
 $verifica('woocommerce_permalinks: baza categoriilor salvată folosită; o bază de produse cu %product_cat% nu se calculează: produsele lipsesc, cu ATENȚIE (--lista=)',
     $areWc($listaWcB, 'arhiva', '/categorie-atelier/toate/ateliere-online/') && array_filter(array_column($listaWcB, 'cale'), static fn (string $c): bool
-        => str_contains($c, 'atelier-online-de-proba')) === [] && count($avWc($inventarWcB)) === 1
+        => str_contains($c, 'atelier-online-de-proba')) === [] && count($avWc($inventarWcB)) === 2
     && str_contains($avWc($inventarWcB)[0], '--lista='), json_encode($avWc($inventarWcB), JSON_UNESCAPED_UNICODE));
+$verifica('o bază a adreselor WooCommerce alta decât /product/ sau /product-category/: ATENȚIE (site-ul nou servește magazinul doar la acestea, '
+    . 'importul ar lua paginile ca documente simple)', str_contains($avWc($inventarWcB)[1], 'a produselor („magazin/%product_cat%”')
+    && str_contains($avWc($inventarWcB)[1], 'a categoriilor („categorie-atelier”') && str_contains($avWc($inventarWcB)[1], '/product/<slug>/'),
+    json_encode($avWc($inventarWcB), JSON_UNESCAPED_UNICODE));
 // Doar baza categoriilor salvată (baza produselor goală, ca după „Implicit” în setările legăturilor): WooCommerce ia implicitul
 // tradus al bazei produselor, deci pe un site în română ATENȚIE pentru ea, nu și pentru baza salvată.
 $rootWp->exec('USE `' . $bazaWpWc . '`');
@@ -284,8 +288,9 @@ $optiuneWc('WPLANG', 'ro_RO');
 $rootWp->exec('USE mysql');
 $avJumatate = $avWc($citesteWc());
 $verifica('woocommerce_permalinks cu doar baza categoriilor salvată, pe un site în română: ATENȚIE pentru baza produselor (implicitul netradus /product/), '
-    . 'nu și pentru baza salvată', count($avJumatate) === 1 && str_contains($avJumatate[0], 'baza /product/ a adreselor WooCommerce nu e salvată')
-    && str_contains($avJumatate[0], 'ro_RO') && !str_contains($avJumatate[0], 'categorie-atelier'), json_encode($avJumatate, JSON_UNESCAPED_UNICODE));
+    . 'nu și pentru baza salvată', count($avJumatate) === 2 && str_contains($avJumatate[1], 'baza /product/ a adreselor WooCommerce nu e salvată')
+    && str_contains($avJumatate[1], 'ro_RO') && !str_contains($avJumatate[1], 'categorie-atelier') && str_contains($avJumatate[0], 'a categoriilor („categorie-atelier”')
+    && !str_contains($avJumatate[0], 'a produselor'), json_encode($avJumatate, JSON_UNESCAPED_UNICODE));
 $rootWp->exec('USE `' . $bazaWpWc . '`');
 $rootWp->exec("DELETE FROM wp_options WHERE option_name = 'woocommerce_permalinks'");
 $rootWp->exec('USE mysql');
