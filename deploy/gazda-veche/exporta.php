@@ -76,7 +76,7 @@ if (!class_exists('AndaxiExportWp', false)) {
             'woocommerce_custom_orders_table_enabled', 'woocommerce_downloads_require_login', 'woocommerce_new_order_settings',
             'woocommerce_prices_include_tax', 'woocommerce_weight_unit', 'wp_attachment_pages_enabled', 'wp_page_for_privacy_policy', 'wpseo_titles',
             'woocommerce_cart_page_id', 'woocommerce_cart_redirect_after_add', 'woocommerce_checkout_page_id', 'woocommerce_currency_pos',
-            'woocommerce_enable_coupons', 'woocommerce_myaccount_page_id', 'woocommerce_price_decimal_sep', 'woocommerce_price_num_decimals',
+            'woocommerce_enable_coupons', 'woocommerce_myaccount_page_id', 'woocommerce_permalinks', 'woocommerce_price_decimal_sep', 'woocommerce_price_num_decimals',
             'woocommerce_price_thousand_sep', 'woocommerce_shop_page_id', 'woocommerce_terms_page_id', 'woocommerce_thumbnail_cropping',
             'woocommerce_thumbnail_cropping_custom_height', 'woocommerce_thumbnail_cropping_custom_width', 'woocommerce_thumbnail_image_width',
         );

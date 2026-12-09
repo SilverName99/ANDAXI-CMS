@@ -14,6 +14,10 @@ declare(strict_types=1);
  *   php scripts/captureaza-wordpress.php --url=https://<site> --wp=<dosar> --aplica                integritatea, apoi captura
  *   php scripts/captureaza-wordpress.php --url=https://<site> --lista=<adrese.json> --fara-integritate=<motiv> --aplica
  *                                                                                    captura din mediul nostru, fără discul WP
+ *   php scripts/captureaza-wordpress.php --url=https://<site> --wp=<dosar> --lista=<adrese.json> [--aplica]
+ *       adresele din fișier (`{"adrese": …}` sau adrese.json al exportatorului, `andaxi-adrese/1`), iar de pe disc integritatea,
+ *       sha256-ul fișierelor statice și avertismentele inventarului: o adresă pe care inventarul n-o știe și un document al
+ *       inventarului care lipsește din fișier sunt ATENȚIE; un fișier al altui site (`url`) e refuzat
  *   php scripts/captureaza-wordpress.php --url=https://<site> (--wp=<dosar> | --lista=<…> --fara-integritate=<motiv>)
  *       --din-dosar=<captura urcată> --sha-raport=<sha256 al raport-captura.json> --aplica      captura urcată, verificată, fără rețea
  *
@@ -67,7 +71,7 @@ $o = array_fill_keys($valori, null) + array_fill_keys($fanioane, false);
 $o['buget'] = '300';
 $o['ritm'] = '1';
 $o['raspunsuri-ua'] = '6';
-$folosire = "Folosire: php scripts/captureaza-wordpress.php --url=https://<site> (--wp=<dosar> | --lista=<adrese.json> --fara-integritate=<motiv>) [--plan|--aplica] [opțiuni]\n";
+$folosire = "Folosire: php scripts/captureaza-wordpress.php --url=https://<site> (--wp=<dosar> [--lista=<adrese.json>] | --lista=<adrese.json> --fara-integritate=<motiv>) [--plan|--aplica] [opțiuni]\n";
 $gresit = static function (string $motiv) use ($folosire): never {
     fwrite(STDERR, 'NU (folosire): ' . $motiv . "\n" . $folosire);
     exit(2);
@@ -108,8 +112,8 @@ $url = (static function (string $dat) use ($gresit): string {
     }
     return $schema . '://' . $gazda . (isset($p['port']) ? ':' . (int) $p['port'] : '');
 })((string) ($o['url'] ?? ''));
-if (($o['wp'] === null) === ($o['lista'] === null)) {
-    $gresit('dă exact una dintre --wp și --lista');
+if ($o['wp'] === null && $o['lista'] === null) {
+    $gresit('dă --wp (lista din inventarul WordPress), --lista (lista dintr-un fișier) sau amândouă (adresele din fișier, discul din --wp)');
 }
 if ($o['aplica'] && $o['plan']) {
     $gresit('--plan și --aplica împreună');
@@ -214,16 +218,12 @@ try {
 
     if (!$o['aplica']) {
         // --- Planul: nicio cerere, nimic scris --------------------------------------------------------------------------
-        [$adrese, $avertismente] = (static function () use ($config, $reguli, $url, $o): array {
-            if ($config !== null) {
-                $inventar = Inventar::citeste(SursaWordPress::deschide($config));
-                return [ListaAdrese::dinInventar($inventar, $reguli, $url), ListaAdrese::avertismenteInventar($inventar)];
-            }
-            return [ListaAdrese::dinFisier((string) $o['lista'], $url), []];
-        })();
+        [$adrese, $avertismente] = ListaAdrese::pentruCaptura($config !== null ? Inventar::citeste(SursaWordPress::deschide($config)) : null,
+            $o['lista'] !== null ? (string) $o['lista'] : null, $reguli, $url);
         $adrese = ListaAdrese::filtreaza($adrese, $feluri);
         foreach ($adrese as $a) {
-            $scrie('  adresa', sprintf('%-14s %s', $a['fel'], $a['cale']) . ($mod === 'http' ? '  (' . count(Captura::ua($a['fel'], $uaR)) . ' UA × ' . Captura::REPETARI . ')' : ''));
+            $scrie('  adresa', sprintf('%-14s %s', $a['fel'], $a['cale']) . ($mod === 'http' ? '  (' . count(Captura::ua($a['fel'], $uaR)) . ' UA × ' . Captura::REPETARI . ')' : '')
+                . (isset($a['spre']) ? '  (finalizarea comenzii: fără coș, 302 la ' . $a['spre'] . ', așteptat)' : ''));
         }
         foreach ($avertismente as $t) {
             $scrie('  ATENȚIE', $t);
@@ -284,10 +284,11 @@ try {
     $captura = new Captura($url, $iesire, $normalizare);
     $captura->pregatesteIesirea();
     $antet = ['mod' => $mod, 'url' => $url, 'raspunsuri_ua' => $uaR, 'feluri' => $feluri, 'ritm_s' => $ritm, 'buget' => $buget];
-    // 1. Lista adreselor și bugetul (fără nicio cerere: inventarul e citit din baza WordPress, doar citită).
-    $inventar = $config !== null ? Inventar::citeste(SursaWordPress::deschide($config)) : null;
-    $adrese = ListaAdrese::filtreaza($inventar !== null ? ListaAdrese::dinInventar($inventar, $reguli, $url) : ListaAdrese::dinFisier((string) $o['lista'], $url), $feluri);
-    foreach ($inventar !== null ? ListaAdrese::avertismenteInventar($inventar) : [] as $t) {
+    // 1. Lista adreselor și bugetul (fără nicio cerere: inventarul e citit din baza WordPress, doar citită; cu --lista, adresele din fișier).
+    [$adrese, $avertismenteLista] = ListaAdrese::pentruCaptura($config !== null ? Inventar::citeste(SursaWordPress::deschide($config)) : null,
+        $o['lista'] !== null ? (string) $o['lista'] : null, $reguli, $url);
+    $adrese = ListaAdrese::filtreaza($adrese, $feluri);
+    foreach ($avertismenteLista as $t) {
         $captura->avertismente[] = $t;
     }
     // Aceeași socoteală ca planul, cu rezerva sitemap-urilor (recenzia 2, R1-9): un plan NU e și o captură refuzată.

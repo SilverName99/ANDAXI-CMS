@@ -11,10 +11,14 @@ use App\Support\ImportWordPress\Inventar;
  * Lista adreselor capturii (pasul 4a; DECIZIE §2.3 #1, C2 §4a). Fiecare adresă are un fel:
  *  - `pagina`: paginile WordPress publicate (fără parolă), prima la `/`, fără cele scoase de pachet (`pagini.<slug>.importa: false`);
  *  - `postare`: celelalte postări publicate ale tipurilor publice știute de inventar: articolele și proiectele Divi (`project`),
- *    fără cele scoase de pachet (`articole.<slug>.importa: false`);
+ *    fără cele scoase de pachet (`articole.<slug>.importa: false`); pe un site WooCommerce produsele publicate (`product`, la
+ *    `/product/<slug>/`: documentele `produs` ale importului, PlanCapturat::RE_PRODUS), pe un site cu MailPoet pagina MailPoet
+ *    (`mailpoet_page`) cu cele două cadre ale ei: P, pagina simplă (`/?mailpoet_page=<slug>`), și R, administrarea în
+ *    previzualizare (`…&mailpoet_router&endpoint=subscription&action=manage&data=<{"preview":1}>`, CADRU_R);
  *  - `arhiva`: arhivele lor: a articolelor (`/` când prima pagină e lista articolelor), categoriile cu articole, autorii,
  *    lunile și anii cu articole, arhiva proiectelor (`/project/`), fiecare și cu pagina 2 când are mai multe postări decât
- *    încap pe o pagină (`posts_per_page`);
+ *    încap pe o pagină (`posts_per_page`); pe un site WooCommerce și categoriile produselor cu produse publicate
+ *    (`/product-category/<slug>/`, fără pagina 2: lista lor o face randatorul `wc:magazin_lista`);
  *  - `cautare`: căutarea fără rezultate (`/?s=<aleator>`), cu rezultate (`/?s=<un cuvânt dintr-un titlu>`) și pagina ei 2 când
  *    rezultatele nu încap pe una;
  *  - `404`: o adresă inexistentă, aleatoare la fiecare captură (`/<aleator>-inexistent/`);
@@ -23,12 +27,18 @@ use App\Support\ImportWordPress\Inventar;
  *  - `raspuns`: fișierele speciale (robots.txt, sitemap-urile cu XSL-ul lor, sitemap.rss, feed-urile): răspunsuri înghețate;
  *  - `scoasa`: fiecare postare scoasă de pachet, ca o vede live acum (oracolul „captura minus paginile scoase”, 9a);
  *  - `redirectionare`: adresele vechi pe care inventarul le știe (`_wp_old_slug`): live le redirecționează (301, neurmat).
- * Ce inventarul nu poate pune în listă e spus în avertismenteInventar(): tipurile de postări necunoscute, paginile atașamentelor.
+ * Ce inventarul nu poate pune în listă e spus în avertismenteInventar(): tipurile de postări necunoscute, paginile atașamentelor,
+ * produsele unei baze cu etichete. Pagina de finalizare a comenzii WooCommerce (`woocommerce_checkout_page_id`) are `spre` = adresa
+ * coșului: fără coș (captura nu adaugă nimic în coș), WooCommerce o trimite acolo cu 302; captura notează redirecționarea așteptată,
+ * iar importul n-o scrie (o face pista L). Un site fără WooCommerce și fără MailPoet are aceeași listă ca înainte.
  *
  * Pe server lista vine din inventarul WordPress (dinInventar, baza doar citită). Când captura se face din mediul nostru
  * (DECIZIE §2.3 #2: serverul nu-și poate cere propriul domeniu), lista vine dintr-un fișier JSON (dinFisier), scris din
  * inventar, în afara repo-ului: `{"adrese": [{"fel": "pagina", "cale": "/camere/"}, …]}` (`{aleator}` în cale devine o
- * valoare aleatoare; la `oembed`, calea e a paginii).
+ * valoare aleatoare; la `oembed`, calea e a paginii), sau în forma `adrese.json` a exportatorului (`{"format": "andaxi-adrese/1",
+ * "url": …, "adrese": [{"fel", "cale", "tip", "wp_id"}]}`: un `url` al altui site e refuzat). Cu discul WordPress la îndemână
+ * (`--wp` și `--lista` împreună, pentruCaptura): adresele din fișier, verificate față de inventar (ATENȚIE pentru o adresă pe care
+ * inventarul n-o știe și pentru documentele inventarului care lipsesc din fișier), cu redirecționarea așteptată a checkout-ului.
  */
 final class ListaAdrese
 {
@@ -43,9 +53,18 @@ final class ListaAdrese
     /** Răspunsurile înghețate cerute de pe orice site (sub-sitemap-urile și XSL-ul le găsește captura în sitemap.xml). */
     public const RASPUNSURI = ['/robots.txt', '/sitemap.xml', '/sitemap.rss', '/feed/', '/comments/feed/'];
 
+    /** Formatul `adrese.json` al exportatorului (deploy/gazda-veche/exporta.php; ca ParitateHttp::FORMAT_ADRESE). */
+    public const FORMAT = 'andaxi-adrese/1';
+
+    /**
+     * Cadrul R al paginii MailPoet (pista E, docs/DEPLOY.md, „Newsletter-ul MailPoet la import”): administrarea abonamentului în
+     * previzualizare, cu datele demo ale lui MailPoet (`data` = base64 din `{"preview":1}`), după `/?mailpoet_page=<slug>`.
+     */
+    public const CADRU_R = '&mailpoet_router&endpoint=subscription&action=manage&data=eyJwcmV2aWV3IjoxfQ';
+
     /**
      * @param array<string, mixed> $reguli regulile pachetului (import-wordpress.json)
-     * @return list<array{fel: string, cale: string, url: string, wp_id?: int}>
+     * @return list<array{fel: string, cale: string, url: string, wp_id?: int, spre?: string}>
      */
     public static function dinInventar(Inventar $i, array $reguli, string $url, ?string $aleator = null): array
     {
@@ -82,8 +101,10 @@ final class ListaAdrese
             }
         }
         usort($pagini, static fn (array $a, array $b): int => $a['ordine'] <=> $b['ordine']);
+        $checkout = self::checkout($i);
         foreach ($pagini as $p) {
-            $adrese[] = ['fel' => 'pagina', 'cale' => $p['cale'], 'wp_id' => $p['id']];
+            $adrese[] = ['fel' => 'pagina', 'cale' => $p['cale'], 'wp_id' => $p['id']]
+                + ($checkout !== null && $checkout['id'] === $p['id'] ? ['spre' => $checkout['spre']] : []);
         }
         // Articolele și proiectele publicate, la adresa lor din harta WordPress (HartaWp).
         $articole = [];
@@ -108,6 +129,17 @@ final class ListaAdrese
             if (isset($harta['project:' . $id])) {
                 $adrese[] = ['fel' => 'postare', 'cale' => (string) $harta['project:' . $id], 'wp_id' => (int) $id];
             }
+        }
+        // Produsele WooCommerce publicate (documentele `produs`, pista G) și cadrele P și R ale paginii MailPoet (pista E), doar când
+        // site-ul le are (Inventar::$magazin, Inventar::$paginiMailPoet: goale fără pluginuri).
+        foreach ($i->magazin['produse'] as $id => $p) {
+            if (($cale = $i->caleProdus($p)) !== null) {
+                $adrese[] = ['fel' => 'postare', 'cale' => $cale, 'wp_id' => (int) $id];
+            }
+        }
+        foreach ($i->paginiMailPoet as $id => $p) {
+            $adrese[] = ['fel' => 'postare', 'cale' => '/?mailpoet_page=' . $p['slug'], 'wp_id' => (int) $id];
+            $adrese[] = ['fel' => 'postare', 'cale' => '/?mailpoet_page=' . $p['slug'] . self::CADRU_R, 'wp_id' => (int) $id];
         }
         // Arhivele (cu pagina 2 când nu încap pe una).
         $arhiva = static function (string $cale, int $numar) use (&$adrese, $pePagina, $slash): void {
@@ -148,6 +180,12 @@ final class ListaAdrese
         }
         if ($proiecte !== []) {
             $arhiva('/project' . ($slash ? '/' : ''), count($proiecte));
+        }
+        // Categoriile produselor cu produse publicate (cu ale subcategoriilor), fără pagina 2: lista lor e regiunea `wc:magazin_lista`.
+        foreach ($i->magazin['categorii'] as $id => $c) {
+            if ((int) $c['numar'] > 0 && ($cale = $i->caleCategorieProdus((int) $id)) !== null) {
+                $adrese[] = ['fel' => 'arhiva', 'cale' => $cale, 'wp_id' => (int) $id];
+            }
         }
         // Căutarea: fără rezultate, cu rezultate (un cuvânt dintr-un titlu publicat) și pagina ei 2.
         $adrese[] = ['fel' => 'cautare', 'cale' => '/?s={aleator}'];
@@ -202,15 +240,139 @@ final class ListaAdrese
         if (($i->site['pagini_atasamente'] ?? false) && $i->atasamente !== []) {
             $rez[] = 'paginile atașamentelor (' . count($i->atasamente) . ') nu sunt în lista capturii: le tratează stratul de adrese (pasul 2)';
         }
+        $produse = count($i->magazin['produse']);
+        if ($produse > 0 && $i->caleProdus(['slug' => 'x']) === null) {
+            $rez[] = 'produsele WooCommerce (' . $produse . ') nu sunt în lista capturii: baza adreselor lor („' . $i->magazin['baza_produse'] . '”) are o etichetă '
+                . 'WordPress pe care lista n-o calculează (dă lista adreselor cu --lista=, de exemplu adrese.json al exportatorului)';
+        } elseif ($produse > 0 && !$i->magazin['baze_salvate'] && !in_array(strtolower(substr((string) $i->site['limba'], 0, 2)), ['', 'en'], true)) {
+            $rez[] = 'bazele adreselor WooCommerce nu sunt salvate (woocommerce_permalinks): lista ia /' . $i->magazin['baza_produse'] . '/ și /'
+                . $i->magazin['baza_categorii'] . '/, implicitele netraduse, dar pe un site în ' . $i->site['limba'] . ' WooCommerce le poate traduce: '
+                . 'verifică adresa unui produs pe site (altfel --lista=)';
+        }
+        $checkout = self::checkout($i);
+        if ((int) ($i->magazin['pagini']['checkout'] ?? 0) > 0 && $checkout === null) {
+            $rez[] = 'pagina de finalizare a comenzii WooCommerce (woocommerce_checkout_page_id) sau a coșului nu e o pagină publicată: captura nu '
+                . 'așteaptă redirecționarea ei la coș';
+        }
         return $rez;
     }
 
-    /** @return list<array{fel: string, cale: string, url: string}> */
+    /**
+     * Pagina de finalizare a comenzii WooCommerce (`woocommerce_checkout_page_id`) și adresa coșului (`woocommerce_cart_page_id`), la
+     * care WooCommerce o trimite cu 302 când coșul e gol; null fără WooCommerce sau fără ambele pagini publicate.
+     *
+     * @return array{id: int, cale: string, spre: string}|null
+     */
+    public static function checkout(Inventar $i): ?array
+    {
+        $id = (int) ($i->magazin['pagini']['checkout'] ?? 0);
+        $cos = (int) ($i->magazin['pagini']['cos'] ?? 0);
+        if ($id <= 0 || $cos <= 0 || $id === $cos) {
+            return null;
+        }
+        foreach ([$id, $cos] as $x) {
+            if (($i->pagini[$x]['stare'] ?? '') !== 'publish' || ($i->pagini[$x]['parola'] ?? false)) {
+                return null;
+            }
+        }
+        $cale = $i->calePagina($id);
+        $spre = $i->calePagina($cos);
+        return $cale !== null && $spre !== null ? ['id' => $id, 'cale' => $cale, 'spre' => $spre] : null;
+    }
+
+    /**
+     * Lista capturii (scripts/captureaza-wordpress.php): din inventar (`--wp`), din fișier (`--lista`), sau din fișier verificat față
+     * de inventar (amândouă): adresele sunt cele din fișier, iar inventarul dă redirecționarea așteptată a checkout-ului (`spre`) și
+     * avertismentele: ale inventarului (avertismenteInventar), adresele din fișier pe care inventarul nu le știe (capturate cum sunt
+     * date) și documentele inventarului care lipsesc din fișier (nu se capturează).
+     *
+     * @param array<string, mixed> $reguli
+     * @return array{0: list<array{fel: string, cale: string, url: string, wp_id?: int, spre?: string}>, 1: list<string>}
+     */
+    public static function pentruCaptura(?Inventar $i, ?string $fisier, array $reguli, string $url, ?string $aleator = null): array
+    {
+        $aleator ??= bin2hex(random_bytes(5));
+        if ($fisier === null) {
+            if ($i === null) {
+                throw new EroareCaptura('folosire', 'lista adreselor cere inventarul WordPress (--wp) sau un fișier (--lista)');
+            }
+            return [self::dinInventar($i, $reguli, $url, $aleator), self::avertismenteInventar($i)];
+        }
+        $dinFisier = self::dinFisier($fisier, $url, $aleator);
+        if ($i === null) {
+            return [$dinFisier, []];
+        }
+        $avertismente = self::avertismenteInventar($i);
+        $dinInventar = self::dinInventar($i, $reguli, $url, $aleator);
+        // Cheia unei adrese: adresa cerută, cu calea decodată (`%C8%99` și `%c8%99` sunt aceeași pagină); căutarea și 404-ul au o parte
+        // aleatoare, deci nu se compară.
+        $cheie = static function (string $u): string {
+            $p = parse_url($u);
+            return rawurldecode((string) ($p['path'] ?? '/')) . (isset($p['query']) ? '?' . rawurldecode((string) $p['query']) : '');
+        };
+        $stiute = [];
+        foreach ($dinInventar as $a) {
+            $stiute[$cheie($a['url'])] = $a;
+        }
+        foreach ($i->harta as $h) {
+            $stiute[$cheie(rtrim($url, '/') . (string) $h['cale'])] ??= ['fel' => 'harta', 'cale' => (string) $h['cale']];
+        }
+        $checkout = self::checkout($i);
+        $necunoscute = [];
+        $dinLista = [];
+        foreach ($dinFisier as $k => $a) {
+            $c = $cheie($a['url']);
+            $dinLista[$c] = true;
+            if ($checkout !== null && $a['fel'] === 'pagina' && $c === $cheie(rtrim($url, '/') . $checkout['cale'])) {
+                $dinFisier[$k]['spre'] = $checkout['spre'];
+            }
+            if (!in_array($a['fel'], ['cautare', '404', 'raspuns'], true) && !isset($stiute[$c])) {
+                $necunoscute[] = $a['cale'];
+            }
+        }
+        if ($necunoscute !== []) {
+            $avertismente[] = count($necunoscute) . ' adrese din ' . basename($fisier) . ' nu sunt știute de inventarul WordPress (se capturează cum sunt date): '
+                . implode(', ', array_slice($necunoscute, 0, 5)) . (count($necunoscute) > 5 ? ', …' : '');
+        }
+        $lipsa = [];
+        foreach ($dinInventar as $a) {
+            if (!in_array($a['fel'], ['cautare', '404'], true) && !isset($dinLista[$cheie($a['url'])])) {
+                $lipsa[$a['fel']][] = $a['cale'];
+            }
+        }
+        if ($lipsa !== []) {
+            $avertismente[] = array_sum(array_map('count', $lipsa)) . ' documente știute de inventar lipsesc din ' . basename($fisier) . ' și nu se capturează ('
+                . implode(', ', array_map(static fn (string $f, array $c): string => $f . ' ' . count($c), array_keys($lipsa), $lipsa)) . '): '
+                . implode(', ', array_slice(array_merge(...array_values($lipsa)), 0, 5)) . (array_sum(array_map('count', $lipsa)) > 5 ? ', …' : '');
+        }
+        return [$dinFisier, $avertismente];
+    }
+
+    /**
+     * Lista dintr-un fișier: `{"adrese": [{"fel", "cale"}]}` sau `adrese.json` al exportatorului (`"format": "andaxi-adrese/1"`, cu
+     * `url`-ul site-ului: căile lui sunt ale acelui site, deci un `url` cu altă gazdă sau alt port decât `$url` e refuzat).
+     *
+     * @return list<array{fel: string, cale: string, url: string}>
+     */
     public static function dinFisier(string $fisier, string $url, ?string $aleator = null): array
     {
         $date = json_decode((string) @file_get_contents($fisier), true);
         if (!is_array($date) || !is_array($date['adrese'] ?? null)) {
             throw new EroareCaptura('folosire', 'lista adreselor ' . $fisier . ' nu e de forma {"adrese": [{"fel": …, "cale": …}]}');
+        }
+        if (array_key_exists('format', $date) && $date['format'] !== self::FORMAT) {
+            throw new EroareCaptura('folosire', 'lista adreselor ' . $fisier . ': formatul ' . (is_string($date['format']) ? '„' . mb_substr($date['format'], 0, 40) . '”' : '?')
+                . ', nu ' . self::FORMAT . ' (al exportatorului) sau fără format');
+        }
+        if (array_key_exists('url', $date)) {
+            $gazda = static function (mixed $u): ?string {
+                $p = is_string($u) ? parse_url($u) : false;
+                return is_array($p) && isset($p['host']) ? strtolower((string) $p['host']) . ':' . (int) ($p['port'] ?? 0) : null;
+            };
+            if ($gazda($date['url']) === null || $gazda($date['url']) !== $gazda($url)) {
+                throw new EroareCaptura('folosire', 'lista adreselor ' . $fisier . ' e a altui site (' . (is_string($date['url']) ? mb_substr($date['url'], 0, 80) : '?')
+                    . '), nu a lui ' . $url . ': căile ei nu sunt ale site-ului capturat');
+            }
         }
         $adrese = [];
         foreach ($date['adrese'] as $n => $a) {
@@ -254,7 +416,8 @@ final class ListaAdrese
                 continue;
             }
             $vazute[$url] = true;
-            $rez[] = ['fel' => (string) $a['fel'], 'cale' => $cale, 'url' => $url] + (isset($a['wp_id']) ? ['wp_id' => (int) $a['wp_id']] : []);
+            $rez[] = ['fel' => (string) $a['fel'], 'cale' => $cale, 'url' => $url] + (isset($a['wp_id']) ? ['wp_id' => (int) $a['wp_id']] : [])
+                + (isset($a['spre']) ? ['spre' => (string) $a['spre']] : []);
         }
         return $rez;
     }

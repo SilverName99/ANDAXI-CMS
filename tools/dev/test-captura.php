@@ -174,6 +174,142 @@ $verifica('inventar: pagina scoasă de pachet (ca o vede live, „scoasa”) și
 $verifica('felurile noi: arhivele și căutarea pe 6 UA × 2, cu resursele lor; pagina scoasă și redirecționarea ca răspunsurile înghețate', count(Captura::ua('arhiva', 2)) === 6
     && count(Captura::ua('cautare', 2)) === 6 && count(Captura::ua('scoasa', 2)) === 2 && count(Captura::ua('redirectionare', 2)) === 2
     && in_array('scoasa', ListaAdrese::DOCUMENTE, true) && !in_array('scoasa', ListaAdrese::HTML, true));
+// Un site fără WooCommerce și fără MailPoet: aceeași listă ca înainte de produse, categoriile produselor și paginile MailPoet, octet cu octet
+// (sha256-urile listei și ale avertismentelor de mai sus, luate pe același WordPress de probă cu codul de la 60b3a3f9).
+$verifica('fără WooCommerce și MailPoet: lista din inventar și avertismentele ei octet cu octet cele de dinainte (60b3a3f9), fără `spre` și fără produse',
+    hash('sha256', (string) json_encode($listaWp, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)) === 'f313eb6ae99a9434e9951371d0e36dcd3f99f7136680efcac6b09c85cab15c1f'
+    && hash('sha256', (string) json_encode(ListaAdrese::avertismenteInventar($inventarWpCap), JSON_UNESCAPED_UNICODE))
+        === '702da842793c3541442e2c900381d5a70521f12f67825ef653a570a2f873bc75'
+    && $inventarWpCap->magazin['produse'] === [] && $inventarWpCap->paginiMailPoet === [] && ListaAdrese::checkout($inventarWpCap) === null,
+    count($listaWp) . ' adrese');
+
+// ---------------------------------------------------------------------------------------------------------------------
+$scrie('');
+$scrie('== Lista adreselor unui site WooCommerce cu MailPoet (inventat: fixtura tools/dev/fixturi-wp/woocommerce.sql, plus paginile magazinului)');
+$bazaWpWc = 'cms_cap_wc_' . getmypid();
+register_shutdown_function(static function () use ($rootWp, $bazaWpWc): void {
+    $GLOBALS['sursaWpWc'] = null;
+    $GLOBALS['inventarWc'] = null;
+    gc_collect_cycles();
+    try {
+        $rootWp->exec('DROP DATABASE IF EXISTS `' . $bazaWpWc . '`');
+    } catch (Throwable) {
+    }
+});
+wordpressProba($rootWp, $bazaWpWc, $tmp . '/wp-wc', ['prefix' => 'wp_', 'divi4' => true]);
+foreach (preg_split('/;\n/', (string) file_get_contents($radacina . '/tools/dev/fixturi-wp/woocommerce.sql')) as $instr) {
+    $instr = trim((string) preg_replace('/^--.*$/m', '', $instr));
+    if ($instr !== '') {
+        $rootWp->exec($instr);
+    }
+}
+// Paginile WooCommerce (coșul, finalizarea comenzii, contul), pagina MailPoet, o categorie-părinte fără produse directe (categoria
+// „ateliere-online” sub ea) și pluginurile pornite; produsul în ciornă (5003) și categoria lui („uncategorized”, cu numărul 1 în
+// term_taxonomy) nu intră în listă.
+$postareWc = $rootWp->prepare("INSERT INTO wp_posts (post_date, post_date_gmt, post_content, post_title, post_excerpt, post_status, post_name, to_ping, pinged,"
+    . " post_modified, post_modified_gmt, post_content_filtered, post_parent, guid, post_type) VALUES ('2024-05-10 10:00:00', '2024-05-10 10:00:00', '', ?, '', 'publish', ?,"
+    . " '', '', '2024-05-10 10:00:00', '2024-05-10 10:00:00', '', 0, '', ?)");
+$idWc = static function (string $titlu, string $slug, string $tip) use ($postareWc, $rootWp): int {
+    $postareWc->execute([$titlu, $slug, $tip]);
+    return (int) $rootWp->lastInsertId();
+};
+$idCos = $idWc('Coș', 'cos', 'page');
+$idCheckout = $idWc('Finalizare comandă', 'checkout', 'page');
+$idCont = $idWc('Contul meu', 'my-account', 'page');
+$idMp = $idWc('MailPoet Page', 'subscriptions', 'mailpoet_page');
+$optiuneWc = static function (string $nume, string $valoare) use ($rootWp): void {
+    $rootWp->prepare('INSERT INTO wp_options (option_name, option_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)')->execute([$nume, $valoare]);
+};
+foreach (['woocommerce_cart_page_id' => $idCos, 'woocommerce_checkout_page_id' => $idCheckout, 'woocommerce_myaccount_page_id' => $idCont] as $k => $v) {
+    $optiuneWc($k, (string) $v);
+}
+$optiuneWc('active_plugins', serialize(['all-in-one-seo-pack/all_in_one_seo_pack.php', 'mailpoet/mailpoet.php', 'woocommerce/woocommerce.php']));
+$rootWp->exec("INSERT INTO wp_terms (term_id, name, slug) VALUES (9011, 'Toate atelierele', 'toate')");
+$rootWp->exec("INSERT INTO wp_term_taxonomy (term_taxonomy_id, term_id, taxonomy, description, parent, count) VALUES (9111, 9011, 'product_cat', '', 0, 0)");
+$rootWp->exec("UPDATE wp_term_taxonomy SET parent = 9011 WHERE term_id = 9002 AND taxonomy = 'product_cat'");
+$rootWp->exec('USE mysql');
+$citesteWc = static function () use ($tmp): \App\Support\ImportWordPress\Inventar {
+    return \App\Support\ImportWordPress\Inventar::citeste(\App\Support\ImportWordPress\SursaWordPress::deschide(\App\Support\ImportWordPress\ConfigWordPress::citeste($tmp . '/wp-wc')));
+};
+$inventarWc = $citesteWc();
+$listaWc = ListaAdrese::dinInventar($inventarWc, [], WP_PROBA_URL, 'abc');
+$areWc = static function (array $lista, string $fel, string $cale, ?string $spre = null): bool {
+    foreach ($lista as $a) {
+        if ($a['fel'] === $fel && $a['cale'] === $cale && ($a['spre'] ?? null) === $spre) {
+            return true;
+        }
+    }
+    return false;
+};
+$caiWc = array_column($listaWc, 'cale');
+// Avertismentele inventarului fără cel al paginilor atașamentelor (WordPress-ul de probă le are, pe orice site).
+$avWc = static fn (\App\Support\ImportWordPress\Inventar $i): array => array_values(array_filter(ListaAdrese::avertismenteInventar($i),
+    static fn (string $t): bool => !str_starts_with($t, 'paginile atașamentelor')));
+$verifica('WooCommerce: produsele publicate ca `postare` la /product/<slug>/ (documentele `produs` ale importului), fără ciorna',
+    $areWc($listaWc, 'postare', '/product/atelier-online-de-proba/') && $areWc($listaWc, 'postare', '/product/atelier-cu-prezenta/')
+    && !in_array('/product/produs-in-ciorna/', $caiWc, true) && preg_match(\App\Support\ImportWordPress\PlanCapturat::RE_PRODUS, '/product/atelier-cu-prezenta/') === 1,
+    json_encode($caiWc));
+$verifica('WooCommerce: categoriile cu produse publicate ca `arhiva`, ierarhic (părintele fără produse directe, prin subcategorie), fără cea doar cu ciorna',
+    $areWc($listaWc, 'arhiva', '/product-category/toate/') && $areWc($listaWc, 'arhiva', '/product-category/toate/ateliere-online/')
+    && $areWc($listaWc, 'arhiva', '/product-category/ateliere-cu-prezenta/') && !in_array('/product-category/uncategorized/', $caiWc, true)
+    && !in_array('/product-category/toate/page/2/', $caiWc, true), json_encode($caiWc));
+$verifica('MailPoet: cadrele P și R ale paginii MailPoet (regulile pachetului ateliere sunt pe R), ca `postare`, cu id-ul paginii',
+    $areWc($listaWc, 'postare', '/?mailpoet_page=subscriptions')
+    && $areWc($listaWc, 'postare', '/?mailpoet_page=subscriptions&mailpoet_router&endpoint=subscription&action=manage&data=eyJwcmV2aWV3IjoxfQ')
+    && in_array('/?mailpoet_page=subscriptions&mailpoet_router&endpoint=subscription&action=manage&data=eyJwcmV2aWV3IjoxfQ',
+        array_column((array) json_decode((string) file_get_contents($radacina . '/site-uri/ateliere/import-wordpress.json'), true)['regiuni'], 'document'), true)
+    && count(array_filter($listaWc, static fn (array $a): bool => ($a['wp_id'] ?? 0) === $idMp)) === 2, json_encode($caiWc));
+$verifica('finalizarea comenzii (woocommerce_checkout_page_id): `pagina` cu `spre` = coșul (302 așteptat fără coș); coșul și contul fără',
+    $areWc($listaWc, 'pagina', '/checkout/', '/cos/') && $areWc($listaWc, 'pagina', '/cos/') && $areWc($listaWc, 'pagina', '/my-account/')
+    && ListaAdrese::checkout($inventarWc) === ['id' => $idCheckout, 'cale' => '/checkout/', 'spre' => '/cos/'] && $avWc($inventarWc) === [],
+    json_encode([ListaAdrese::checkout($inventarWc), $avWc($inventarWc)], JSON_UNESCAPED_UNICODE));
+$verifica('felurile rămân cele din ListaAdrese::FELURI (produsul e `postare`, categoria `arhiva`, ca în adrese.json al exportatorului)',
+    array_diff(array_unique(array_column($listaWc, 'fel')), ListaAdrese::FELURI) === [] && ListaAdrese::FELURI === ['pagina', 'postare', 'arhiva', 'cautare', '404',
+        'embed', 'oembed', 'raspuns', 'scoasa', 'redirectionare']);
+// Bazele adreselor WooCommerce: o bază cu eticheta categoriei nu se calculează (ATENȚIE, --lista); nesalvate pe un site în altă limbă, ATENȚIE.
+$rootWp->exec('USE `' . $bazaWpWc . '`');
+$optiuneWc('woocommerce_permalinks', serialize(['product_base' => '/magazin/%product_cat%/', 'category_base' => 'categorie-atelier']));
+$rootWp->exec('USE mysql');
+$inventarWcB = $citesteWc();
+$listaWcB = ListaAdrese::dinInventar($inventarWcB, [], WP_PROBA_URL, 'abc');
+$verifica('woocommerce_permalinks: baza categoriilor salvată folosită; o bază de produse cu %product_cat% nu se calculează: produsele lipsesc, cu ATENȚIE (--lista=)',
+    $areWc($listaWcB, 'arhiva', '/categorie-atelier/toate/ateliere-online/') && array_filter(array_column($listaWcB, 'cale'), static fn (string $c): bool
+        => str_contains($c, 'atelier-online-de-proba')) === [] && count($avWc($inventarWcB)) === 1
+    && str_contains($avWc($inventarWcB)[0], '--lista='), json_encode($avWc($inventarWcB), JSON_UNESCAPED_UNICODE));
+$rootWp->exec('USE `' . $bazaWpWc . '`');
+$rootWp->exec("DELETE FROM wp_options WHERE option_name = 'woocommerce_permalinks'");
+$optiuneWc('WPLANG', 'ro_RO');
+$rootWp->exec('USE mysql');
+$avNesalvate = $avWc($citesteWc());
+$verifica('woocommerce_permalinks nesalvat pe un site în română: ATENȚIE (WooCommerce poate traduce /product/), lista ia implicitele',
+    count($avNesalvate) === 1 && str_contains($avNesalvate[0], 'woocommerce_permalinks') && str_contains($avNesalvate[0], 'ro_RO'), json_encode($avNesalvate, JSON_UNESCAPED_UNICODE));
+$rootWp->exec('USE `' . $bazaWpWc . '`');
+$rootWp->exec("DELETE FROM wp_options WHERE option_name = 'WPLANG'");
+$rootWp->exec('USE mysql');
+
+// --lista cu --wp (ListaAdrese::pentruCaptura): adresele din fișier (și în forma andaxi-adrese/1 a exportatorului), verificate față de inventar.
+file_put_contents($tmp . '/adrese-wc.json', json_encode(['format' => ListaAdrese::FORMAT, 'url' => WP_PROBA_URL, 'adrese' => [
+    ['fel' => 'pagina', 'cale' => '/', 'tip' => 'prima'], ['fel' => 'pagina', 'cale' => '/checkout/', 'tip' => 'woocommerce:checkout', 'wp_id' => $idCheckout],
+    ['fel' => 'postare', 'cale' => '/product/atelier-online-de-proba/', 'tip' => 'product', 'wp_id' => 5001], ['fel' => 'arhiva', 'cale' => '/product-tag/necunoscuta/'],
+    ['fel' => '404', 'cale' => '/{aleator}-inexistent/']]], JSON_UNESCAPED_SLASHES));
+[$listaF, $avF] = ListaAdrese::pentruCaptura($inventarWc, $tmp . '/adrese-wc.json', [], WP_PROBA_URL, 'abc');
+$verifica('--lista cu --wp: adresele din fișier (cu `spre` pe finalizarea comenzii, dat de inventar), ATENȚIE pentru adresa pe care inventarul n-o știe și pentru '
+    . 'documentele inventarului care lipsesc din fișier',
+    array_column($listaF, 'cale') === ['/', '/checkout/', '/product/atelier-online-de-proba/', '/product-tag/necunoscuta/', '/abc-inexistent/']
+    && ($listaF[1]['spre'] ?? null) === '/cos/' && !isset($listaF[0]['spre']) && count($avF) === 3 && $avF[0] === ListaAdrese::avertismenteInventar($inventarWc)[0]
+    && str_contains($avF[1], '1 adrese din adrese-wc.json nu sunt știute') && str_contains($avF[1], '/product-tag/necunoscuta/')
+    && str_contains($avF[2], 'lipsesc din adrese-wc.json') && str_contains($avF[2], 'postare 5') && str_contains($avF[2], 'arhiva'),
+    json_encode([$listaF, $avF], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+[$listaFara, $avFara] = ListaAdrese::pentruCaptura(null, $tmp . '/adrese-wc.json', [], WP_PROBA_URL, 'abc');
+$verifica('--lista fără --wp: ca înainte (fără `spre`, fără avertismente); --wp fără --lista: lista inventarului', $avFara === [] && !isset($listaFara[1]['spre'])
+    && ListaAdrese::pentruCaptura($inventarWc, null, [], WP_PROBA_URL, 'abc')[0] === $listaWc);
+file_put_contents($tmp . '/adrese-alt-site.json', json_encode(['format' => ListaAdrese::FORMAT, 'url' => 'https://alt-site.example.test', 'adrese' => []]));
+file_put_contents($tmp . '/adrese-alt-format.json', json_encode(['format' => 'andaxi-adrese/9', 'adrese' => []]));
+$eAlt = $arunca(static fn () => ListaAdrese::pentruCaptura($inventarWc, $tmp . '/adrese-alt-site.json', [], WP_PROBA_URL));
+$eFormat = $arunca(static fn () => ListaAdrese::dinFisier($tmp . '/adrese-alt-format.json', WP_PROBA_URL));
+$verifica('lista altui site (`url` cu altă gazdă) și alt format: refuzate (folosire), înaintea oricărei cereri', $eAlt?->fel === 'folosire'
+    && str_contains($eAlt->getMessage(), 'altui site') && $eFormat?->fel === 'folosire' && str_contains($eFormat->getMessage(), ListaAdrese::FORMAT)
+    && count(ListaAdrese::dinFisier($tmp . '/lista.json', $site, 'abc123')) === 11, (string) $eAlt?->getMessage() . ' | ' . (string) $eFormat?->getMessage());
 
 // ---------------------------------------------------------------------------------------------------------------------
 $scrie('');
@@ -559,6 +695,27 @@ $verifica('embed: secretele și ID-urile taburilor diferite la fiecare cerere, e
     && count(array_unique(array_column($emb['raspunsuri'], 'sha256'))) > 1);
 $red = $intrare('/embed/');
 $verifica('/embed/: 301 cu Location păstrat, neurmat', $red !== null && $red['status'] === 301 && $red['location'] === $site . '/' && $red['identice']);
+// Finalizarea comenzii WooCommerce fără coș: 302 la coș (ca WooCommerce). Captura nu adaugă nimic în coș; redirecționarea e cea
+// așteptată (ListaAdrese::checkout dă `spre`), notată în index, iar o finalizare trimisă în altă parte e ATENȚIE.
+$capWc = new Captura($site, $tmp . '/iesire-wc', new Normalizare($site));
+$capWc->prinHttp([['fel' => 'pagina', 'cale' => '/checkout/', 'url' => $site . '/checkout/', 'spre' => '/cos/'],
+    ['fel' => 'pagina', 'cale' => '/checkout-altundeva/', 'url' => $site . '/checkout-altundeva/', 'spre' => '/cos/'],
+    ['fel' => 'pagina', 'cale' => '/cos/', 'url' => $site . '/cos/']], new Cereri([$gazda], 40, 0.0), 6, static function (): void {
+});
+$indexWc = [];
+foreach ((array) (json_decode((string) @file_get_contents($tmp . '/iesire-wc/index.json'), true)['adrese'] ?? []) as $x) {
+    $indexWc[(string) ($x['cale'] ?? '')] = $x;
+}
+$verifica('finalizarea comenzii fără coș: 302 la /cos/, neurmat, identic pe 6 UA × 2; în index ca redirecționarea așteptată, cu un rând de informare, fără NU',
+    ($indexWc['/checkout/']['status'] ?? 0) === 302 && ($indexWc['/checkout/']['redirectionare_asteptata'] ?? null) === ['spre' => '/cos/', 'potrivita' => true]
+    && ($indexWc['/checkout/']['identice'] ?? false) && count($indexWc['/checkout/']['raspunsuri'] ?? []) === 12 && $capWc->probleme === []
+    && array_filter($capWc->info, static fn (string $t): bool => str_contains($t, '/checkout/: finalizarea comenzii WooCommerce, fără coș: 302 la /cos/')) !== []
+    && Captura::locatiePe($site . '/cos/', $site, '/cos/') && Captura::locatiePe('/cos/', $site, '/cos/') && !Captura::locatiePe('https://alt.example/cos/', $site, '/cos/')
+    && !Captura::locatiePe($site . '/cos/?x=1', $site, '/cos/'), json_encode([$indexWc['/checkout/'] ?? null, $capWc->info, $capWc->probleme], JSON_UNESCAPED_UNICODE));
+$verifica('o finalizare trimisă în altă parte decât la coș: nepotrivită în index, ATENȚIE (importul o tratează ca pe orice pagină); coșul, fără mențiune',
+    ($indexWc['/checkout-altundeva/']['redirectionare_asteptata'] ?? null) === ['spre' => '/cos/', 'potrivita' => false]
+    && array_filter($capWc->avertismente, static fn (string $t): bool => str_contains($t, '/checkout-altundeva/') && str_contains($t, 'nu 302 la coș')) !== []
+    && ($indexWc['/cos/']['status'] ?? 0) === 200 && !isset($indexWc['/cos/']['redirectionare_asteptata']), json_encode($capWc->avertismente, JSON_UNESCAPED_UNICODE));
 $capJ = new Captura($site, $tmp . '/iesire-jeton', new Normalizare($site));
 $capJ->prinHttp([['fel' => 'pagina', 'cale' => '/jeton/', 'url' => $site . '/jeton/']], new Cereri([$gazda], 12, 0.0), 6, static function (): void {
 });
@@ -1052,6 +1209,9 @@ $folosiri = [
     '--fara-integritate cu --public' => ['--url=' . $site, '--wp=' . $tmp, '--plan', '--public=' . $tmp . '/public', $fara, '--iesire=' . $tmp . '/x'],
     '--fonturi cu --din-oglinda' => ['--url=' . $site, '--lista=' . $tmp . '/lista.json', '--plan', '--fonturi', '--din-oglinda=' . $tmp, $fara, '--iesire=' . $tmp . '/x'],
     'un argument necunoscut' => ['--url=' . $site, '--lista=' . $tmp . '/lista.json', '--plan', '--nu-exista', $fara],
+    'fără --wp și fără --lista' => ['--url=' . $site, '--plan', $fara, '--iesire=' . $tmp . '/x'],
+    '--wp cu lista altui site (andaxi-adrese/1)' => ['--url=' . $site, '--wp=' . $tmp . '/wp-proba', '--lista=' . $tmp . '/adrese-alt-site.json', '--plan',
+        '--iesire=' . $tmp . '/x'],
 ];
 $gresite = [];
 foreach ($folosiri as $caz => $arg) {
@@ -1068,6 +1228,13 @@ $verifica('--fonturi fără --public (din mediul nostru): planul trece, cu buget
     && !str_contains($outF, 'rezerva fonturilor'), $outF);
 [$cod, $out] = $cli(['--url=https://pensiune-probă.test', '--lista=' . $tmp . '/lista.json', '--plan', $fara, '--iesire=' . $tmp . '/x']);
 $verifica('o gazdă IDN e scrisă în punycode (xn--…) și folosită așa', $cod === 0 && str_contains($out, 'site-ul: https://xn--pensiune-prob-1rb.test '), $out);
+// --wp și --lista împreună: adresele din fișier, integritatea (planificată) și avertismentele din inventar; nicio cerere la --plan.
+$n0 = count($cereriServer());
+[$cod, $out] = $cli(['--url=' . $site, '--wp=' . $tmp . '/wp-proba', '--lista=' . $tmp . '/lista.json', '--plan', '--iesire=' . $tmp . '/x']);
+$verifica('--wp cu --lista, la --plan: adresele din fișier (11), integritatea planificată de pe disc, ATENȚIE pentru adresele pe care inventarul nu le știe și '
+    . 'pentru documentele lui care lipsesc din fișier; nicio cerere, nimic scris',
+    $cod === 0 && substr_count($out, '  adresa') === 11 && str_contains($out, 'integritatea, înaintea capturii:') && str_contains($out, 'nu sunt știute de inventarul WordPress')
+    && str_contains($out, '/diferita/') && str_contains($out, 'documente știute de inventar lipsesc din lista.json') && count($cereriServer()) === $n0 && !is_dir($tmp . '/x'), $out);
 file_put_contents($tmp . '/lista2.json', json_encode(['adrese' => [['fel' => 'raspuns', 'cale' => '/robots.txt']]]));
 $n0 = count($cereriServer());
 [$cod, $out] = $cli(['--url=' . $site, '--lista=' . $tmp . '/lista2.json', '--aplica', '--raspunsuri-ua=1', $fara, '--iesire=' . $tmp . '/iesire4']);

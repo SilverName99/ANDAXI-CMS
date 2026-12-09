@@ -121,6 +121,18 @@ final class Inventar
     /** @var array<int, array{id: int, slug: string, nume: string}> autorii conținutului publicat: id-ul, user_nicename și display_name (fără email) */
     public array $autori = [];
     /**
+     * Magazinul WooCommerce, pentru lista capturii (doar cu pluginul `woocommerce` pornit; altfel gol): produsele publicate fără
+     * parolă, categoriile produselor cu numărul produselor publicate din ele și din subcategoriile lor, bazele adreselor
+     * (`woocommerce_permalinks` → `product_base`, `category_base`; goale: implicitele netraduse `product`, `product-category`, iar
+     * `baze_salvate` e false) și id-urile paginilor WooCommerce (`magazin`, `cos`, `checkout`, `cont`).
+     *
+     * @var array{produse: array<int, array{id: int, slug: string, titlu: string}>, categorii: array<int, array{id: int, slug: string, parinte: int, numar: int}>,
+     *     baza_produse: string, baza_categorii: string, baze_salvate: bool, pagini: array<string, int>}
+     */
+    public array $magazin = ['produse' => [], 'categorii' => [], 'baza_produse' => '', 'baza_categorii' => '', 'baze_salvate' => false, 'pagini' => []];
+    /** @var array<int, array{id: int, slug: string, titlu: string}> paginile MailPoet publicate (`mailpoet_page`), doar cu pluginul `mailpoet` pornit */
+    public array $paginiMailPoet = [];
+    /**
      * Harta WordPress (HartaWp): fiecare postare publicată (pagini, articole, proiecte), fiecare atașament, categoriile
      * și autorii, cu id-ul WordPress și adresa lor; pentru ghicire, `?page_id=`, `?p=`, `?cat=`, `?author=` și atașamente.
      *
@@ -141,6 +153,7 @@ final class Inventar
         $i->citesteUrmarire($s);
         $i->citesteThemeBuilder($s);
         $i->citesteProiecte($s);
+        $i->citesteMagazinSiMailPoet($s);
         $i->citesteFormulareCf7($s);
         $i->citestePolylang($s);
         $i->citesteCategoriiMedia($s);
@@ -511,6 +524,110 @@ final class Inventar
                 'slug' => (string) $r['post_name'], 'stare' => (string) $r['post_status'], 'data' => (string) $r['post_date'], 'continut' => (string) $r['post_content']];
         }
         $this->proiecte['categorii'] = $s->termeni('project_category');
+    }
+
+    /**
+     * Ce cere lista capturii unui site WooCommerce cu MailPoet (mutarea unui site WooCommerce, docs/MAGAZIN-WC.md): produsele, categoriile
+     * lor și paginile WooCommerce (`$magazin`), paginile MailPoet (`$paginiMailPoet`). Doar cu pluginul pornit: fără el adresele lor nu
+     * există pe site, iar un site fără WooCommerce și fără MailPoet rămâne cu inventarul de dinainte.
+     */
+    private function citesteMagazinSiMailPoet(SursaWordPress $s): void
+    {
+        if (in_array('woocommerce', $this->pluginuri, true)) {
+            $publicate = [];
+            foreach ($s->postari(['product'], ['publish']) as $r) {
+                if ((string) $r['post_password'] !== '' || (string) $r['post_name'] === '') {
+                    continue;
+                }
+                $publicate[(int) $r['ID']] = ['id' => (int) $r['ID'], 'slug' => (string) $r['post_name'],
+                    'titlu' => html_entity_decode((string) $r['post_title'], ENT_QUOTES | ENT_HTML5, 'UTF-8')];
+            }
+            $legaturi = [];
+            if ($publicate !== [] && $s->areTabel('term_relationships') && $s->areTabel('term_taxonomy')) {
+                foreach ($s->randuri('SELECT tt.term_id, tr.object_id FROM ' . $s->t('term_relationships') . ' tr JOIN ' . $s->t('term_taxonomy')
+                    . " tt ON tt.term_taxonomy_id = tr.term_taxonomy_id WHERE tt.taxonomy = 'product_cat' ORDER BY tt.term_id, tr.object_id") as $r) {
+                    if (isset($publicate[(int) $r['object_id']])) {
+                        $legaturi[(int) $r['term_id']][(int) $r['object_id']] = true;
+                    }
+                }
+            }
+            // O categorie e „cu produse” dacă ea sau o subcategorie a ei are un produs publicat (ca lista WooCommerce a categoriei, care
+            // arată și produsele subcategoriilor); fiecare produs numărat o dată pe categorie.
+            $termeni = $s->termeni('product_cat');
+            $produseCategorie = [];
+            foreach ($legaturi as $tid => $produse) {
+                $vazute = [];
+                for ($t = (int) $tid; $t > 0 && isset($termeni[$t]) && !isset($vazute[$t]); $t = (int) $termeni[$t]['parinte']) {
+                    $vazute[$t] = true;
+                    $produseCategorie[$t] = ($produseCategorie[$t] ?? []) + $produse;
+                }
+            }
+            $categorii = [];
+            foreach ($termeni as $tid => $t) {
+                $categorii[$tid] = ['id' => (int) $tid, 'slug' => (string) $t['slug'], 'parinte' => (int) $t['parinte'], 'numar' => count($produseCategorie[$tid] ?? [])];
+            }
+            $legaturiSalvate = $s->optiune('woocommerce_permalinks', []);
+            $legaturiSalvate = is_array($legaturiSalvate) ? $legaturiSalvate : [];
+            $bazaProduse = trim((string) ($legaturiSalvate['product_base'] ?? ''), '/');
+            $bazaCategorii = trim((string) ($legaturiSalvate['category_base'] ?? ''), '/');
+            // Opțiunile numite întocmai (lista albă a exportatorului, deploy/gazda-veche/exporta.php, le caută așa: G-export-wp).
+            $pagini = ['magazin' => max(0, (int) $s->optiune('woocommerce_shop_page_id', 0)), 'cos' => max(0, (int) $s->optiune('woocommerce_cart_page_id', 0)),
+                'checkout' => max(0, (int) $s->optiune('woocommerce_checkout_page_id', 0)), 'cont' => max(0, (int) $s->optiune('woocommerce_myaccount_page_id', 0))];
+            $this->magazin = ['produse' => $publicate, 'categorii' => $categorii, 'baza_produse' => $bazaProduse !== '' ? $bazaProduse : 'product',
+                'baza_categorii' => $bazaCategorii !== '' ? $bazaCategorii : 'product-category', 'baze_salvate' => $bazaProduse !== '' || $bazaCategorii !== '',
+                'pagini' => $pagini];
+        }
+        if (in_array('mailpoet', $this->pluginuri, true)) {
+            foreach ($s->postari(['mailpoet_page'], ['publish']) as $r) {
+                if ((string) $r['post_password'] === '' && preg_match('/^[a-z0-9][a-z0-9_-]{0,190}$/D', (string) $r['post_name']) === 1) {
+                    $this->paginiMailPoet[(int) $r['ID']] = ['id' => (int) $r['ID'], 'slug' => (string) $r['post_name'],
+                        'titlu' => html_entity_decode((string) $r['post_title'], ENT_QUOTES | ENT_HTML5, 'UTF-8')];
+                }
+            }
+        }
+    }
+
+    /**
+     * Adresa unui produs WooCommerce publicat (`/<baza produselor>/<slug>/`, fără partea din față a structurii, ca WooCommerce:
+     * `with_front` oprit), sau null când baza are o etichetă (`%product_cat%`), pe care lista n-o calculează.
+     *
+     * @param array{slug: string} $p
+     */
+    public function caleProdus(array $p): ?string
+    {
+        $baza = (string) $this->magazin['baza_produse'];
+        if ($baza === '' || str_contains($baza, '%')) {
+            return null;
+        }
+        return Adrese::caleWordPress(array_merge(explode('/', $baza), [(string) $p['slug']]), $this->slashFinal());
+    }
+
+    /** Adresa arhivei unei categorii de produse (ierarhică, ca WooCommerce: `/<baza categoriilor>/<părinte>/<copil>/`), sau null. */
+    public function caleCategorieProdus(int $id): ?string
+    {
+        $baza = (string) $this->magazin['baza_categorii'];
+        if ($baza === '' || str_contains($baza, '%') || !isset($this->magazin['categorii'][$id])) {
+            return null;
+        }
+        $slugi = [];
+        $vazute = [];
+        for ($t = $id; $t > 0 && isset($this->magazin['categorii'][$t]) && !isset($vazute[$t]); $t = (int) $this->magazin['categorii'][$t]['parinte']) {
+            $vazute[$t] = true;
+            array_unshift($slugi, (string) $this->magazin['categorii'][$t]['slug']);
+        }
+        return Adrese::caleWordPress(array_merge(explode('/', $baza), $slugi), $this->slashFinal());
+    }
+
+    /** Adresa WordPress a unei pagini (prima pagină: `/`; forma percent-encoded), sau null pentru o pagină pe care inventarul n-o are. */
+    public function calePagina(int $id): ?string
+    {
+        if (!isset($this->pagini[$id])) {
+            return null;
+        }
+        if ($this->site['arata_pe_prima'] === 'page' && (int) $this->site['prima_pagina'] === $id) {
+            return '/';
+        }
+        return (string) ($this->pagini[$id]['cale_wp'] ?? $this->pagini[$id]['cale']);
     }
 
     /** Formularele Contact Form 7 (doar inventariate; formularele compatibile vin la pasul 17). */

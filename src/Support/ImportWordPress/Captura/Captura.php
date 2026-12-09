@@ -312,6 +312,19 @@ final class Captura
             'status' => $ref['status'], 'tip' => $ref['tip'], 'location' => $ref['location'], 'sha256' => $ref['sha256'],
             'sha256_normalizat' => $ref['sha256_normalizat'], 'marime' => $ref['marime'], 'identice' => $diferente === [] && $jetoane === [],
             'diferente' => $diferente, 'raspunsuri' => $lista] + (isset($a['wp_id']) ? ['wp_id' => $a['wp_id']] : []);
+        // Pagina de finalizare a comenzii WooCommerce (ListaAdrese::checkout): fără coș, WooCommerce o trimite la coș cu 302. Captura nu
+        // adaugă niciodată ceva în coș, deci acest 302 e răspunsul așteptat (pagina o face pista L): se notează în index, ca dovadă.
+        if (isset($a['spre'])) {
+            $potrivita = $ref['status'] === 302 && self::locatiePe((string) $ref['location'], $this->url, (string) $a['spre']);
+            $intrare['redirectionare_asteptata'] = ['spre' => (string) $a['spre'], 'potrivita' => $potrivita];
+            if ($potrivita) {
+                $this->info[] = $a['cale'] . ': finalizarea comenzii WooCommerce, fără coș: 302 la ' . $a['spre'] . ', cum e așteptat (pagina o face pista L; '
+                    . 'importul n-o scrie)';
+            } elseif ($ref['status'] !== 200) {
+                $this->avertismente[] = $a['cale'] . ': finalizarea comenzii WooCommerce răspunde ' . $ref['status'] . ($ref['location'] !== null
+                    ? ' la ' . $ref['location'] : '') . ', nu 302 la coș (' . $a['spre'] . ', fără coș): importul o tratează ca pe orice pagină';
+            }
+        }
         self::scrie($this->iesire . '/' . $dosar . '/index.json', self::json($intrare));
         foreach ($diferente as $d) {
             $this->probleme[] = $a['url'] . ': diferă ' . ($d['fel'] === 'dupa-ua' ? 'după UA' : 'la fiecare cerere') . ' (' . $d['intre'] . ', ' . $d['camp']
@@ -339,6 +352,22 @@ final class Captura
         }
         $this->adrese[] = $intrare;
         return $intrare;
+    }
+
+    /**
+     * Antetul Location al unui răspuns duce la calea `$cale` a site-ului `$site` (adresa absolută cu schema și gazda lui exacte, sau
+     * calea însăși), comparate decodate, fără query și fragment în plus.
+     */
+    public static function locatiePe(string $location, string $site, string $cale): bool
+    {
+        $location = trim($location);
+        $baza = rtrim($site, '/');
+        if (strncasecmp($location, $baza . '/', strlen($baza) + 1) === 0) {
+            $location = substr($location, strlen($baza));
+        } elseif (!str_starts_with($location, '/') || str_starts_with($location, '//')) {
+            return false;
+        }
+        return rawurldecode($location) === rawurldecode($cale);
     }
 
     /**

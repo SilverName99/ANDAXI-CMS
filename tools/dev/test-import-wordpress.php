@@ -798,6 +798,11 @@ $verifica('lista adreselor din inventar: paginile publicate rămase (prima la /,
     in_array('/', $caiRamase, true) && in_array('/camere/', $caiRamase, true) && !in_array('/despre-noi/echipa/', $caiRamase, true) && !in_array('/pagina-privata/', $caiRamase, true)
     && in_array('/%ce%b4%cf%89%ce%bc%ce%ac%cf%84%ce%b9%ce%b1/', $caiRamase, true) && count(ListaAdrese::filtreaza($lista5a, ['embed'])) === count($caiRamase)
     && count(ListaAdrese::filtreaza($lista5a, ['oembed'])) === count($caiRamase) && ListaAdrese::filtreaza($lista5a, ['404'])[0]['cale'] === '/x1-inexistent/', implode(' ', $caiRamase));
+// Un site fără WooCommerce și fără MailPoet: lista din inventar octet cu octet cea de dinainte de produse, categoriile produselor, paginile
+// MailPoet și redirecționarea așteptată a checkout-ului (sha256-ul ei pe același WordPress de probă, cu codul de la 60b3a3f9).
+$verifica('fără WooCommerce și MailPoet: lista din inventar octet cu octet cea de dinainte (60b3a3f9)',
+    hash('sha256', (string) json_encode($lista5a, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)) === '3a8736855f5e9bcf0257980fe98329ca2c1ad36d703ea60c2f47d81c3cc056af'
+    && $i->magazin['produse'] === [] && $i->paginiMailPoet === [], count($lista5a) . ' adrese');
 // Captura de probă: toate paginile publicate (fără regula de scoatere de mai sus).
 $caiPagini = array_column(ListaAdrese::filtreaza(ListaAdrese::dinInventar($i, ['continut' => 'capturat', 'dialect' => 'divi4'], WP_PROBA_URL), ['pagina']), 'cale');
 /** O pagină Divi inventată (Pensiunea Probă), cu ce are de transformat dialectul; $nonce și $clasaUa se schimbă între capturi. */

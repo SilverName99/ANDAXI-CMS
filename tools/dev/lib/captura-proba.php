@@ -12,7 +12,9 @@ declare(strict_types=1);
  *    (cu ora generării schimbată la fiecare cerere);
  *  - o pagină care diferă după UA (`/diferita/`) și una cu o valoare aleatoare care nu e nonce (`/aleatoare/`): NU la comparație;
  *    una cu o adresă de email obfuscată aleator la fiecare cerere (`/obfuscat/`): identică după normalizarea de comparație;
- *  - foaia de fonturi „Google” (`/css?family=…`, woff2 doar pentru Chrome) și fontul ei; sumele de control ale „nucleului”.
+ *  - foaia de fonturi „Google” (`/css?family=…`, woff2 doar pentru Chrome) și fontul ei; sumele de control ale „nucleului”;
+ *  - un magazin WooCommerce inventat: coșul (`/cos/`, gol) și finalizarea comenzii (`/checkout/`), pe care WooCommerce o trimite la
+ *    coș cu 302 cât coșul e gol (captura nu adaugă nimic în coș), și `/checkout-altundeva/`, o finalizare trimisă în altă parte.
  * Fiecare cerere se scrie în `<stare>/cereri.jsonl` (metoda, calea, UA-ul, dacă a venit un cookie), ca testul să verifice că
  * captura n-a trimis decât GET-uri, fără cookie-uri, în buget. Dosarul de stare vine din CAPTURA_PROBA_STARE.
  */
@@ -148,6 +150,15 @@ switch (true) {
     case $cale === '/jeton/':
         // Un text de forma jetoanelor noastre deja în pagină: captura îl spune NU (fail-closed), nu-l ia drept normalizat.
         return $cuStatus(200, 'text/html; charset=UTF-8', $pagina('Jeton', '<p>Cod: {{ax:nonce}}</p>', 'jeton'));
+    case $cale === '/cos/':
+        return $cuStatus(200, 'text/html; charset=UTF-8', $pagina('Coș', '<div class="woocommerce"><p class="cart-empty">Coșul tău este gol.</p></div>', 'cos'));
+    case $cale === '/checkout/':
+    case $cale === '/checkout-altundeva/':
+        // Ca WooCommerce (template_redirect, wp_safe_redirect): fără coș, finalizarea comenzii trimite la coș.
+        http_response_code(302);
+        header('Location: ' . $gazda . ($cale === '/checkout/' ? '/cos/' : '/my-account/'));
+        header('X-Redirect-By: WordPress');
+        return true;
     case $cale === '/embed/':
         http_response_code(301);
         header('Location: ' . $gazda . '/');
