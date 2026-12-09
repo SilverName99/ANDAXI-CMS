@@ -708,8 +708,8 @@ vechi. Un fișier `inchis` nu se mai generează: `--toate` îl sare (`SĂRIT`), 
 Azi: **Bioscem** din `c47f270` (WP-R din 8 noiembrie; implicitele codului Bioscem sunt ale codului comun, afară de adresa
 sediului pentru ridicarea personală, `shipping_pickup_address`, scrisă de generator și peste gol, și de `erp_trimite_din` = gol,
 decizia G-M8, ca pasul de activare al ERP-ului să n-o atingă; bulina cu reducerea, `produs_bulina_reducere` = 1, decizie),
-`inchis` pe 9 noiembrie, pentru adoptare (sursa `c47f270` e codul live, spus de proprietar: `git pull` din 6 noiembrie; o
-verifică `adopta.sh --commit-vechi` și `--cod-vechi` pe server, [DEPLOY.md](DEPLOY.md), „Comutarea Bioscem”; „provizoriu” nu
+`inchis` pe 9 noiembrie, pentru adoptare (sursa `c47f270` era codul live până la comutare, spus de proprietar: `git pull` din
+6 noiembrie; Bioscem e comutat pe codul comun, confirmat de proprietar pe 9 decembrie 2026; o verifică `adopta.sh --commit-vechi` și `--cod-vechi` pe server, [DEPLOY.md](DEPLOY.md), „Comutarea Bioscem”; „provizoriu” nu
 avea, deci `--confirmat` n-a schimbat nimic); **Biovitality** din `d95598e`, confirmat live pe 5 noiembrie
 (`git log -1` pe server și `--cod-vechi`, aceeași înghețare), `--confirmat` și `inchis` (pleacă pe site la adoptare);
 **vertij** și **grafoanaytis** din capetele ramurilor din de-portat.md, `provizoriu` până la raportul „live față de repo”
