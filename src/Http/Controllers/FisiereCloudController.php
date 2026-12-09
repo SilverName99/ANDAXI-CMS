@@ -15,6 +15,7 @@ use App\Support\Flash;
 use App\Support\FolderPasswords;
 use App\Support\Settings;
 use App\Support\View;
+use App\Support\ZipFlux;
 use PDO;
 use Throwable;
 
@@ -43,6 +44,13 @@ final class FisiereCloudController
 
     /** Cât de mare poate fi un fișier urcat din browser (aceeași limită ca în aplicația de desktop). */
     private const MAX_UPLOAD_BYTES = 64 * 1024 * 1024;
+
+    /** Cât se poate anula o mutare din admin. */
+    private const ANULARE_MINUTE = 10;
+
+    /** Garda arhivei ZIP: cel mult atâtea fișiere și atâția octeți (fără ZIP64; o cerere care nu ține ore). */
+    private const ZIP_MAX_FISIERE = 1000;
+    private const ZIP_MAX_OCTETI = 2 * 1024 * 1024 * 1024;
 
     /** Cât rămân în sesiune zonele detectate, ca să poată fi alese din formular. */
     private const ZONE_DETECTATE_MINUTE = 15;
@@ -342,44 +350,60 @@ final class FisiereCloudController
         ], 'admin/layout');
     }
 
+    /**
+     * Urcarea din browser: formularul „Urcă fișiere” (mai multe fișiere, înapoi la pagină cu mesajul) sau scriptul paginii
+     * (fișierele trase din calculator, câte unul pe cerere, cu `Accept: application/json` și jetonul în `X-CSRF-Token`;
+     * răspunsul JSON). `subpath` (doar din script): calea relativă a fișierului dintr-un folder tras din calculator; fiecare
+     * segment se curăță ca un nume, iar parola și arhiva se verifică pe folderul final al fiecărui fișier.
+     */
     public function bunnyUpload(): void
     {
-        if (!$this->guard()) {
+        if (!$this->gardaJson()) {
             return;
         }
         if (!$this->formularValid($this->bunnyMediaUrl((string) ($_POST['path'] ?? '')))) {
             return;
         }
 
+        $json = $this->cereJson();
         $path = BunnyStorage::normalizePath((string) ($_POST['path'] ?? ''));
-        if (($inchis = $this->bunnyLocked($this->db(), $path)) !== null) {
-            Flash::set('error', $this->bunnyLockedMessage($inchis));
+        $subcale = $this->subcaleCurata((string) ($_POST['subpath'] ?? ''));
+        $folder = $subcale === '' ? $path : ($path === '' ? $subcale : $path . '/' . $subcale);
+        $refuz = function (string $mesaj, int $cod) use ($json, $path): void {
+            if ($json) {
+                $this->jsonResponse(['ok' => false, 'error' => $mesaj], $cod);
+                return;
+            }
+            Flash::set('error', $mesaj);
             header('Location: ' . $this->bunnyMediaUrl($path));
+        };
+
+        $db = $this->db();
+        if (($inchis = $this->bunnyLocked($db, $folder)) !== null) {
+            $refuz($this->bunnyLockedMessage($inchis), ($inchis['no_db'] ?? false) === true ? 503 : 423);
             return;
         }
-        if (FileVersions::isArchivePath($path)) {
-            Flash::set('error', $this->mesajArhiva());
-            header('Location: ' . $this->bunnyMediaUrl($path));
+        if (FileVersions::isArchivePath($folder)) {
+            $refuz($this->mesajArhiva(), 409);
             return;
         }
 
         $client = $this->bunnyClient();
         if ($client === null) {
-            Flash::set('error', 'Integrarea bunny.net nu este configurată.');
-            header('Location: ' . $this->bunnyMediaUrl($path));
+            $refuz('Integrarea bunny.net nu este configurată.', 503);
             return;
         }
 
         $uploads = $this->normalizeUploadedFiles($_FILES['files'] ?? null);
         if ($uploads === []) {
-            Flash::set('error', 'Nu ai ales niciun fișier.');
-            header('Location: ' . $this->bunnyMediaUrl($path));
+            $refuz('Nu ai ales niciun fișier.', 422);
             return;
         }
 
-        $taken = $this->bunnyExistingNames($client, $path);
+        $taken = $this->bunnyExistingNames($client, $folder);
         $done = 0;
         $errors = [];
+        $urcate = [];
         foreach ($uploads as $upload) {
             $eroareUpload = (int) ($upload['error'] ?? UPLOAD_ERR_OK);
             if (in_array($eroareUpload, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)
@@ -395,22 +419,41 @@ final class FisiereCloudController
             if ($tmp === '' || !is_uploaded_file($tmp)) {
                 continue;
             }
-            $name = $this->bunnyFreeName(BunnyStorage::sanitizeName((string) ($upload['name'] ?? '')), $taken);
+            $cerut = BunnyStorage::sanitizeName((string) ($upload['name'] ?? ''));
+            $name = $this->bunnyFreeName($cerut, $taken);
             if ($name === '') {
                 $errors[] = 'Un fișier are un nume pe care nu îl pot folosi.';
                 continue;
             }
-            if (FileVersions::isArchivePath($path === '' ? $name : $path . '/' . $name)) {
+            $cale = $folder === '' ? $name : $folder . '/' . $name;
+            if (FileVersions::isArchivePath($cale)) {
                 $errors[] = $name . ': ' . $this->mesajArhiva();
                 continue;
             }
             try {
-                $client->uploadFile($path === '' ? $name : $path . '/' . $name, $tmp);
+                $client->uploadFile($cale, $tmp);
                 $taken[strtolower($name)] = true;
                 $done++;
+                $urcate[] = ['name' => $name, 'path' => $cale, 'renamed' => $name !== $cerut];
             } catch (Throwable $e) {
                 $errors[] = $name . ': ' . $e->getMessage();
             }
+        }
+
+        if ($done > 0 && $db instanceof PDO) {
+            AdminActivityLog::log($db, 'bunny_upload', [
+                'folder' => $folder,
+                'files' => $done,
+                'names' => array_slice(array_column($urcate, 'name'), 0, 20),
+            ]);
+        }
+
+        if ($json) {
+            $this->jsonResponse(
+                ['ok' => $done > 0, 'files' => $urcate, 'errors' => $errors] + ($done === 0 ? ['error' => $errors[0] ?? 'Nu am urcat nimic.'] : []),
+                $done > 0 ? 200 : 422
+            );
+            return;
         }
 
         if ($done > 0) {
@@ -1195,40 +1238,289 @@ final class FisiereCloudController
     /**
      * Trimite fișierul către browser, luat din Bunny cu cheia serverului.
      * Documentele de lucru nu trec prin adresa publică de CDN.
+     *
+     * Fișierul trece printr-un fișier temporar de pe disc (nu în memorie). Cu `drag=1` (adresa pe care scriptul paginii o
+     * pune în `DownloadURL` când un fișier e tras din pagină pe desktop, în Chrome și Edge): browserul salvează orice
+     * primește sub numele fișierului, deci un refuz e un 403 sau 404 cu un text scurt, niciodată o redirecționare spre
+     * pagina de logare (care s-ar salva în locul fișierului).
      */
     public function bunnyDownload(): void
     {
-        if (!$this->guard()) {
+        $tras = (string) ($_GET['drag'] ?? '') === '1';
+        if ($tras) {
+            $cale = (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/admin/bunny/download'), PHP_URL_PATH) ?: '/admin/bunny/download');
+            if (!Auth::check() || !Auth::canAccessPath($cale)) {
+                $this->textRefuz(403, 'Sesiunea adminului a expirat sau nu ai acces la fișiere. Deschide din nou pagina și trage fișierul încă o dată.');
+                return;
+            }
+        } elseif (!$this->guard()) {
             return;
         }
 
         $target = BunnyStorage::normalizePath((string) ($_GET['path'] ?? ''));
         $client = $this->bunnyClient();
+        $inapoi = $this->bunnyMediaUrl(str_contains($target, '/') ? substr($target, 0, (int) strrpos($target, '/')) : '');
+        $refuz = function (int $cod, string $mesaj, string $unde) use ($tras): void {
+            if ($tras) {
+                $this->textRefuz($cod, $mesaj);
+                return;
+            }
+            Flash::set('error', $mesaj);
+            header('Location: ' . $unde);
+        };
 
         if ($client === null || $target === '') {
-            Flash::set('error', 'Nu am putut descărca fișierul.');
-            header('Location: /admin/bunny');
+            $refuz(404, 'Nu am putut descărca fișierul.', '/admin/bunny');
             return;
         }
         if (($inchis = $this->bunnyLocked($this->db(), $target)) !== null) {
-            Flash::set('error', $this->bunnyLockedMessage($inchis));
-            header('Location: ' . $this->bunnyMediaUrl(dirname($target) === '.' ? '' : dirname($target)));
+            $refuz(403, $this->bunnyLockedMessage($inchis), $inapoi);
             return;
         }
 
         try {
-            $contents = $client->download($target);
+            $temporar = BunnyStorage::fisierTemporar('descarca-');
         } catch (Throwable $e) {
-            Flash::set('error', $e->getMessage());
-            header('Location: ' . $this->bunnyMediaUrl(dirname($target) === '.' ? '' : dirname($target)));
+            $refuz(503, $e->getMessage(), $inapoi);
+            return;
+        }
+        try {
+            $client->downloadToFile($target, $temporar);
+        } catch (Throwable $e) {
+            @unlink($temporar);
+            $refuz(404, $e->getMessage(), $inapoi);
             return;
         }
 
+        // Sesiunea nu mai e scrisă de aici: o închidem, ca o descărcare lungă să nu țină pe loc celelalte pagini ale omului.
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
         header('Content-Type: application/octet-stream');
-        header('Content-Length: ' . strlen($contents));
-        header('Content-Disposition: attachment; filename="' . basename($target) . '"');
+        header('Content-Length: ' . (string) (filesize($temporar) ?: 0));
+        header('Content-Disposition: ' . $this->dispozitie(basename($target)));
         header('Cache-Control: no-store');
-        echo $contents;
+        header('X-Content-Type-Options: nosniff');
+        $this->trimiteFisier($temporar);
+        @unlink($temporar);
+    }
+
+    /**
+     * „Descarcă selecția (ZIP)”: fișierele și folderele bifate într-o singură arhivă ZIP, scrisă din mers (App\Support\ZipFlux):
+     * fiecare fișier vine din Bunny într-un fișier temporar și trece în arhivă în bucăți, deci nici serverul, nici browserul nu
+     * țin totul în memorie. Înainte de primul octet: parolele (un folder închis, oricât de adânc, oprește tot, ca la ștergere),
+     * `_versiuni` (doar din interiorul ei), garda de mărime. Un fișier care nu se poate citi la mijloc intră în `_ERORI.txt`.
+     */
+    public function bunnyZip(): void
+    {
+        if (!$this->guard()) {
+            return;
+        }
+        $path = BunnyStorage::normalizePath((string) ($_POST['path'] ?? ''));
+        $inapoi = $this->bunnyMediaUrl($path);
+        if (!$this->formularValid($inapoi)) {
+            return;
+        }
+
+        $db = $this->db();
+        $client = $this->bunnyClient();
+        if ($client === null) {
+            Flash::set('error', 'Integrarea bunny.net nu este configurată.');
+            header('Location: ' . $inapoi);
+            return;
+        }
+        $fisiere = $this->caiBifate($_POST['paths'] ?? []);
+        $foldere = $this->caiBifate($_POST['folders'] ?? []);
+        if ($fisiere === [] && $foldere === []) {
+            Flash::set('error', 'Nu ai bifat nimic de descărcat.');
+            header('Location: ' . $inapoi);
+            return;
+        }
+
+        try {
+            $lista = $this->listaZip($db, $client, $path, $fisiere, $foldere);
+        } catch (Throwable $e) {
+            Flash::set('error', $e->getMessage());
+            header('Location: ' . $inapoi);
+            return;
+        }
+        if ($lista['fisiere'] === [] && $lista['foldere'] === []) {
+            Flash::set('error', 'Nu e nimic de pus în arhivă' . ($lista['sarite'] > 0 ? ' (arhiva de versiuni se descarcă doar din interiorul ei).' : '.'));
+            header('Location: ' . $inapoi);
+            return;
+        }
+
+        if ($db instanceof PDO) {
+            AdminActivityLog::log($db, 'bunny_zip', [
+                'folder' => $path,
+                'files' => count($lista['fisiere']),
+                'bytes' => $lista['octeti'],
+                'items' => array_slice([...$foldere, ...$fisiere], 0, 20),
+            ]);
+        }
+
+        $numeArhiva = count($foldere) === 1 && $fisiere === []
+            ? basename($foldere[0])
+            : ($path !== '' ? basename($path) : 'fisiere') . '-' . date('Ymd-Hi');
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        @set_time_limit(0);
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        header('Content-Type: application/zip');
+        header('Content-Disposition: ' . $this->dispozitie(BunnyStorage::sanitizeName($numeArhiva) . '.zip'));
+        header('Cache-Control: no-store');
+        header('X-Content-Type-Options: nosniff');
+
+        $zip = new ZipFlux(static function (string $octeti): void {
+            echo $octeti;
+            flush();
+        });
+        foreach ($lista['foldere'] as $folder) {
+            $zip->adaugaFolder($folder);
+        }
+        $erori = [];
+        foreach ($lista['fisiere'] as $fisier) {
+            if (connection_aborted()) {
+                return;
+            }
+            try {
+                $temporar = BunnyStorage::fisierTemporar('zip-');
+            } catch (Throwable $e) {
+                $erori[] = $fisier['nume'] . ': ' . $e->getMessage();
+                continue;
+            }
+            try {
+                $client->downloadToFile($fisier['cale'], $temporar);
+                $zip->adaugaFisier($fisier['nume'], $temporar, $fisier['moment']);
+            } catch (Throwable $e) {
+                $erori[] = $fisier['nume'] . ': ' . $e->getMessage();
+            } finally {
+                @unlink($temporar);
+            }
+        }
+        if ($erori !== []) {
+            $zip->adaugaText('_ERORI.txt', "Fișierele de mai jos n-au putut fi citite din bunny.net și lipsesc din arhivă:\r\n\r\n"
+                . implode("\r\n", $erori) . "\r\n");
+        }
+        $zip->inchide();
+    }
+
+    /**
+     * „Mută în…” și tragerea unui fișier sau folder pe un folder, pe o bucată din calea de sus sau pe „↰ Sus”: un element pe
+     * cerere (scriptul paginii le trimite pe rând, cu `Accept: application/json`; fără script, formularul, cu mesajul pe
+     * pagină). `simulare=1`: doar verificările și avertismentele (Galeria, parola), nimic mutat. Un nume luat la destinație
+     * primește „-1” (ca la urcare); niciodată peste altceva. Mutarea se poate anula 10 minute (`bunnyMoveUndo`).
+     */
+    public function bunnyMove(): void
+    {
+        if (!$this->gardaJson()) {
+            return;
+        }
+        $path = BunnyStorage::normalizePath((string) ($_POST['path'] ?? ''));
+        if (!$this->formularValid($this->bunnyMediaUrl($path))) {
+            return;
+        }
+
+        $db = $this->db();
+        $client = $this->bunnyClient();
+        $rezultat = !$db instanceof PDO || $client === null
+            ? ['ok' => false, 'cod' => 503, 'error' => 'Integrarea bunny.net sau baza de date nu sunt disponibile acum.']
+            : $this->mutaElement(
+                $db,
+                $client,
+                BunnyStorage::normalizePath((string) ($_POST['target'] ?? '')),
+                (string) ($_POST['type'] ?? 'file') === 'folder',
+                BunnyStorage::normalizePath((string) ($_POST['destination'] ?? '')),
+                null,
+                (string) ($_POST['simulare'] ?? '') === '1'
+            );
+        if (($rezultat['ok'] ?? false) === true && ($rezultat['mutat'] ?? false) === true) {
+            $rezultat['anulare'] = $this->tineMinteMutarea((string) $rezultat['from'], (string) $rezultat['to'], (bool) $rezultat['folder']);
+        }
+        $this->raspundeMutare($rezultat, $path);
+    }
+
+    /** „Anulează” după o mutare (cel mult 10 minute, aceeași sesiune, aceleași verificări): înapoi în folderul de unde a plecat. */
+    public function bunnyMoveUndo(): void
+    {
+        if (!$this->gardaJson()) {
+            return;
+        }
+        $path = BunnyStorage::normalizePath((string) ($_POST['path'] ?? ''));
+        if (!$this->formularValid($this->bunnyMediaUrl($path))) {
+            return;
+        }
+
+        $id = (string) ($_POST['id'] ?? '');
+        $mutari = $this->mutariRecente();
+        $mutare = $mutari[$id] ?? null;
+        $db = $this->db();
+        $client = $this->bunnyClient();
+        if ($mutare === null) {
+            $rezultat = ['ok' => false, 'cod' => 410, 'error' => 'Mutarea nu mai poate fi anulată (au trecut cele '
+                . self::ANULARE_MINUTE . ' minute sau a fost deja anulată). Mută elementul înapoi de mână.'];
+        } elseif (!$db instanceof PDO || $client === null) {
+            $rezultat = ['ok' => false, 'cod' => 503, 'error' => 'Integrarea bunny.net sau baza de date nu sunt disponibile acum.'];
+        } else {
+            $deUnde = (string) $mutare['from'];
+            $parinte = str_contains($deUnde, '/') ? substr($deUnde, 0, (int) strrpos($deUnde, '/')) : '';
+            $rezultat = $this->mutaElement($db, $client, (string) $mutare['to'], (bool) $mutare['folder'], $parinte, basename($deUnde), false, true);
+            if (($rezultat['ok'] ?? false) === true) {
+                unset($mutari[$id]);
+                $_SESSION['bunny_mutari'] = $mutari;
+            }
+        }
+        $this->raspundeMutare($rezultat, $path);
+    }
+
+    /**
+     * Folderele unui folder, pentru alegerea destinației din „Mută în…” (răsfoire pe rând, fără tot copacul): JSON, fără
+     * `_versiuni`; un folder cu parolă închis apare cu `locked`, iar conținutul lui nu se arată.
+     */
+    public function bunnyFolderList(): void
+    {
+        if (!$this->gardaJson()) {
+            return;
+        }
+        $path = BunnyStorage::normalizePath((string) ($_GET['path'] ?? ''));
+        $db = $this->db();
+        $client = $this->bunnyClient();
+        if ($client === null || !$db instanceof PDO) {
+            $this->jsonResponse(['ok' => false, 'error' => 'Integrarea bunny.net nu este configurată.'], 503);
+            return;
+        }
+        if (FileVersions::isArchivePath($path)) {
+            $this->jsonResponse(['ok' => false, 'error' => $this->mesajArhivaMutare()], 409);
+            return;
+        }
+        if (($inchis = $this->bunnyLocked($db, $path)) !== null) {
+            $this->jsonResponse(['ok' => false, 'error' => $this->bunnyLockedMessage($inchis), 'folder' => (string) $inchis['folder_path']],
+                ($inchis['no_db'] ?? false) === true ? 503 : 423);
+            return;
+        }
+        try {
+            $foldere = $client->listPath($path)['folders'];
+        } catch (Throwable $e) {
+            $this->jsonResponse(['ok' => false, 'error' => $e->getMessage()], 502);
+            return;
+        }
+        $lista = [];
+        foreach ($foldere as $folder) {
+            $cale = (string) $folder['path'];
+            if (FileVersions::isArchivePath($cale)) {
+                continue;
+            }
+            $lista[] = [
+                'name' => (string) $folder['name'],
+                'path' => $cale,
+                'protected' => FolderPasswords::find($db, $cale) !== null,
+                'locked' => $this->bunnyLocked($db, $cale) !== null,
+            ];
+        }
+        $this->jsonResponse(['ok' => true, 'path' => $path, 'folders' => $lista]);
     }
 
     /** Încarcă versiunea nouă a unui fișier preluat, păstrând copia veche. */
@@ -1613,6 +1905,10 @@ final class FisiereCloudController
         // Cerere mai mare decât `post_max_size`: PHP aruncă tot corpul, deci lipsesc și jetonul, și fișierele. Altfel
         // omul ar citi „sesiunea a expirat” pentru un fișier prea mare.
         if ($_POST === [] && $_FILES === [] && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+            if ($this->cereJson()) {
+                $this->jsonResponse(['ok' => false, 'error' => $this->mesajPreaMare()], 413);
+                return false;
+            }
             Flash::set('error', $this->mesajPreaMare());
             header('Location: ' . $inapoi);
             return false;
@@ -1620,8 +1916,396 @@ final class FisiereCloudController
         if (AdminCsrf::valid()) {
             return true;
         }
+        // Scriptul paginii (fetch): JSON, cu jetonul trimis în antetul X-CSRF-Token.
+        if ($this->cereJson()) {
+            $this->jsonResponse(['ok' => false, 'error' => 'Sesiunea formularului a expirat. Reîncarcă pagina și încearcă din nou.'], 403);
+            return false;
+        }
         Flash::set('error', 'Sesiunea formularului a expirat. Reîncarcă pagina și încearcă din nou.');
         header('Location: ' . $inapoi);
         return false;
+    }
+
+    /** Cererea vine din scriptul paginii și așteaptă JSON (`Accept: application/json`)? */
+    private function cereJson(): bool
+    {
+        return str_contains(strtolower((string) ($_SERVER['HTTP_ACCEPT'] ?? '')), 'application/json');
+    }
+
+    /** Garda adminului; pentru scriptul paginii, 401/403 JSON în loc de redirecționare (fetch ar urma-o spre pagina de logare). */
+    private function gardaJson(): bool
+    {
+        if (!$this->cereJson()) {
+            return $this->guard();
+        }
+        if (!Auth::check()) {
+            $this->jsonResponse(['ok' => false, 'error' => 'Sesiunea adminului a expirat. Reîncarcă pagina și loghează-te din nou.'], 401);
+            return false;
+        }
+        $cale = (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/admin'), PHP_URL_PATH) ?: '/admin');
+        if (!Auth::canAccessPath($cale)) {
+            $this->jsonResponse(['ok' => false, 'error' => 'Nu ai permisiunea necesară pentru această secțiune.'], 403);
+            return false;
+        }
+        return true;
+    }
+
+    /** Un refuz fără redirecționare (descărcarea trasă pe desktop): codul și un text scurt. */
+    private function textRefuz(int $cod, string $mesaj): void
+    {
+        http_response_code($cod);
+        header('Content-Type: text/plain; charset=utf-8');
+        header('Cache-Control: no-store');
+        header('X-Content-Type-Options: nosniff');
+        echo $mesaj, "\n";
+    }
+
+    /** `Content-Disposition: attachment` cu numele în ASCII și în UTF-8 (RFC 6266), fără ghilimele sau rânduri noi. */
+    private function dispozitie(string $nume): string
+    {
+        $nume = str_replace(["\r", "\n", '"', '\\'], '', $nume);
+        $ascii = (string) preg_replace('/[^\x20-\x7E]/', '_', $nume);
+
+        return 'attachment; filename="' . ($ascii !== '' ? $ascii : 'fisier') . '"; filename*=UTF-8\'\'' . rawurlencode($nume);
+    }
+
+    /** Trimite un fișier de pe disc în bucăți de 1 MB (fără să-l citească întreg în memorie). */
+    private function trimiteFisier(string $fisier): void
+    {
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        $citire = @fopen($fisier, 'rb');
+        if ($citire === false) {
+            return;
+        }
+        while (!feof($citire) && !connection_aborted()) {
+            $bucata = fread($citire, 1048576);
+            if ($bucata === false) {
+                break;
+            }
+            echo $bucata;
+            flush();
+        }
+        fclose($citire);
+    }
+
+    /**
+     * Căile bifate (`paths[]`, `folders[]`), curățate, fără dubluri.
+     *
+     * @return list<string>
+     */
+    private function caiBifate(mixed $brut): array
+    {
+        if (!is_array($brut)) {
+            return [];
+        }
+        $cai = [];
+        foreach ($brut as $cale) {
+            $cale = is_string($cale) ? BunnyStorage::normalizePath($cale) : '';
+            if ($cale !== '') {
+                $cai[$cale] = true;
+            }
+        }
+
+        return array_keys($cai);
+    }
+
+    /**
+     * Ce intră în arhiva ZIP: fișierele (calea din zonă, numele din arhivă, momentul) și folderele goale, după verificări.
+     * Un folder sau fișier închis cu parolă (sau un subfolder închis al unui folder bifat) oprește tot, cu mesaj; `_versiuni`
+     * se sare dacă pagina nu e chiar în ea; peste ZIP_MAX_FISIERE fișiere sau ZIP_MAX_OCTETI, refuz.
+     *
+     * @param list<string> $fisiere
+     * @param list<string> $foldere
+     * @return array{fisiere: list<array{cale: string, nume: string, moment: int}>, foldere: list<string>, octeti: int, sarite: int}
+     */
+    private function listaZip(?PDO $db, BunnyStorage $client, string $path, array $fisiere, array $foldere): array
+    {
+        $inArhiva = FileVersions::isArchivePath($path);
+        $rezultat = ['fisiere' => [], 'foldere' => [], 'octeti' => 0, 'sarite' => 0];
+        $liste = [];
+        $listeaza = static function (string $folder) use ($client, &$liste): array {
+            return $liste[$folder] ??= $client->listPath($folder);
+        };
+        $moment = static function (array $fisier): int {
+            $t = strtotime((string) ($fisier['updated_at'] ?? '') . ' UTC');
+            return $t !== false ? $t : 0;
+        };
+        $adauga = function (string $cale, string $nume, int $marime, int $cand) use (&$rezultat): void {
+            $rezultat['fisiere'][] = ['cale' => $cale, 'nume' => $nume, 'moment' => $cand];
+            $rezultat['octeti'] += $marime;
+            if (count($rezultat['fisiere']) > self::ZIP_MAX_FISIERE || $rezultat['octeti'] > self::ZIP_MAX_OCTETI) {
+                throw new \RuntimeException('Selecția e prea mare pentru o arhivă: cel mult ' . self::ZIP_MAX_FISIERE . ' de fișiere și '
+                    . intdiv(self::ZIP_MAX_OCTETI, 1024 * 1024 * 1024) . ' GB odată. Bifează mai puține (sau descarcă folderele pe rând).');
+            }
+        };
+
+        foreach ($fisiere as $cale) {
+            if (FileVersions::isArchivePath($cale) && !$inArhiva) {
+                $rezultat['sarite']++;
+                continue;
+            }
+            if (($inchis = $this->bunnyLocked($db, $cale)) !== null) {
+                throw new \RuntimeException($this->bunnyLockedMessage($inchis));
+            }
+            $parinte = str_contains($cale, '/') ? substr($cale, 0, (int) strrpos($cale, '/')) : '';
+            $gasit = null;
+            foreach ($listeaza($parinte)['files'] as $fisier) {
+                if ((string) $fisier['path'] === $cale) {
+                    $gasit = $fisier;
+                    break;
+                }
+            }
+            if ($gasit === null) {
+                throw new \RuntimeException('Fișierul „' . basename($cale) . '” nu mai există. Reîncarcă pagina.');
+            }
+            $adauga($cale, basename($cale), (int) $gasit['size'], $moment($gasit));
+        }
+
+        foreach ($foldere as $radacina) {
+            if (FileVersions::isArchivePath($radacina) && !$inArhiva) {
+                $rezultat['sarite']++;
+                continue;
+            }
+            if (($inchis = $this->bunnyLocked($db, $radacina)) !== null) {
+                throw new \RuntimeException($this->bunnyLockedMessage($inchis));
+            }
+            if ($db instanceof PDO && ($sub = FolderPasswords::lockedUnder($db, FolderPasswords::whoSession(), $radacina)) !== null) {
+                throw new \RuntimeException(($sub['no_db'] ?? false) === true
+                    ? $this->bunnyLockedMessage($sub)
+                    : 'În „' . basename($radacina) . '” e un subfolder cu parolă, „' . basename((string) $sub['folder_path'])
+                        . '”. Deschide-l întâi, ca să intre și el în arhivă.');
+            }
+            $coada = [$radacina];
+            while ($coada !== []) {
+                $folder = array_shift($coada);
+                $continut = $listeaza($folder);
+                $relativ = basename($radacina) . substr($folder, strlen($radacina));
+                if ($continut['folders'] === [] && $continut['files'] === []) {
+                    $rezultat['foldere'][] = $relativ;
+                }
+                foreach ($continut['folders'] as $sub) {
+                    if (FileVersions::isArchivePath((string) $sub['path']) && !$inArhiva) {
+                        continue;
+                    }
+                    $coada[] = (string) $sub['path'];
+                }
+                foreach ($continut['files'] as $fisier) {
+                    $adauga((string) $fisier['path'], $relativ . '/' . $fisier['name'], (int) $fisier['size'], $moment($fisier));
+                }
+            }
+        }
+
+        return $rezultat;
+    }
+
+    /** Calea relativă a unui fișier dintr-un folder tras din calculator: fiecare segment curățat ca un nume, cel mult 20. */
+    private function subcaleCurata(string $subcale): string
+    {
+        $segmente = [];
+        foreach (explode('/', str_replace('\\', '/', $subcale)) as $segment) {
+            $curat = BunnyStorage::sanitizeName($segment);
+            if ($curat !== '') {
+                $segmente[] = $curat;
+            }
+        }
+
+        return implode('/', array_slice($segmente, 0, 20));
+    }
+
+    private function mesajArhivaMutare(): string
+    {
+        return 'Folderul „' . FileVersions::ARCHIVE_FOLDER . '” ține copiile de siguranță ale fișierelor: nu se mută nimic din el '
+            . 'sau în el. Copiile merg singure după fișierul lor.';
+    }
+
+    /**
+     * Mută un fișier sau un folder în alt folder (sau îl aduce înapoi, la anulare). Verificările: nimic din sau spre
+     * `_versiuni`; sursa și destinația nu sunt închise cu parolă pentru cel logat; destinația există; un folder nu intră în el
+     * însuși; un fișier preluat de altcineva nu se mută (lacătul propriu merge după el); la un folder, ca la redenumire:
+     * un subfolder cu parolă închis sau un fișier preluat de altcineva dinăuntru oprește mutarea, iar peste 400 de elemente
+     * se refuză. Numele luat la destinație primește „-1”. Apoi copierea (prin fișiere temporare) și ștergerea originalului,
+     * lacătele, istoricul, parolele și copiile din `_versiuni` mutate după el, și un rând `bunny_move` în Jurnal activitate.
+     *
+     * @return array<string, mixed> `ok`, `cod` (starea HTTP), `error` sau datele mutării (și avertismentele: `gallery`,
+     *                              `left_protected`, `into_protected`)
+     */
+    private function mutaElement(
+        PDO $db,
+        BunnyStorage $client,
+        string $target,
+        bool $isFolder,
+        string $destination,
+        ?string $numeDorit = null,
+        bool $simulare = false,
+        bool $anulare = false
+    ): array {
+        $refuz = static fn (int $cod, string $mesaj): array => ['ok' => false, 'cod' => $cod, 'error' => $mesaj];
+        if ($target === '') {
+            return $refuz(422, 'Nu am primit ce anume să mut.');
+        }
+        if (FileVersions::isArchivePath($target) || FileVersions::isArchivePath($destination)) {
+            return $refuz(409, $this->mesajArhivaMutare());
+        }
+        foreach ([$target, $destination] as $cale) {
+            if (($inchis = $this->bunnyLocked($db, $cale)) !== null) {
+                return $refuz(($inchis['no_db'] ?? false) === true ? 503 : 423, $this->bunnyLockedMessage($inchis));
+            }
+        }
+        $parinte = str_contains($target, '/') ? substr($target, 0, (int) strrpos($target, '/')) : '';
+        $nume = $numeDorit ?? basename($target);
+        if ($parinte === $destination && $nume === basename($target)) {
+            return ['ok' => true, 'cod' => 200, 'mutat' => false, 'message' => '„' . basename($target) . '” e deja în folderul ăsta.'];
+        }
+        if ($isFolder && ($destination === $target || str_starts_with($destination . '/', $target . '/'))) {
+            return $refuz(409, 'Nu pot muta folderul „' . basename($target) . '” în el însuși.');
+        }
+
+        $me = (int) (Auth::id() ?? 0);
+        try {
+            if ($destination !== '' && !$client->folderExists($destination)) {
+                return $refuz(404, 'Folderul „' . basename($destination) . '” nu mai există. Reîncarcă pagina.');
+            }
+            if ($isFolder ? !$client->folderExists($target) : !$client->exists($target)) {
+                return $refuz(404, ($isFolder ? 'Folderul' : 'Fișierul') . ' „' . basename($target) . '” nu mai există. Reîncarcă pagina.');
+            }
+        } catch (Throwable $e) {
+            return $refuz(502, $e->getMessage());
+        }
+        if ($isFolder) {
+            $sub = FolderPasswords::lockedUnder($db, FolderPasswords::whoSession(), $target);
+            if ($sub !== null) {
+                return $refuz(423, ($sub['no_db'] ?? false) === true
+                    ? $this->bunnyLockedMessage($sub)
+                    : 'În folder e un subfolder cu parolă, „' . basename((string) $sub['folder_path']) . '”. Deschide-l întâi, ca să poți muta tot.');
+            }
+            $blocking = FileLocks::blockedUnder($db, $target, $me);
+            if ($blocking !== null) {
+                return $refuz(409, 'În folder e ceva la lucru: „' . basename((string) $blocking['file_path']) . '” este deschis de '
+                    . (string) ($blocking['owner_label'] ?? 'altcineva') . '. Mută folderul după ce termină.');
+            }
+        } else {
+            $lock = FileLocks::find($db, $target);
+            if ($lock !== null && (int) ($lock['admin_id'] ?? 0) !== $me && !FileLocks::isExpired($lock)) {
+                return $refuz(409, 'Fișierul este deschis de ' . (string) ($lock['owner_label'] ?? 'altcineva') . '. Nu-l pot muta acum.');
+            }
+        }
+
+        $final = BunnyStorage::pickFreeName($nume, $client->existingNames($destination));
+        $to = $destination === '' ? $final : $destination . '/' . $final;
+
+        // Avertismentele: pozele din Galerie care arată spre adresa veche de pe CDN; ieșirea dintr-un folder cu parolă.
+        $galerie = 0;
+        $adresa = $client->publicUrl($target);
+        if ($adresa !== '') {
+            try {
+                $stmt = $db->prepare($isFolder
+                    ? "SELECT COUNT(*) FROM gallery_images WHERE image_url LIKE :prefix ESCAPE '|'"
+                    : 'SELECT COUNT(*) FROM gallery_images WHERE image_url = :prefix');
+                $stmt->execute(['prefix' => $isFolder ? str_replace(['|', '%', '_'], ['||', '|%', '|_'], $adresa) . '/%' : $adresa]);
+                $galerie = (int) $stmt->fetchColumn();
+            } catch (Throwable) {
+                $galerie = 0;
+            }
+        }
+        $paznicSursa = FolderPasswords::guardFor($db, $parinte);
+        $paznicDest = FolderPasswords::guardFor($db, $destination);
+        $cheie = static fn (?array $p): string => $p === null ? '' : mb_strtolower((string) $p['folder_path']);
+        $iesire = $paznicSursa !== null && $cheie($paznicSursa) !== $cheie($paznicDest);
+        $intrare = $paznicDest !== null && $cheie($paznicSursa) !== $cheie($paznicDest);
+        $date = [
+            'ok' => true,
+            'cod' => 200,
+            'from' => $target,
+            'to' => $to,
+            'name' => $final,
+            'folder' => $isFolder,
+            'renamed' => $final !== $nume,
+            'gallery' => $galerie,
+            'left_protected' => $iesire,
+            'into_protected' => $intrare,
+        ];
+        if ($simulare) {
+            return $date + ['simulare' => true, 'mutat' => false];
+        }
+
+        try {
+            if ($isFolder) {
+                $date['files'] = $client->moveFolder($target, $to, 400, true);
+            } else {
+                $client->moveFileStreamed($target, $to);
+            }
+        } catch (Throwable $e) {
+            return $refuz(502, $e->getMessage());
+        }
+
+        if ($isFolder) {
+            FileLocks::repathPrefix($db, $target, $to);
+            FileVersions::repathPrefix($db, $target, $to);
+            FolderPasswords::repathPrefix($db, $target, $to);
+        } else {
+            FileLocks::repath($db, $target, $to);
+            FileVersions::repath($db, $target, $to);
+        }
+        // Copiile din `_versiuni` merg după fișier (sau folder): păzite de parola noului loc, nu lăsate sub calea veche.
+        FileVersions::moveArchive($db, $client, $target, $to);
+
+        AdminActivityLog::log($db, 'bunny_move', array_filter([
+            'from' => $target,
+            'to' => $to,
+            'folder' => $isFolder,
+            'files' => $date['files'] ?? null,
+            'scos_din_folder_cu_parola' => $iesire ? (string) $paznicSursa['folder_path'] : null,
+            'galerie' => $galerie > 0 ? $galerie : null,
+            'anulare' => $anulare ?: null,
+        ], static fn ($v): bool => $v !== null));
+
+        return $date + ['mutat' => true];
+    }
+
+    /** JSON pentru scriptul paginii; altfel mesajul pe pagină și înapoi la folder. */
+    private function raspundeMutare(array $rezultat, string $path): void
+    {
+        $cod = (int) ($rezultat['cod'] ?? 200);
+        unset($rezultat['cod']);
+        if ($this->cereJson()) {
+            $this->jsonResponse($rezultat, $cod);
+            return;
+        }
+        if (($rezultat['ok'] ?? false) !== true) {
+            Flash::set('error', (string) ($rezultat['error'] ?? 'Nu am putut muta.'));
+        } elseif (($rezultat['mutat'] ?? false) !== true) {
+            Flash::set('success', (string) ($rezultat['message'] ?? 'Nimic de mutat.'));
+        } else {
+            $unde = dirname((string) $rezultat['to']);
+            Flash::set('success', '„' . basename((string) $rezultat['from']) . '” a fost mutat în „' . ($unde === '.' ? 'rădăcină' : $unde) . '”'
+                . (($rezultat['renamed'] ?? false) === true ? ', ca „' . (string) $rezultat['name'] . '” (numele era luat)' : '') . '.'
+                . ((int) ($rezultat['gallery'] ?? 0) > 0 ? ' Atenție: ' . (int) $rezultat['gallery'] . ' poze din Galerie foloseau adresa veche '
+                    . 'de pe CDN; pe site nu se mai văd până nu le pui din nou.' : ''));
+        }
+        header('Location: ' . $this->bunnyMediaUrl($path));
+    }
+
+    /** Ține minte mutarea în sesiune, pentru „Anulează” (cel mult ANULARE_MINUTE minute, ultimele 30). Întoarce cheia ei. */
+    private function tineMinteMutarea(string $from, string $to, bool $folder): string
+    {
+        $mutari = $this->mutariRecente();
+        $id = bin2hex(random_bytes(8));
+        $mutari[$id] = ['from' => $from, 'to' => $to, 'folder' => $folder, 'la' => time()];
+        $_SESSION['bunny_mutari'] = array_slice($mutari, -30, null, true);
+
+        return $id;
+    }
+
+    /** @return array<string, array{from: string, to: string, folder: bool, la: int}> mutările din ultimele ANULARE_MINUTE minute */
+    private function mutariRecente(): array
+    {
+        $mutari = $_SESSION['bunny_mutari'] ?? [];
+        if (!is_array($mutari)) {
+            return [];
+        }
+
+        return array_filter($mutari, static fn ($m): bool => is_array($m) && (int) ($m['la'] ?? 0) >= time() - self::ANULARE_MINUTE * 60);
     }
 }

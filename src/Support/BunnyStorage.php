@@ -475,7 +475,7 @@ final class BunnyStorage
      *
      * @return int câte fișiere s-au mutat
      */
-    public function moveFolder(string $from, string $to, int $maxItems = 400): int
+    public function moveFolder(string $from, string $to, int $maxItems = 400, bool $prinDisc = false): int
     {
         $from = self::normalizePath($from);
         $to = self::normalizePath($to);
@@ -502,7 +502,12 @@ final class BunnyStorage
                 $this->createFolder($to . '/' . $relative);
             }
             foreach ($tree['files'] as $relative) {
-                $this->uploadContents($to . '/' . $relative, $this->download($from . '/' . $relative));
+                // `$prinDisc` (mutarea din admin): fiecare fișier printr-un fișier temporar, nu în memorie.
+                if ($prinDisc) {
+                    $this->copyFileStreamed($from . '/' . $relative, $to . '/' . $relative);
+                } else {
+                    $this->uploadContents($to . '/' . $relative, $this->download($from . '/' . $relative));
+                }
             }
         } catch (RuntimeException $e) {
             // Ștergerea e sigură: am refuzat deja mai sus dacă folderul exista

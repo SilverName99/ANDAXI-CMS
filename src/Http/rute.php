@@ -514,6 +514,10 @@ return static function (Router $router): void {
     $router->post('/admin/bunny/folders/unprotect', [FisiereCloudController::class, 'bunnyFolderUnprotect']);
     $router->post('/admin/bunny/folders/unlock', [FisiereCloudController::class, 'bunnyFolderUnlock']);
     $router->post('/admin/bunny/folders/lock', [FisiereCloudController::class, 'bunnyFolderLock']);
+    $router->get('/admin/bunny/folders/list', [FisiereCloudController::class, 'bunnyFolderList']);
+    $router->post('/admin/bunny/move', [FisiereCloudController::class, 'bunnyMove']);
+    $router->post('/admin/bunny/move/undo', [FisiereCloudController::class, 'bunnyMoveUndo']);
+    $router->post('/admin/bunny/zip', [FisiereCloudController::class, 'bunnyZip']);
     // Pluginul concurenta (din Biovitality; App\Http\Controllers\ConcurentaController): Produse → Analiza competiție.
     $router->get('/admin/competition/export', [ConcurentaController::class, 'competitionExport']);
     $router->get('/admin/competition', [ConcurentaController::class, 'competition']);

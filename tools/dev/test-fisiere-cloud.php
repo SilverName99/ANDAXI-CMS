@@ -725,10 +725,11 @@ try {
     }
     $sesiune = static function (string $email) use ($porturi, $parolaAdmin, $dosarTest): array {
         $borcan = $dosarTest . '/cookies-' . md5($email . microtime()) . '.txt';
-        $c = static function (string $metoda, string $cale, array $campuri = []) use ($porturi, $borcan): array {
+        // `$antete`: în plus (scriptul paginii: Accept: application/json, X-CSRF-Token; Sec-Fetch-Site).
+        $c = static function (string $metoda, string $cale, array $campuri = [], array $antete = []) use ($porturi, $borcan): array {
             $h = curl_init('http://127.0.0.1:' . $porturi['nou'] . $cale);
             curl_setopt_array($h, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 60, CURLOPT_PROXY => '', CURLOPT_NOPROXY => '*', CURLOPT_COOKIEJAR => $borcan,
-                CURLOPT_COOKIEFILE => $borcan, CURLOPT_CUSTOMREQUEST => $metoda, CURLOPT_HEADER => true]);
+                CURLOPT_COOKIEFILE => $borcan, CURLOPT_CUSTOMREQUEST => $metoda, CURLOPT_HEADER => true, CURLOPT_HTTPHEADER => $antete]);
             if ($metoda === 'POST') {
                 // Cu un fișier (CURLFile): multipart, ca formularul de urcare; altfel ca un formular obișnuit.
                 $cuFisier = array_filter($campuri, static fn ($v): bool => $v instanceof CURLFile) !== [];
@@ -738,8 +739,9 @@ try {
             $cod = (int) curl_getinfo($h, CURLINFO_RESPONSE_CODE);
             $marime = (int) curl_getinfo($h, CURLINFO_HEADER_SIZE);
             curl_close($h);
-            $antete = substr($tot, 0, $marime);
-            return ['cod' => $cod, 'corp' => substr($tot, $marime), 'location' => preg_match('/^Location: (.+)$/mi', $antete, $m) === 1 ? trim($m[1]) : ''];
+            $antetePrimite = substr($tot, 0, $marime);
+            return ['cod' => $cod, 'corp' => substr($tot, $marime), 'location' => preg_match('/^Location: (.+)$/mi', $antetePrimite, $m) === 1 ? trim($m[1]) : '',
+                'antete' => $antetePrimite];
         };
         $c('GET', '/admin/login');
         $c('POST', '/admin/login', ['email' => $email, 'password' => $parolaAdmin]);
@@ -1127,6 +1129,228 @@ try {
     $adm('POST', '/admin/bunny/delete', ['path' => '', 'target' => 'taine-sters', 'type' => 'folder', '_csrf' => $jAdm]);
     $verifica('E ștergerea unui folder cu parolă îi șterge și copiile din _versiuni (cu evidența): nimic nu rămâne deschis', !is_dir($zonaNou . '/taine-sters')
         && !file_exists($zonaNou . '/' . $c4) && !is_dir($zonaNou . '/_versiuni/taine-sters') && $versiuniDin('taine-sters') === []);
+
+    // ── F: urcarea din scriptul paginii (fișierele trase din calculator, cu foldere) ──
+    $scrie('');
+    $scrie('F. Urcarea trasă din calculator: JSON, subfoldere, parolele și arhiva pe folderul final, 64 MB, CSRF');
+    $jsonDe = static fn (callable $c, string $jeton): Closure => static fn (string $cale, array $campuri, array $inPlus = []): array
+        => $c('POST', $cale, $campuri, array_merge(['Accept: application/json', 'X-CSRF-Token: ' . $jeton], $inPlus));
+    $jAdmJ = $jsonDe($adm, $jAdm);
+    $jMagJ = $jsonDe($mag, $jMag);
+    $fisierLocal = static function (string $nume, string $continut) use ($dosarTest): CURLFile {
+        $cale = $dosarTest . '/local-' . md5($nume . $continut);
+        file_put_contents($cale, $continut);
+        return new CURLFile($cale, 'application/octet-stream', $nume);
+    };
+    $jurnal = static fn (string $actiune): array => array_map(static fn ($r): array => json_decode((string) $r, true) ?: [], $dbNou->query(
+        'SELECT context_json FROM admin_activity_log WHERE action = ' . $dbNou->quote($actiune) . ' ORDER BY id')->fetchAll(PDO::FETCH_COLUMN));
+    $r = $jAdmJ('/admin/bunny/upload', ['path' => 'public', 'subpath' => 'Dosar Nou/Sub Ăla', 'files[0]' => $fisierLocal('Raport Ș.txt', "raport\n")]);
+    $r2 = $jAdmJ('/admin/bunny/upload', ['path' => 'public', 'subpath' => 'Dosar Nou/Sub Ăla', 'files[0]' => $fisierLocal('Raport Ș.txt', "raport 2\n")]);
+    $jr = json_decode($r['corp'], true);
+    $jr2 = json_decode($r2['corp'], true);
+    $verifica('F un fișier dintr-un folder tras: JSON 200, segmentele căii curățate ca nume (public/Dosar-Nou/Sub-Ala/Raport-S.txt), al doilea cu '
+        . 'același nume „-1”, un rând bunny_upload în jurnal', $r['cod'] === 200 && str_starts_with($r['antete'], 'HTTP/1.1 200')
+        && ($jr['files'][0]['path'] ?? '') === 'public/Dosar-Nou/Sub-Ala/Raport-S.txt' && ($jr2['files'][0]['name'] ?? '') === 'Raport-S-1.txt'
+        && ($jr2['files'][0]['renamed'] ?? false) === true && file_get_contents($zonaNou . '/public/Dosar-Nou/Sub-Ala/Raport-S-1.txt') === "raport 2\n"
+        && in_array('public/Dosar-Nou/Sub-Ala', array_column($jurnal('bunny_upload'), 'folder'), true), $r['corp'] . ' ' . $r2['corp']);
+    $r = $jMagJ('/admin/bunny/upload', ['path' => '', 'subpath' => 'secret/nou', 'files[0]' => $fisierLocal('x.txt', "x\n")]);
+    $verifica('F un subfolder al unui folder cu parolă închis (secret/nou): 423 JSON, nimic urcat', $r['cod'] === 423
+        && (json_decode($r['corp'], true)['ok'] ?? null) === false && !is_dir($zonaNou . '/secret/nou'), $r['cod'] . ' ' . $r['corp']);
+    $r = $jAdmJ('/admin/bunny/upload', ['path' => '', 'subpath' => '_Versiuni/x', 'files[0]' => $fisierLocal('y.txt', "y\n")]);
+    $verifica('F un folder tras numit „_Versiuni”: 409 JSON (arhiva), nimic urcat', $r['cod'] === 409 && !is_dir($zonaNou . '/_Versiuni')
+        && !is_dir($zonaNou . '/_versiuni/x'), $r['cod'] . ' ' . $r['corp']);
+    $mare = $dosarTest . '/mare-f.bin';
+    $f = fopen($mare, 'wb');
+    ftruncate($f, 65 * 1024 * 1024);
+    fclose($f);
+    $r = $jAdmJ('/admin/bunny/upload', ['path' => 'public', 'files[0]' => new CURLFile($mare, 'application/octet-stream', 'mare-f.bin')]);
+    @unlink($mare);
+    $verifica('F 65 MB din script: 422 JSON „Fișierul e prea mare”, nimic urcat', $r['cod'] === 422 && str_contains($r['corp'], 'prea mare')
+        && !is_file($zonaNou . '/public/mare-f.bin'), $r['cod'] . ' ' . mb_substr($r['corp'], 0, 200));
+    $r = $adm('POST', '/admin/bunny/upload', ['path' => 'public', 'files[0]' => $fisierLocal('fara-jeton.txt', "f\n")], ['Accept: application/json']);
+    $verifica('F fără jeton: 403 JSON, nimic urcat', $r['cod'] === 403 && str_contains($r['corp'], 'Sesiunea formularului')
+        && !is_file($zonaNou . '/public/fara-jeton.txt'), $r['cod'] . ' ' . $r['corp']);
+    $r = $jAdmJ('/admin/bunny/upload', ['path' => 'public', 'files[0]' => $fisierLocal('alt-site.txt', "f\n")], ['Sec-Fetch-Site: cross-site']);
+    $verifica('F de pe alt site (Sec-Fetch-Site: cross-site), chiar cu jetonul: 403, nimic urcat', $r['cod'] === 403
+        && !is_file($zonaNou . '/public/alt-site.txt'), (string) $r['cod']);
+    $anonim = static function (string $metoda, string $cale, array $antete = []) use ($porturi): array {
+        $h = curl_init('http://127.0.0.1:' . $porturi['nou'] . $cale);
+        curl_setopt_array($h, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 30, CURLOPT_PROXY => '', CURLOPT_NOPROXY => '*', CURLOPT_HEADER => true,
+            CURLOPT_CUSTOMREQUEST => $metoda, CURLOPT_HTTPHEADER => $antete]);
+        $tot = (string) curl_exec($h);
+        $marime = (int) curl_getinfo($h, CURLINFO_HEADER_SIZE);
+        $cod = (int) curl_getinfo($h, CURLINFO_RESPONSE_CODE);
+        curl_close($h);
+        return ['cod' => $cod, 'antete' => substr($tot, 0, $marime), 'corp' => substr($tot, $marime)];
+    };
+    $r = $anonim('POST', '/admin/bunny/move', ['Accept: application/json']);
+    $verifica('F fără sesiune, scriptul primește 401 JSON (nu pagina de logare)', $r['cod'] === 401 && str_contains($r['corp'], '"ok":false'), $r['cod'] . ' ' . $r['corp']);
+
+    // ── G: mutarea (fișiere și foldere) ──
+    $scrie('');
+    $scrie('G. Mutarea: „-1”, lacătele, istoricul și copiile din _versiuni, parolele, Galeria, arhiva, anularea');
+    foreach (['mutari/a/doc.txt' => "doc a\n", 'mutari/a/doc2.txt' => "doc2\n", 'mutari/a/blocat.txt' => "blocat\n", 'mutari/a/poza.png' => "\x89PNG-poza\n",
+        'mutari/b/doc.txt' => "doc b\n", 'mutari/dosar/sub/f.txt' => "f\n", 'mutari/dosar/g.txt' => "g\n", 'mutari/seif/x.txt' => "x seif\n",
+        'mutari/seif/.bunny-folder' => "bunny\n", 'mutari/cu-seif/s/z.txt' => "z\n"] as $cale => $continut) {
+        @mkdir(dirname($zonaNou . '/' . $cale), 0770, true);
+        file_put_contents($zonaNou . '/' . $cale, $continut);
+    }
+    foreach (['mutari/seif' => 'parola-seif', 'mutari/cu-seif/s' => 'parola-s'] as $folder => $parolaF) {
+        $protejeaza->execute([$folder, hash('sha256', 'folder:' . $folder), password_hash($parolaF, PASSWORD_DEFAULT)]);
+    }
+    $copieDoc = $copie('mutari/a/doc.txt', '20260102-000000');
+    $dbNou->prepare("INSERT INTO file_locks (storage, file_path, path_hash, admin_id, admin_email, note, origin, locked_at, expires_at)
+        VALUES ('bunny', ?, ?, ?, ?, '', 'web', NOW(), DATE_ADD(NOW(), INTERVAL 1 DAY))")->execute(['mutari/a/blocat.txt', hash('sha256', 'bunny:mutari/a/blocat.txt'),
+        $idAdmin('blog@exemplu.ro'), 'blog@exemplu.ro']);
+    $dbNou->prepare("INSERT INTO file_locks (storage, file_path, path_hash, admin_id, admin_email, note, origin, locked_at, expires_at)
+        VALUES ('bunny', ?, ?, ?, ?, '', 'web', NOW(), DATE_ADD(NOW(), INTERVAL 1 DAY))")->execute(['mutari/a/doc2.txt', hash('sha256', 'bunny:mutari/a/doc2.txt'),
+        $idAdmin('admin@exemplu.ro'), 'admin@exemplu.ro']);
+    $dbNou->prepare("INSERT INTO gallery_images (title, media_type, image_url, folder_id, alt_text, sort_order, is_active) VALUES ('poza', 'image', ?, NULL, 'poza', 0, 1)")
+        ->execute(['https://cdn.exemplu.invalid/mutari/a/poza.png']);
+    $muta = static fn (callable $j, string $tinta, string $dest, string $tip = 'file', array $inPlus = []): array
+        => ['r' => $r = $j('/admin/bunny/move', ['path' => 'mutari', 'target' => $tinta, 'type' => $tip, 'destination' => $dest] + $inPlus),
+            'j' => json_decode($r['corp'], true) ?: []];
+
+    $m = $muta($jAdmJ, 'mutari/a/doc.txt', 'mutari/b');
+    $randVersiune = $dbNou->query("SELECT file_path, version_path FROM file_versions WHERE version_path LIKE '%20260102-000000-doc.txt'")->fetch();
+    $verifica('G un fișier mutat peste un nume luat: „doc-1.txt” (nimic suprascris), originalul plecat, copia lui din _versiuni și evidența după el',
+        $m['r']['cod'] === 200 && ($m['j']['to'] ?? '') === 'mutari/b/doc-1.txt' && ($m['j']['renamed'] ?? false) === true
+        && file_get_contents($zonaNou . '/mutari/b/doc.txt') === "doc b\n" && file_get_contents($zonaNou . '/mutari/b/doc-1.txt') === "doc a\n"
+        && !is_file($zonaNou . '/mutari/a/doc.txt') && !is_file($zonaNou . '/' . $copieDoc)
+        && is_file($zonaNou . '/_versiuni/mutari/b/doc-1.txt/20260102-000000-doc.txt')
+        && ($randVersiune['file_path'] ?? '') === 'mutari/b/doc-1.txt' && ($randVersiune['version_path'] ?? '') === '_versiuni/mutari/b/doc-1.txt/20260102-000000-doc.txt',
+        $m['r']['corp'] . ' ' . json_encode($randVersiune));
+    $ultimaMutare = end($jurnal('bunny_move'));
+    $verifica('G rândul bunny_move din Jurnal activitate (de unde, unde)', ($ultimaMutare['from'] ?? '') === 'mutari/a/doc.txt'
+        && ($ultimaMutare['to'] ?? '') === 'mutari/b/doc-1.txt', json_encode($ultimaMutare));
+    $m = $muta($jAdmJ, 'mutari/a/doc2.txt', 'mutari/b');
+    $verifica('G fișierul preluat de mine se mută cu lacătul lui', $m['r']['cod'] === 200 && (int) $dbNou->query("SELECT COUNT(*) FROM file_locks
+        WHERE file_path = 'mutari/b/doc2.txt'")->fetchColumn() === 1, $m['r']['corp']);
+    $m = $muta($jAdmJ, 'mutari/a/blocat.txt', 'mutari/b');
+    $verifica('G fișierul preluat de altcineva nu se mută (409)', $m['r']['cod'] === 409 && is_file($zonaNou . '/mutari/a/blocat.txt'), $m['r']['corp']);
+    $m = $muta($jAdmJ, 'mutari/a/poza.png', 'mutari/b', 'file', ['simulare' => '1']);
+    $verifica('G simularea: avertismentul Galeriei (1 poză), nimic mutat', $m['r']['cod'] === 200 && ($m['j']['gallery'] ?? 0) === 1
+        && ($m['j']['mutat'] ?? true) === false && is_file($zonaNou . '/mutari/a/poza.png'), $m['r']['corp']);
+    $m = $muta($jAdmJ, 'mutari/a/poza.png', 'mutari/b');
+    $verifica('G o poză folosită în Galerie se mută totuși (doar avertisment), cu numărul în răspuns și în jurnal', $m['r']['cod'] === 200
+        && ($m['j']['gallery'] ?? 0) === 1 && is_file($zonaNou . '/mutari/b/poza.png') && (end($jurnal('bunny_move'))['galerie'] ?? 0) === 1, $m['r']['corp']);
+    $m = $muta($jAdmJ, 'mutari/dosar', 'mutari/b', 'folder');
+    $verifica('G un folder mutat cu tot ce are (mutari/b/dosar/sub/f.txt)', $m['r']['cod'] === 200 && ($m['j']['to'] ?? '') === 'mutari/b/dosar'
+        && is_file($zonaNou . '/mutari/b/dosar/sub/f.txt') && is_file($zonaNou . '/mutari/b/dosar/g.txt') && !is_dir($zonaNou . '/mutari/dosar'), $m['r']['corp']);
+    $m = $muta($jAdmJ, 'mutari/b', 'mutari/b/dosar', 'folder');
+    $verifica('G un folder în el însuși: 409', $m['r']['cod'] === 409 && is_dir($zonaNou . '/mutari/b/dosar'), $m['r']['corp']);
+    $m = $muta($jAdmJ, '_versiuni/documente', 'mutari', 'folder');
+    $m2 = $muta($jAdmJ, 'mutari/b/doc.txt', '_versiuni');
+    $verifica('G nimic din _versiuni sau în _versiuni (409)', $m['r']['cod'] === 409 && $m2['r']['cod'] === 409 && is_file($zonaNou . '/mutari/b/doc.txt'),
+        $m['r']['corp'] . ' ' . $m2['r']['corp']);
+    $m = $muta($jMagJ, 'mutari/b/doc.txt', 'mutari/seif');
+    $m2 = $muta($jMagJ, 'mutari/seif/x.txt', 'mutari');
+    $verifica('G cu „seif” închis: nici în el, nici din el (423)', $m['r']['cod'] === 423 && $m2['r']['cod'] === 423 && is_file($zonaNou . '/mutari/seif/x.txt')
+        && is_file($zonaNou . '/mutari/b/doc.txt'), $m['r']['corp'] . ' ' . $m2['r']['corp']);
+    $m = $muta($jAdmJ, 'mutari/cu-seif', 'mutari/b', 'folder');
+    $verifica('G un folder cu un subfolder cu parolă închis nu se mută (423)', $m['r']['cod'] === 423 && is_dir($zonaNou . '/mutari/cu-seif/s'), $m['r']['corp']);
+    $adm('POST', '/admin/bunny/folders/unlock', ['target' => 'mutari/seif', 'path' => 'mutari/seif', 'password' => 'parola-seif', '_csrf' => $jAdm]);
+    $m = $muta($jAdmJ, 'mutari/seif/x.txt', 'mutari', 'file', ['simulare' => '1']);
+    $m2 = $muta($jAdmJ, 'mutari/seif/x.txt', 'mutari');
+    $verifica('G scos dintr-un folder cu parolă (deschis): avertismentul în simulare, mutarea, iar jurnalul are „scos_din_folder_cu_parola”',
+        ($m['j']['left_protected'] ?? false) === true && $m2['r']['cod'] === 200 && is_file($zonaNou . '/mutari/x.txt')
+        && (end($jurnal('bunny_move'))['scos_din_folder_cu_parola'] ?? '') === 'mutari/seif', $m['r']['corp'] . ' ' . $m2['r']['corp']);
+    $copieB = $copie('mutari/b/doc.txt', '20260103-000000');
+    $m = $muta($jAdmJ, 'mutari/b/doc.txt', 'mutari/seif');
+    $x = $mag('GET', '/admin/bunny/download?path=' . rawurlencode('_versiuni/mutari/seif/doc.txt/20260103-000000-doc.txt'));
+    $verifica('G intrat într-un folder cu parolă: copia lui din _versiuni merge după el și e închisă pentru ceilalți', $m['r']['cod'] === 200
+        && ($m['j']['into_protected'] ?? false) === true && !is_file($zonaNou . '/' . $copieB)
+        && is_file($zonaNou . '/_versiuni/mutari/seif/doc.txt/20260103-000000-doc.txt') && $x['cod'] === 302 && !str_contains($x['corp'], 'copie-veche'),
+        $m['r']['corp'] . ' ' . $x['cod']);
+    $m = $muta($jAdmJ, 'mutari/b/doc2.txt', 'mutari/a');
+    $idAnulare = (string) ($m['j']['anulare'] ?? '');
+    $r = $jMagJ('/admin/bunny/move/undo', ['path' => 'mutari', 'id' => $idAnulare]);
+    $r2 = $jAdmJ('/admin/bunny/move/undo', ['path' => 'mutari', 'id' => $idAnulare]);
+    $r3 = $jAdmJ('/admin/bunny/move/undo', ['path' => 'mutari', 'id' => $idAnulare]);
+    $verifica('G „Anulează”: doar în sesiunea care a mutat (altcineva: 410), aduce fișierul înapoi (cu lacătul), a doua oară 410',
+        $idAnulare !== '' && $r['cod'] === 410 && $r2['cod'] === 200 && is_file($zonaNou . '/mutari/b/doc2.txt') && !is_file($zonaNou . '/mutari/a/doc2.txt')
+        && (int) $dbNou->query("SELECT COUNT(*) FROM file_locks WHERE file_path = 'mutari/b/doc2.txt'")->fetchColumn() === 1 && $r3['cod'] === 410
+        && (end($jurnal('bunny_move'))['anulare'] ?? false) === true, $m['r']['corp'] . ' ' . $r['cod'] . ' ' . $r2['corp'] . ' ' . $r3['cod']);
+    $jCloud = $jsonDe($cloud, $jetonDin($cloud, '/admin/bunny?path=mutari'));
+    $m = $muta($jCloud, 'mutari/x.txt', 'mutari/b');
+    $verifica('G „Cloud user” mută și el', $m['r']['cod'] === 200 && is_file($zonaNou . '/mutari/b/x.txt'), $m['r']['corp']);
+    $m = $muta($jAdmJ, 'mutari/b/x.txt', 'mutari', 'file', ['_csrf' => 'x']);
+    $r = $adm('POST', '/admin/bunny/move', ['path' => 'mutari', 'target' => 'mutari/b/x.txt', 'type' => 'file', 'destination' => 'mutari'], ['Accept: application/json']);
+    $r2 = $jAdmJ('/admin/bunny/move', ['path' => 'mutari', 'target' => 'mutari/b/x.txt', 'type' => 'file', 'destination' => 'mutari'],
+        ['Sec-Fetch-Site: cross-site']);
+    $verifica('G fără jeton (403 JSON) și de pe alt site (403): nimic mutat', $r['cod'] === 403 && $r2['cod'] === 403 && is_file($zonaNou . '/mutari/b/x.txt'),
+        $r['cod'] . ' ' . $r2['cod']);
+    $r = $adm('POST', '/admin/bunny/move', ['path' => 'mutari', 'target' => 'mutari/b/x.txt', 'type' => 'file', 'destination' => 'mutari', '_csrf' => $jAdm]);
+    $p = $adm('GET', '/admin/bunny?path=mutari');
+    $verifica('G fără script (formularul): înapoi la folder, cu mesajul „a fost mutat”', $r['cod'] === 302 && is_file($zonaNou . '/mutari/x.txt')
+        && str_contains($p['corp'], 'a fost mutat'), $r['cod'] . ' ' . $r['location']);
+    $r = $jAdmJ('/admin/bunny/folders/list?path=mutari', []);
+    $r = $adm('GET', '/admin/bunny/folders/list?path=mutari', [], ['Accept: application/json']);
+    $lista = json_decode($r['corp'], true);
+    $r2 = $mag('GET', '/admin/bunny/folders/list?path=mutari/seif', [], ['Accept: application/json']);
+    $r3 = $adm('GET', '/admin/bunny/folders/list?path=', [], ['Accept: application/json']);
+    $verifica('G lista folderelor pentru „Mută în…”: subfolderele, cu parolă marcată; un folder închis 423; fără _versiuni în rădăcină',
+        $r['cod'] === 200 && in_array('mutari/seif', array_column($lista['folders'] ?? [], 'path'), true) && $r2['cod'] === 423
+        && !in_array('_versiuni', array_column(json_decode($r3['corp'], true)['folders'] ?? [], 'path'), true), $r['corp'] . ' ' . $r2['cod']);
+
+    // ── H: descărcarea (și trasă pe desktop) și arhiva ZIP ──
+    $scrie('');
+    $scrie('H. Descărcarea (drag=1 fără redirecționare) și „Descarcă selecția (ZIP)”');
+    $x = $adm('GET', '/admin/bunny/download?path=' . rawurlencode('mutari/b/doc-1.txt'));
+    $x2 = $adm('GET', '/admin/bunny/download?path=' . rawurlencode('mutari/seif/doc.txt'));
+    $verifica('H „Descarcă” în afara preluării: 200, conținutul, attachment cu numele', $x['cod'] === 200 && $x['corp'] === "doc a\n"
+        && str_contains($x['antete'], 'Content-Disposition: attachment; filename="doc-1.txt"'), $x['cod'] . ' ' . $x['antete']);
+    $verifica('H „Descarcă” într-un folder cu parolă deschis: 200', $x2['cod'] === 200 && $x2['corp'] === "doc b\n", (string) $x2['cod']);
+    $x = $anonim('GET', '/admin/bunny/download?drag=1&path=' . rawurlencode('mutari/b/doc.txt'));
+    $x2 = $mag('GET', '/admin/bunny/download?drag=1&path=' . rawurlencode('mutari/seif/doc.txt'));
+    $x3 = $adm('GET', '/admin/bunny/download?drag=1&path=' . rawurlencode('mutari/b/nu-exista.txt'));
+    $verifica('H drag=1: fără sesiune 403, folder închis 403, fișier lipsă 404, toate text scurt, fără Location (Explorer ar salva pagina de logare)',
+        $x['cod'] === 403 && $x2['cod'] === 403 && $x3['cod'] === 404 && !str_contains($x['antete'] . $x2['antete'] . $x3['antete'], 'Location:')
+        && str_contains($x['antete'], 'text/plain') && !str_contains($x2['corp'], 'doc b'), $x['cod'] . ' ' . $x2['cod'] . ' ' . $x3['cod']);
+    $x = $anonim('GET', '/admin/bunny/download?path=' . rawurlencode('mutari/b/doc.txt'));
+    $verifica('H fără drag=1, ca înainte: logarea (302)', $x['cod'] === 302 && str_contains($x['antete'], '/admin/login'), (string) $x['cod']);
+    $deschideZip = static function (string $octeti) use ($dosarTest): ?array {
+        $cale = $dosarTest . '/primit-' . md5($octeti) . '.zip';
+        file_put_contents($cale, $octeti);
+        $z = new ZipArchive();
+        if ($z->open($cale, ZipArchive::CHECKCONS) !== true) {
+            return null;
+        }
+        $continut = [];
+        for ($i = 0; $i < $z->numFiles; $i++) {
+            $nume = (string) $z->getNameIndex($i);
+            $continut[$nume] = (string) $z->getFromIndex($i);
+        }
+        $z->close();
+        ksort($continut);
+        return $continut;
+    };
+    $x = $adm('POST', '/admin/bunny/zip', ['path' => 'mutari', '_csrf' => $jAdm, 'paths' => ['mutari/x.txt'], 'folders' => ['mutari/b', 'mutari/seif']]);
+    $zip = $deschideZip($x['corp']);
+    $verifica('H ZIP: application/zip, arhiva bună (CHECKCONS), fișierul bifat și folderele cu tot ce au (și cel cu parolă, deschis)', $x['cod'] === 200
+        && str_contains($x['antete'], 'Content-Type: application/zip') && $zip !== null && ($zip['x.txt'] ?? '') === "x seif\n"
+        && ($zip['b/doc2.txt'] ?? '') === "doc2\n" && ($zip['b/dosar/sub/f.txt'] ?? '') === "f\n" && ($zip['seif/doc.txt'] ?? '') === "doc b\n"
+        && !isset($zip['seif/.bunny-folder']), $x['cod'] . ' ' . json_encode(array_keys($zip ?? [])));
+    $x = $mag('POST', '/admin/bunny/zip', ['path' => '', '_csrf' => $jMag, 'folders' => ['mutari']]);
+    $p = $mag('GET', '/admin/bunny');
+    $verifica('H ZIP cu un subfolder cu parolă închis: refuzat înainte de primul octet (înapoi la pagină, cu mesajul)', $x['cod'] === 302
+        && str_contains($p['corp'], 'subfolder cu parolă'), $x['cod'] . ' ' . mb_substr($x['corp'], 0, 100));
+    $x = $adm('POST', '/admin/bunny/zip', ['path' => '', '_csrf' => $jAdm, 'folders' => ['_versiuni']]);
+    $x2 = $adm('POST', '/admin/bunny/zip', ['path' => '_versiuni', '_csrf' => $jAdm, 'folders' => ['_versiuni/documente']]);
+    $zip2 = $deschideZip($x2['corp']);
+    $verifica('H ZIP: _versiuni bifată din rădăcină se sare (nimic de pus), din interiorul ei se descarcă', $x['cod'] === 302 && $x2['cod'] === 200
+        && $zip2 !== null && array_filter(array_keys($zip2), static fn (string $n): bool => str_starts_with($n, 'documente/preturi.xlsx/')) !== [],
+        $x['cod'] . ' ' . $x2['cod']);
+    for ($i = 0; $i <= 1000; $i++) {
+        @mkdir($zonaNou . '/multe', 0770, true);
+        file_put_contents($zonaNou . '/multe/f' . $i . '.txt', 'f');
+    }
+    $x = $adm('POST', '/admin/bunny/zip', ['path' => '', '_csrf' => $jAdm, 'folders' => ['multe']]);
+    $p = $adm('GET', '/admin/bunny');
+    $verifica('H ZIP: peste 1000 de fișiere, refuz cu mesaj clar înainte de primul octet', $x['cod'] === 302 && str_contains($p['corp'], 'prea mare pentru o arhivă'),
+        (string) $x['cod']);
+    $x = $adm('POST', '/admin/bunny/zip', ['path' => 'mutari', 'paths' => ['mutari/x.txt']]);
+    $verifica('H ZIP fără jeton: refuzat', $x['cod'] === 302 && !str_contains($x['antete'], 'application/zip'));
 
     // Paginile cu pluginul oprit: „Modulul nu este inclus în abonament” (403), meniul fără bunny.net.
     $php('nou', 'tools/dev/licenta.php', ['biovitality', 'fisiere_cloud=oprit']);
