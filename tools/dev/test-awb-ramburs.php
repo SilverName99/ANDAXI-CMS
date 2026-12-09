@@ -353,10 +353,11 @@ $p = $preview($id1040, '1');
 $verifica('comanda cu cardul neplătită: niciodată ramburs, nici cu ramburs_rest=1 (fără bifă)',
     (float) ($p['trimis']['ramburs'] ?? -1) === 0.0 && !array_key_exists('rest_ramburs', $p) && ($p['trimis']['serviciu'] ?? '') === 'FANbox', $rez($p));
 $listaPagina = $cerere('GET', '/admin/orders?search=1028', $jarAdmin)['corp'];
-$verifica('fereastra „Emitere AWB FAN”: bifa (ascunsă până la previzualizare) și scriptul ei',
+$verifica('fereastra „Emitere AWB FAN”: bifa (ascunsă până la previzualizare) și scriptul ei (coletele schimbate de om rămân la bifare)',
     str_contains($listaPagina, 'id="awb-modal-rest-bifa"') && str_contains($listaPagina, 'Încasează restul de ${Number(r.suma).toFixed(2)} lei ramburs')
     && str_contains($listaPagina, '(la FANbox: plata cu cardul la ridicare)') && str_contains($listaPagina, '/fan-awb-preview${awbRestCerere()}`')
-    && str_contains($listaPagina, "bifa.name = 'ramburs_rest';"));
+    && str_contains($listaPagina, "bifa.name = 'ramburs_rest';")
+    && str_contains($listaPagina, "await incarcaPreview(awbRestComanda);\n            const camp = document.getElementById('awb-modal-colete');"));
 
 // ── B. Emiterea ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 $scrie('');

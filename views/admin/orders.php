@@ -957,9 +957,13 @@ window.orderProducts = <?= json_encode(array_map(static function (array $p): arr
                     ? 'Comanda are un link de plată pentru diferență încă neplătit; bifat, linkul se anulează la emitere.'
                     : 'Comanda e plătită doar în parte. Bifat, AWB-ul pleacă pe serviciul cu ramburs, iar FAN virează banii în contul din Setări livrare.');
         };
-        awbRestBifa?.addEventListener('change', () => {
+        awbRestBifa?.addEventListener('change', async () => {
             awbRestAles = awbRestBifa.checked ? '1' : '0';
-            incarcaPreview(awbRestComanda);
+            // Previzualizarea nouă pune la loc coletele calculate: numărul schimbat de om rămâne.
+            const colete = document.getElementById('awb-modal-colete')?.value || '';
+            await incarcaPreview(awbRestComanda);
+            const camp = document.getElementById('awb-modal-colete');
+            if (camp && colete !== '') camp.value = colete;
         });
 <?= \App\Support\Dev::marcaj('ar:awb-rest-js', true) ?>
 
