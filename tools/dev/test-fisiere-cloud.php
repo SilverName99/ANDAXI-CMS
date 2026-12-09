@@ -674,10 +674,17 @@ try {
     // Starea de după: zonele și tabelele.
     $continutZona = static function (string $parte) use ($dosarTest, $normalizeaza): array {
         $dosar = $dosarTest . '/zona-' . $parte . '/date';
-        $r = [];
+        $cai = [];
         $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dosar, FilesystemIterator::SKIP_DOTS));
         foreach ($it as $f) {
-            $r[$normalizeaza(substr($f->getPathname(), strlen($dosar) + 1))] = (string) file_get_contents($f->getPathname());
+            $cai[] = substr($f->getPathname(), strlen($dosar) + 1);
+        }
+        // În ordinea căilor, nu a directorului: două copii din _versiuni făcute în secunde diferite au, după înlocuirea
+        // momentului, același nume, iar cea care rămâne trebuie să fie aceeași în ambele zone (altfel testul pica la întâmplare).
+        sort($cai, SORT_STRING);
+        $r = [];
+        foreach ($cai as $cale) {
+            $r[$normalizeaza($cale)] = (string) file_get_contents($dosar . '/' . $cale);
         }
         ksort($r);
         return $r;
