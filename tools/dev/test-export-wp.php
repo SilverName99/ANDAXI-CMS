@@ -9,7 +9,8 @@ declare(strict_types=1);
  *
  *  1. exportatorul (deploy/gazda-veche/exporta.php), rulat ca `wp eval-file` peste un `$wpdb` de probă (tools/dev/lib/exporta-proba.php):
  *     refuză ieșirea sub docroot și un dosar străin; fișierele 0600, dosarul 0700; scrie doar PHP-ul unei găzduiri obișnuite (7.4);
- *  2. o rulare oprită (după o bucată, apoi în mijlocul unei bucăți) se reia și dă exact exportul unei rulări neoprite;
+ *  2. o rulare oprită (după o bucată, apoi în mijlocul unei bucăți) se reia și dă exact exportul unei rulări neoprite; `doar_mailpoet`
+ *     scrie numai mailpoet-export.json (același ca al exportului întreg, fără tabele, liste, parole sau adrese), cu refuzurile lui;
  *  3. secretele lipsesc din tot ce scrie (opțiunile din afara listei, cheile din valorile permise, setările MailPoet ale trimiterii,
  *     session_tokens, cheia de resetare, tabelele cheilor API, webhook-urilor și sesiunilor, IP-ul jurnalului descărcărilor,
  *     wp-config.php cu sările și parola, jurnalele, copiile de siguranță);
@@ -285,6 +286,42 @@ $verifica('oprit după o bucată (9), apoi în mijlocul unei bucăți (9, bucata
     $out1 . $out2 . $out3);
 [$cod, $out] = $exporta(['iesire=' . $exp2, 'piesa_kb=4']);
 $verifica('un export terminat nu se scrie peste: NU, codul 2', $cod === 2 && str_contains($out, 'export terminat'), $out);
+// doar_mailpoet (adoptarea pe același cont: importul citește baza direct, îi trebuie doar randările pe care le face un WordPress pornit):
+// numai mailpoet-export.json, același ca al exportului întreg, fără tabele, liste, stare sau manifest, deci fără parole și adrese.
+$expMp = $lucru . '/export-mailpoet';
+[$cod, $out] = $exporta(['iesire=' . $expMp, 'doar_mailpoet']);
+$numeMp = is_dir($expMp) ? array_values(array_diff((array) scandir($expMp), ['.', '..'])) : [];
+$textMp = (string) @file_get_contents($expMp . '/mailpoet-export.json');
+$verifica('doar_mailpoet: codul 0, numai mailpoet-export.json (0600, dosarul 0700), în formatul importului, cu aceleași randări ca exportul întreg; fără SQL, '
+    . 'fără liste, fără stare și manifest, fără hash-uri de parole, adrese ale abonaților sau secrete',
+    $cod === 0 && str_contains($out, 'GATA: ' . $expMp . '/mailpoet-export.json') && $numeMp === ['mailpoet-export.json'] && (fileperms($expMp) & 0777) === 0700
+    && (fileperms($expMp . '/mailpoet-export.json') & 0777) === 0600 && (json_decode($textMp, true)['format'] ?? '') === 'andaxi-mailpoet-export/1'
+    && $textMp === (string) @file_get_contents($exp . '/mailpoet-export.json') && !str_contains($textMp, '$P$') && !str_contains($textMp, '$wp$')
+    && !str_contains($textMp, '@example.invalid') && array_filter($secrete, static fn (string $x): bool => $x !== '' && str_contains($textMp, $x)) === [],
+    $out . ' ' . json_encode($numeMp));
+[$cod, $out] = $exporta(['iesire=' . $expMp, 'doar_mailpoet']);
+$verifica('doar_mailpoet a doua oară în același dosar: înlocuiește fișierul, codul 0', $cod === 0 && array_values(array_diff((array) scandir($expMp), ['.', '..']))
+    === ['mailpoet-export.json'], $out);
+$refuzuriMp = [
+    'cu mentenanta' => [['iesire=' . $lucru . '/mp-x', 'doar_mailpoet', 'mentenanta=porneste'], 'fără mentenanta'],
+    'cu piesa_kb' => [['iesire=' . $lucru . '/mp-x', 'doar_mailpoet', 'piesa_kb=4'], 'fără piesa_kb'],
+    'cu fara_fisiere' => [['iesire=' . $lucru . '/mp-x', 'doar_mailpoet', 'fara_fisiere'], 'fără fara_fisiere'],
+    'fără iesire' => [['doar_mailpoet'], 'lipsește iesire='],
+    'sub docroot' => [['iesire=' . $dosarWp . '/wp-content/export-mp', 'doar_mailpoet'], 'e sub docroot'],
+    'în dosarul unui export întreg' => [['iesire=' . $exp, 'doar_mailpoet'], 'și alte fișiere'],
+];
+$rele = [];
+foreach ($refuzuriMp as $nume => [$arg, $asteptat]) {
+    [$c, $o] = $exporta($arg);
+    if ($c !== 2 || !str_contains($o, $asteptat)) {
+        $rele[] = $nume . ': ' . $c . ' ' . trim($o);
+    }
+}
+$verifica('doar_mailpoet: refuzurile (' . count($refuzuriMp) . '), codul 2, nimic scris', $rele === [] && !is_dir($lucru . '/mp-x') && !is_dir($dosarWp . '/wp-content/export-mp')
+    && !file_exists($dosarWp . '/.maintenance'), implode(' | ', $rele));
+[$cod, $out] = $exporta(['iesire=' . $lucru . '/mp-fara', 'doar_mailpoet'], ['EXPORTA_PROBA_MAILPOET' => '0']);
+$verifica('doar_mailpoet fără MailPoet pornit: NU, codul 1, cu motivul; dosarul rămâne gol', $cod === 1 && str_contains($out, 'MailPoet nu e pornit')
+    && array_values(array_diff((array) @scandir($lucru . '/mp-fara'), ['.', '..'])) === [], $out);
 
 // ---------------------------------------------------------------------------------------------------------------------
 $scrie('');

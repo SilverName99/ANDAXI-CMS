@@ -196,6 +196,9 @@ try {
     echo "== Importul WordPress " . ($optiuni['aplica'] ? '' : '— PLAN') . "\n";
     $scrie('  ..', 'baza WordPress: ' . $r['config']->descriere() . ', doar citită');
     $scrie('  ..', 'drumul: ' . ($ctx->capturat() ? 'capturat (dialectul ' . $ctx->dialect() . ')' : 'necapturat (convertoarele conținutului)'));
+    if ($exportMailPoet !== null) {
+        $scrie('  ..', 'exportul MailPoet (randările emailurilor și emailul de confirmare): ' . $exportMailPoet);
+    }
     foreach ($plan->info as $t) {
         $scrie('  ..', $t);
     }

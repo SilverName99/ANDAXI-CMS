@@ -303,6 +303,10 @@ try {
     // Statisticile păstrate (ca pe copie): identificatorii inventați ai trackerelor declarate în tema pachetului. Trackerele intră
     // în pagină doar la răspunsul web (ax-date → ax_urmarire); P1 la import compară fără ele.
     file_put_contents($site . '/privat/urmarire.json', json_encode(['gtag' => 'G-PROBA12345', 'gtm' => 'GTM-PROBA12', 'clarity' => 'proba12345']));
+    // Exportul MailPoet (randările pe care doar un WordPress pornit le face; exportatorul cu doar_mailpoet): planul și --aplica îl dau
+    // importului cu --export-mailpoet, fiindcă planul rulează pe un dosar de site temporar. WordPress-ul de probă n-are MailPoet.
+    file_put_contents($site . '/privat/mailpoet-export.json', json_encode(['format' => 'andaxi-mailpoet-export/1', 'newslettere' => []]) . "\n");
+    chmod($site . '/privat/mailpoet-export.json', 0600);
     $verifica('WordPress de probă (Divi 4) în public_html, baza lui, captura cu ' . count($fisiere) . ' fișiere cerute de pagini și fontul Google, '
         . count($aruncate) . ' scripturi aruncate în site/privat/', is_file($public . '/wp-config.php') && is_file($captura . '/raport-captura.json') && $aruncate !== []);
 
@@ -423,6 +427,9 @@ PHP);
         && !str_contains($o, '/contact/ are alte reguli')
         && str_contains($o, 'sodium da') && str_contains($o, 'PLAN: site-ul n-a fost schimbat')
         && !is_dir($dosarSite . '/public_html.nou') && $amprentaArbore($public) === $amprentaWp, $scurt($o));
+    $verifica('planul: exportul MailPoet din site/privat/ găsit și dat planului importului (--export-mailpoet), deși planul rulează pe un dosar de site temporar',
+        str_contains($o, 'exportul MailPoet: ' . $site . '/privat/mailpoet-export.json (dat importului cu --export-mailpoet)')
+        && str_contains($o, 'exportul MailPoet (randările emailurilor și emailul de confirmare): ' . $site . '/privat/mailpoet-export.json'), $scurt($o));
     // Întâi până după pregătire (ca o noapte în doi pași), apoi pregătirea din nou: APP_KEY se scrie o dată, rămâne la o reluare,
     // stă doar în site/.env (0600) și nu apare în nicio ieșire.
     [$c0, $o0] = $deploy('adopta-wp', array_merge($adopta, ['--aplica']), '', ['PLATFORMA_TEST_OPRESTE_DUPA' => 'inainte-instalare']);
@@ -764,10 +771,13 @@ PHP);
     $verifica('planul cu sha256-ul altui export: cod 1, NU (oglinda e a altui export)', $c === 1 && str_contains($o, 'oglinda e a altui export'), $scurt($o));
     [$c, $o] = $deployN('adopta-wp', $cuParitate);
     $verifica('planul din export: cod 0, niciun NU; public_html cu pagina găzduirii, oglinda exportului final, pasul 11 „trecut”, sonda web la adresa de verificare, '
-        . 'planul importului și al fișierelor statice din oglindă; găzduirea veche neatinsă', $c === 0 && !preg_match('/^\s+NU /m', $o)
+        . 'planul importului și al fișierelor statice din oglindă; găzduirea veche neatinsă; exportul MailPoet lipsă (site-ul n-are MailPoet), spus',
+        $c === 0 && !preg_match('/^\s+NU /m', $o)
         && str_contains($o, 'fișiere puse de găzduire') && str_contains($o, 'oglinda exportului final: ' . $oglinda) && str_contains($o, 'pasul 11: raportul de paritate e „trecut”')
         && str_contains($o, 'sodium da') && str_contains($o, 'planul importului: fără probleme') && str_contains($o, 'planul fișierelor statice: fără probleme')
-        && str_contains($o, 'găzduirea veche nu s-a atins') && !is_dir($dosarSiteN . '/public_html.nou'), $scurt($o));
+        && str_contains($o, 'găzduirea veche nu s-a atins') && !is_dir($dosarSiteN . '/public_html.nou')
+        && str_contains($o, 'exportul MailPoet: nu e în ' . $siteN . '/privat/mailpoet-export.json')
+        && !str_contains($o, 'exportul MailPoet (randările emailurilor'), $scurt($o));
     [$c, $o] = $deployN('adopta-wp', array_merge($cuParitate, ['--aplica']));
     $stareN = json_decode((string) @file_get_contents($siteN . '/deploy/adopta-wp.stare'), true);
     $verifica('--aplica din export: GATA, fiecare fază făcută; starea ține minte oglinda; sursa (fără copia WordPress) în copii/…-din-export/sursa.json',

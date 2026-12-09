@@ -7,10 +7,14 @@
  *   wp eval-file exporta.php iesire=$HOME/export-wp                     exportul (se reia cu aceeași comandă dacă s-a oprit)
  *   wp eval-file exporta.php iesire=$HOME/export-wp mentenanta=porneste  exportul final: întâi WordPress în mentenanță
  *   wp eval-file exporta.php mentenanta=porneste|opreste                 doar mentenanța (.maintenance)
+ *   wp eval-file exporta.php iesire=$HOME/export-mailpoet doar_mailpoet  doar mailpoet-export.json (fără SQL, fără liste)
  *
  * Argumentele sunt poziționale (WP-CLI nu primește alte opțiuni `--…` la eval-file): `iesire=<dosar>` (în afara docroot-ului,
  * de exemplu în $HOME; făcut 0700, fișierele 0600), `mentenanta=porneste|opreste`, `piesa_kb=<n>` (mărimea unei bucăți SQL
- * necomprimate, implicit 32768 = 32 MB), `fara_fisiere` (fără lista fișierelor).
+ * necomprimate, implicit 32768 = 32 MB), `fara_fisiere` (fără lista fișierelor), `doar_mailpoet` (doar `mailpoet-export.json`:
+ * randările pe care le poate face doar un WordPress pornit, pentru adoptarea pe același cont, docs/DEPLOY.md, „Newsletter-ul
+ * MailPoet la import”; nicio tabelă, nicio parolă, nicio adresă, niciun `stare.json` sau `manifest.json`; se dă singur, cu
+ * `iesire=` un dosar nou sau gol, ori unul cu un `mailpoet-export.json` al unei rulări de dinainte, care se înlocuiește).
  *
  * Ce scrie în dosarul de ieșire (și NUMAI acolo; baza e doar citită, într-o singură imagine consecventă a rulării când serverul o
  * dă: START TRANSACTION … WITH CONSISTENT SNAPSHOT):
@@ -160,14 +164,17 @@ if (!class_exists('AndaxiExportWp', false)) {
                 $a = (string) $a;
                 if (preg_match('/^(iesire|mentenanta|piesa_kb)=(.*)$/', $a, $m) === 1) {
                     $this->o[$m[1]] = $m[2];
-                } elseif ($a === 'fara_fisiere') {
-                    $this->o['fara_fisiere'] = '1';
+                } elseif ($a === 'fara_fisiere' || $a === 'doar_mailpoet') {
+                    $this->o[$a] = '1';
                 } else {
-                    throw new AndaxiExportWpNu('argument necunoscut: ' . $a . ' (iesire=<dosar>, mentenanta=porneste|opreste, piesa_kb=<n>, fara_fisiere)', 2);
+                    throw new AndaxiExportWpNu('argument necunoscut: ' . $a . ' (iesire=<dosar>, mentenanta=porneste|opreste, piesa_kb=<n>, fara_fisiere, doar_mailpoet)', 2);
                 }
             }
             if (function_exists('is_multisite') && is_multisite()) {
                 throw new AndaxiExportWpNu('un WordPress multisite nu se exportă așa', 2);
+            }
+            if (isset($this->o['doar_mailpoet'])) {
+                return $this->doarMailPoet();
             }
             $mentenanta = isset($this->o['mentenanta']) ? $this->o['mentenanta'] : '';
             if ($mentenanta !== '' && !in_array($mentenanta, array('porneste', 'opreste'), true)) {
@@ -261,24 +268,7 @@ if (!class_exists('AndaxiExportWp', false)) {
 
         private function pregatesteIesirea(): void
         {
-            $d = rtrim((string) $this->o['iesire'], '/');
-            if ($d === '' || $d[0] !== '/' || strpos($d, '/../') !== false || substr($d, -3) === '/..' || strpos($d, "\0") !== false) {
-                throw new AndaxiExportWpNu('iesire= trebuie să fie o cale absolută, fără „..” (de exemplu iesire=$HOME/export-wp)', 2);
-            }
-            $parinte = realpath(dirname($d));
-            if ($parinte === false || !is_dir($parinte)) {
-                throw new AndaxiExportWpNu('dosarul de deasupra lui ' . $d . ' nu există', 2);
-            }
-            $real = rtrim($parinte, '/') . '/' . basename($d);
-            foreach (self::docrooturi() as $r) {
-                if ($real === $r || strpos($real . '/', $r . '/') === 0) {
-                    throw new AndaxiExportWpNu('iesire=' . $d . ' e sub docroot-ul ' . $r . ': exportul (cu datele clienților) s-ar vedea pe web; alege un dosar în afara lui, de exemplu iesire=$HOME/export-wp', 2);
-                }
-            }
-            umask(077);
-            if (is_link($real)) {
-                throw new AndaxiExportWpNu($real . ' e o legătură simbolică', 2);
-            }
+            $real = $this->dosarIesire();
             if (!is_dir($real)) {
                 if (!@mkdir($real, 0700) || !@mkdir($real . '/sql', 0700)) {
                     throw new AndaxiExportWpNu('nu pot face ' . $real, 1);
@@ -314,6 +304,72 @@ if (!class_exists('AndaxiExportWp', false)) {
                     'tabele' => array(), 'fisiere' => null);
             }
             $this->salveazaStarea();
+        }
+
+        /**
+         * `doar_mailpoet`: numai `mailpoet-export.json`, în `iesire=` (în afara docroot-ului, 0700, fișierul 0600). Fără tabele, fără
+         * lista fișierelor, fără adrese, fără stare și manifest: exportul MailPoet e tot ce-i trebuie importului de la un WordPress de pe
+         * același cont (baza o citește direct). Codurile: 0 scris, 1 nescris (MailPoet oprit sau lipsă), 2 folosire greșită.
+         */
+        private function doarMailPoet(): int
+        {
+            foreach (array('mentenanta', 'piesa_kb', 'fara_fisiere') as $k) {
+                if (isset($this->o[$k])) {
+                    throw new AndaxiExportWpNu('doar_mailpoet se dă doar cu iesire= (fără ' . $k . ')', 2);
+                }
+            }
+            if (!isset($this->o['iesire'])) {
+                throw new AndaxiExportWpNu('lipsește iesire=<dosar> (de exemplu iesire=$HOME/export-mailpoet, în afara docroot-ului)', 2);
+            }
+            $this->prefix = (string) $this->db->prefix;
+            if (preg_match('/^[A-Za-z0-9_]{1,40}$/', $this->prefix) !== 1) {
+                throw new AndaxiExportWpNu('prefixul tabelelor are alte caractere decât litere, cifre și „_”', 2);
+            }
+            $real = $this->dosarIesire();
+            if (is_dir($real)) {
+                $continut = array_values(array_diff((array) scandir($real), array('.', '..', 'mailpoet-export.json')));
+                if ($continut !== array() || is_link($real . '/mailpoet-export.json')) {
+                    throw new AndaxiExportWpNu($real . ' are și alte fișiere decât mailpoet-export.json: alege un dosar nou sau gol', 2);
+                }
+            } elseif (!@mkdir($real, 0700)) {
+                throw new AndaxiExportWpNu('nu pot face ' . $real, 1);
+            }
+            @chmod($real, 0700);
+            $this->iesire = $real;
+            self::scrie('== Exportul MailPoet (doar mailpoet-export.json) în ' . $this->iesire);
+            $mailpoet = $this->exportaMailPoet();
+            if (!$mailpoet['scris']) {
+                throw new AndaxiExportWpNu('mailpoet-export.json nu s-a scris: ' . $mailpoet['motiv'], 1);
+            }
+            $f = $this->iesire . '/mailpoet-export.json';
+            self::scrie('OK    mailpoet-export.json: ' . $mailpoet['emailuri'] . ' emailuri randate' . ($mailpoet['lipsa'] > 0 ? ', ' . $mailpoet['lipsa']
+                . ' pe care MailPoet nu le-a putut randa' : '') . '; nimic altceva scris');
+            self::scrie('GATA: ' . $f . ' (0600); sha256: ' . hash_file('sha256', $f));
+            return 0;
+        }
+
+        /** Dosarul `iesire=`, cu calea reală a părintelui, verificat: absolut, fără „..”, nu o legătură, în afara docroot-ului. */
+        private function dosarIesire(): string
+        {
+            $d = rtrim((string) $this->o['iesire'], '/');
+            if ($d === '' || $d[0] !== '/' || strpos($d, '/../') !== false || substr($d, -3) === '/..' || strpos($d, "\0") !== false) {
+                throw new AndaxiExportWpNu('iesire= trebuie să fie o cale absolută, fără „..” (de exemplu iesire=$HOME/export-wp)', 2);
+            }
+            $parinte = realpath(dirname($d));
+            if ($parinte === false || !is_dir($parinte)) {
+                throw new AndaxiExportWpNu('dosarul de deasupra lui ' . $d . ' nu există', 2);
+            }
+            $real = rtrim($parinte, '/') . '/' . basename($d);
+            foreach (self::docrooturi() as $r) {
+                if ($real === $r || strpos($real . '/', $r . '/') === 0) {
+                    throw new AndaxiExportWpNu('iesire=' . $d . ' e sub docroot-ul ' . $r . ': exportul (cu datele clienților) s-ar vedea pe web; alege un dosar în afara lui, de exemplu iesire=$HOME/export-wp', 2);
+                }
+            }
+            umask(077);
+            if (is_link($real)) {
+                throw new AndaxiExportWpNu($real . ' e o legătură simbolică', 2);
+            }
+            return $real;
         }
 
         private function salveazaStarea(): void

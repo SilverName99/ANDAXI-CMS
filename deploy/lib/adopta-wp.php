@@ -249,6 +249,18 @@ final class AdoptareWp
         return is_array($d) && ($d['continut'] ?? null) === 'capturat';
     }
 
+    /**
+     * Exportul MailPoet al site-ului (`site/privat/mailpoet-export.json`: scris de restaurarea exportului, sau de exportatorul rulat de
+     * proprietar cu `doar_mailpoet`; docs/DEPLOY.md, „Newsletter-ul MailPoet la import”), sau null când nu e acolo. Se dă explicit
+     * importului: planul rulează pe un dosar de site temporar (siteTemporar), unde implicitul importului (privat/ lângă .env) n-ar
+     * găsi fișierul.
+     */
+    public function exportMailPoet(): ?string
+    {
+        $f = $this->s->site . '/privat/mailpoet-export.json';
+        return is_file($f) && !is_link($f) ? $f : null;
+    }
+
     /** Argumentele capturii pentru scripturile codului nou (importul, fișierele statice). @return list<string> */
     public function argumenteCaptura(): array
     {
@@ -572,13 +584,15 @@ function siteTemporar(AdoptareWp $a, callable $f): mixed
 }
 
 /**
- * Argumentele importului (dosarul WordPress, adresa, părțile lăsate deoparte, captura). Captura se dă mereu explicit: planul rulează
- * pe un dosar de site temporar (siteTemporar), unde implicitul importului (capturat/ lângă .env) n-ar găsi-o. @return list<string>
+ * Argumentele importului (dosarul WordPress, adresa, părțile lăsate deoparte, captura, exportul MailPoet când e în site/privat/).
+ * Captura și exportul MailPoet se dau mereu explicit: planul rulează pe un dosar de site temporar (siteTemporar), unde implicitul
+ * importului (capturat/ și privat/ lângă .env) nu le-ar găsi. @return list<string>
  */
 function argumenteImport(AdoptareWp $a): array
 {
+    $mailpoet = $a->exportMailPoet();
     return array_merge(['scripts/importa-wordpress.php', '--wp=' . $a->dosarWp(), '--url=' . $a->url], array_map(static fn (string $p): string => '--fara-' . $p, $a->fara()),
-        $a->argumenteCaptura());
+        $a->argumenteCaptura(), $mailpoet !== null ? ['--export-mailpoet=' . $mailpoet] : []);
 }
 
 /** Argumentele fișierelor statice (scripts/publica-statice.php), cu --plan sau --aplica. @return list<string> */
@@ -815,6 +829,14 @@ function verificariWp(AdoptareWp $a): void
     // Planul importului (codul nou, pe un dosar de site temporar; baza WordPress doar citită).
     if ($problemeVersiune === [] && $problemePachet === [] && $wp !== null) {
         Iesire::titlu('Planul importului WordPress (scripts/importa-wordpress.php --plan, doar citire)');
+        // Exportul MailPoet: randările pe care doar un WordPress pornit le poate face (emailurile fără HTML păstrat, emailul de confirmare
+        // din editor); fără el, planul importului spune NU doar unde îi trebuie (docs/DEPLOY.md, „Newsletter-ul MailPoet la import”).
+        if (($mailpoet = $a->exportMailPoet()) !== null) {
+            Iesire::ok('exportul MailPoet: ' . $mailpoet . ' (dat importului cu --export-mailpoet)');
+        } else {
+            Iesire::info('exportul MailPoet: nu e în ' . $s->site . '/privat/mailpoet-export.json (pe un site cu MailPoet, planul importului spune '
+                . 'NU unde îi trebuie; îl faci cu exportatorul, doar_mailpoet)');
+        }
         $r = siteTemporar($a, static fn (string $temp): array => platforma($temp, $a->cod, $a->versiune, array_merge(argumenteImport($a), ['--plan']), true));
         if ($r['cod'] !== 0) {
             $nu('planul importului are probleme (NU, mai sus) sau n-a mers (codul ' . $r['cod'] . ')');
