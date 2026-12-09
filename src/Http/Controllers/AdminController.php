@@ -9779,7 +9779,19 @@ final class AdminController
             $previousStatus = trim((string) ($order['status'] ?? ''));
 
             $istoricAwb = null;
-            if ($awbInlocuit !== '' && $awbInlocuit !== $awb) {
+            // O comandă plecată pe colete (AWB-uri per depozit, fan_awb_list) primește acum un singur AWB: toate cele
+            // vechi sunt înlocuite. Lista veche rămânea, iar emailul de tracking, fereastra comenzii și o aprobare din
+            // ERP reluată arătau (și raportau în ERP) AWB-urile vechi, anulate sau de anulat la FAN.
+            $awburiInlocuite = $awbInlocuit !== '' && $awbInlocuit !== $awb ? [$awbInlocuit] : [];
+            if ($awburiInlocuite !== []) {
+                foreach ((array) json_decode((string) ($order['fan_awb_list'] ?? ''), true) as $intrareLista) {
+                    $awbLista = is_array($intrareLista) ? trim((string) ($intrareLista['awb'] ?? '')) : '';
+                    if ($awbLista !== '' && $awbLista !== $awb && !in_array($awbLista, $awburiInlocuite, true)) {
+                        $awburiInlocuite[] = $awbLista;
+                    }
+                }
+            }
+            if ($awburiInlocuite !== []) {
                 $inlocuite = json_decode((string) ($order['fan_awb_inlocuite'] ?? ''), true);
                 if (!is_array($inlocuite)) {
                     $inlocuite = [];
@@ -9787,10 +9799,12 @@ final class AdminController
                 // Cine a reemis se vede în jurnalul de activitate; aici rămâne
                 // doar numărul și momentul, ca să nu ținem aceeași informație
                 // în două locuri care pot ajunge să se contrazică.
-                $inlocuite[] = [
-                    'awb' => $awbInlocuit,
-                    'inlocuit_la' => date('Y-m-d H:i:s'),
-                ];
+                foreach ($awburiInlocuite as $awbVechi) {
+                    $inlocuite[] = [
+                        'awb' => $awbVechi,
+                        'inlocuit_la' => date('Y-m-d H:i:s'),
+                    ];
+                }
                 $istoricAwb = json_encode(
                     array_slice($inlocuite, -20),
                     JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
@@ -9805,6 +9819,7 @@ final class AdminController
                      fan_tracking_synced_at = NOW(),
                      fan_tracking_last_event_at = NULL,
                      fan_awb_inlocuite = COALESCE(:inlocuite, fan_awb_inlocuite),
+                     fan_awb_list = CASE WHEN :reemis = 1 THEN NULL ELSE fan_awb_list END,
                      status = :status
                  WHERE id = :id'
             );
@@ -9813,6 +9828,7 @@ final class AdminController
                 'fan_tracking_url' => FanCourierGateway::trackingUrl($awb),
                 'fan_tracking_status' => 'AWB generat',
                 'inlocuite' => $istoricAwb,
+                'reemis' => $awburiInlocuite !== [] ? 1 : 0,
                 'status' => 'completed',
                 'id' => $orderId,
             ]);
@@ -9853,8 +9869,11 @@ final class AdminController
                 // FAN nu află din reemitere că vechiul AWB nu mai e bun: coletul
                 // lui rămâne activ și poate pleca în paralel cu cel nou.
                 return ['ok' => true, 'message' => 'AWB FAN nou: ' . $awb
-                    . '. AWB-ul anterior (' . $awbInlocuit . ') NU a fost anulat la FAN — anulează-l în SelfAWB,'
-                    . ' altfel rămân două expedieri pe aceeași comandă. Clientul a primit pe email noul număr.'
+                    . (count($awburiInlocuite) > 1
+                        ? '. AWB-urile anterioare (' . implode(', ', $awburiInlocuite) . ') NU au fost anulate la FAN — anulează-le în SelfAWB,'
+                        : '. AWB-ul anterior (' . $awbInlocuit . ') NU a fost anulat la FAN — anulează-l în SelfAWB,')
+                    . ' altfel rămân două expedieri pe aceeași comandă.'
+                    . ($trimiteEmailTracking ? ' Clientul a primit pe email noul număr.' : '')
                     . $awbServiceFallbackNote];
             }
 
@@ -20756,7 +20775,7 @@ HTML;
                     shipping_address_line1, shipping_address_line2, shipping_city, shipping_county, shipping_postcode,
                     fan_locker_id, fan_locker_name, fan_locker_address, fan_locker_city,
                     fan_locker_county, fan_locker_postcode,
-                    fan_awb, fan_awb_inlocuite
+                    fan_awb, fan_awb_inlocuite, fan_awb_list
              FROM orders
              WHERE id = :id AND deleted_at IS NULL
              LIMIT 1'

@@ -1044,7 +1044,10 @@ dispar, iar linkurile spre el se scot din pagini.
   cardul neplătită nu pleacă niciodată ramburs. Comenzile cu plata la livrare (`cod`) rămân exact ca înainte (bifa nu apare,
   cererea la FAN e aceeași). Căderea singură pe „Standard” (FAN cere ramburs pe serviciul ales) nu se mai face pe niciun AWB cu
   ramburs, oricare ar fi metoda de plată. Un AWB emis din nou din Comenzi se raportează în ERP (`reportAwb`, ca la aprobare;
-  până acum doar AWB-ul aprobării ajungea acolo). AWB-ul automat din checkout nu se schimbă: o comandă abia plasată nu e
+  până acum doar AWB-ul aprobării ajungea acolo). O comandă plecată pe colete (AWB-uri per depozit), emisă din nou, primește
+  un singur AWB: lista veche (`fan_awb_list`) se șterge, ca emailul de tracking, fereastra comenzii și o aprobare din ERP
+  reluată să nu mai arate (și raporteze) AWB-urile vechi, care trec în istoric (`fan_awb_inlocuite`) și în mesajul emiterii
+  („NU au fost anulate la FAN”); „Clientul a primit pe email noul număr” doar când emailul chiar a plecat. AWB-ul automat din checkout nu se schimbă: o comandă abia plasată nu e
   plătită doar în parte. Testele: `tools/dev/test-awb-ramburs.php` (poarta G-livrare și testul de fum), cu FAN-ul fals
   `tools/dev/lib/fan-fals.php` și ERP-ul fals.
 - **Are nevoie de**: magazin.

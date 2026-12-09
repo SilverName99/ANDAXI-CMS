@@ -20,7 +20,8 @@ declare(strict_types=1);
  *    anulat plătit totuși („Plătită de două ori”, cu AWB-ul), și cât se cerea AWB-ul (verificarea de după emitere); reemisă fără bifă: fără ramburs, raportată în ERP; comanda cu ramburs: aceeași cerere, cu sau fără bifă.
  * C. După „Înregistrează încasarea”: nimic.
  * D. Căderea pe „Standard” a FAN: oprită cu ramburs, făcută ca înainte fără.
- * E. Aprobarea din ERP: aceeași bifă implicită (cu link deschis: fără ramburs); pe colete separate, doar primul.
+ * E. Aprobarea din ERP: aceeași bifă implicită (cu link deschis: fără ramburs); pe colete separate, doar primul; comanda pe
+ *    colete emisă din nou: lista veche de AWB-uri ștearsă, în istoric.
  * F. Comanda cu cardul neplătită: niciodată, nici bifată. Fără „IBAN ramburs”: restul se refuză înainte de FAN (comanda cu
  *    ramburs, ca înainte).
  * G. Curățenia: toată baza pusă la loc (CHECKSUM TABLE), jurnalul PHP fără avertismente noi.
@@ -510,6 +511,20 @@ $verifica('… în jurnal primul AWB cu suma; ambele aprobări raportează AWB-u
     && ($jurnal['awb'] ?? '') === (string) $c['fan_awb'] && ($jurnal['suma'] ?? '') === '65.00' && count($raportate) === 2
     && ($raportate[1]['numar'] ?? '') === '1033', json_encode([$jurnal, $raportate], JSON_UNESCAPED_UNICODE));
 $setare('fan_awb_single', '1');
+// Comanda plecată pe colete, emisă din nou din Comenzi: un singur AWB nou; lista veche (emailul de tracking, fereastra
+// comenzii, o aprobare reluată) nu mai rămâne, iar AWB-urile ei trec în istoric.
+$awburiVechi = array_column((array) json_decode((string) ($c['fan_awb_list'] ?? ''), true), 'awb');
+$inainteErp = count($awbRaportate());
+$rez6 = $creeaza->invoke($controller, $db, $id1033, false, null, false);
+$cereri = $awburiFan();
+$c = $comanda('1033');
+$istoric = array_column((array) json_decode((string) ($c['fan_awb_inlocuite'] ?? ''), true), 'awb');
+$raportate = array_slice($awbRaportate(), $inainteErp);
+$verifica('comanda pe colete, emisă din nou: un AWB, lista veche ștearsă, ambele AWB-uri vechi în istoric și în mesaj, raportat în ERP',
+    ($rez6['ok'] ?? false) === true && count($cereri) === 1 && count($awburiVechi) === 2 && array_key_exists('fan_awb_list', $c) && $c['fan_awb_list'] === null
+    && $istoric === $awburiVechi && str_contains((string) $rez6['message'], implode(', ', $awburiVechi))
+    && !str_contains((string) $rez6['message'], 'Clientul a primit pe email')
+    && $raportate === [['numar' => '1033', 'awb' => (string) $c['fan_awb']]], json_encode([$rez6, $c['fan_awb_list'], $istoric, $raportate], JSON_UNESCAPED_UNICODE));
 
 // ── F. Comanda cu cardul neplătită ──────────────────────────────────────────────────────────────────────────────────────
 $scrie('');
