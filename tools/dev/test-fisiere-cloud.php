@@ -1145,6 +1145,7 @@ try {
         file_put_contents($cale, $continut);
         return new CURLFile($cale, 'application/octet-stream', $nume);
     };
+    $ultimulDin = static fn (array $lista): array => $lista === [] ? [] : (array) $lista[array_key_last($lista)];
     $jurnal = static fn (string $actiune): array => array_map(static fn ($r): array => json_decode((string) $r, true) ?: [], $dbNou->query(
         'SELECT context_json FROM admin_activity_log WHERE action = ' . $dbNou->quote($actiune) . ' ORDER BY id')->fetchAll(PDO::FETCH_COLUMN));
     $r = $jAdmJ('/admin/bunny/upload', ['path' => 'public', 'subpath' => 'Dosar Nou/Sub Ăla', 'files[0]' => $fisierLocal('Raport Ș.txt', "raport\n")]);
@@ -1223,7 +1224,7 @@ try {
         && is_file($zonaNou . '/_versiuni/mutari/b/doc-1.txt/20260102-000000-doc.txt')
         && ($randVersiune['file_path'] ?? '') === 'mutari/b/doc-1.txt' && ($randVersiune['version_path'] ?? '') === '_versiuni/mutari/b/doc-1.txt/20260102-000000-doc.txt',
         $m['r']['corp'] . ' ' . json_encode($randVersiune));
-    $ultimaMutare = end($jurnal('bunny_move'));
+    $ultimaMutare = $ultimulDin($jurnal('bunny_move'));
     $verifica('G rândul bunny_move din Jurnal activitate (de unde, unde)', ($ultimaMutare['from'] ?? '') === 'mutari/a/doc.txt'
         && ($ultimaMutare['to'] ?? '') === 'mutari/b/doc-1.txt', json_encode($ultimaMutare));
     $m = $muta($jAdmJ, 'mutari/a/doc2.txt', 'mutari/b');
@@ -1236,7 +1237,7 @@ try {
         && ($m['j']['mutat'] ?? true) === false && is_file($zonaNou . '/mutari/a/poza.png'), $m['r']['corp']);
     $m = $muta($jAdmJ, 'mutari/a/poza.png', 'mutari/b');
     $verifica('G o poză folosită în Galerie se mută totuși (doar avertisment), cu numărul în răspuns și în jurnal', $m['r']['cod'] === 200
-        && ($m['j']['gallery'] ?? 0) === 1 && is_file($zonaNou . '/mutari/b/poza.png') && (end($jurnal('bunny_move'))['galerie'] ?? 0) === 1, $m['r']['corp']);
+        && ($m['j']['gallery'] ?? 0) === 1 && is_file($zonaNou . '/mutari/b/poza.png') && ($ultimulDin($jurnal('bunny_move'))['galerie'] ?? 0) === 1, $m['r']['corp']);
     $m = $muta($jAdmJ, 'mutari/dosar', 'mutari/b', 'folder');
     $verifica('G un folder mutat cu tot ce are (mutari/b/dosar/sub/f.txt)', $m['r']['cod'] === 200 && ($m['j']['to'] ?? '') === 'mutari/b/dosar'
         && is_file($zonaNou . '/mutari/b/dosar/sub/f.txt') && is_file($zonaNou . '/mutari/b/dosar/g.txt') && !is_dir($zonaNou . '/mutari/dosar'), $m['r']['corp']);
@@ -1257,7 +1258,7 @@ try {
     $m2 = $muta($jAdmJ, 'mutari/seif/x.txt', 'mutari');
     $verifica('G scos dintr-un folder cu parolă (deschis): avertismentul în simulare, mutarea, iar jurnalul are „scos_din_folder_cu_parola”',
         ($m['j']['left_protected'] ?? false) === true && $m2['r']['cod'] === 200 && is_file($zonaNou . '/mutari/x.txt')
-        && (end($jurnal('bunny_move'))['scos_din_folder_cu_parola'] ?? '') === 'mutari/seif', $m['r']['corp'] . ' ' . $m2['r']['corp']);
+        && ($ultimulDin($jurnal('bunny_move'))['scos_din_folder_cu_parola'] ?? '') === 'mutari/seif', $m['r']['corp'] . ' ' . $m2['r']['corp']);
     $copieB = $copie('mutari/b/doc.txt', '20260103-000000');
     $m = $muta($jAdmJ, 'mutari/b/doc.txt', 'mutari/seif');
     $x = $mag('GET', '/admin/bunny/download?path=' . rawurlencode('_versiuni/mutari/seif/doc.txt/20260103-000000-doc.txt'));
@@ -1273,7 +1274,7 @@ try {
     $verifica('G „Anulează”: doar în sesiunea care a mutat (altcineva: 410), aduce fișierul înapoi (cu lacătul), a doua oară 410',
         $idAnulare !== '' && $r['cod'] === 410 && $r2['cod'] === 200 && is_file($zonaNou . '/mutari/b/doc2.txt') && !is_file($zonaNou . '/mutari/a/doc2.txt')
         && (int) $dbNou->query("SELECT COUNT(*) FROM file_locks WHERE file_path = 'mutari/b/doc2.txt'")->fetchColumn() === 1 && $r3['cod'] === 410
-        && (end($jurnal('bunny_move'))['anulare'] ?? false) === true, $m['r']['corp'] . ' ' . $r['cod'] . ' ' . $r2['corp'] . ' ' . $r3['cod']);
+        && ($ultimulDin($jurnal('bunny_move'))['anulare'] ?? false) === true, $m['r']['corp'] . ' ' . $r['cod'] . ' ' . $r2['corp'] . ' ' . $r3['cod']);
     $jCloud = $jsonDe($cloud, $jetonDin($cloud, '/admin/bunny?path=mutari'));
     $m = $muta($jCloud, 'mutari/x.txt', 'mutari/b');
     $verifica('G „Cloud user” mută și el', $m['r']['cod'] === 200 && is_file($zonaNou . '/mutari/b/x.txt'), $m['r']['corp']);

@@ -1517,7 +1517,8 @@ final class FisiereCloudController
                 'name' => (string) $folder['name'],
                 'path' => $cale,
                 'protected' => FolderPasswords::find($db, $cale) !== null,
-                'locked' => $this->bunnyLocked($db, $cale) !== null,
+                // Fără să prelungească deschiderea folderelor doar pentru că apar în listă.
+                'locked' => FolderPasswords::lockedFor($db, FolderPasswords::whoSession(), $cale, false) !== null,
             ];
         }
         $this->jsonResponse(['ok' => true, 'path' => $path, 'folders' => $lista]);
