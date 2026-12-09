@@ -9744,6 +9744,10 @@ final class AdminController
         // de emitere (null = cea implicită, ca la aprobarea din ERP); suma o
         // recalculează serverul.
         $restRamburs = $this->sumaRestPeRamburs($db, $order, $incaseazaRest);
+        $faraCont = $this->refuzRestFaraCont($settings, $restRamburs);
+        if ($faraCont !== '') {
+            return ['ok' => false, 'message' => 'Nu am putut genera AWB-ul FAN: ' . $faraCont];
+        }
         if ($restRamburs > 0) {
             $override['rest_ramburs'] = $restRamburs;
         }
@@ -9903,6 +9907,10 @@ final class AdminController
         // Restul unei comenzi plătite doar în parte (bifa implicită, ca la AWB-ul
         // unic): tot pe primul colet, ca rambursul comenzilor cu plata la livrare.
         $restRamburs = $this->sumaRestPeRamburs($db, $order, $incaseazaRest);
+        $faraCont = $this->refuzRestFaraCont($settings, $restRamburs);
+        if ($faraCont !== '') {
+            return ['ok' => false, 'message' => 'Nu am putut genera AWB-urile FAN: ' . $faraCont];
+        }
         $generated = [];
         $errors = [];
         $note = [];
@@ -20708,6 +20716,8 @@ HTML;
                 "implicit" => $rest["implicit"],
                 "link_deschis" => $rest["link_deschis"],
                 "fanbox" => (string) ($adresa["pickupLocationId"] ?? "") !== "",
+                // Bifată fără „IBAN ramburs”, emiterea se refuză (refuzRestFaraCont): fereastra o spune dinainte.
+                "fara_cont" => $this->refuzRestFaraCont($settings, $rest["suma"]) !== "",
             ];
         }
         echo json_encode($raspuns, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -20853,6 +20863,24 @@ HTML;
         $rest = $this->restPeRambursAwb($db, $order);
         $bifa = $bifat ?? $rest['implicit'];
         return $bifa && $rest['suma'] > 0 ? $rest['suma'] : 0.0;
+    }
+
+    /**
+     * Restul pe ramburs fără „IBAN ramburs” în Setări livrare: AWB-ul nu se cere (FAN ar alege singur cum întoarce banii,
+     * și cash, prin curier). Gol = se poate. Comenzile cu plata la livrare nu trec pe aici (neschimbate).
+     */
+    private function refuzRestFaraCont(array $settings, float $restRamburs): string
+    {
+        if ($restRamburs <= 0) {
+            return '';
+        }
+        $iban = preg_replace('/\s+/', '', trim((string) ($settings['fan_cod_iban'] ?? ''))) ?? '';
+        if ($iban !== '') {
+            return '';
+        }
+        return 'restul de ' . number_format($restRamburs, 2, ',', '.') . ' lei nu poate pleca ramburs: în Setări livrare lipsește '
+            . '„IBAN ramburs” (fără el, FAN poate întoarce banii cash, prin curier). Completează-l, sau emite AWB-ul fără '
+            . '„Încasează restul…”.';
     }
 
     /**

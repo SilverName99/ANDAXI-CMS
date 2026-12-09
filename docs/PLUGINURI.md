@@ -1028,8 +1028,9 @@ dispar, iar linkurile spre el se scot din pagini.
   implicită): suma o recalculează serverul, orice sumă trimisă în cerere se ignoră. Bifată: rambursul = restul, serviciul cu
   ramburs (`fan_service_type_fanbox_ramburs`, implicit „FANbox Cont Colector”, la FANbox; `fan_service_type_ramburs`, implicit
   „Cont Colector”, la adresă), contul `fan_cod_iban` și banca, ca la comenzile cu plata la livrare (pe FANbox, Cont Colector
-  primește un colet pe AWB, iar clientul plătește cu cardul la locker; contul trebuie completat în Setări livrare). Pe AWB-urile
-  per depozit, doar pe primul. Aprobarea din ERP (AWB-ul emis singur) folosește bifa implicită. Un AWB cu
+  primește un colet pe AWB, iar clientul plătește cu cardul la locker). Fără „IBAN ramburs” (`fan_cod_iban`) restul bifat nu
+  pleacă: AWB-ul se refuză înainte de FAN (`refuzRestFaraCont`; previzualizarea are atunci `rest_ramburs.fara_cont`), iar
+  comenzile cu plata la livrare merg ca înainte. Pe AWB-urile per depozit, doar pe primul. Aprobarea din ERP (AWB-ul emis singur) folosește bifa implicită. Un AWB cu
   restul pe ramburs anulează linkurile de plată pentru diferență încă neplătite (clientul nu plătește de două ori) și lasă în
   jurnal `awb_ramburs_rest` (comanda, AWB-ul, suma, linkurile anulate); din el fereastra comenzii arată „Rest pe ramburs, AWB …”,
   cât AWB-ul de acum e acela, cu „Înregistrează încasarea” (Ramburs la curier) doar după ce FAN a virat banii. O comandă cu

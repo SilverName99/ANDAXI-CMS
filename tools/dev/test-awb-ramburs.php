@@ -20,7 +20,8 @@ declare(strict_types=1);
  * C. După „Înregistrează încasarea”: nimic.
  * D. Căderea pe „Standard” a FAN: oprită cu ramburs, făcută ca înainte fără.
  * E. Aprobarea din ERP: aceeași bifă implicită (cu link deschis: fără ramburs); pe colete separate, doar primul.
- * F. Comanda cu cardul neplătită: niciodată, nici bifată.
+ * F. Comanda cu cardul neplătită: niciodată, nici bifată. Fără „IBAN ramburs”: restul se refuză înainte de FAN (comanda cu
+ *    ramburs, ca înainte).
  * G. Curățenia: toată baza pusă la loc (CHECKSUM TABLE), jurnalul PHP fără avertismente noi.
  *
  * Raportul: $CMS_DEV_DIR/test-awb-ramburs-raport.txt. Cod de ieșire 0 doar dacă totul a trecut. Doar date inventate.
@@ -320,6 +321,7 @@ $p = $preview($id1028);
 $verifica('plătită în parte (122,80 din 187,80): bifa pusă implicit, rambursul = restul (65,00), „Cont Colector”',
     ($p['rest_ramburs']['suma'] ?? 0) == 65.0 && ($p['rest_ramburs']['bifat'] ?? false) === true && ($p['rest_ramburs']['implicit'] ?? false) === true
     && ($p['rest_ramburs']['link_deschis'] ?? true) === false && ($p['rest_ramburs']['fanbox'] ?? true) === false
+    && ($p['rest_ramburs']['fara_cont'] ?? true) === false
     && (float) ($p['trimis']['ramburs'] ?? 0) === 65.0 && ($p['trimis']['serviciu'] ?? '') === 'Cont Colector', $rez($p));
 $p = $preview($id1028, '0');
 $verifica('… debifată: fără ramburs, „Standard”, bifa arătată nebifată (restul tot 65,00)',
@@ -487,6 +489,22 @@ $verifica('comanda cu cardul neplătită, bifată de mână: AWB fără ramburs 
     ($rez3['ok'] ?? false) === true && count($cereri) === 1 && (float) ($cereri[0]['cod'] ?? -1) === 0.0 && ($cereri[0]['service'] ?? '') === 'FANbox'
     && $unu("SELECT COUNT(*) FROM admin_activity_log WHERE action = 'awb_ramburs_rest' AND context_json LIKE :c", ['c' => '%"comanda_id":' . $id1040 . ',%']) === '0',
     json_encode([$rez3, $cereri], JSON_UNESCAPED_UNICODE));
+
+// Fără „IBAN ramburs” în Setări livrare: restul nu pleacă ramburs (FAN ar întoarce banii cum vrea), AWB-ul se refuză înainte de FAN.
+$setare('fan_cod_iban', null);
+$p = $preview($id1028);
+$awbInainte = $comanda('1028')['fan_awb'];
+$rez4 = $creeaza->invoke($controller, $db, $id1028, false, null, true);
+$cereri = $awburiFan();
+$verifica('fără „IBAN ramburs”: previzualizarea o spune (fara_cont), emiterea bifată se refuză înainte de FAN, AWB-ul rămâne',
+    ($p['rest_ramburs']['fara_cont'] ?? false) === true && ($rez4['ok'] ?? true) === false && str_contains((string) ($rez4['message'] ?? ''), 'IBAN ramburs')
+    && $cereri === [] && $comanda('1028')['fan_awb'] === $awbInainte, json_encode([$rez($p), $rez4, $cereri], JSON_UNESCAPED_UNICODE));
+$rez5 = $creeaza->invoke($controller, $db, $id1026, false, null, null);
+$cereri = $awburiFan();
+$verifica('… comanda cu ramburs, fără IBAN: ca înainte (AWB-ul pleacă, rambursul 402,00, contul gol)',
+    ($rez5['ok'] ?? false) === true && count($cereri) === 1 && (float) ($cereri[0]['cod'] ?? 0) === 402.0 && ($cereri[0]['bankAccount'] ?? 'x') === '',
+    json_encode([$rez5, $cereri], JSON_UNESCAPED_UNICODE));
+$setare('fan_cod_iban', $ibanTest);
 
 // ── G. Curățenia ──────────────────────────────────────────────────────────────────────────────────────────────────────
 $scrie('');
