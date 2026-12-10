@@ -34,6 +34,26 @@ body {
     margin: 0 !important;
 }
 
+/* Mesajele de sus (flash „panou”, views/layout.php) și paginile scurte ale contului făcute dintr-un singur panou
+   (resetarea parolei, confirmarea adresei): cât conținutul paginii, centrate, nu pe toată lățimea ecranului — altfel
+   textul începea la marginea din stânga, sub sertarul „Oferte” al site-ului. O temă își poate da lățimea ei (vertij:
+   .account-reset-panel de 520 px). */
+.site-shell main.site-container > .site-flash,
+.site-shell main.site-container > .account-reset-panel {
+    width: min(1160px, 92%);
+    margin-left: auto !important;
+    margin-right: auto !important;
+}
+
+.site-shell main.site-container > .site-flash {
+    margin-top: 16px !important;
+}
+
+.site-shell main.site-container > .account-reset-panel {
+    margin-top: 32px !important;
+    margin-bottom: 48px !important;
+}
+
 /* Legal/info pages: keep content off the screen edges with a centered container. */
 .site-shell .custom-page-content.custom-page--narrow {
     width: min(1100px, 100% - 40px);

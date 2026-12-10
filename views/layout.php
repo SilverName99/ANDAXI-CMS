@@ -623,12 +623,12 @@ foreach ((isset($jsonLd) && is_array($jsonLd) ? $jsonLd : []) as $jsonLdNod) {
         <?php endif; ?>
 <?php else: ?>
         <?php if (($message = \App\Support\Flash::get('success')) !== null): ?>
-            <section class="panel" style="border-color:#34d399;background:#ecfdf5;color:#065f46;">
+            <section class="panel site-flash" style="border-color:#34d399;background:#ecfdf5;color:#065f46;">
                 <?= htmlspecialchars($message, ENT_QUOTES) ?>
             </section>
         <?php endif; ?>
         <?php if (($message = \App\Support\Flash::get('error')) !== null): ?>
-            <section class="panel" style="border-color:#fca5a5;background:#fef2f2;color:#991b1b;">
+            <section class="panel site-flash" style="border-color:#fca5a5;background:#fef2f2;color:#991b1b;">
                 <?= htmlspecialchars($message, ENT_QUOTES) ?>
             </section>
         <?php endif; ?>
