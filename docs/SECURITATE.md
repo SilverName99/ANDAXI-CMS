@@ -277,6 +277,51 @@ Testele: `tools/dev/test-newsletter.php`, H8 (curățarea pe server, și prin pr
 fără jeton, cu alt jeton, un fișier care nu e poză, un PDF, fără admin) și G7–G9 în Chromium (scrisul și lipirea pe pânză, codul
 din panou care nu rulează, pozele trase și lipite).
 
+**„Tăiat” (11 dec 2026).** Butonul S din bara de text (și Ctrl+Shift+X) pune `<s>` (Chrome scrie `<strike>`; funcția care trece
+pânza în bloc îl face `<s>`); lista etichetelor redate de `allowRichTags` (server și pânză) e aceeași de mai sus, neschimbată.
+
+### Blocul „Cod HTML” (11 dec 2026)
+
+Omul lipește cod HTML făcut în altă parte (de obicei de un asistent AI: un document întreg, cu `<style>`). Ce îl face sigur:
+
+- **Pe server, o clasă nouă, `App\Support\HtmlEmailSigur`** (nu `HtmlSigur`, al site-ului, care rămâne neatins). La **salvare**
+  (`NewsletterService::normalizeBlock`, deci și la orice randare) codul e citit cu DOMDocument și rămâne cum l-a lipit omul, dar fără:
+  `script`, `noscript`, `iframe`, `frame`, `object`, `embed`, `applet`, `param`, `svg`, `math`, `form`, `input`, `button`, `select`,
+  `textarea`, `meta`, `link`, `base`, `title`, `video`, `audio`, `canvas`, `template` (cu tot conținutul), etichetele necunoscute
+  (textul lor rămâne), comentariile (deci și cele condiționate pentru Outlook), orice atribut din afara listei albe (toate `on…`,
+  `srcdoc`, `formaction`, `data-…`, și `xmlns` / `xml:…`, scoase cu `removeAttributeNode`: `removeAttribute` nu le scotea), orice
+  atribut cu `javascript:` / `vbscript:` (decodat, fără spații) sau cu un `<` în valoare, adresele cu altă schemă
+  decât http(s), mailto, tel sau o cale (`data:` nu trece nici la `<img>`: Gmail și Outlook nu le arată, iar emailul s-ar umfla), iar
+  din CSS (atributul `style` și `<style>`): `expression()`, `behavior`, `-moz-binding`, `@import`, `image-set()`, `url()` care nu e
+  http(s) sau o cale, orice `<` (deci nici `</style>`), o valoare, un selector sau o condiție @media cu un șir sau o paranteză
+  neînchisă ori cu `/*` (comentariile se scot ca în browser, și după un `\"` scăpat; altfel browserul ar înghiți regulile de după,
+  ale celorlalte blocuri). Tot din CSS pleacă și ce ar muta blocul peste restul emailului — mai ales peste subsolul obligatoriu, cu
+  dezabonarea —: `position` altul decât static / relative, `top` / `left` / `right` / `bottom` / `inset…`, `z-index`, `transform`
+  (și cu prefix) și marginile negative (`HtmlEmailSigur::PROPRIETATI_POZITIE`, aceeași listă pe pânză; testul Q14). Rămân tabelele de email cu `width`, `height`, `align`, `valign`, `bgcolor`, `border`, `cellpadding`,
+  `cellspacing`, `role`, `colspan`, `rowspan`, și `div`, `p`, `span`, `h1`–`h6`, liste, `a`, `img`, `br`, `hr`,
+  `b`/`strong`, `i`/`em`, `u`, `s`, `sup`, `sub`, `small`, `center`, `font`, `blockquote`. Curățarea e idempotentă (codul stricat, de
+  exemplu un `<tr>` în afara tabelului, mai trece o dată, până nu se mai schimbă), iar după ea
+  `CodActiv` nu mai găsește nicio parte care poate rula. HTML-ul îl scrie clasa însăși (nu `saveHTML`): textul și atributele ies
+  mereu scăpate.
+- **În email** (la randare) intră doar conținutul lui `<body>` (cel adevărat: nu un `<body>` dintr-un comentariu, din `<style>` /
+  `<script>` / `<title>` sau din valoarea unui atribut), într-un `<div class="nl-html-…">` dintr-un tabel; `</body>`, `</html>`,
+  `<head>` lipite nu ajung niciodată în email (subsolul, pixelul și tabelul pentru Outlook se pun ca înainte, la ultimul `</body>`).
+  Stilurile din `<style>` se pun pe elemente; ce nu se poate (@media, :hover…) intră într-un al doilea `<style>` din `<head>`, cu
+  fiecare selector prefixat cu clasa blocului, deci codul lipit nu poate restiliza restul emailului. Randarea nu poate fi ținută
+  minute întregi de un cod mic: potrivirea selectorilor ține minte rezultatele (un „span div div … p” peste zeci de div-uri încerca
+  altfel toate combinațiile), iar punerea pe elemente se oprește după 400 000 de perechi element–regulă.
+- **În admin, codul nu intră în pagina adminului** (adminul n-are CSP). Pe pânză, blocul e un `<iframe sandbox="allow-same-origin">`
+  (fără `allow-scripts`, deci nimic din el nu rulează; `allow-same-origin` doar ca pagina să-i măsoare înălțimea), cu `srcdoc`, fără
+  clicuri (`pointer-events:none`), iar codul e citit cu `DOMParser` (un document inert: nimic nu rulează, nicio poză nu se cere) și
+  curățat înainte cu aceleași liste ca pe server. Desktop / Mobil rămân în cadrul izolat de până acum (N1a). Panoul are un `<textarea>`
+  simplu (fără editor de cod).
+- **Garda codului activ** (N1b, `App\Http\GardaCodActiv`) se aplică și aici: un rol parțial (de exemplu „emailuri”) nu poate salva un
+  bloc „Cod HTML” cu `<script>`, `on…` sau `javascript:` noi; refuzul (și al previzualizării) are în plus o frază despre ce să scoată
+  din codul lipit (`MESAJ_BUILDER`), iar builderul îl arată întreg (nu doar în bara de sus). Administratorul general poate salva, dar
+  în bază ajunge codul deja curățat.
+
+Testele: `tools/dev/test-newsletter.php`, Q5–Q9 și Q11–Q13, G8b și G24 în Chromium.
+
 ## Automatizările newsletterului (26 noiembrie 2026)
 
 Pluginul `automatizari` ([PLUGINURI.md](PLUGINURI.md), „Automatizări newsletter”). Ce îl ține sigur:

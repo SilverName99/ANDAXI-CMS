@@ -4,6 +4,9 @@
  * window.EB_DATE). Pânza desenează fiecare bloc cu ACELAȘI HTML ca NewsletterService::renderBlock (varianta de calculator),
  * deci emailul din editor e emailul trimis: blocurile lipite, culorile, marginile, o linie albă din poză. Desktop / Mobil cer
  * emailul de la server (/admin/emails/builder/preview), într-un cadru izolat nou la fiecare clic (sandbox="allow-scripts").
+ * Din 11 dec 2026: bara de text are și „Tăiat” (S, Ctrl+Shift+X); blocul „Cod HTML” nu intră în pagina adminului: pe pânză e un
+ * cadru cu sandbox fără scripturi (codul curățat cu aceleași liste ca HtmlEmailSigur, redesenat după o pauză în scris); conturul și
+ * colțurile (stilContur) și coloanele păstrate pe telefon (un rând de tabel), ca NewsletterService.
  */
 ?>
 <script>
@@ -43,6 +46,7 @@ const BLOCK_TYPES = {
   video:          {label:'Video'},
   button:         {label:'Buton'},
   quote:          {label:'Citat'},
+  html:           {label:'Cod HTML'},
   social:         {label:'Social media'},
   divider:        {label:'Separator'},
   spacer:         {label:'Spațiu'},
@@ -68,7 +72,8 @@ const colWidths = type => {
 const eColoane = t => String(t||'').startsWith('columns_');
 // Ce se poate pune într-o coloană (restul nu are sens la o treime de email: meniul, logo-ul, alte coloane). Produsele (din 3 dec
 // 2026) stau acolo câte unul pe rând, cât coloana (ProduseEmail::html cu lățimea coloanei).
-const IN_COLOANA = ['header','text','image','button','divider','spacer','quote','coupon','coupon_unic','video','products'];
+// „Cod HTML” (11 dec 2026) merge și el într-o coloană.
+const IN_COLOANA = ['header','text','image','button','divider','spacer','quote','coupon','coupon_unic','video','products','html'];
 /** Ce se poate adăuga într-o coloană pe acest email: „Cod unic” doar cu codul automatizării, „Produse” doar cu catalogul. */
 const inColoanaAici = () => IN_COLOANA.filter(x => (x !== 'coupon_unic' || !!D.codUnic) && (x !== 'products' || !!D.cuCatalog));
 const SCRIS_PE_PANZA = ['header','text','quote'];
@@ -121,6 +126,8 @@ function blockDefault(type) {
                 button_color:'#2d7d5f', text_color:'#ffffff', button_radius:6, title_color:'#1f2937', padding_top:16, padding_bottom:16},
     button:    {type:'button',    label:'Apasă aici',              url:'',         align:'center', background:'#ffffff', button_color:'#2d7d5f', text_color:'#ffffff', border_radius:6, padding_top:12, padding_bottom:20, outlook:1},
     quote:     {type:'quote',     content:'Scrie citatul tău...',  author:'',      align:'left',   background:'#f0fdf4', text_color:'#166534', border_color:'#2d7d5f', font_size:16, padding_top:14, padding_bottom:14, padding_left:20, padding_right:24},
+    // Codul lipit (de obicei un email făcut de un asistent AI); pe pânză într-un cadru izolat, curățat de server la salvare.
+    html:      {type:'html',      cod:'', background:'', padding_top:0, padding_bottom:0},
     social:    {type:'social',    links:[{platform:'facebook',url:''},{platform:'instagram',url:''}], align:'center', background:'#ffffff', icon_size:32, padding_top:12, padding_bottom:12},
     divider:   {type:'divider',   background:'#ffffff',            color:'#e5e7eb', width:80, thickness:1, padding_top:8, padding_bottom:8},
     spacer:    {type:'spacer',    height:24,                       background:'#ffffff'},
@@ -505,6 +512,8 @@ async function salveazaAjax(automat) {
         return true;
       }
       stareSalvare('eroare', (d && d.message) || 'Nu s-a putut salva. Încearcă din nou.');
+      // Un refuz cu motiv (de exemplu codul care poate rula, din blocul „Cod HTML”) se vede întreg, nu doar în bara de sus.
+      if (d && d.message) arataToast(d.message, false);
     } catch (e) {
       stareSalvare('eroare', 'Nu s-a putut salva (conexiunea). Încearcă din nou.');
     } finally {
@@ -527,22 +536,35 @@ function stilCadru(b) {
     pl, pr,
     font: ebFontStack(b.font_family) ? 'font-family:' + ebFontStack(b.font_family) + ';' : '',
     bgImg: String(b.bg_image||'').trim() !== '' ? `background-image:url('${esc(adresaMedia(b.bg_image))}');background-size:${['cover','contain','auto'].includes(b.bg_size)?b.bg_size:'cover'};background-repeat:no-repeat;background-position:center;` : '',
+    contur: stilContur(b),
   };
+}
+/** Conturul și colțurile rotunjite (NewsletterService::stilContur): gol fără ele; la coloane, pe fiecare coloană. */
+function stilContur(b) {
+  let st = '';
+  const g = Math.min(10, num(b.contur_latime, 0));
+  if (g > 0) st += `border:${g}px ${['dashed','dotted'].includes(b.contur_stil) ? b.contur_stil : 'solid'} ${esc(hex(b.contur_culoare, '#d1d5db'))};`;
+  const r = Math.min(40, num(b.colturi, 0));
+  if (r > 0) st += `border-radius:${r}px;overflow:hidden;`;
+  return st;
 }
 const ed = (cale) => ` data-edit="${cale}"`;
 
-/** Un bloc, ca în email. `cale` = „i” sau „i.ci.cbi” (pentru scrisul pe pânză); `latime` = lățimea cadrului (680 sau a coloanei). */
-function blockHtml(b, cale, inColoana, latime) {
+/**
+ * Un bloc, ca în email. `cale` = „i” sau „i.ci.cbi” (pentru scrisul pe pânză); `latime` = lățimea cadrului (680 sau a coloanei);
+ * `culoareColoana` = culoarea textului coloanei (o moștenește blocul „Cod HTML” din ea).
+ */
+function blockHtml(b, cale, inColoana, latime, culoareColoana) {
   const s = stilCadru(b);
   const t = String(b.type || 'text');
   switch (t) {
     case 'header': {
       const size = fontSize(b.font_size, 34);
-      return `<div class="nl-text-desktop" style="display:block;text-align:${esc(b.align||'center')};${fundal(b,'#1a7a5e')}${s.bgImg}${s.hPad}${s.vPad}${s.font}color:${esc(b.text_color||'#ffffff')};font-size:${size}px;font-weight:700;"${ed(cale)}>${bogat(b.content ?? '')}</div>`;
+      return `<div class="nl-text-desktop" style="display:block;text-align:${esc(b.align||'center')};${fundal(b,'#1a7a5e')}${s.bgImg}${s.hPad}${s.vPad}${s.contur}${s.font}color:${esc(b.text_color||'#ffffff')};font-size:${size}px;font-weight:700;"${ed(cale)}>${bogat(b.content ?? '')}</div>`;
     }
     case 'text': {
       const size = fontSize(b.font_size, 15);
-      return `<div class="nl-text-desktop" style="display:block;text-align:${esc(b.align||'left')};${fundal(b)}${s.bgImg}${s.hPad}${s.vPad}${s.font}color:${esc(b.text_color||'#1f2937')};font-size:${size}px;line-height:1.6;"${ed(cale)}>${bogat(b.content ?? '')}</div>`;
+      return `<div class="nl-text-desktop" style="display:block;text-align:${esc(b.align||'left')};${fundal(b)}${s.bgImg}${s.hPad}${s.vPad}${s.contur}${s.font}color:${esc(b.text_color||'#1f2937')};font-size:${size}px;line-height:1.6;"${ed(cale)}>${bogat(b.content ?? '')}</div>`;
     }
     case 'image': {
       const url = adresaMedia(b.image_url);
@@ -550,7 +572,7 @@ function blockHtml(b, cale, inColoana, latime) {
       const w = Math.min(100, Math.max(10, num(b.width, 100)));
       const latOutlook = num(b.outlook, 0) ? ` width="${Math.max(1, Math.floor(Math.max(0, (latime || 680) - s.pl - s.pr) * w / 100))}"` : '';
       const exemplu = estePozaExemplu(url) ? `<span class="eb-exemplu" aria-hidden="true">Imagine de exemplu · înlocuiește-o</span>` : '';
-      return `<div style="${s.vPad}${s.hPad}text-align:${esc(b.align||'center')};${fundal(b)}${s.bgImg}">${exemplu}<img src="${attr(url)}" alt="${attr(b.alt||'')}"${latOutlook} style="width:${w}%;max-width:100%;height:auto;border-radius:${Math.max(0,num(b.border_radius,0))}px;border:none;display:inline-block;vertical-align:top;"></div>`;
+      return `<div style="${s.vPad}${s.hPad}text-align:${esc(b.align||'center')};${fundal(b)}${s.bgImg}${s.contur}">${exemplu}<img src="${attr(url)}" alt="${attr(b.alt||'')}"${latOutlook} style="width:${w}%;max-width:100%;height:auto;border-radius:${Math.max(0,num(b.border_radius,0))}px;border:none;display:inline-block;vertical-align:top;"></div>`;
     }
     case 'button': {
       const fs = fontSize(b.font_size, 16);
@@ -558,15 +580,15 @@ function blockHtml(b, cale, inColoana, latime) {
       if (num(b.outlook, 0)) {
         // Butonul „outlook”: același buton, într-un tabel (ca NewsletterService::renderBlock).
         const cb = esc(hex(b.button_color, '#2d7d5f')), r = Math.max(0, num(b.border_radius ?? b.radius, 6));
-        return `<div style="${s.vPad}${s.hPad}${fundal(b)}${s.bgImg}"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="${esc(aliniere(b.align))}">`
+        return `<div style="${s.vPad}${s.hPad}${fundal(b)}${s.bgImg}${s.contur}"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="${esc(aliniere(b.align))}">`
           + `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr><td bgcolor="${cb}" style="background:${cb};border-radius:${r}px;mso-padding-alt:${pv}px ${ph}px;">`
           + `<a href="#" onclick="return false" style="display:inline-block;background:${cb};color:${esc(hex(b.text_color, '#ffffff'))};padding:${pv}px ${ph}px;border-radius:${r}px;text-decoration:none;font-weight:700;font-size:${fs}px;${s.font}">${esc(b.label ?? 'Buton')}</a>`
           + `</td></tr></table></td></tr></table></div>`;
       }
-      return `<div style="text-align:${esc(b.align||'center')};${s.vPad}${s.hPad}${fundal(b)}${s.bgImg}"><a href="#" onclick="return false" style="display:inline-block;background:${esc(b.button_color||'#2d7d5f')};color:${esc(b.text_color||'#ffffff')};padding:${pv}px ${ph}px;border-radius:${Math.max(0,num(b.border_radius ?? b.radius,6))}px;text-decoration:none;font-weight:700;font-size:${fs}px;">${esc(b.label ?? 'Buton')}</a></div>`;
+      return `<div style="text-align:${esc(b.align||'center')};${s.vPad}${s.hPad}${fundal(b)}${s.bgImg}${s.contur}"><a href="#" onclick="return false" style="display:inline-block;background:${esc(b.button_color||'#2d7d5f')};color:${esc(b.text_color||'#ffffff')};padding:${pv}px ${ph}px;border-radius:${Math.max(0,num(b.border_radius ?? b.radius,6))}px;text-decoration:none;font-weight:700;font-size:${fs}px;">${esc(b.label ?? 'Buton')}</a></div>`;
     }
     case 'divider':
-      return `<div style="${fundal(b)}${s.bgImg}${s.hPad}${s.vPad}"><hr style="border:none;border-top:${Math.max(1,num(b.thickness,1))}px solid ${esc(b.color||b.line_color||'#dbe2ea')};margin:0 auto;width:${Math.min(100,Math.max(10,num(b.width,80)))}%;"></div>`;
+      return `<div style="${fundal(b)}${s.bgImg}${s.hPad}${s.vPad}${s.contur}"><hr style="border:none;border-top:${Math.max(1,num(b.thickness,1))}px solid ${esc(b.color||b.line_color||'#dbe2ea')};margin:0 auto;width:${Math.min(100,Math.max(10,num(b.width,80)))}%;"></div>`;
     case 'video': {
       const video = String(b.video_url||'').trim(), cop = adresaMedia(b.thumbnail_url);
       if (!video && !cop) return `<div class="eb-bloc-gol">Video: lipește în dreapta un link TikTok, YouTube sau Vimeo</div>`;
@@ -576,19 +598,19 @@ function blockHtml(b, cale, inColoana, latime) {
       if (cop) h += `<a href="#" onclick="return false" style="text-decoration:none;border:none;"><img src="${attr(cop)}" alt="${attr(titlu || 'Deschide videoclipul')}" style="width:${w}%;max-width:100%;height:auto;border:none;border-radius:${Math.max(0,num(b.border_radius,10))}px;display:inline-block;vertical-align:top;"></a>`;
       if (titlu) h += `<div style="margin-top:10px;${s.font}font-size:15px;font-weight:600;color:${esc(b.title_color||'#1f2937')};">${esc(titlu)}</div>`;
       if (video) h += `<div style="margin-top:${cop||titlu?12:0}px;"><a href="#" onclick="return false" style="display:inline-block;background:${esc(b.button_color||'#2d7d5f')};color:${esc(b.text_color||'#ffffff')};padding:11px 22px;border-radius:${Math.max(0,num(b.button_radius,6))}px;text-decoration:none;font-weight:700;font-size:15px;${s.font}">${esc(String(b.label||'').trim() !== '' ? b.label : '▶ Vezi videoclipul')}</a></div>`;
-      return `<div style="text-align:${esc(b.align||'center')};${fundal(b)}${s.bgImg}${s.hPad}${s.vPad}">${h}</div>`;
+      return `<div style="text-align:${esc(b.align||'center')};${fundal(b)}${s.bgImg}${s.hPad}${s.vPad}${s.contur}">${h}</div>`;
     }
     case 'quote': {
       const qc = esc(b.text_color||'#166534');
       const autor = String(b.author||'').trim();
-      return `<div style="background:${esc(b.background ?? '#f0fdf4')};${s.bgImg}border-left:4px solid ${esc(b.border_color||'#2d7d5f')};${s.vPad}padding-left:${s.pl>0?s.pl:16}px;padding-right:${s.pr}px;${s.font}text-align:${esc(b.align||'left')};"><div style="color:${qc};font-style:italic;font-size:${fontSize(b.font_size,16)}px;line-height:1.6;">&bdquo;<span${ed(cale)}>${bogat(b.content ?? '')}</span>&rdquo;</div>${autor ? `<div style="font-size:12px;color:${qc};opacity:.7;margin-top:5px;">— ${esc(autor)}</div>` : ''}</div>`;
+      return `<div style="background:${esc(b.background ?? '#f0fdf4')};${s.bgImg}${s.contur}border-left:4px solid ${esc(b.border_color||'#2d7d5f')};${s.vPad}padding-left:${s.pl>0?s.pl:16}px;padding-right:${s.pr}px;${s.font}text-align:${esc(b.align||'left')};"><div style="color:${qc};font-style:italic;font-size:${fontSize(b.font_size,16)}px;line-height:1.6;">&bdquo;<span${ed(cale)}>${bogat(b.content ?? '')}</span>&rdquo;</div>${autor ? `<div style="font-size:12px;color:${qc};opacity:.7;margin-top:5px;">— ${esc(autor)}</div>` : ''}</div>`;
     }
     case 'social': {
       const size = Math.max(20, Math.min(80, num(b.icon_size, 32)));
       const culori = {facebook:'#1877f2',instagram:'#e1306c',twitter:'#000000',linkedin:'#0a66c2',youtube:'#ff0000',tiktok:'#010101',pinterest:'#e60023'};
       const icoane = (b.links||[]).map(l => { const p = culori[String(l.platform||'').toLowerCase()] ? String(l.platform).toLowerCase() : 'facebook';
         return `<a href="#" onclick="return false" style="display:inline-block;width:${size}px;height:${size}px;background:${culori[p]};border-radius:50%;margin:0 4px;text-decoration:none;"><img src="/assets/img/social/${p}.png" alt="${esc(p.charAt(0).toUpperCase()+p.slice(1))}" width="${size}" height="${size}" style="display:block;width:${size}px;height:${size}px;border:0;border-radius:50%;"></a>`; }).join('');
-      return `<div style="background:${esc(b.background ?? '#ffffff')};${s.bgImg}${s.hPad}${s.vPad}text-align:${esc(b.align||'center')};">${icoane || '<span class="eb-col-gol" style="display:inline-block">Niciun link social</span>'}</div>`;
+      return `<div style="background:${esc(b.background ?? '#ffffff')};${s.bgImg}${s.hPad}${s.vPad}${s.contur}text-align:${esc(b.align||'center')};">${icoane || '<span class="eb-col-gol" style="display:inline-block">Niciun link social</span>'}</div>`;
     }
     case 'logo': {
       const poza = adresaMedia(String(b.image_url||'').trim() || (D.logo && D.logo.url) || '');
@@ -597,7 +619,7 @@ function blockHtml(b, cale, inColoana, latime) {
       const interior = poza
         ? `<img src="${attr(poza)}" alt="${attr(alt)}" width="${w}" style="width:${w}px;max-width:100%;height:auto;border:none;display:inline-block;vertical-align:top;">`
         : `<span style="display:inline-block;${s.font}color:${esc(hex(b.text_color,'#1f2937'))};font-size:${fontSize(b.font_size,24)}px;font-weight:700;letter-spacing:.06em;line-height:1.2;">${esc((D.logo && D.logo.alt) || '')}</span>`;
-      return `<div style="${fundal(b)}${s.bgImg}${s.hPad}${s.vPad}text-align:${esc(aliniere(b.align))};"><a href="#" onclick="return false" style="text-decoration:none;border:none;">${interior}</a></div>`;
+      return `<div style="${fundal(b)}${s.bgImg}${s.hPad}${s.vPad}${s.contur}text-align:${esc(aliniere(b.align))};"><a href="#" onclick="return false" style="text-decoration:none;border:none;">${interior}</a></div>`;
     }
     case 'menu': {
       const culoare = esc(hex(b.text_color, '#1f2937'));
@@ -605,14 +627,14 @@ function blockHtml(b, cale, inColoana, latime) {
       const linkuri = (b.items||[]).filter(it => String(it.label||'').trim() !== '').map(it =>
         `<a href="#" onclick="return false" style="display:inline-block;padding:6px 12px;${s.font}color:${culoare};font-size:${fs}px;font-weight:600;line-height:1.4;text-decoration:none;">${esc(String(it.label).trim())}</a>`).join('');
       if (!linkuri) return `<div class="eb-bloc-gol">Meniu: adaugă în dreapta categoriile sau linkurile</div>`;
-      return `<div style="${fundal(b)}${s.bgImg}${s.hPad}${s.vPad}text-align:${esc(aliniere(b.align))};">${linkuri}</div>`;
+      return `<div style="${fundal(b)}${s.bgImg}${s.hPad}${s.vPad}${s.contur}text-align:${esc(aliniere(b.align))};">${linkuri}</div>`;
     }
     case 'coupon': {
       const cod = String(b.code||'').trim();
       if (!cod) return `<div class="eb-bloc-gol">Cod reducere: scrie codul în dreapta</div>`;
       const ct = esc(hex(b.text_color, '#1f2937'));
       const text = String(b.content||'').trim(), nota = String(b.note||'').trim();
-      return `<div style="${fundal(b)}${s.bgImg}${s.hPad}${s.vPad}${s.font}text-align:${esc(aliniere(b.align))};">`
+      return `<div style="${fundal(b)}${s.bgImg}${s.hPad}${s.vPad}${s.contur}${s.font}text-align:${esc(aliniere(b.align))};">`
         + (text ? `<div style="color:${ct};font-size:15px;line-height:1.5;margin-bottom:10px;">${bogat(text)}</div>` : '')
         + `<div style="display:inline-block;border:2px dashed ${esc(hex(b.border_color,'#2d7d5f'))};border-radius:8px;padding:12px 22px;background:${esc(hex(b.code_background,'#f0fdf4'))};color:${esc(hex(b.code_color,'#14532d'))};font-size:${fontSize(b.font_size,24)}px;font-weight:700;letter-spacing:.12em;font-family:'Courier New',Courier,monospace;">${esc(cod)}</div>`
         + (nota ? `<div style="color:${ct};font-size:13px;line-height:1.5;margin-top:10px;">${esc(nota)}</div>` : '')
@@ -621,21 +643,28 @@ function blockHtml(b, cale, inColoana, latime) {
     case 'products': return produseHtml(b, latime);
     case 'articole': return articoleHtml(b);
     case 'numaratoare': return numaratoareHtml(b, s);
+    case 'html': return htmlBlocHtml(b, s, latime, inColoana ? (culoareColoana || '#1f2937') : '');
     case 'spacer':
-      return `<div style="height:${Math.max(4, num(b.height,24))}px;${s.hPad}${fundal(b)}${s.bgImg}"></div>`;
+      return `<div style="height:${Math.max(4, num(b.height,24))}px;${s.hPad}${fundal(b)}${s.bgImg}${s.contur}"></div>`;
     default:
       if (eColoane(t)) return coloaneHtml(b, cale);
       return `<div class="eb-bloc-gol">[${esc(t)}]</div>`;
   }
 }
 
-/** Secțiunea cu coloane, ca în email (coloane „spongioase” de cel mult 600 px împreună). */
+/**
+ * Secțiunea cu coloane, ca în email (coloane „spongioase” de cel mult 600 px împreună). Cu „Păstrează coloanele și pe telefon”
+ * (`pastreaza_mobil`), un rând de tabel adevărat; conturul și colțurile stau pe fiecare coloană, cu 5 px în jur (ca serverul).
+ */
 function coloaneHtml(b, cale) {
   const s = stilCadru(b);
   const widths = colWidths(b.type);
   const cols = b.columns || [];
   const colBg = fundal(b);
   const colText = esc(b.text_color || '#1f2937');
+  const contur = s.contur;
+  const grosime = Math.max(0, Math.min(10, num(b.contur_latime, 0)));
+  const pastreaza = !!b.pastreaza_mobil && String(b.pastreaza_mobil) !== '0';
   const celule = widths.map((w, ci) => {
     const maxW = Math.max(120, Math.round(600 * w / 100));
     const copii = (cols[ci] || []).map((sb, cbi) => {
@@ -643,12 +672,286 @@ function coloaneHtml(b, cale) {
       const esteSel = sel && sel.ci === ci && sel.cbi === cbi && sel.i === +cale;
       return `<div class="eb-sub${esteSel ? ' is-sel' : ''}" data-sub="${c}" tabindex="0" role="listitem" aria-label="${attr(etichetaBloc(sb))} în coloana ${ci+1}">`
         + (esteSel ? uneltele(etichetaBloc(sb), true) : '')
-        + blockHtml(sb, c, true, maxW - 20) + `</div>`;
+        + blockHtml(sb, c, true, maxW - 20 - (contur ? 10 + 2 * grosime : 0), b.text_color || '#1f2937') + `</div>`;
     }).join('');
-    return `<div class="nl-col-div eb-col-cell" data-col-i="${cale}" data-col-ci="${ci}" style="display:inline-block;vertical-align:top;width:100%;max-width:${maxW}px;font-size:14px;text-align:left;">`
-      + `<div style="${colBg}color:${colText};padding:10px;line-height:1.55;">${copii || '<span class="eb-col-gol">Trage aici un bloc</span>'}</div></div>`;
+    const interior = `<div style="${colBg}color:${colText};padding:10px;line-height:1.55;${contur}">${copii || '<span class="eb-col-gol">Trage aici un bloc</span>'}</div>`;
+    if (pastreaza) {
+      return `<td class="eb-col-cell" data-col-i="${cale}" data-col-ci="${ci}" width="${w}%" valign="top" style="width:${w}%;vertical-align:top;font-size:14px;text-align:left;${contur ? 'padding:5px;' : ''}">${interior}</td>`;
+    }
+    return `<div class="nl-col-div eb-col-cell" data-col-i="${cale}" data-col-ci="${ci}" style="display:inline-block;vertical-align:top;width:100%;max-width:${maxW}px;font-size:14px;text-align:left;${contur ? 'box-sizing:border-box;padding:5px;' : ''}">`
+      + interior + `</div>`;
   }).join('');
+  if (pastreaza) {
+    return `<div style="${s.vPad}${s.hPad}background:${esc(b.background ?? b.block_background ?? '#ffffff')};${s.bgImg}">`
+      + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed;"><tr>${celule}</tr></table></div>`;
+  }
   return `<div style="${s.vPad}${s.hPad}background:${esc(b.background ?? b.block_background ?? '#ffffff')};${s.bgImg}font-size:0;text-align:center;">${celule}</div>`;
+}
+
+/* ── Blocul „Cod HTML” (11 dec 2026): pe pânză NU intră în pagina adminului. Codul e citit cu DOMParser (un document inert: nimic
+   nu rulează, nicio poză nu se cere), curățat ca HtmlEmailSigur (aceleași liste) și pus într-un cadru izolat: sandbox fără
+   allow-scripts (doar allow-same-origin, ca pagina să-i poată măsura înălțimea), srcdoc, fără clicuri (pointer-events:none, clicul
+   alege blocul). Stilurile lipite rămân în cadru (acolo nu ating restul paginii); @media se judecă la lățimea emailului pe calculator
+   (680 px), ca în emailul randat de server. În email, serverul pune stilurile pe elemente. ── */
+// Aceleași liste ca HtmlEmailSigur::ETICHETE / FARA_CONTINUT / ATRIBUTE (verificat de tools/dev/test-newsletter.php, Q).
+const HTML_ETICHETE = ['table','thead','tbody','tfoot','tr','td','th','caption','colgroup','col','div','p','span','h1','h2','h3','h4','h5','h6','ul','ol','li','dl','dt','dd','a','img','br','hr','strong','b','em','i','u','s','strike','del','ins','sup','sub','small','big','mark','center','font','blockquote','pre','code','abbr','cite','q','wbr','address','section','article','header','footer','main','nav','aside','figure','figcaption','style'];
+const HTML_FARA = ['script','noscript','template','iframe','frame','frameset','object','embed','applet','param','portal','svg','math','form','input','button','select','option','optgroup','textarea','datalist','output','meta','link','base','title','head','audio','video','source','track','canvas','xml','dialog'];
+const HTML_ATRIBUTE = ['style','class','id','align','valign','title','dir','lang','width','height','bgcolor','border','role','cellpadding','cellspacing','colspan','rowspan','nowrap','color','face','size','alt','src','href','target','rel','name','start','type','scope','hspace','vspace','background','aria-label','aria-hidden'];
+const HTML_LATIME_EMAIL = 680;
+const htmlInaltimi = new Map();   // codul (și lățimea) → înălțimea măsurată: cadrul nou pornește direct cu ea
+let temporizatorHtml = null;
+const pozaHtmlSigura = v => { const f = String(v||'').replace(/[\x00-\x20\x7f]+/g, ''); return /^(https?:\/\/|\/\/|\/)[^\s"'<>]*$/i.test(f) || /^\{\{[a-z0-9_]+\}\}$/i.test(f); };
+function decodeazaCss(v) {
+  return String(v).replace(/\\(?:([0-9a-fA-F]{1,6})\s?|([\s\S]))/g, (m, h, c) => {
+    if (h) { const n = parseInt(h, 16); return n > 0 && n <= 0x10FFFF && (n < 0xD800 || n > 0xDFFF) ? String.fromCodePoint(n) : ''; }
+    return c || '';
+  });
+}
+/** HtmlEmailSigur::echilibrat: ghilimelele închise pe același rând, ( ) și [ ] în perechi, fără „\\” la sfârșit, fără „/*” în afara unui șir. */
+function cssEchilibrat(s) {
+  s = String(s);
+  const deschise = [];
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '\\') { if (++i >= s.length) return false; continue; }
+    if (c === '"' || c === "'") {
+      for (i++; i < s.length && s[i] !== c; i++) {
+        if (s[i] === '\n' || s[i] === '\r' || s[i] === '\f' || (s[i] === '\\' && ++i >= s.length)) return false;
+      }
+      if (i >= s.length) return false;
+      continue;
+    }
+    if (c === '/' && s[i + 1] === '*') return false;
+    if (c === '(' || c === '[') deschise.push(c);
+    else if (c === ')' || c === ']') { if (deschise.pop() !== (c === ')' ? '(' : '[')) return false; }
+  }
+  return deschise.length === 0;
+}
+/** HtmlEmailSigur::PROPRIETATI_POZITIE / mutaPesteEmail: nimic din blocul lipit nu se mută peste restul emailului (subsolul cu dezabonarea). */
+const HTML_POZITIE = ['z-index','transform','translate','rotate','scale','inset','inset-block','inset-inline','inset-block-start','inset-block-end','inset-inline-start','inset-inline-end','top','right','bottom','left'];
+function mutaPesteEmail(prop, val) {
+  const baza = prop.replace(/^-(?:webkit|moz|ms|o)-/, '');
+  const dec = decodeazaCss(String(val)).toLowerCase().replace(/\s+/g, ' ').trim();
+  if (baza === 'position') return !['static', 'relative'].includes(dec);
+  if (HTML_POZITIE.includes(baza)) return true;
+  return baza.startsWith('margin') && /(^|[\s(,])-\s*[\d.]/.test(dec);
+}
+/** HtmlEmailSigur::declaratieSigura */
+function declaratieHtmlSigura(prop, val) {
+  if (mutaPesteEmail(prop, val)) return false;
+  if (!/^(-?[a-z][a-z0-9-]*|--[A-Za-z0-9_-]+)$/.test(prop) || !String(val).trim()) return false;
+  if (['behavior','-moz-binding','-ms-behavior','binding'].includes(prop) || /[<{};]/.test(val) || !cssEchilibrat(val)) return false;
+  const dec = decodeazaCss(val).toLowerCase(), compact = dec.replace(/[\x00-\x20\x7f]+/g, '');
+  if (['expression(','javascript:','vbscript:','@import','image-set(','-moz-element(','element('].some(r => compact.includes(r))) return false;
+  if (compact.includes('url(')) {
+    const urls = [...dec.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)"']*))\s*\)/gi)];
+    if (urls.length !== compact.split('url(').length - 1) return false;
+    if (!urls.every(u => /^(https?:\/\/|\/\/|\/(?!\/))/i.test(String((u[1]||'') + (u[2]||'') + (u[3]||'')).replace(/[\x00-\x20\x7f]+/g, '')))) return false;
+  }
+  return true;
+}
+/** Declarațiile unui text de stil: [proprietatea, valoarea, !important]. */
+function declaratiiCss(text) {
+  const rez = [];
+  let bucata = '', sir = '', par = 0;
+  const pune = () => {
+    const k = bucata.indexOf(':');
+    if (k > 0) {
+      let prop = bucata.slice(0, k).trim(); if (!prop.startsWith('--')) prop = prop.toLowerCase();
+      let val = bucata.slice(k + 1).trim(), imp = false;
+      const m = /\s*!\s*important\s*$/i.exec(val);
+      if (m) { imp = true; val = val.slice(0, val.length - m[0].length).trim(); }
+      if (prop && val) rez.push([prop, val, imp]);
+    }
+    bucata = '';
+  };
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (sir) { bucata += c; if (c === '\\') { bucata += text[++i] || ''; } else if (c === sir) sir = ''; continue; }
+    if (c === '"' || c === "'") { sir = c; bucata += c; continue; }
+    if (c === '(') par++; else if (c === ')' && par > 0) par--;
+    if (c === ';' && par === 0) { pune(); continue; }
+    bucata += c;
+  }
+  pune();
+  return rez;
+}
+const scrieCss = decl => decl.map(([p, v, imp]) => p + ':' + v + (imp ? ' !important' : '')).join(';');
+function stilHtmlSigur(text) {
+  const toate = declaratiiCss(String(text).replace(/\/\*[\s\S]*?\*\//g, ' '));
+  const bune = toate.filter(([p, v]) => declaratieHtmlSigura(p, v));
+  return bune.length === toate.length && !/\/\*|</.test(text) ? String(text).trim() : scrieCss(bune);
+}
+/** Valorile atributelor, ca HtmlEmailSigur::atributBun. */
+function atributHtmlBun(nume, v, tag) {
+  const t = String(v).trim();
+  switch (nume) {
+    case 'href': return tag === 'a' && t !== '' && linkSigur(t);
+    case 'src': return tag === 'img' && pozaHtmlSigura(t);
+    case 'background': return ['table','td','th','tr','body'].includes(tag) && pozaHtmlSigura(t);
+    case 'target': return t === '_blank';
+    case 'rel': return /^[a-z ]{1,60}$/i.test(t);
+    case 'width': case 'height': return /^\d{1,4}(\.\d{1,2})?(%|px)?$/i.test(t);
+    case 'border': case 'cellpadding': case 'cellspacing': case 'colspan': case 'rowspan': case 'hspace': case 'vspace': case 'start': return /^\d{1,4}$/.test(t);
+    case 'size': return /^[+-]?\d{1,2}$/.test(t);
+    case 'bgcolor': case 'color': return /^(#[0-9a-f]{3,8}|[a-z]{3,20})$/i.test(t);
+    case 'align': return ['left','center','right','justify','top','middle','bottom'].includes(t.toLowerCase());
+    case 'valign': return ['top','middle','bottom','baseline'].includes(t.toLowerCase());
+    case 'class': return /^[A-Za-z0-9 _-]{0,300}$/.test(v);
+    case 'id': case 'name': return /^[A-Za-z][A-Za-z0-9_.:-]{0,100}$/.test(t);
+    case 'role': return /^[a-z]{1,30}$/.test(t);
+    case 'aria-hidden': return t === 'true' || t === 'false';
+    case 'dir': return ['ltr','rtl','auto'].includes(t.toLowerCase());
+    case 'nowrap': return true;
+    case 'type': case 'scope': case 'lang': return /^[A-Za-z0-9 _-]{0,40}$/.test(t);
+    default: return String(v).length <= 500;
+  }
+}
+function curataAtributeHtml(el, tag) {
+  [...el.attributes].forEach(a => {
+    const nume = a.name.toLowerCase(), v = a.value;
+    const compact = v.replace(/[\x00-\x20\x7f]+/g, '').toLowerCase();
+    if (nume.startsWith('on') || !HTML_ATRIBUTE.includes(nume) || compact.includes('javascript:') || compact.includes('vbscript:') || v.includes('<')) { el.removeAttribute(a.name); return; }
+    if (nume === 'style') { const c = stilHtmlSigur(v); if (!c) el.removeAttribute(a.name); else if (c !== v) el.setAttribute('style', c); return; }
+    if (!atributHtmlBun(nume, v, tag)) el.removeAttribute(a.name);
+  });
+}
+function curataNodHtml(parinte) {
+  [...parinte.childNodes].forEach(n => {
+    if (n.nodeType === 8 || n.nodeType === 7 || n.nodeType === 4 || n.nodeType === 10) { n.remove(); return; }
+    if (n.nodeType !== 1) return;
+    const tag = n.localName.toLowerCase();
+    if (HTML_FARA.includes(tag) || tag === 'style' || tag.includes(':')) { n.remove(); return; }
+    curataNodHtml(n);
+    if (!HTML_ETICHETE.includes(tag)) { n.replaceWith(...n.childNodes); return; }
+    curataAtributeHtml(n, tag);
+    if (tag === 'img' && !n.hasAttribute('src')) n.remove();
+  });
+}
+/** @media pe calculator: se aplică la lățimea emailului (680 px)? Doar condițiile de lățime; orice altă condiție nu. */
+function mediaPeCalculator(prelude) {
+  return String(prelude).split(',').some(q => {
+    q = q.trim().toLowerCase();
+    if (!q) return false;
+    let nu = false;
+    if (q.startsWith('not ')) { nu = true; q = q.slice(4); }
+    let ok = true;
+    q.split(/\s+and\s+/).forEach(p => {
+      const t = p.trim().replace(/^only\s+/, '');
+      if (t === 'screen' || t === 'all') return;
+      const m = /^\(\s*(min|max)-(?:device-)?width\s*:\s*([\d.]+)\s*(px|em|rem)?\s*\)$/.exec(t);
+      if (!m) { ok = false; return; }
+      const px = parseFloat(m[2]) * (m[3] === 'em' || m[3] === 'rem' ? 16 : 1);
+      if (m[1] === 'min' ? HTML_LATIME_EMAIL < px : HTML_LATIME_EMAIL > px) ok = false;
+    });
+    return nu ? !ok : ok;
+  });
+}
+/** CSS-ul lipit, pentru cadrul de pe pânză: fără ce e nesigur, fără @import; @media judecat la 680 px. */
+function cssHtmlPanza(css) {
+  const s = String(css).replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/<!--|-->/g, ' ').replace(/</g, ' ');
+  let i = 0;
+  const n = s.length;
+  const panaLa = capete => {
+    const start = i; let par = 0;
+    for (; i < n; i++) {
+      const c = s[i];
+      if (c === '\\') { i++; continue; }
+      if (c === '"' || c === "'") { const q = c; for (i++; i < n && s[i] !== q && s[i] !== '\n'; i++) { if (s[i] === '\\') i++; } continue; }
+      if (c === '(' || c === '[') par++; else if ((c === ')' || c === ']') && par > 0) par--; else if (par === 0 && capete.includes(c)) break;
+    }
+    return s.slice(start, Math.min(i, n));
+  };
+  const bloc = () => {
+    const start = i; let ad = 1;
+    for (; i < n; i++) {
+      const c = s[i];
+      if (c === '\\') { i++; continue; }
+      if (c === '"' || c === "'") { const q = c; for (i++; i < n && s[i] !== q && s[i] !== '\n'; i++) { if (s[i] === '\\') i++; } continue; }
+      if (c === '{') ad++; else if (c === '}' && --ad === 0) { const t = s.slice(start, i); i++; return t; }
+    }
+    return s.slice(start);
+  };
+  const reguli = adancime => {
+    let out = '';
+    while (i < n) {
+      while (i < n && /\s/.test(s[i])) i++;
+      if (i >= n) break;
+      if (s[i] === '}') { i++; if (adancime > 0) return out; continue; }
+      const at = /^@(-?[a-zA-Z][a-zA-Z0-9-]*)/.exec(s.slice(i, i + 64));
+      if (at) {
+        i += at[0].length;
+        const nume = at[1].toLowerCase(), prelude = panaLa('{;').trim();
+        if (i >= n) break;
+        if (s[i] === ';') { i++; continue; }
+        i++;
+        if ((nume === 'media' || nume === 'supports') && adancime < 4) {
+          const interior = reguli(adancime + 1);
+          if (!/^[a-zA-Z0-9\s(),:.\-/%]*$/.test(prelude) || !cssEchilibrat(prelude)) continue;
+          if (nume === 'media') { if (mediaPeCalculator(prelude)) out += interior; }
+          else out += '@supports ' + prelude + '{' + interior + '}';
+        } else {
+          const corp = bloc();
+          if (nume === 'font-face') out += '@font-face{' + scrieCss(declaratiiCss(corp).filter(([p, v]) => declaratieHtmlSigura(p, v))) + '}';
+          else if ((nume === 'keyframes' || nume === '-webkit-keyframes') && !/expression\(|javascript:|url\(/i.test(decodeazaCss(corp))) out += '@' + nume + ' ' + prelude + '{' + corp + '}';
+        }
+        continue;
+      }
+      const sel = panaLa('{;}');
+      if (i >= n) break;
+      if (s[i] === '}') continue;
+      i++;
+      if (s[i - 1] === ';') continue;
+      const decl = declaratiiCss(bloc()).filter(([p, v]) => declaratieHtmlSigura(p, v));
+      if (decl.length && sel.trim() && cssEchilibrat(sel.trim().replace(/\s+/g, ' '))) out += sel.trim() + '{' + scrieCss(decl) + '}';
+    }
+    return out;
+  };
+  return reguli(0);
+}
+/** Documentul cadrului de pe pânză pentru codul lipit (curățat; null dacă nu rămâne nimic de arătat). */
+function documentHtmlPanza(cod, culoareColoana) {
+  const doc = new DOMParser().parseFromString(String(cod).slice(0, 300000), 'text/html');
+  // Ca serverul: fără stilurile din etichetele care pleacă cu tot conținutul (<noscript>, <svg>, <select>…; <head> rămâne).
+  const fara = HTML_FARA.filter(t => t !== 'head').join(',');
+  const css = [...doc.querySelectorAll('style')].filter(st => st.namespaceURI === 'http://www.w3.org/1999/xhtml' && !st.parentElement.closest(fara))
+    .map(st => st.textContent).join('\n');
+  curataNodHtml(doc.body);
+  const corp = doc.body;
+  [...corp.attributes].forEach(a => { if (!['style','class','id','dir','lang','bgcolor'].includes(a.name.toLowerCase())) corp.removeAttribute(a.name); });
+  curataAtributeHtml(corp, 'body');
+  if (!corp.children.length && !corp.textContent.trim()) return null;
+  // Ce moștenește blocul în email: corpul emailului (Arial, #1f2937, 16 px) sau coloana (14 px, rândul 1,55, culoarea ei).
+  const mostenit = 'body{font-family:Arial,sans-serif;color:' + (culoareColoana ? esc(hex(culoareColoana, '#1f2937')) + ';font-size:14px;line-height:1.55' : '#1f2937') + ';}';
+  const atribute = [...corp.attributes].map(a => ` ${a.name}="${attr(a.value)}"`).join('');
+  return `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;}${mostenit}</style><style>${cssHtmlPanza(css)}</style></head><body${atribute}>${corp.innerHTML}</body></html>`;
+}
+function htmlBlocHtml(b, s, latime, culoareColoana) {
+  const cod = String(b.cod || '');
+  if (!cod.trim()) return `<div class="eb-bloc-gol">Cod HTML: lipește în dreapta codul (un email întreg sau o bucată, de exemplu făcut de un asistent AI)</div>`;
+  const doc = documentHtmlPanza(cod, culoareColoana);
+  if (doc === null) return `<div class="eb-bloc-gol">Cod HTML: din codul lipit nu rămâne nimic de arătat în email (scripturile, formularele și cadrele se scot)</div>`;
+  const cheie = (latime || HTML_LATIME_EMAIL) + '|' + (culoareColoana || '') + '|' + cod;
+  const h = htmlInaltimi.get(cheie) || 60;
+  return `<div style="${fundal(b, '')}${s.bgImg}${s.hPad}${s.vPad}${s.contur}"><iframe class="eb-html-cadru" sandbox="allow-same-origin" srcdoc="${attr(doc)}" data-html-cheie="${attr(cheie)}" title="Blocul Cod HTML (fără scripturi)" tabindex="-1" aria-hidden="true" scrolling="no" style="display:block;width:100%;height:${h}px;border:0;pointer-events:none;background:transparent;"></iframe></div>`;
+}
+/** Înălțimea cadrului = a documentului din el (măsurată după încărcare, cu poze cu tot, și încă o dată puțin mai târziu). */
+function legaCadruHtml(cadru) {
+  const cheie = cadru.dataset.htmlCheie;
+  const masoara = () => {
+    try {
+      const d = cadru.contentDocument;
+      if (!d || !d.documentElement || !d.body || !cadru.isConnected) return;
+      const el = d.documentElement, st = d.defaultView.getComputedStyle(el);
+      const h = el.getBoundingClientRect().height + (parseFloat(st.marginTop) || 0) + (parseFloat(st.marginBottom) || 0);
+      if (h > 0) {
+        if (htmlInaltimi.size > 50) htmlInaltimi.clear(); // cheia ține tot codul: fără curățare, fiecare pauză în scris rămânea în memorie
+        htmlInaltimi.set(cheie, h);
+        if (Math.abs(h - cadru.getBoundingClientRect().height) > 0.01) cadru.style.height = h + 'px';
+      }
+    } catch (e) { /* cadrul s-a dus între timp */ }
+  };
+  cadru.addEventListener('load', () => { masoara(); setTimeout(masoara, 300); setTimeout(masoara, 1200); });
 }
 
 /* ── Produsele: cele alese au copia lor; cele automate se cer serverului (aceeași alegere ca la trimitere) ── */
@@ -707,7 +1010,7 @@ function produseHtml(b, latime) {
   // email, unde fiecare client le vede pe ale lui).
   // La fel „Produsele din coș”: pe pânză un coș abandonat de exemplu.
   const nota = (b.mod||'manual') !== 'auto' ? '' : ({ultima_comanda:'Pentru fiecare client: produsele din ultima lui comandă', cos:'Pentru fiecare client: produsele din coșul lui'})[b.sursa] || '';
-  return `<div style="${fundal(b)}${s.hPad}${s.vPad}text-align:center;">`
+  return `<div style="${fundal(b)}${s.hPad}${s.vPad}${s.contur}text-align:center;">`
     + (titlu ? `<div style="${s.font}font-size:18px;font-weight:700;line-height:1.3;color:${esc(hex(b.title_color,'#1f2937'))};padding:4px 12px 6px;">${esc(titlu)}</div>` : '')
     + (nota ? `<div class="eb-pe-client"><span>${esc(nota)}</span></div>` : '')
     + `<div style="font-size:0;text-align:center;">${celule}</div></div>`;
@@ -776,7 +1079,7 @@ function numaratoareHtml(b, s) {
     ? `<div style="font:700 ${px(15)} 'Trebuchet MS',Arial,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:${etc};text-align:center;padding-top:${px(12)};">${esc(String(b.text_final).trim())}</div>`
     : `<div style="white-space:nowrap;padding-top:${px(13)};">${et.map((t, i) => `<div style="display:inline-block;width:${px(120)};margin-right:${px(i < 3 ? 40 : 0)};font:700 ${px(12)} 'Trebuchet MS',Arial,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:${etc};text-align:center;">${esc(t)}</div>`).join('')}</div>`;
   const text = String(b.content||'').trim();
-  return `<div style="${fundal(b)}${s.bgImg}${s.hPad}${s.vPad}${s.font}text-align:${esc(aliniere(b.align))};">`
+  return `<div style="${fundal(b)}${s.bgImg}${s.hPad}${s.vPad}${s.contur}${s.font}text-align:${esc(aliniere(b.align))};">`
     + (text ? `<div style="color:${esc(hex(b.text_color,'#1f2937'))};font-size:16px;line-height:1.5;font-weight:600;margin-bottom:12px;">${bogat(text)}</div>` : '')
     + `<div class="eb-numaratoare" style="display:inline-block;width:${lat}px;max-width:100%;height:${px(118)};white-space:nowrap;overflow:hidden;text-align:left;" title="${attr('În email: o imagine care numără (GIF)')}">${casute}${etichete}</div>`
     + `</div>`;
@@ -822,7 +1125,7 @@ function articoleHtml(b) {
     }).join('');
   }
   const titlu = String(b.title||'').trim();
-  return `<div style="${fundal(b)}${s.bgImg}${s.hPad}${s.vPad}text-align:center;">`
+  return `<div style="${fundal(b)}${s.bgImg}${s.hPad}${s.vPad}${s.contur}text-align:center;">`
     + (titlu ? `<div style="${s.font}font-size:20px;font-weight:700;line-height:1.3;color:${esc(hex(b.title_color,'#1f2937'))};padding:4px 12px 10px;">${esc(titlu)}</div>` : '')
     + `<div style="font-size:0;text-align:center;">${celule}</div></div>`;
 }
@@ -866,6 +1169,7 @@ function renderCanvas() {
         + blockHtml(b, String(i), false) + `</div>`;
     }).join('') + `<div class="eb-indicator" id="eb-indicator"></div>`;
   }
+  canvas.querySelectorAll('iframe.eb-html-cadru').forEach(legaCadruHtml);
   // Scrisul pe pânză: textul blocului ales (titlu, text, citat) devine editabil.
   const ales = blocAles();
   if (ales && D.poateModifica && SCRIS_PE_PANZA.includes(ales.type)) {
@@ -989,6 +1293,14 @@ function selecteaza(nou, focus) {
     if (!el) return;
     if (e.key === 'Enter') { e.preventDefault(); document.execCommand('insertLineBreak'); }
     if (e.key === 'Escape') { e.preventDefault(); inchideEditarea(true); focusBloc(); }
+    // Tăiat: Ctrl+Shift+X (11 dec 2026), ca în Google Docs / Word pe web; în text devine <s>…</s>.
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'x') {
+      e.preventDefault();
+      document.execCommand('styleWithCSS', false, false);
+      document.execCommand('strikeThrough');
+      scrieDinPanza(el);
+      return;
+    }
     if ((e.ctrlKey || e.metaKey) && ['b','i','u'].includes(e.key.toLowerCase())) {
       e.preventDefault();
       document.execCommand({b:'bold', i:'italic', u:'underline'}[e.key.toLowerCase()]);
@@ -1167,7 +1479,7 @@ function puneCursorul(x, y) {
   if (r && el.contains(r.startContainer)) { const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); }
 }
 
-/* ── Bara mică de text (B / I / U / link / culoare) ── */
+/* ── Bara mică de text (B / I / U / S / link / culoare) ── */
 let raportBara = false;
 let selectieSalvata = null;
 function arataBaraText(el) {
@@ -1278,7 +1590,17 @@ function imagineFundal(b) {
     <select data-k="bg_size" aria-label="Cum se așază imaginea de fundal"><option value="cover" ${(b.bg_size||'cover')==='cover'?'selected':''}>Acoperă tot</option><option value="contain" ${b.bg_size==='contain'?'selected':''}>Încape toată</option><option value="auto" ${b.bg_size==='auto'?'selected':''}>Mărimea ei</option></select>`);
 }
 function textBogat(k, v) {
-  return camp('Textul (îl poți scrie și direct în email)', `<textarea data-k="${k}" rows="4">${esc(v||'')}</textarea>`, 'Rând nou = Enter. Pe email, selectează textul ca să-l faci îngroșat, cursiv, subliniat, link sau colorat.');
+  return camp('Textul (îl poți scrie și direct în email)', `<textarea data-k="${k}" rows="4">${esc(v||'')}</textarea>`, 'Rând nou = Enter. Pe email, selectează textul ca să-l faci îngroșat, cursiv, subliniat, tăiat, link sau colorat.');
+}
+/** „Contur și colțuri” (11 dec 2026): pe caseta blocului; la secțiunile cu coloane, pe fiecare coloană. 0 = fără. */
+function grupContur(b, peColoane) {
+  const g = Math.max(0, Math.min(10, num(b.contur_latime, 0))), r = Math.max(0, Math.min(40, num(b.colturi, 0)));
+  return grupCamp(peColoane ? 'Contur și colțuri (pe fiecare coloană)' : 'Contur și colțuri', `
+    ${glisor('contur_latime', g, 0, 10, 'Grosimea conturului (px, 0 = fără)')}
+    ${grupCamp('Culoarea conturului', culori('contur_culoare', b.contur_culoare, '#d1d5db'))}
+    ${grupCamp('Linia conturului', segment('contur_stil', ['dashed','dotted'].includes(b.contur_stil) ? b.contur_stil : 'solid', [['solid','Continuă'],['dashed','Liniuțe'],['dotted','Puncte']]))}
+    ${glisor('colturi', r, 0, 40, 'Colțuri rotunjite (px, 0 = drepte)')}`,
+    (peColoane ? 'Se pun pe fiecare coloană (cu fundalul ei), cu puțin spațiu între ele. ' : '') + 'Outlook pe calculator arată colțurile drepte; conturul se vede peste tot.');
 }
 
 function campuri(b) {
@@ -1495,6 +1817,13 @@ function campuri(b) {
       asp.push(grupCamp('Culoare text', culori('text_color', b.text_color, '#166534')));
       asp.push(grupCamp('Culoare bordură', culori('border_color', b.border_color, '#2d7d5f')));
       break;
+    case 'html':
+      cont.push(camp('Codul HTML', `<textarea data-cod-html class="eb-cod" rows="16" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" placeholder="${attr('Lipește aici codul: un email întreg (<html>…</html>) sau doar o bucată')}">${esc(b.cod || '')}</textarea>`,
+        'Lipește codul primit (de exemplu de la un asistent AI). Stilurile din &lt;style&gt; se pun singure pe elemente. În email rămân tabelele, textele, pozele cu adrese https://, linkurile și stilurile; scripturile, formularele, cadrele (iframe) și desenele SVG se scot.'));
+      cont.push(`<div class="eb-info-mic">Pe pânză codul se vede într-un cadru separat, fără scripturi; emailul cum pleacă îl vezi la <b>Desktop</b> / <b>Mobil</b>. Lista de verificare îți spune ce s-a scos și ce stiluri nu se pot pune pe elemente (unele programe de email nu le arată).</div>`);
+      if (!D.adminGeneral) cont.push(`<div class="eb-avert-mic">Doar Administratorul General poate salva cod cu scripturi, atribute care încep cu „on” (onclick, onload…) sau linkuri javascript:. Scoate-le din codul lipit înainte să salvezi (oricum nu ajung în email).</div>`);
+      asp.push(grupCamp('Fundal', culori('background', b.background, '#ffffff'), 'Gol = fără fundal (se vede ce e dedesubt, ca în codul lipit).'));
+      break;
     case 'social': {
       const platforme = ['facebook','instagram','twitter','linkedin','youtube','tiktok','pinterest'];
       cont.push(grupCamp('Rețelele', `<div class="eb-lista">${(b.links||[]).map((l, j) => `<div class="eb-lista-rand">
@@ -1529,10 +1858,13 @@ function campuri(b) {
         });
         asp.push(grupCamp('Fundalul secțiunii', culori('background', b.background, '#ffffff')));
         asp.push(imagineFundal(b));
+        asp.push(grupCamp('Pe telefon', bifa('pastreaza_mobil', !!b.pastreaza_mobil && String(b.pastreaza_mobil) !== '0', 'Păstrează coloanele și pe telefon'),
+          'Nebifat: pe telefon coloanele trec una sub alta. Bifat: rămân una lângă alta (mai înguste), în Gmail, Apple Mail și Outlook.'));
       } else {
         cont.push('<p class="eb-nota">Bloc necunoscut: rămâne cum e.</p>');
       }
   }
+  asp.push(grupContur(b, eColoane(t)));
   if (!['spacer'].includes(t)) asp.push(margini(b));
   const afis = [
     bifa('hide_mobile', !!b.hide_mobile, 'Ascunde pe mobil'),
@@ -1621,6 +1953,16 @@ function legaPanou(corp, b) {
       updateBlock({[k]: v}, !reface);
     });
   });
+  // Codul blocului „Cod HTML”: fiecare literă intră în bloc (salvarea, istoricul), dar pânza (cadrul) se redesenează abia după o
+  // scurtă pauză în scris, nu la fiecare tastă.
+  corp.querySelectorAll('[data-cod-html]').forEach(ta => ta.addEventListener('input', () => {
+    if (editare) { editare = null; ascundeBaraText(); }
+    pushHistoryRar();
+    b.cod = ta.value;
+    sync(); markDirty();
+    clearTimeout(temporizatorHtml);
+    temporizatorHtml = setTimeout(() => { temporizatorHtml = null; renderCanvas(); }, 450);
+  }));
   corp.querySelectorAll('[data-kc]').forEach(el => el.addEventListener('change', () => {
     if (el.dataset.kc === '_fara_fundal') { updateBlock({background: el.checked ? '' : '#ffffff'}); return; }
     updateBlock({[el.dataset.kc]: el.checked ? 1 : 0}, true);

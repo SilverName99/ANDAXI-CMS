@@ -35,6 +35,13 @@ final class GardaCodActiv
         . 'salva cod. Poți salva conținutul fără acest cod (sau cu codul de dinainte, neschimbat), ori îi poți cere '
         . 'Administratorului General să-l salveze.';
 
+    /**
+     * Adăugat la mesaj pentru builderul de emailuri (salvarea și previzualizarea): codul vine aproape mereu din blocul „Cod HTML”
+     * (11 dec 2026), unde omul a lipit un email întreg, cu scripturi. Ce să scoată, pe înțelesul lui; în email oricum nu ajung.
+     */
+    public const MESAJ_BUILDER = ' Dacă ai lipit cod într-un bloc „Cod HTML”: scoate din el scripturile (<script>…</script>), atributele '
+        . 'care încep cu „on” (onclick, onload…) și linkurile javascript:, apoi salvează din nou. Oricum nu ajung în email.';
+
     /** Acțiunea din Jurnal activitate. */
     public const JURNAL = 'cod_activ_refuzat';
 
@@ -291,7 +298,7 @@ final class GardaCodActiv
     /** @param list<string> $neacoperite */
     private static function refuza(?PDO $db, string $tipar, string $cale, array $neacoperite): void
     {
-        $mesaj = self::mesaj($neacoperite);
+        $mesaj = self::mesaj($neacoperite) . (str_starts_with($tipar, '/admin/emails/builder') ? self::MESAJ_BUILDER : '');
         if ($db instanceof PDO) {
             AdminActivityLog::log($db, self::JURNAL, [
                 'adresa' => $cale,

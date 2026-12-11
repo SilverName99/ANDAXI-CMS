@@ -1560,7 +1560,7 @@ licență de dezvoltare; „toate” îl are. **Are nevoie de**: magazin. Fără
   - **Așezarea.** Bara de sus: ← Înapoi, numele, starea (Ciornă…), starea salvării, Anulează / Refă, Editez / Desktop / Mobil,
     Salvează, Continuă la destinatari (pașii newsletterului rămân sub ea). Stânga, paleta de 260 px cu căutare și trei grupuri:
     Magazin (Logo, Meniu, Produse — cu catalogul pe site —, Cod reducere — cu magazinul), Conținut (Titlu, Text, Imagine, Buton,
-    Video, Citat, Countdown — nu în emailurile comenzilor —, Articole blog — cu blogul pe site, nu în emailurile comenzilor —), Așezare (2 coloane, 3 coloane, Separator,
+    Video, Citat, Cod HTML, Countdown — nu în emailurile comenzilor —, Articole blog — cu blogul pe site, nu în emailurile comenzilor —), Așezare (2 coloane, 3 coloane, Separator,
     Spațiu) și „Mai mult” (coloanele 60/40, 40/60, 70/30, 30/70, Social media).
     Un bloc se adaugă cu clic (după blocul ales; într-o coloană, dacă e ales un bloc din ea) sau trăgându-l în email ori într-o
     coloană. Mijloc: subiectul și emailul de 680 px (lățimea emailului pe calculator), desenat cu același HTML ca
@@ -1571,10 +1571,28 @@ licență de dezvoltare; „toate” îl are. **Are nevoie de**: magazin. Fără
     px cu Conținut / Aspect / Afișare (fără bloc ales: subiectul, numele și setările șablonului). Sub 1600 px meniul adminului se
     strânge singur (dacă omul nu l-a deschis anume), ca la 1366 px să încapă emailul și cele două panouri.
   - **Scrisul pe pânză.** Textul, titlul și citatul blocului ales se scriu direct în email (contenteditable), cu bara mică B / I / U /
-    link / culoare / scoate formatarea; Enter = rând nou. Textul ajunge în bloc în formatul de până acum (text cu rânduri noi și
+    S (tăiat, Ctrl+Shift+X, din 11 dec 2026) / link / culoare / scoate formatarea; Enter = rând nou. Textul ajunge în bloc în formatul de până acum (text cu rânduri noi și
     etichetele editorului; culoarea ca `<span style="color:#rrggbb">`), câmpul „Textul” din panou rămâne. Lipirea aduce doar text.
     Pânza desenează textul ca serverul: totul scăpat, apoi doar etichetele editorului (`allowRichTags`), deci un text cu cod nu rulează
     în admin ([SECURITATE.md](SECURITATE.md), „Builderul newsletterului”).
+  - **Cod HTML (11 dec 2026).** Un bloc (și într-o coloană) în care omul lipește cod făcut în altă parte, de obicei de un asistent AI
+    (des un email întreg, `<html><head><style>…`). La salvare se scoate ce poate rula sau nu merge în email (scripturi, formulare,
+    cadre, svg…), restul rămâne cum l-a lipit, ca să-l poată schimba (`App\Support\HtmlEmailSigur::curata`). La randare intră doar ce e
+    în `<body>`, iar stilurile din `<style>` se pun singure pe elemente (selectorii simpli: eticheta, .clasa, #id, [atribut], înșirați
+    cu spațiu sau „>”; fără să schimbe stilul scris deja pe element); ce nu se poate pune pe elemente (@media, :hover, @font-face…)
+    rămâne în `<head>`, limitat la bloc, iar lista de verificare spune care sunt („Blocul Cod HTML are stiluri care nu se pot pune pe
+    elemente…; unele programe de email nu le arată”) și ce s-a scos. Pe pânză, codul e într-un cadru izolat fără scripturi
+    ([SECURITATE.md](SECURITATE.md), „Blocul Cod HTML”), redesenat după o scurtă pauză în scris. Doar administratorul general poate
+    salva un cod cu scripturi (oricum scoase); ceilalți primesc un mesaj cu ce să scoată.
+  - **Contur și colțuri (11 dec 2026).** În Aspect, la orice bloc: grosimea conturului (0–10 px), culoarea, linia (continuă, liniuțe,
+    puncte) și colțurile rotunjite (0–40 px), pe caseta blocului (cea cu fundalul). La secțiunile cu coloane, „pe fiecare coloană”:
+    fiecare coloană e o casetă cu conturul și colțurile ei, cu 5 px în jur. Outlook pe calculator arată colțurile drepte (conturul se
+    vede). Cheile (`contur_latime`, `contur_culoare`, `contur_stil`, `colturi`) se scriu doar când sunt folosite.
+  - **Păstrează coloanele și pe telefon (11 dec 2026).** O bifă la secțiunile cu coloane (`pastreaza_mobil`): coloanele devin un rând
+    de tabel adevărat și rămân una lângă alta și pe telefon (Gmail, Apple Mail, Outlook); nebifat, ca până acum, trec una sub alta.
+  - **Builderul vechi** (`views/admin/emails.php`, încă deschis la adresa lui) nu știe blocurile de după el (Citat, Logo, Meniu,
+    Produse, Cod reducere, Countdown, Articole blog, coloanele 60/40…, și acum Cod HTML, conturul, coloanele păstrate pe telefon):
+    un email deschis și salvat acolo le pierde, ca și până acum. Emailurile se lucrează în builderul acesta.
   - **Logo** — logo-ul site-ului (tema pachetului `tema.json` → `newsletter.logo`, ca șabloanele; altfel `email_logo_url`, apoi
     `store_logo_url`; fără niciunul, numele magazinului scris mare) pe fundal alb, cu mărimea (lățimea în px), alinierea, linkul (prima
     pagină) și o altă poză, opțional. **Meniu** — categoriile catalogului cu adresele lor (`/categorie/<slug>`), alese din listă,

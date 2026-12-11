@@ -42,6 +42,12 @@ declare(strict_types=1);
  * N. Blocul „Countdown” (3 dec 2026): normalizarea, emailul (imaginea semnată, linkul, textul alternativ), modul „până expiră codul”
  *    (semnul, abonatul, campania), imaginea prin server (200 image/gif, 60 de cadre, no-store, fără cookie; 404 la o semnătură greșită;
  *    un cadru după sfârșit), timpul și mărimea desenului, cache-ul, paleta, pluginul oprit.
+ * Q. Builderul (11 dec 2026): „Tăiat” (butonul S, Ctrl+Shift+X; salvat și randat cu <s>), conturul și colțurile (pe caseta blocului, pe fiecare
+ *    coloană; cheile doar când sunt folosite: fără ele octet cu octet ca înainte), „Păstrează coloanele și pe telefon” (un rând de tabel), blocul
+ *    „Cod HTML” (HtmlEmailSigur: ce se scoate, ce rămâne, idempotența, CodActiv; stilurile puse pe elemente și cele rămase limitate la bloc; în
+ *    email un singur </body>, al doilea <style> doar cu ele; aceleași liste pe pânză; lista de verificare; garda codului activ cu rolul emailuri;
+ *    Q13: xmlns / xml:…, „<” în valori, CSS neechilibrat, <body> din comentarii, cod stricat idempotent, randarea fără minute întregi;
+ *    Q14: nimic din codul lipit nu se mută peste subsolul cu dezabonarea — position, top / left, z-index, transform, margini negative).
  * G. Builderul în Chromium (tools/dev/newsletter-builder-browser.cjs), pe un newsletter nou, nesalvat: Desktop → Mobil → Editez →
  *    Desktop → Mobil → Desktop arată de fiecare dată emailul (680 / 375 px), într-un cadru izolat nou; înălțimea e a emailului; doar
  *    ultimul clic se pune; o eroare se spune; titlul pus într-o coloană se vede, cu eticheta lui; pânza e lipită și de aceeași înălțime
@@ -49,7 +55,8 @@ declare(strict_types=1);
  *    Refă; tastatura; salvarea automată; 1366 px; „Alege un șablon” (G14–G19): miniaturile adevărate, tastatura, previzualizarea Desktop /
  *    Mobil, întrebarea peste un email cu conținut, Anulează, aceleași blocuri ca înainte, 390 px; mișcarea pe pânză (G20: aceeași ordine a
  *    blocurilor cu mișcarea pornită și cu „mișcare redusă”); „Produse” într-o secțiune cu 2 coloane, cu „Produsele din ultima comandă”
- *    (G23; fără „Produsele din coș”, care e doar la automatizările „Coș abandonat”: test-automatizari.php, B4b).
+ *    (G23; fără „Produsele din coș”, care e doar la automatizările „Coș abandonat”: test-automatizari.php, B4b); „Tăiat” în bara de text (G7b),
+ *    un cod rău într-un bloc „Cod HTML” care nu rulează în pagina adminului (G8b), blocurile noi cu pânza = emailul și pe telefon (G24).
  *    Fără Chromium: --fara-browser.
  * P. Popup-ul de abonare (public/assets/{css,js}/optin-popup.*) în Chromium (tools/dev/optin-popup-browser.cjs, 4 dec 2026), cu un
  *    antet de test ca al Biovitality: după „Mă abonez” mesajul rămâne (tot deschis după 5 s), cu „Închide”; Esc, fundalul, „×”;
@@ -1468,6 +1475,283 @@ $licenta('toate');
 $verifica('N9 paleta: „Countdown” în newslettere (fără modul codului unic), nu în emailurile comenzilor; cu pluginul newsletter oprit adresa dă 404',
     str_contains($builderN, 'data-block-type="numaratoare"') && str_contains($builderN, '"numaratoareCod":false')
     && !str_contains($comandaN, 'data-block-type="numaratoare"') && $opritN['cod'] === 404, json_encode([strlen($builderN), strlen($comandaN), $opritN['cod']]));
+
+// =====================================================================
+$scrie('');
+$scrie('== Q. Builderul (11 dec 2026): „Tăiat”, conturul și colțurile, coloanele păstrate pe telefon, blocul „Cod HTML”');
+$hes = \App\Support\HtmlEmailSigur::class;
+$bazaQ = rtrim((string) getenv('APP_URL'), '/');
+$jsonQ = static fn (mixed $v): string => (string) json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+$scriptQ = (string) file_get_contents($radacina . '/views/admin/emails/builder-script.php');
+// Q2: conturul și colțurile pe un bloc simplu, pe caseta lui (cea cu fundalul); cheile doar când sunt folosite.
+$simpluQ = ['type' => 'image', 'image_url' => '/uploads/demo/ceai-de-menta.png', 'alt' => 'Ceai', 'background' => '#fef3c7', 'outlook' => 1, 'padding_left' => 20, 'padding_right' => 20];
+$normQ2 = $ns::normalizeBlocks([$simpluQ + ['contur_latime' => 2, 'contur_culoare' => '#be185d', 'contur_stil' => 'dashed', 'colturi' => 16],
+    $simpluQ + ['contur_latime' => 99, 'contur_culoare' => 'red;background:url(x)', 'contur_stil' => 'groove', 'colturi' => 400],
+    $simpluQ + ['contur_latime' => 0, 'colturi' => 0, 'contur_culoare' => '#000000', 'contur_stil' => 'dotted']]);
+$htmlQ2 = $ns::renderHtmlFromBlocks([$normQ2[0]], 'x', false);
+$tipuriQ2 = [['type' => 'header', 'content' => 'T'], ['type' => 'text', 'content' => 'T'], ['type' => 'image', 'image_url' => '/x.png'], ['type' => 'button', 'label' => 'B'],
+    ['type' => 'button', 'label' => 'B', 'outlook' => 1], ['type' => 'divider'], ['type' => 'video', 'video_url' => 'https://www.youtube.com/watch?v=abc'],
+    ['type' => 'quote', 'content' => 'Q'], ['type' => 'social', 'links' => [['platform' => 'facebook', 'url' => 'https://facebook.com/x']]], ['type' => 'logo'],
+    ['type' => 'menu', 'items' => [['label' => 'A', 'url' => '/a']]], ['type' => 'coupon', 'code' => 'X'], ['type' => 'spacer'], ['type' => 'html', 'cod' => '<p>h</p>']];
+$faraConturQ2 = [];
+foreach ($tipuriQ2 as $tipQ) {
+    $faraConturQ2[$tipQ['type']] = !str_contains($ns::renderHtmlFromBlocks([$tipQ + ['contur_latime' => 1, 'colturi' => 3]], 'x', false),
+        'border:1px solid #d1d5db;border-radius:3px;overflow:hidden;');
+}
+$verifica('Q2 conturul și colțurile pe un bloc simplu: pe caseta lui, cea cu fundalul (border, border-radius, overflow:hidden), pe fiecare tip de bloc; '
+    . 'cheile se normalizează (grosimea 1–10 px, culoarea doar #…, linia solid / dashed / dotted, colțurile 1–40 px) și se scriu doar când sunt '
+    . 'folosite: cu 0 (sau fără ele) blocul normalizat și emailul sunt octet cu octet cele de dinainte',
+    str_contains($htmlQ2, '<div style="padding-top:0px;padding-bottom:0px;padding-left:20px;padding-right:20px;text-align:center;background:#fef3c7;'
+        . 'border:2px dashed #be185d;border-radius:16px;overflow:hidden;"><img')
+    && $normQ2[0]['contur_latime'] === 2 && $normQ2[0]['contur_culoare'] === '#be185d' && $normQ2[0]['contur_stil'] === 'dashed' && $normQ2[0]['colturi'] === 16
+    && $normQ2[1]['contur_latime'] === 10 && $normQ2[1]['contur_culoare'] === '#d1d5db' && !isset($normQ2[1]['contur_stil']) && $normQ2[1]['colturi'] === 40
+    && array_intersect_key($normQ2[2], array_flip(['contur_latime', 'contur_culoare', 'contur_stil', 'colturi'])) === []
+    && $jsonQ($normQ2[2]) === $jsonQ($ns::normalizeBlocks([$simpluQ])[0]) && $ns::renderHtmlFromBlocks([$normQ2[2]], 'x') === $ns::renderHtmlFromBlocks([$simpluQ], 'x')
+    && array_keys(array_filter($faraConturQ2)) === [], $jsonQ([$normQ2[1], array_keys(array_filter($faraConturQ2)), mb_substr($htmlQ2, -700)]));
+// Q3: pe o secțiune cu coloane, pe fiecare coloană (nu pe secțiune), cu 5 px în jur; pozele „outlook” cât rămâne; tabelul pentru Outlook neatins.
+$sectiuneQ3 = ['type' => 'columns_2', 'background' => '#f1f5f9', 'contur_latime' => 2, 'contur_culoare' => '#0f766e', 'colturi' => 12, 'columns' => [
+    [['type' => 'image', 'image_url' => '/uploads/demo/ceai-de-tei.png', 'alt' => 'Tei', 'outlook' => 1, 'background' => '']],
+    [['type' => 'text', 'content' => 'Dreapta', 'background' => '']]]];
+$htmlQ3 = $ns::renderHtmlFromBlocks([$sectiuneQ3], 'x', false);
+$farQ3 = $ns::renderHtmlFromBlocks([array_diff_key($sectiuneQ3, ['contur_latime' => 1, 'contur_culoare' => 1, 'colturi' => 1])], 'x', false);
+$verifica('Q3 conturul și colțurile pe o secțiune cu coloane: pe fiecare coloană (caseta cu fundalul ei, nu pe secțiune), cu 5 px în jur (box-sizing, '
+    . 'deci coloanele nu se rup); poza „outlook” din coloană are lățimea fără contur și spațiu (266 în loc de 280); tabelul condiționat pentru '
+    . 'Outlook (<!--[if mso]>) e același', substr_count($htmlQ3, 'padding:10px;line-height:1.55;border:2px solid #0f766e;border-radius:12px;overflow:hidden;">') === 2
+    && str_contains($htmlQ3, '<div style="padding-top:0px;padding-bottom:0px;background:#f1f5f9;font-size:0;text-align:center;"><!--[if mso]>')
+    && substr_count($htmlQ3, 'text-align:left;box-sizing:border-box;padding:5px;">') === 2 && str_contains($htmlQ3, 'alt="Tei" width="266"')
+    && str_contains($farQ3, 'alt="Tei" width="280"') && !str_contains($farQ3, 'border:2px')
+    && substr_count($htmlQ3, '<!--[if mso]><td width="50%" valign="top"><![endif]-->') === 2 && substr_count($htmlQ3, '<!--[if mso]></td><![endif]-->') === 2
+    && str_contains($htmlQ3, '<!--[if mso]><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed;"><tr><![endif]-->')
+    && str_contains($htmlQ3, '<!--[if mso]></tr></table><![endif]-->'), mb_substr($htmlQ3, mb_strpos($htmlQ3, 'nl-card'), 1500));
+// Q4: „Păstrează coloanele și pe telefon”: un rând de tabel adevărat; cheia doar bifat.
+$sectiuneQ4 = ['type' => 'columns_3', 'background' => '#ffffff', 'pastreaza_mobil' => 1, 'columns' => [[['type' => 'text', 'content' => 'Unu']],
+    [['type' => 'image', 'image_url' => '/uploads/demo/ceai-de-tei.png', 'alt' => 'Doi', 'outlook' => 1]], [['type' => 'text', 'content' => 'Trei']]]];
+$normQ4 = $ns::normalizeBlocks([$sectiuneQ4, array_merge($sectiuneQ4, ['pastreaza_mobil' => 0]), array_diff_key($sectiuneQ4, ['pastreaza_mobil' => 1])]);
+$htmlQ4 = $ns::renderHtmlFromBlocks([$normQ4[0]], 'x', false);
+$sectiuneHtmlQ4 = (string) preg_replace('#^.*<div class="nl-card"[^>]*>|</div><!--\[if mso\]></td></tr></table><!\[endif\]--></body></html>$#s', '', $htmlQ4);
+$verifica('Q4 „Păstrează coloanele și pe telefon”: secțiunea e un rând de tabel (<table role="presentation" width="100%">, <td width="33%" / "34%" '
+    . 'valign="top">), fără coloanele care se rup (nl-col-div) și fără tabelul condiționat; poza „outlook” din coloană ca înainte (184 px); cheia '
+    . '`pastreaza_mobil` = 1 doar bifat, altfel lipsește (blocul și emailul de dinainte)', str_contains($sectiuneHtmlQ4,
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed;"><tr><td width="33%" valign="top" '
+        . 'style="width:33%;vertical-align:top;font-size:14px;text-align:left;"><div style="background:#ffffff;color:#1f2937;padding:10px;line-height:1.55;">')
+    && substr_count($sectiuneHtmlQ4, '<td width="33%" valign="top"') === 2 && substr_count($sectiuneHtmlQ4, '<td width="34%" valign="top"') === 1
+    && !str_contains($sectiuneHtmlQ4, 'nl-col-div') && !str_contains($sectiuneHtmlQ4, '<!--[if mso]><td') && str_contains($sectiuneHtmlQ4, 'alt="Doi" width="184"')
+    && $normQ4[0]['pastreaza_mobil'] === 1 && !array_key_exists('pastreaza_mobil', $normQ4[1]) && $jsonQ($normQ4[1]) === $jsonQ($normQ4[2])
+    && $ns::renderHtmlFromBlocks([$normQ4[1]], 'x') === $ns::renderHtmlFromBlocks([$normQ4[2]], 'x')
+    && str_contains($ns::renderHtmlFromBlocks([$normQ4[1]], 'x', false), 'nl-col-div'), mb_substr($sectiuneHtmlQ4, 0, 900));
+// Q5: HtmlEmailSigur: tot ce poate rula sau nu merge în email pleacă; markupul de email rămâne; documentul rămâne document.
+$rauQ5 = '<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=https://rau.example"><title>T</title><base href="https://rau.example/">'
+    . '<link rel="stylesheet" href="https://fonts.example/x.css"><script>alert(1)</script><style>@import url(https://rau.example/a.css);p{color:#333}</style></head>'
+    . '<body onload="alert(2)" bgcolor="#eeeeee"><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" align="center" bgcolor="#ffffff">'
+    . '<tr><td valign="top" colspan="2" style="padding:20px;background:url(javascript:alert(3))">Salut <b>{{prenume}}</b></td></tr></table>'
+    . '<p onclick="alert(4)" style="color:red;width:expression(alert(5))">p</p><a href="javascript:alert(6)">j</a><a href=" JaVaScRiPt:alert(7)">k</a>'
+    . '<a href="vbscript:msgbox(1)">v</a><a href="https://exemplu.ro/x?a=1&amp;b=2" target="_blank">bun</a><a href="mailto:x@exemplu.ro">m</a>'
+    . '<a href="tel:+40700000000">t</a><a href="/magazin">cale</a><img src="data:image/png;base64,AAAA" alt="d"><img src="x" onerror="alert(8)">'
+    . '<img src="https://exemplu.ro/p.png" alt="poza" width="300" style="display:block"><iframe src="https://rau.example" srcdoc="<script>alert(9)</script>"></iframe>'
+    . '<object data="x"></object><embed src="x"><form action="/x"><input name="q"><button>Trimite</button><select><option>1</option></select><textarea>t</textarea></form>'
+    . '<svg onload="alert(10)"><circle r="5"/></svg><video src="x.mp4"></video><div srcdoc="x" data-x="1" style="behavior:url(x.htc);-moz-binding:url(x);color:blue">d</div>'
+    . '<center><font color="#ff0000" face="Arial" size="2">vechi</font></center><!--[if mso]><p>doar outlook</p><![endif]--><ul><li>unu</li></ul><h1>Titlu</h1>'
+    . '<hr><br><sup>1</sup><sub>2</sub><small>mic</small><blockquote>c</blockquote><p title="</body></html><!--">t</p></body></html><script>alert(11)</script>';
+$curatQ5 = $hes::curata($rauQ5);
+$raportQ5 = $hes::raport($rauQ5);
+$interziseQ5 = array_values(array_filter(['alert(', '<script', '<iframe', '<object', '<embed', '<form', '<input', '<button', '<select', '<textarea', '<svg', '<video',
+    '<meta', '<title', '<base', '<link', 'srcdoc', 'data-x', 'data:image', 'behavior', '-moz-binding', '@import', 'expression', 'vbscript', 'doar outlook', '<!--'],
+    static fn (string $x): bool => stripos($curatQ5, $x) !== false));
+$pastrateQ5 = array_values(array_filter(['<html><head><style>p{color:#333}</style></head><body bgcolor="#eeeeee">',
+    '<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" align="center" bgcolor="#ffffff"><tr><td valign="top" colspan="2">Salut <b>{{prenume}}</b></td></tr></table>',
+    '<p style="color:red">p</p><a>j</a><a>k</a><a>v</a><a href="https://exemplu.ro/x?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">bun</a>',
+    '<a href="mailto:x@exemplu.ro">m</a><a href="tel:+40700000000">t</a><a href="/magazin">cale</a><img src="https://exemplu.ro/p.png" alt="poza" width="300" style="display:block">',
+    '<div style="color:blue">d</div><center><font color="#ff0000" face="Arial" size="2">vechi</font></center>',
+    '<ul><li>unu</li></ul><h1>Titlu</h1><hr><br><sup>1</sup><sub>2</sub><small>mic</small><blockquote>c</blockquote><p>t</p></body></html>'],
+    static fn (string $x): bool => !str_contains($curatQ5, $x)));
+$asteptatScosQ5 = ['scripturi', 'cadre și obiecte (iframe, object, embed)', 'formulare (câmpuri și butoane de formular)', 'desene SVG', 'video, audio sau canvas',
+    'atribute care pot rula cod (onclick, onload…, srcdoc)', 'adrese javascript:, vbscript: sau data:', 'stiluri nesigure (@import, expression(), behavior, url() care nu e https)',
+    'foi de stil externe (<link>): stilurile lor nu ajung în email', 'eticheta <base>'];
+$verifica('Q5 HtmlEmailSigur::curata (ce se salvează): pleacă scripturile, cadrele (iframe, object, embed), formularele, svg, video, meta, link, base, title, '
+    . 'atributele on… și srcdoc, adresele javascript: / vbscript: / data: (și data:image), expression() / behavior / -moz-binding / @import, comentariile '
+    . '(și cele pentru Outlook) și tot ce e după </body>; rămân tabelele de email cu atributele lor, linkurile http(s) / mailto / tel / căile, pozele '
+    . 'https, center / font, {{token}}-urile; documentul rămâne document; e idempotentă; CodActiv nu mai găsește nimic; raportul numește ce s-a scos',
+    $interziseQ5 === [] && $pastrateQ5 === [] && $hes::curata($curatQ5) === $curatQ5 && \App\Support\CodActiv::parti($curatQ5) === []
+    && \App\Support\CodActiv::parti($rauQ5) !== [] && array_diff($asteptatScosQ5, $raportQ5['scos']) === [] && $raportQ5['nepuse'] === [],
+    $jsonQ(['interzise' => $interziseQ5, 'lipsa' => $pastrateQ5, 'raport' => $raportQ5, 'curat' => $curatQ5]));
+// Q6: stilurile puse pe elemente: specificitatea, ordinea, stilul propriu, !important, body / html, variabilele, @media și :hover în <style>.
+$codQ6 = '<html><head><style>:root{--brand:#be185d}'
+    . 'html{font-size:15px} body{margin:0;padding:24px;background:#f8fafc} body p{line-height:1.5}'
+    . 'p{color:#333333;margin:0 0 12px} .lead{color:#0f766e} #nota{color:#7c3aed} p.lead{font-weight:700} td > p{margin:0}'
+    . '.titlu{color:var(--brand);font-size:26px} .apasat{color:#111111 !important} [align=center]{text-align:center}'
+    . 'a{color:#1d4ed8;text-decoration:none} a:hover{text-decoration:underline} @media only screen and (max-width:600px){.col{display:block;width:100%} p{font-size:17px}}'
+    . 'tr:nth-child(even) td{background:#f1f5f9} @font-face{font-family:Proba;src:url(https://fonts.example/p.woff2)}</style></head>'
+    . '<body><h1 class="titlu">Titlu</h1><p class="lead" id="nota">Lead</p><p class="lead">Al doilea</p><p style="color:#dc2626;margin:4px">Propriu</p>'
+    . '<p class="apasat" style="color:#00ff00">Apăsat</p><table><tr><td align="center" class="col"><p>în celulă</p></td></tr></table><a href="https://exemplu.ro">link</a></body></html>';
+$eQ6 = $hes::pentruEmail($hes::curata($codQ6), 'nl-html-q6');
+$asteptatQ6 = '<div class="nl-html-q6" style="font-size:15px;margin:0;padding:24px;background:#f8fafc"><h1 class="titlu" style="color:#be185d;font-size:26px">Titlu</h1>'
+    . '<p class="lead" id="nota" style="margin:0 0 12px;line-height:1.5;font-weight:700;color:#7c3aed">Lead</p>'
+    . '<p class="lead" style="margin:0 0 12px;line-height:1.5;color:#0f766e;font-weight:700">Al doilea</p>'
+    . '<p style="line-height:1.5;color:#dc2626;margin:4px">Propriu</p><p class="apasat" style="margin:0 0 12px;line-height:1.5;color:#111111 !important">Apăsat</p>'
+    . '<table><tr><td align="center" class="col" style="text-align:center"><p style="color:#333333;line-height:1.5;margin:0">în celulă</p></td></tr></table>'
+    . '<a href="https://exemplu.ro" style="color:#1d4ed8;text-decoration:none">link</a></div>';
+$cssAsteptatQ6 = '.nl-html-q6 a:hover{text-decoration:underline !important}@media only screen and (max-width:600px){.nl-html-q6 .col{display:block !important;'
+    . 'width:100% !important}.nl-html-q6 p{font-size:17px !important}}.nl-html-q6 tr:nth-child(even) td{background:#f1f5f9 !important}'
+    . '@font-face{font-family:Proba;src:url(https://fonts.example/p.woff2)}';
+$verifica('Q6 stilurile din <style> puse pe elemente (la randare): în ordinea specificității și apoi a scrierii (eticheta < clasa < id, „td > p”, „body p”), '
+    . 'fără să schimbe stilul propriu al elementului (doar !important câștigă peste el, ca în browser), [atribut=valoare], var(--x) din :root înlocuit; '
+    . 'body și html = învelișul blocului; ce nu se poate pune pe elemente (:hover, @media, :nth-child, @font-face) rămâne, limitat la bloc (.nl-html-…, '
+    . 'și în @media), cu !important; deterministă (aceeași ieșire din codul salvat de două ori)',
+    $eQ6['html'] === $asteptatQ6 && $eQ6['css'] === $cssAsteptatQ6
+    && $eQ6['nepuse'] === ['a:hover', '@media only screen and (max-width:600px)', 'tr:nth-child(even) td', '@font-face']
+    && $hes::pentruEmail($hes::curata($hes::curata($codQ6)), 'nl-html-q6') === $eQ6, $jsonQ($eQ6));
+// Q7: blocul în email: conținutul lui <body> (fără <body>/</html> lipite), stilurile rămase într-un al doilea <style> din <head> (doar cu ele),
+// un „p{}” lipit nu schimbă restul emailului, subsolul o singură dată (și cu tabelul pentru Outlook), linkurile urmărite, {{token}}-urile.
+$blocuriQ7 = [['type' => 'text', 'content' => 'Textul de sus', 'background' => '#ffffff'],
+    ['type' => 'html', 'cod' => $codQ6 . '<script>alert(1)</script>', 'colturi' => 10],
+    ['type' => 'image', 'image_url' => '/uploads/demo/ceai-de-menta.png', 'alt' => 'c', 'outlook' => 1],
+    ['type' => 'columns_2', 'columns' => [[['type' => 'html', 'cod' => '<style>p{color:#b91c1c} p:hover{color:#000}</style><p>Salut {{prenume}}, <a href="https://exemplu.ro/oferta">oferta</a></p>']], []]]];
+$plinQ7 = $ns::renderHtmlFromBlocks($blocuriQ7, 'Subiect Q7');
+preg_match_all('#<style>(.*?)</style>#s', $plinQ7, $stiluriQ7);
+$doarTextQ7 = $ns::renderHtmlFromBlocks([$blocuriQ7[0]], 'x', false);
+$textQ7 = (string) preg_replace('#^.*<div class="nl-card"[^>]*>|</div></body></html>$#s', '', $doarTextQ7);
+$urmaritQ7 = $ns::injectClickTracking($plinQ7, 7, 9, $bazaQ);
+$cssHtmlQ7 = (string) ($stiluriQ7[1][1] ?? '');
+preg_match_all('/(?:^|})\s*([^{}@]+)\{/', (string) preg_replace('/@media[^{]*\{/', '}', $cssHtmlQ7), $selectoriQ7);
+$verifica('Q7 blocul „Cod HTML” în email (și într-o coloană): conținutul lui <body> într-un tabel, cu clasa blocului, fără <body> / </html> / <script> '
+    . 'lipite (un singur </body>, un singur </html>); stilurile rămase într-un al doilea <style> din <head>, fiecare selector limitat la un bloc; '
+    . 'un email fără bloc „Cod HTML” (sau cu stiluri puse toate pe elemente) are un singur <style>; un „p{}” lipit nu schimbă blocul Text; subsolul o '
+    . 'singură dată, înaintea sfârșitului tabelului pentru Outlook; linkurile din cod trec prin urmărirea clicurilor; {{prenume}} rămâne',
+    count($stiluriQ7[1]) === 2 && str_contains($cssHtmlQ7, '@media only screen and (max-width:600px){.nl-html-')
+    && array_filter(array_map('trim', $selectoriQ7[1]), static fn (string $s): bool => !str_starts_with($s, '.nl-html-') && $s !== 'font-family:Proba;src:url(https://fonts.example/p.woff2)') === []
+    && str_contains($plinQ7, $textQ7) && substr_count($plinQ7, '</body>') === 1 && substr_count($plinQ7, '</html>') === 1 && substr_count($plinQ7, '<body') === 1
+    && !str_contains($plinQ7, 'alert(1)') && substr_count($plinQ7, 'newsletter-unsubscribe-footer:start') === 1
+    && str_contains($plinQ7, 'newsletter-unsubscribe-footer:end --><!--[if mso]></td></tr></table><![endif]--></body></html>')
+    && str_contains($plinQ7, '<div style="padding-top:0px;padding-bottom:0px;border-radius:10px;overflow:hidden;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td><div class="nl-html-')
+    && preg_match('#line-height:1\.55;"><div style="padding-top:0px;padding-bottom:0px;"><table role="presentation"[^>]*><tr><td><div class="nl-html-[0-9a-f]{10}"><p style="color:\#b91c1c">Salut \{\{prenume\}\}, <a href="https://exemplu\.ro/oferta">oferta</a></p></div></td></tr></table></div>#', $plinQ7) === 1
+    && str_contains($cssHtmlQ7, ' p:hover{color:#000 !important}')
+    && str_contains($urmaritQ7, '/newsletter/track/click/7/9/') && str_contains($urmaritQ7, '?url=' . rawurlencode('https://exemplu.ro/oferta'))
+    && count(preg_match_all('#<style>#', $ns::renderHtmlFromBlocks([$blocuriQ7[0], ['type' => 'html', 'cod' => '<style>p{color:red}</style><p>x</p>']], 'x'), $m0) ? $m0[0] : []) === 1
+    && count(preg_match_all('#<style>#', $doarTextQ7, $m1) ? $m1[0] : []) === 1, $jsonQ([count($stiluriQ7[1]), $cssHtmlQ7, mb_substr($plinQ7, mb_strpos($plinQ7, '<body'), 2500)]));
+// Q8: normalizarea blocului: codul curățat la salvare, fără fundal implicit, și într-o coloană; un cod din care nu rămâne nimic nu desenează nimic.
+$normQ8 = $ns::normalizeBlocks([['type' => 'html', 'cod' => '<p onclick="x()">a</p><script>b</script>'],
+    ['type' => 'columns_2', 'columns' => [[['type' => 'html', 'cod' => '<iframe src="https://x"></iframe><b>c</b>', 'padding_top' => 4]], []]], ['type' => 'html', 'cod' => '<script>x</script>']]);
+$verifica('Q8 normalizarea blocului „Cod HTML”: codul curățat (HtmlEmailSigur::curata) la salvare, fără fundal implicit, și într-o coloană; normalizarea '
+    . 'e idempotentă; un cod din care nu rămâne nimic (doar un script) nu lasă nimic în email', $normQ8[0]['type'] === 'html' && $normQ8[0]['cod'] === '<p>a</p>'
+    && $normQ8[0]['background'] === '' && $normQ8[1]['columns'][0][0]['type'] === 'html' && $normQ8[1]['columns'][0][0]['cod'] === '<b>c</b>'
+    && $normQ8[1]['columns'][0][0]['padding_top'] === 4 && $jsonQ($ns::normalizeBlocks($normQ8)) === $jsonQ($normQ8)
+    && !str_contains($ns::renderHtmlFromBlocks([$normQ8[2]], 'x', false), 'nl-html-') && $normQ8[2]['cod'] === '', $jsonQ($normQ8));
+// Q9: builderul și HtmlEmailSigur folosesc aceleași liste (pânza curăță ca serverul); blocul e în paletă și se poate pune într-o coloană.
+$listaJsQ9 = static fn (string $nume): array => preg_match('/const ' . $nume . ' = \[([^\]]*)\];/', $scriptQ, $m) === 1
+    ? array_map(static fn (string $x): string => trim($x, " '"), explode(',', $m[1])) : [];
+$verifica('Q9 pânza curăță codul cu aceleași liste ca serverul (HTML_ETICHETE / HTML_FARA / HTML_ATRIBUTE = HtmlEmailSigur::ETICHETE / FARA_CONTINUT / '
+    . 'ATRIBUTE), într-un cadru cu sandbox fără allow-scripts; „Cod HTML” se poate pune și într-o coloană',
+    $listaJsQ9('HTML_ETICHETE') === $hes::ETICHETE && $listaJsQ9('HTML_FARA') === $hes::FARA_CONTINUT && $listaJsQ9('HTML_ATRIBUTE') === $hes::ATRIBUTE
+    && str_contains($scriptQ, 'sandbox="allow-same-origin" srcdoc=') && !str_contains($scriptQ, 'allow-same-origin allow-scripts') && in_array('html', $listaJsQ9('IN_COLOANA'), true),
+    $jsonQ([array_diff($hes::ETICHETE, $listaJsQ9('HTML_ETICHETE')), array_diff($hes::FARA_CONTINUT, $listaJsQ9('HTML_FARA'))]));
+// Q1: „Tăiat” pe pânză (butonul S, Ctrl+Shift+X; G7b îl încearcă în Chromium) → salvat din builder → în bază și în emailul salvat.
+$paginaQ = $cerere('GET', '/admin/emails/builder?type=campaign&id=' . $cH, $jarAdmin)['corp'];
+$blocTaiatQ = ['type' => 'text', 'content' => "Preț <s>199 lei</s> <b>149 lei</b>\nși <strike>vechi</strike>, <del>șters</del>", 'background' => '#ffffff'];
+$salvareQ1 = json_decode($cerere('POST', '/admin/emails/builder', $jarAdmin, ['builder_type' => 'template', 'builder_id' => '0', 'builder_name' => 'Proba tăiat Q1',
+    'builder_subject' => 'Q1', 'builder_blocks_json' => $jsonQ([$blocTaiatQ]), 'builder_is_active' => '1', 'ajax' => '1'])['corp'], true);
+$randQ1 = $db->query('SELECT blocks_json, html_content FROM newsletter_templates WHERE id = ' . (int) ($salvareQ1['id'] ?? 0))->fetch(PDO::FETCH_ASSOC) ?: [];
+$blocuriQ1 = json_decode((string) ($randQ1['blocks_json'] ?? ''), true);
+$verifica('Q1 „Tăiat” (S): bara de pe pânză are butonul S (execCommand strikeThrough, „Tăiat (Ctrl+Shift+X)”) și scurtătura Ctrl+Shift+X; un text cu '
+    . '<s> (și <strike>, <del>) salvat din builder rămâne în bază exact așa, iar emailul salvat și cel randat din bază îl au tăiat',
+    str_contains($paginaQ, '<button type="button" data-cmd="strikeThrough" aria-label="Tăiat (Ctrl+Shift+X)" title="Tăiat (Ctrl+Shift+X)"><s>S</s></button>')
+    && str_contains($scriptQ, "e.shiftKey && e.key.toLowerCase() === 'x'") && str_contains($scriptQ, "document.execCommand('strikeThrough')")
+    && ($salvareQ1['ok'] ?? false) === true && is_array($blocuriQ1) && ($blocuriQ1[0]['content'] ?? '') === $blocTaiatQ['content']
+    && str_contains((string) ($randQ1['html_content'] ?? ''), 'Preț <s>199 lei</s> <b>149 lei</b><br>și <strike>vechi</strike>, <del>șters</del>')
+    && str_contains($ns::renderHtmlFromBlocks($blocuriQ1, 'x', false), 'Preț <s>199 lei</s>'), $jsonQ([$salvareQ1, $blocuriQ1[0]['content'] ?? null]));
+// Q10: conturul și pe blocurile care citesc din bază (Produse, Countdown); paleta și panoul.
+$produsQ = $db->query("SELECT id, name FROM products WHERE deleted_at IS NULL AND is_active = 1 AND image_url LIKE '/uploads/%' ORDER BY id LIMIT 1")->fetch(PDO::FETCH_ASSOC) ?: [];
+$cuConturQ10 = $ns::renderHtmlFromBlocks([['type' => 'products', 'mod' => 'manual', 'produse' => [['id' => (int) ($produsQ['id'] ?? 0), 'name' => 'x']], 'contur_latime' => 1, 'colturi' => 3],
+    ['type' => 'numaratoare', 'sfarsit' => '2027-01-15T18:30', 'contur_latime' => 1, 'colturi' => 3]], 'x', false);
+$verifica('Q10 conturul și pe blocurile Produse și Countdown; paleta are „Cod HTML” (Conținut), panoul „Contur și colțuri” (și „pe fiecare coloană”) '
+    . 'și „Păstrează coloanele și pe telefon”; adminul general nu vede nota despre cod',
+    substr_count($cuConturQ10, 'border:1px solid #d1d5db;border-radius:3px;overflow:hidden;') === 2 && str_contains($paginaQ, 'data-block-type="html"')
+    && str_contains($paginaQ, 'aria-label="Adaugă blocul Cod HTML"') && str_contains($scriptQ, "'Contur și colțuri (pe fiecare coloană)'")
+    && str_contains($scriptQ, "bifa('pastreaza_mobil'") && str_contains($scriptQ, 'Păstrează coloanele și pe telefon') && str_contains($paginaQ, '"adminGeneral":true'),
+    mb_substr($cuConturQ10, 0, 600));
+// Q11: lista de verificare: ce s-a scos din codul lipit și stilurile care nu se pot pune pe elemente; fără bloc „Cod HTML”, nimic nou.
+$verQ11 = \App\Support\NewsletterVerificare::verifica($db, $setari, [['type' => 'header', 'content' => 'Salut'],
+    ['type' => 'html', 'cod' => '<style>@media (max-width:600px){p{color:red}} a:hover{color:blue} p{margin:0}</style><p>x</p><script>alert(1)</script><form><input name="q"></form>'],
+    ['type' => 'columns_2', 'columns' => [[['type' => 'html', 'cod' => '<iframe src="https://exemplu.ro"></iframe><p>y</p>']], []]]], 'Subiect Q11', [$listaTest], false);
+$puncteQ11 = array_column($verQ11['puncte'], null, 'cheie');
+$faraQ11 = array_column(\App\Support\NewsletterVerificare::verifica($db, $setari, [['type' => 'header', 'content' => 'Salut']], 'Subiect Q11', [$listaTest], false)['puncte'], null, 'cheie');
+$verifica('Q11 lista de verificare: „Blocul Cod HTML are stiluri care nu se pot pune pe elemente (@media …, a:hover); unele programe de email nu le arată.” '
+    . 'și „Din blocul Cod HTML s-au scos părți…” (scripturi, formulare, cadre; și dintr-o coloană), ca avertismente; fără bloc „Cod HTML”, niciunul',
+    ($puncteQ11['html_stiluri']['stare'] ?? '') === 'avertisment'
+    && ($puncteQ11['html_stiluri']['titlu'] ?? '') === 'Blocul Cod HTML are stiluri care nu se pot pune pe elemente (@media (max-width:600px), a:hover); unele programe de email nu le arată.'
+    && ($puncteQ11['html_scos']['stare'] ?? '') === 'avertisment'
+    && array_diff(['scripturi', 'formulare (câmpuri și butoane de formular)', 'cadre și obiecte (iframe, object, embed)'], $puncteQ11['html_scos']['detalii'] ?? []) === []
+    && !isset($faraQ11['html_stiluri']) && !isset($faraQ11['html_scos']), $jsonQ([$puncteQ11['html_stiluri'] ?? null, $puncteQ11['html_scos'] ?? null]));
+// Q12: garda codului activ: rolul emailuri nu poate salva un cod HTML cu script (mesajul spune ce să scoată; nimic salvat), dar fără script da;
+// adminul general poate, iar în bază ajunge codul fără script; previzualizarea serverului e curată și are stilurile în <head>.
+$jarEmailuriQ = $dosarLucru . '/jar-emailuri-q.txt';
+$logareQ12 = $cerere('POST', '/admin/login', $jarEmailuriQ, ['email' => 'emailuri@exemplu.ro', 'password' => $parolaAdmin]);
+$cuScriptQ = [['type' => 'html', 'cod' => '<p>Ofertă</p><script>alert(1)</script><img src="x" onerror="alert(2)">']];
+$salvareQ12 = static fn (string $jar, array $blocuri, string $nume): array => $cerere('POST', '/admin/emails/builder', $jar, ['builder_type' => 'template',
+    'builder_id' => '0', 'builder_name' => $nume, 'builder_subject' => 'Q12', 'builder_blocks_json' => $jsonQ($blocuri), 'builder_is_active' => '1', 'ajax' => '1']);
+$sabloaneInainteQ = (int) $unu('SELECT COUNT(*) FROM newsletter_templates');
+$refuzQ12 = $salvareQ12($jarEmailuriQ, $cuScriptQ, 'Proba Q12 refuz');
+$refuzJQ12 = json_decode($refuzQ12['corp'], true);
+$sabloaneDupaQ = (int) $unu('SELECT COUNT(*) FROM newsletter_templates');
+$bunQ12 = json_decode($salvareQ12($jarEmailuriQ, [['type' => 'html', 'cod' => '<p>Ofertă</p>']], 'Proba Q12 curat')['corp'], true);
+$generalQ12 = json_decode($salvareQ12($jarAdmin, $cuScriptQ, 'Proba Q12 general')['corp'], true);
+$codGeneralQ12 = (json_decode((string) $unu('SELECT blocks_json FROM newsletter_templates WHERE id = ' . (int) ($generalQ12['id'] ?? 0)), true) ?: [[]])[0]['cod'] ?? null;
+$previzQ12 = json_decode($cerere('POST', '/admin/emails/builder/preview', $jarAdmin, ['blocks_json' => $jsonQ([['type' => 'html', 'cod' => $codQ6 . '<script>alert(3)</script>']]),
+    'subject' => 'Q12'])['corp'], true);
+$verifica('Q12 garda codului activ (GardaCodActiv): rolul emailuri care salvează un bloc „Cod HTML” cu <script> e refuzat (422, mesajul cu ce să scoată din '
+    . 'codul lipit, nimic salvat), fără script salvarea trece; adminul general salvează, iar în bază ajunge codul fără script și onerror; previzualizarea '
+    . 'serverului: fără script, cu stilurile rămase în al doilea <style>', $logareQ12['cod'] === 302 && $refuzQ12['cod'] === 422 && ($refuzJQ12['ok'] ?? true) === false
+    && str_contains((string) ($refuzJQ12['message'] ?? ''), \App\Http\GardaCodActiv::MESAJ_BUILDER) && str_contains((string) ($refuzJQ12['message'] ?? ''), 'Primul cod găsit')
+    && $sabloaneDupaQ === $sabloaneInainteQ && ($bunQ12['ok'] ?? false) === true && ($generalQ12['ok'] ?? false) === true && $codGeneralQ12 === '<p>Ofertă</p>'
+    && is_array($previzQ12) && ($previzQ12['ok'] ?? false) === true && !str_contains((string) $previzQ12['html'], 'alert(3)')
+    && substr_count((string) $previzQ12['html'], '<style>') === 2 && str_contains((string) $previzQ12['html'], ' a:hover{text-decoration:underline !important}'),
+    $jsonQ([$logareQ12['cod'], $refuzQ12['cod'], $refuzJQ12, $bunQ12, $generalQ12, $codGeneralQ12]));
+// Q13 (revizuirea din 11 dec 2026): atributele xmlns / xmlns:… / xml:… (removeAttribute nu le scotea, nici cu javascript:), un „<” într-o
+// valoare (CodActiv îl citea drept cod), CSS-ul neechilibrat (un șir sau o paranteză neînchisă înghițea în browser regulile de după, ale
+// celorlalte blocuri), <body> din comentarii, codul stricat (un <tr> în afara tabelului) idempotent, randarea fără minute întregi (selectori lungi, mii de reguli).
+$codQ13 = '<p xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:x" xml:lang="ro" xmlns:x="javascript:alert(1)" xml:base="javascript:alert(2)//">a</p>'
+    . '<a href="/x" title="<script>alert(3)</script>">b</a><img src="https://exemplu.ro/p.png" alt="<img src=x onerror=alert(4)>" width="300">';
+$cssQ13 = $hes::pentruEmail($hes::curata("<style>a:hover{font-family:\"A\n;color:red} b:hover{width:calc(100%} p[title=\"a\n]:hover{color:red} "
+    . 'i:hover{color:green;font-family:"Open Sans",Arial;width:calc(100% - 2px)}</style><p style="font-family:\'B">x</p>'), 'nl-html-q13');
+// Un „\"” scăpat nu deschide un șir: „/*” de după el e un comentariu (până la sfârșit), nu ajunge în CSS-ul emailului.
+$comentQ13 = $hes::pentruEmail($hes::curata('<style>a:hover{content:\\"/*;color:red}' . "\n" . 'b:hover{color:blue}</style><p>x</p>'), 'nl-html-q13')['css'];
+// Un „<body>” dintr-un comentariu, din <title> / <style> / <script> sau dintr-un atribut nu e corpul documentului (înainte, stilul lui <body> se pierdea).
+$corpQ13 = $hes::curata('<!DOCTYPE html><html><head><!-- Fix pentru <body> --><title>Despre <body></title><style>/* <body> */ p{color:red}</style>'
+    . '<script>var b="<body>";</script></head><body style="margin:0;background:#eeeeee"><p title="<body>">x</p></body></html>');
+$malQ13 = '<p>a<tr><td>b</td></tr></p><table><td>c</table><a href="/x"><td>d</td></a><td>e';
+$timpQ13 = microtime(true);
+$adancQ13 = $hes::pentruEmail('<style>span ' . str_repeat('div ', 9) . 'p{color:red} div > p{margin:0}</style>' . str_repeat('<div>', 80) . '<p>x</p>' . str_repeat('</div>', 80), 'nl-html-q13');
+$multeQ13 = $hes::pentruEmail('<style>' . str_repeat('*{color:#123}', 6000) . '</style>' . str_repeat('<p>x</p>', 6000), 'nl-html-q13');
+$timpQ13 = microtime(true) - $timpQ13;
+$verifica('Q13 HtmlEmailSigur, revizuirea: xmlns, xmlns:… și xml:… pleacă (și cu javascript:), ca orice atribut din afara listei; o valoare cu „<” pleacă '
+    . '(după curățare CodActiv nu găsește nimic); din CSS pleacă declarațiile și selectorii cu un șir sau o paranteză neînchisă (sau cu „/*”, și după '
+    . 'un „\\"” scăpat), iar regulile de după rămân; un <body> dintr-un comentariu, <title>, <style>, <script> sau atribut nu e corpul documentului; '
+    . 'codul cu un <tr> / <td> în afara tabelului e idempotent; un selector cu 11 descendenți peste 80 de div-uri și 6000 de reguli `*` pentru 6000 de '
+    . 'elemente se randează în câteva zecimi de secundă (înainte: minute)', $hes::curata($codQ13) === '<p>a</p><a href="/x">b</a><img src="https://exemplu.ro/p.png" width="300">'
+    && \App\Support\CodActiv::parti($codQ13) !== [] && \App\Support\CodActiv::parti($hes::curata($codQ13)) === []
+    && $cssQ13['css'] === '.nl-html-q13 a:hover{color:red !important}.nl-html-q13 i:hover{color:green !important;font-family:"Open Sans",Arial !important;'
+        . 'width:calc(100% - 2px) !important}' && $cssQ13['html'] === '<div class="nl-html-q13"><p>x</p></div>'
+    && $comentQ13 === '.nl-html-q13 a:hover{content:\\" !important}'
+    && $corpQ13 === '<html><head><style>p{color:red}</style></head><body style="margin:0;background:#eeeeee"><p>x</p></body></html>'
+    && $hes::curata($hes::curata($malQ13)) === $hes::curata($malQ13) && str_contains($adancQ13['html'], '<p style="margin:0">x</p>')
+    && str_contains($multeQ13['html'], '<p style="color:#123">x</p>') && $timpQ13 < 5,
+    $jsonQ(['curat' => $hes::curata($codQ13), 'css' => $cssQ13, 'coment' => $comentQ13, 'corp' => $corpQ13, 'mal' => [$hes::curata($malQ13), $hes::curata($hes::curata($malQ13))], 'timp' => $timpQ13]));
+
+// Q14 (11 dec 2026): codul lipit nu se mută peste restul emailului — mai ales peste subsolul cu dezabonarea, care trebuie să se vadă.
+// Pleacă position fixed / absolute (rămâne static / relative), deplasările (top, left, inset…), z-index, transform (și cu prefix) și marginile
+// negative, din style="" și din <style> (și din regulile rămase, :hover); marginile pozitive rămân. Pânza are aceeași listă.
+$codQ14 = '<style>.a{position:fixed;top:0;z-index:9;color:red} .b:hover{-webkit-transform:translateY(-500px);'
+    . 'margin-top:-200px;margin-bottom:8px}</style><div class="a" style="position:absolute;left:-9px;margin:0 -10px;padding:4px">x</div>'
+    . '<p class="b" style="position:relative;margin:10px auto;inset:0">y</p>';
+$q14 = $hes::pentruEmail($hes::curata($codQ14), 'nl-html-q14');
+$totQ14 = $q14['html'] . '|' . $q14['css'];
+$verifica('Q14 HtmlEmailSigur: position fixed / absolute, top / left / inset, z-index, transform (și -webkit-) și marginile negative pleacă din '
+    . 'style="" și din <style>, ca blocul să nu poată acoperi subsolul cu dezabonarea; position:relative, marginile pozitive și restul rămân; '
+    . 'verificarea pomenește „poziționări”; pânza are aceeași listă (HTML_POZITIE = PROPRIETATI_POZITIE)',
+    preg_match('/position:\s*(fixed|absolute)|z-index|transform|(^|[;{"\s])(top|left|inset):|margin:0 -10px|margin-top:-200px/', $totQ14) !== 1
+    && str_contains($q14['html'], 'position:relative') && str_contains($q14['html'], 'margin:10px auto') && str_contains($q14['html'], 'padding:4px')
+    && str_contains($q14['html'], 'color:red') && str_contains($q14['css'], 'margin-bottom:8px')
+    && str_contains(implode('|', $hes::raport($codQ14)['scos']), 'poziționări') && $listaJsQ9('HTML_POZITIE') === $hes::PROPRIETATI_POZITIE,
+    $jsonQ(['q14' => $q14, 'raport' => $hes::raport($codQ14), 'js' => $listaJsQ9('HTML_POZITIE')]));
 
 // =====================================================================
 if (!$faraBrowser) {

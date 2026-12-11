@@ -6,7 +6,8 @@
 // tastatura, 1366 px; „Alege un șablon” (G14–G19: galeria cu miniaturi, grupurile Toate / Magazin / Blog / Simple, previzualizarea,
 // întrebarea, Anulează, exact blocurile șabloanelor, 390 px); mișcarea pe pânză (G20, cu și fără „mișcare redusă”); pozele de exemplu
 // și blocul „Articole blog” (G21, 30 nov 2026); blocul „Countdown” (G22, 3 dec 2026); „Produse” în coloane, cu „Produsele din ultima
-// comandă” (G23, 3 dec 2026). Variabile: CMS_DEV_URL, CMS_DEV_ADMIN_EMAIL, CMS_DEV_PAROLA, CMS_DEV_CAPTURI (dosarul capturilor,
+// comandă” (G23, 3 dec 2026); „Tăiat” în bara de text (G7b), un bloc „Cod HTML” cu cod rău care nu rulează în pagina adminului (G8b) și blocurile
+// noi (Cod HTML, contur și colțuri, coloanele păstrate pe telefon) cu pânza = emailul (G24, 11 dec 2026). Variabile: CMS_DEV_URL, CMS_DEV_ADMIN_EMAIL, CMS_DEV_PAROLA, CMS_DEV_CAPTURI (dosarul capturilor,
 // opțional). Scrie pe stdout un JSON cu rezultatele.
 'use strict';
 
@@ -288,6 +289,40 @@ const indexTip = async (pagina, tip, ultimul) => {
       bara && scris === asteptat && xss === 0 && s7 && s7.html.includes('<b>Bună ziua</b><br>vezi <a href="https://exemplu.ro/oferta?a=1&amp;b=2">oferta</a> <span style="color:#cc0000">azi &lt;img src=x onerror=alert(1)&gt;</span>')
       && !/<img[^>]*onerror/i.test(s7.html), JSON.stringify({ bara, scris, xss, html: s7 && (s7.html.match(/<b>Bună[^\n]{0,300}/) || [''])[0] }));
     await clic(pagina, 'edit');
+    // G7b (11 dec 2026): „Tăiat” din bară (S) și cu Ctrl+Shift+X: în text <s>…</s>, iar emailul randat de server îl are tăiat.
+    await pagina.click(`#eb-canvas [data-block-index="${iText}"]`, { position: { x: 5, y: 5 } });
+    await pagina.fill('#eb-props-body textarea[data-k="content"]', 'Preț vechi nou x');
+    await pagina.waitForTimeout(150);
+    const alegeText = (cuvant, ultimul) => pagina.evaluate(({ i, cuvant, ultimul }) => {
+      const el = document.querySelector(`#eb-canvas [data-block-index="${i}"] [data-edit]`);
+      el.focus();
+      const noduri = [];
+      const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      while (w.nextNode()) noduri.push(w.currentNode);
+      const n = ultimul ? noduri[noduri.length - 1] : noduri.find((x) => x.nodeValue.includes(cuvant));
+      const k = ultimul ? n.nodeValue.lastIndexOf(cuvant) : n.nodeValue.indexOf(cuvant);
+      window.getSelection().setBaseAndExtent(n, k, n, k + cuvant.length);
+    }, { i: iText, cuvant, ultimul });
+    await pagina.click(`#eb-canvas [data-block-index="${iText}"] [data-edit]`);
+    await pagina.waitForTimeout(150);
+    await alegeText('vechi', false);
+    await pagina.waitForTimeout(80);
+    const butonS = await pagina.evaluate(() => { const b = document.querySelector('#eb-bara-text [data-cmd="strikeThrough"]');
+      return b ? { titlu: b.title, eticheta: b.getAttribute('aria-label'), taiat: getComputedStyle(b.querySelector('s') || b).textDecorationLine,
+        vizibil: !document.getElementById('eb-bara-text').hidden } : null; });
+    await pagina.click('#eb-bara-text [data-cmd="strikeThrough"]');
+    await pagina.waitForTimeout(80);
+    await alegeText('x', true);
+    await pagina.keyboard.press('Control+Shift+X');
+    await pagina.waitForTimeout(150);
+    const scrisS = (await blocuri(pagina))[iText].content;
+    await pagina.keyboard.press('Escape');
+    const s7b = await clic(pagina, 'desktop');
+    nota('G7b „Tăiat” în bara de text: butonul S („Tăiat (Ctrl+Shift+X)”, cu litera tăiată) taie cuvântul ales, Ctrl+Shift+X la fel; în bloc <s>…</s> '
+      + '(formatul de până acum), iar emailul randat de server are <s>', butonS && butonS.titlu === 'Tăiat (Ctrl+Shift+X)' && butonS.eticheta === 'Tăiat (Ctrl+Shift+X)'
+      && butonS.taiat.includes('line-through') && butonS.vizibil && scrisS === 'Preț <s>vechi</s> nou <s>x</s>'
+      && s7b && s7b.html.includes('Preț <s>vechi</s> nou <s>x</s>'), JSON.stringify({ butonS, scrisS, html: s7b && (s7b.html.match(/Preț[^\n]{0,80}/) || [''])[0] }));
+    await clic(pagina, 'edit');
     // Panoul (câmpul „Textul”) și pânza arată același text; un text pus în panou cu cod nu rulează pe pânză.
     await pagina.click(`#eb-canvas [data-block-index="${iText}"]`, { position: { x: 5, y: 5 } });
     await pagina.fill('#eb-props-body textarea[data-k="content"]', 'X <b onmouseover="window.__xss=3">y</b> <img src=x onerror="window.__xss=4"> <a href="javascript:window.__xss=5">z</a>');
@@ -300,6 +335,55 @@ const indexTip = async (pagina, tip, ultimul) => {
     }, iText);
     nota('G8 un text cu cod scris în panou nu rulează pe pânză: fără <img>, fără atribute on…, linkul javascript: devine „#”',
       panzaRau.img === 0 && !panzaRau.on && panzaRau.href.every((h) => h === '#') && panzaRau.xss === 0, JSON.stringify(panzaRau));
+    // G8b (11 dec 2026): codul lipit într-un bloc „Cod HTML” (scris și lipit în panou) nu rulează în pagina adminului: pe pânză e un cadru cu
+    // sandbox fără allow-scripts, codul din el e curățat (fără script, fără on…), nimic din el nu ajunge în DOM-ul adminului.
+    await pagina.click('.eb-block-btn[data-block-type="html"]');
+    await pagina.waitForTimeout(150);
+    const iHtml = await indexTip(pagina, 'html');
+    const codRau = '<!DOCTYPE html><html><head><script>window.__xss=10</script><style>p{color:#b91c1c}</style></head><body onload="window.__xss=11">'
+      + '<p>Cod lipit</p><img src=x onerror="window.__xss=12"><svg onload="window.__xss=13"></svg><iframe srcdoc="<script>parent.__xss=14</script>"></iframe>'
+      + '<a href="javascript:window.__xss=15">j</a><form><button formaction="javascript:window.__xss=16">b</button></form></body></html>';
+    await pagina.fill('#eb-props-body textarea[data-cod-html]', codRau.slice(0, 40));
+    await pagina.evaluate((cod) => {
+      const ta = document.querySelector('#eb-props-body textarea[data-cod-html]');
+      ta.focus();
+      const dt = new DataTransfer();
+      dt.setData('text/plain', cod);
+      // Lipirea în câmp: textul ajunge în textarea ca text (comportamentul browserului), apoi evenimentul input.
+      ta.value = cod;
+      ta.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: false }));
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+    }, codRau);
+    await pagina.waitForFunction((i) => { const f = document.querySelector(`#eb-canvas [data-block-index="${i}"] iframe.eb-html-cadru`);
+      return f && f.contentDocument && f.contentDocument.body && f.contentDocument.body.textContent.includes('Cod lipit'); }, iHtml, { timeout: 8000 }).catch(() => {});
+    await pagina.waitForTimeout(600);
+    const htmlRau = await pagina.evaluate((i) => {
+      const bloc = document.querySelector(`#eb-canvas [data-block-index="${i}"]`);
+      const f = bloc && bloc.querySelector('iframe.eb-html-cadru');
+      const d = f && f.contentDocument;
+      return { cadre: bloc ? bloc.querySelectorAll('iframe').length : 0, sandbox: f ? f.getAttribute('sandbox') : null, xss: window.__xss || 0,
+        imgAdmin: document.querySelectorAll('#eb-canvas img[onerror], #eb-canvas svg, #eb-canvas script').length,
+        script: d ? d.querySelectorAll('script, iframe, svg, form, button').length : -1,
+        on: d ? Array.from(d.querySelectorAll('*')).some((x) => Array.from(x.attributes).some((a) => /^on|^srcdoc$|^formaction$/i.test(a.name))) : true,
+        href: d ? Array.from(d.querySelectorAll('a')).map((a) => a.getAttribute('href')) : [], culoare: d && d.querySelector('p') ? getComputedStyle(d.querySelector('p')).color : '',
+        inaltime: f ? parseFloat(f.style.height) : 0, clicuri: f ? getComputedStyle(f).pointerEvents : '', cod: window.ebBuilder.blocuri()[i].cod.length };
+    }, iHtml);
+    const previzHtml = await pagina.evaluate((b) => fetch('/admin/emails/builder/preview', { method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+      body: 'blocks_json=' + encodeURIComponent(JSON.stringify(b)) + '&subject=x' }).then((r) => r.json()), await blocuri(pagina));
+    // Doar blocul „Cod HTML” din email (textul de mai sus are, scris ca text, un „onerror” din G8).
+    const blocEmail = ((/<div class="nl-html-[0-9a-f]{10}"[\s\S]*?<\/div><\/td><\/tr><\/table>/.exec((previzHtml && previzHtml.html) || '')) || [''])[0];
+    nota('G8b un cod cu <script>, onload / onerror, svg, iframe srcdoc, javascript: și formaction lipit într-un bloc „Cod HTML” nu rulează în pagina adminului: '
+      + 'pe pânză un cadru cu sandbox="allow-same-origin" (fără allow-scripts, fără clicuri), cu codul curățat (stilul lipit rămâne în cadru), nimic în DOM-ul '
+      + 'adminului; nici în emailul randat de server', htmlRau.cadre === 1 && htmlRau.sandbox === 'allow-same-origin' && htmlRau.xss === 0 && htmlRau.imgAdmin === 0
+      && htmlRau.script === 0 && !htmlRau.on && htmlRau.href.every((h) => h === null) && htmlRau.culoare === 'rgb(185, 28, 28)' && htmlRau.inaltime > 10
+      && htmlRau.clicuri === 'none' && htmlRau.cod === codRau.length && previzHtml && previzHtml.ok && blocEmail.includes('Cod lipit')
+      && !/<script|onerror|onload|javascript:|srcdoc|formaction|<svg|<iframe|<form|<button/i.test(blocEmail) && !/<script/i.test(previzHtml.html),
+      JSON.stringify({ htmlRau, blocEmail: blocEmail.slice(0, 400) }));
+    // Blocul de probă pleacă (restul testelor numără blocurile).
+    await pagina.click(`#eb-canvas [data-block-index="${iHtml}"]`, { position: { x: 4, y: 4 } });
+    await pagina.click('#eb-canvas .eb-bloc.is-sel [data-act="sterge"]');
+    await pagina.waitForTimeout(300);
 
     // G9: pozele prin tragere (în panoul blocului Imagine și în „Alege imagine”) și prin lipire: intră în galerie, ajung în bloc.
     const pozaFisier = async (unde, cum) => pagina.evaluate(async ({ unde, cum }) => {
@@ -856,6 +940,53 @@ const indexTip = async (pagina, tip, ultimul) => {
       && sD && sD.text.includes('Din ultima ta comandă') && !sD.text.includes('Pentru fiecare client') && pozeEmail.length === 2
       && pozeEmail.every((p) => p.length === 2 && p.every((w) => w === '244')) && sM && sM.latime === 375 && sM.text.includes('Din ultima ta comandă'),
       JSON.stringify({ iColP, dupaTragereP: dupaTragereP && dupaTragereP.columns, optiuniCol, surseP, panouP: panouP.fara, panzaP, pozeEmail, sD: !!sD, sM: sM && sM.latime }));
+
+    // G24 (11 dec 2026): pânza = emailul randat de server și cu blocurile noi: un „Cod HTML” (document întreg cu stiluri, @media, body), unul într-o
+    // coloană, un bloc cu contur și colțuri, o secțiune cu contur pe fiecare coloană și una păstrată pe telefon; aceeași înălțime la 680 px (±1 px);
+    // pe 375 px secțiunea păstrată rămâne pe un rând, cealaltă trece una sub alta.
+    await clic(pagina, 'edit');
+    await pagina.evaluate(() => {
+      window.EB_DATE.sabloane.__noi = [
+        { type: 'header', content: 'Contur și colțuri', align: 'center', font_size: 26, background: '#cfe0c3', text_color: '#1f3d2e', padding_top: 18, padding_bottom: 18,
+          contur_latime: 3, contur_culoare: '#1f3d2e', contur_stil: 'dashed', colturi: 14 },
+        { type: 'html', cod: '<!DOCTYPE html><html><head><style>body{margin:0;padding:18px;background:#fef3c7} h2{font-family:Georgia,serif;color:#b45309;margin:0 0 8px;font-size:24px}'
+          + ' p{margin:0 0 10px;line-height:1.5} .btn{display:inline-block;padding:10px 18px;background:#b45309;color:#fff;text-decoration:none;border-radius:6px}'
+          + ' @media (max-width:600px){h2{font-size:30px}} a:hover{opacity:.8}</style></head><body><h2>Oferta săptămânii</h2><p>Text din <b>codul lipit</b>, destul de lung cât '
+          + 'să treacă pe al doilea rând în email și pe pânză.</p><p><a class="btn" href="https://exemplu.ro/oferta">Vezi oferta</a></p></body></html>', colturi: 12, padding_left: 20, padding_right: 20 },
+        { type: 'columns_2', background: '#ffffff', padding_top: 10, padding_bottom: 10, contur_latime: 1, contur_culoare: '#cbd5e1', colturi: 10, columns: [
+          [{ type: 'text', content: 'Coloana din stânga, cu un text pe două rânduri.', background: '' }],
+          [{ type: 'html', cod: '<style>p{color:#1d4ed8;margin:6px 0}@media (max-width:400px){p{font-size:30px}}</style><p>Cod în coloană</p><p>al doilea rând</p>', background: '' }]] },
+        { type: 'columns_3', background: '#f1f5f9', pastreaza_mobil: 1, columns: [[{ type: 'text', content: 'Unu', background: '' }], [{ type: 'text', content: 'Doi', background: '' }],
+          [{ type: 'text', content: 'Trei', background: '' }]] },
+        { type: 'text', content: 'Final', background: '#ffffff', padding_top: 10, padding_bottom: 10 },
+      ];
+      window.ebApplyStarter('magazin:__noi');
+    });
+    await pagina.waitForFunction(() => { const c = Array.from(document.querySelectorAll('#eb-canvas iframe.eb-html-cadru'));
+      return c.length === 2 && c.every((f) => f.contentDocument && f.contentDocument.readyState === 'complete' && parseFloat(f.style.height) > 30); }, null, { timeout: 10000 }).catch(() => {});
+    await pagina.waitForTimeout(1500);
+    const panzaNoi = await pagina.evaluate(() => ({ h: document.getElementById('eb-canvas').getBoundingClientRect().height,
+      blocuri: Array.from(document.querySelectorAll('#eb-canvas > .eb-bloc')).map((b) => Math.round(b.getBoundingClientRect().height * 10) / 10),
+      cadre: Array.from(document.querySelectorAll('#eb-canvas iframe.eb-html-cadru')).map((f) => f.style.height) }));
+    if (capturi) await pagina.locator('#eb-canvas').screenshot({ path: path.join(capturi, 'blocuri-noi-panza.png') }).catch(() => {});
+    const sNoi = await clic(pagina, 'desktop');
+    if (capturi) await pagina.screenshot({ path: path.join(capturi, 'blocuri-noi-email-680.png') }).catch(() => {});
+    const sNoiMobil = await clic(pagina, 'mobile');
+    const elMobil = await pagina.$('#eb-preview-iframe');
+    const frameMobil = elMobil ? await elMobil.contentFrame() : null;
+    const mobilNoi = frameMobil ? await frameMobil.evaluate(() => ({
+      pastrate: Array.from(document.querySelectorAll('td[width="33%"], td[width="34%"]')).map((td) => Math.round(td.getBoundingClientRect().top)),
+      fluide: Array.from(document.querySelectorAll('.nl-col-div')).map((d) => Math.round(d.getBoundingClientRect().top)),
+      h2: (() => { const h = document.querySelector('[class^="nl-html-"] h2'); return h ? getComputedStyle(h).fontSize : ''; })(),
+      stiluri: document.querySelectorAll('head style').length })) : null;
+    if (capturi) await pagina.screenshot({ path: path.join(capturi, 'blocuri-noi-email-375.png') }).catch(() => {});
+    await clic(pagina, 'edit');
+    nota('G24 blocurile noi pe pânză = emailul randat de server: un „Cod HTML” (document întreg cu stiluri, @media, body) și unul într-o coloană, un bloc cu '
+      + 'contur și colțuri, o secțiune cu contur pe fiecare coloană, una păstrată pe telefon: aceeași înălțime la 680 px (±1 px); pe 375 px secțiunea păstrată '
+      + 'rămâne pe un rând, cealaltă trece una sub alta, iar @media din codul lipit se aplică (doar blocului); emailul are al doilea <style>',
+      sNoi && Math.abs(panzaNoi.h - sNoi.card) <= 1 && panzaNoi.blocuri.length === 5 && mobilNoi && mobilNoi.pastrate.length === 3 && new Set(mobilNoi.pastrate).size === 1
+      && mobilNoi.fluide.length === 2 && mobilNoi.fluide[1] > mobilNoi.fluide[0] && mobilNoi.h2 === '30px' && mobilNoi.stiluri === 2 && sNoiMobil && sNoiMobil.latime === 375,
+      JSON.stringify({ panzaNoi, card: sNoi && sNoi.card, mobilNoi }));
 
     nota('nicio eroare JavaScript în pagina adminului', erori.length === 0, erori.join(' | '));
   } catch (e) {

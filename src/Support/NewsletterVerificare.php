@@ -154,6 +154,29 @@ final class NewsletterVerificare
                 [self::numar($exemple, 'imagine de exemplu', 'imagini de exemplu') . ' din șablon.']);
         }
 
+        // 6c. Blocul „Cod HTML” (11 dec 2026): ce s-a scos din codul lipit (din blocurile de pe ecran, încă nesalvate: la salvare
+        // se scoate și din ce rămâne în bază) și stilurile care rămân în <style> (nu se pot pune pe elemente).
+        $scos = [];
+        $nepuse = [];
+        foreach (self::coduriHtml($blocks) as $cod) {
+            $raport = HtmlEmailSigur::raport($cod);
+            array_push($scos, ...$raport['scos']);
+            array_push($nepuse, ...$raport['nepuse']);
+        }
+        $scos = array_values(array_unique($scos));
+        $nepuse = array_values(array_unique($nepuse));
+        if ($scos !== []) {
+            $puncte[] = self::punct('html_scos', 'avertisment', 'Din blocul Cod HTML s-au scos părți care nu merg în email',
+                'Nu pleacă în email: niciun program de email nu le arată, iar unele ar putea rula cod. Restul codului rămâne.', $scos);
+        }
+        if ($nepuse !== []) {
+            $lista = implode(', ', array_slice($nepuse, 0, 6)) . (count($nepuse) > 6 ? ', …' : '');
+            $puncte[] = self::punct('html_stiluri', 'avertisment',
+                'Blocul Cod HTML are stiluri care nu se pot pune pe elemente (' . $lista . '); unele programe de email nu le arată.',
+                'Ele rămân în capul emailului, doar pentru acest bloc (de exemplu ce se schimbă pe telefon sau la trecerea mouse-ului). '
+                . 'Gmail și Outlook pot să nu le aplice: verifică emailul de test pe telefon și în Outlook.', $nepuse);
+        }
+
         // 7. Texte rămase din șablon
         $text = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
         $ramase = [];
@@ -191,6 +214,32 @@ final class NewsletterVerificare
             // Pasul „Trimite”: în câte zile pleacă la limita zilnică a SMTP-ului (App\Support\LimitaSmtp); '' fără SMTP.
             'estimare_smtp' => LimitaSmtp::estimare($db, $settings, $destinatari),
         ];
+    }
+
+    /**
+     * Codurile blocurilor „Cod HTML”, așa cum au venit (și din coloane, în oricare dintre formele lor).
+     *
+     * @return list<string>
+     */
+    private static function coduriHtml(array $blocks, int $adancime = 0): array
+    {
+        $coduri = [];
+        foreach ($blocks as $bloc) {
+            if (!is_array($bloc) || $adancime > 3) {
+                continue;
+            }
+            if (($bloc['type'] ?? '') === 'html' && trim((string) ($bloc['cod'] ?? '')) !== '') {
+                $coduri[] = (string) $bloc['cod'];
+            }
+            foreach (['columns', 'columns_content', 'content_columns'] as $cheie) {
+                foreach (is_array($bloc[$cheie] ?? null) ? $bloc[$cheie] : [] as $coloana) {
+                    if (is_array($coloana)) {
+                        array_push($coduri, ...self::coduriHtml(isset($coloana['type']) ? [$coloana] : $coloana, $adancime + 1));
+                    }
+                }
+            }
+        }
+        return array_values(array_unique($coduri));
     }
 
     /**

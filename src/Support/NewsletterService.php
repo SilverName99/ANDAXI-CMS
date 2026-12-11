@@ -46,6 +46,12 @@ final class NewsletterService
     /** Blocul „Articole blog” alege doar dintre articolele publicate până la acest moment (începutul trimiterii campaniei); null = acum. */
     private static ?string $articolePanaLa = null;
 
+    /**
+     * @var array<string, string> CSS-ul blocurilor „Cod HTML” din emailul randat acum care nu s-a putut pune pe elemente (clasa
+     * blocului => regulile, deja limitate la bloc): intră într-un <style> separat din <head>, doar când există.
+     */
+    private static array $cssHtml = [];
+
     /** @var array<string, mixed>|null datele subsolului (setările firmei), citite o dată pe proces; uitaDateSubsol() le golește */
     private static ?array $dateSubsol = null;
 
@@ -784,8 +790,10 @@ final class NewsletterService
         $inainte = self::$cuSemnePeAbonat;
         $articoleInainte = self::$articoleInEmail;
         $panaLaInainte = self::$articolePanaLa;
+        $cssHtmlInainte = self::$cssHtml;
         self::$cuSemnePeAbonat = $semnePeAbonat;
         self::$articolePanaLa = $articolePanaLa;
+        self::$cssHtml = [];
         // Blocul „Articole blog” nu repetă un articol spre care emailul are deja un link (de exemplu cel recomandat sus).
         $cuArticole = self::areTip($normalized, 'articole');
         self::$articoleInEmail = $cuArticole
@@ -796,10 +804,12 @@ final class NewsletterService
             foreach ($normalized as $block) {
                 $parts[] = self::wrapDeviceHide($block, self::renderBlock($block));
             }
+            $cssHtml = implode('', self::$cssHtml);
         } finally {
             self::$cuSemnePeAbonat = $inainte;
             self::$articoleInEmail = $articoleInainte;
             self::$articolePanaLa = $panaLaInainte;
+            self::$cssHtml = $cssHtmlInainte;
         }
         // Un email cu blocuri „outlook” (șabloanele și blocurile noi, din 30 nov 2026) stă în Outlook pe Windows într-un tabel
         // de 680 px (Outlook nu înțelege max-width); un comentariu condiționat, deci ceilalți clienți nu-l văd. Emailurile
@@ -828,7 +838,11 @@ final class NewsletterService
             . ($cuArticole ? '@media only screen and (max-width:600px){.nl-art-col{max-width:100%!important;}.nl-art-col img{max-width:100%!important;}}' : '')
             . '@media only screen and (min-width:601px) and (max-width:900px){.nl-hide-tablet{display:none!important;max-height:0!important;overflow:hidden!important;}}'
             . '@media only screen and (min-width:901px){.nl-hide-desktop{display:none!important;max-height:0!important;overflow:hidden!important;}}'
-            . '</style><title>'
+            . '</style>'
+            // Stilurile blocurilor „Cod HTML” care nu se pot pune pe elemente (@media, :hover…), limitate la bloc, într-un <style>
+            // separat (Gmail aruncă un <style> întreg dacă nu-i place ceva din el; al nostru rămâne întreg). Doar cu un astfel de bloc.
+            . ($cssHtml !== '' ? '<style>' . $cssHtml . '</style>' : '')
+            . '<title>'
             . $subjectSafe
             . '</title></head>'
             . '<body class="nl-body" style="margin:0;padding:0;Margin:0;background:#f4f6f8;font-family:Arial,sans-serif;color:#1f2937;">'
@@ -2074,7 +2088,7 @@ final class NewsletterService
         if ($link !== '') {
             $img = '<a href="' . self::esc($link) . '" target="_blank" style="display:inline-block;max-width:100%;text-decoration:none;border:none;">' . $img . '</a>';
         }
-        return '<div style="' . self::fundal($block) . $hPad . $vPad . ($fontStack !== '' ? 'font-family:' . $fontStack . ';' : '')
+        return '<div style="' . self::fundal($block) . $hPad . $vPad . self::stilContur($block) . ($fontStack !== '' ? 'font-family:' . $fontStack . ';' : '')
             . 'text-align:' . self::esc(self::aliniere((string) ($block['align'] ?? 'center'))) . ';">'
             . ($text !== '' ? '<div style="color:' . self::esc(self::culoareSigura((string) ($block['text_color'] ?? ''), '#1f2937'))
                 . ';font-size:16px;line-height:1.5;font-weight:600;margin-bottom:12px;">' . self::allowRichTags(self::newlineToBr(self::esc($text))) . '</div>' : '')
@@ -2666,16 +2680,19 @@ final class NewsletterService
             $bgImgUrl = self::absoluteMediaUrl($bgImg);
             $bgStyle = "background-image:url('" . self::esc($bgImgUrl) . "');background-size:{$bgSize};background-repeat:no-repeat;background-position:center;";;
         }
+        // Conturul și colțurile rotunjite (11 dec 2026): pe caseta blocului (cea cu fundalul); la secțiunile cu coloane, pe fiecare
+        // coloană (mai jos). Gol pentru blocurile fără cheile lor, deci emailurile de dinainte ies octet cu octet ca înainte.
+        $contur = self::stilContur($block);
         if ($type === 'header') {
             $desktopSize = self::normalizeFontSize((int) ($block['font_size'] ?? 0), 34);
             $mobileSize = self::normalizeFontSize((int) ($block['font_size_mobile'] ?? $desktopSize), $desktopSize);
             // Enter în textul titlului = rând nou în email (ca la blocul Text; portul 48aefa3).
             $contentHtml = self::allowRichTags(self::newlineToBr(self::esc((string) ($block['content'] ?? ''))));
             $hdrBg = self::fundal($block, '#1a7a5e');
-            return '<div class="nl-text-desktop" style="display:block;text-align:' . self::esc((string) ($block['align'] ?? 'center')) . ';' . $hdrBg . $bgStyle . $hPad . $vPad . $fontStyle . 'color:' . self::esc((string) ($block['text_color'] ?? '#ffffff')) . ';font-size:' . $desktopSize . 'px;font-weight:700;">'
+            return '<div class="nl-text-desktop" style="display:block;text-align:' . self::esc((string) ($block['align'] ?? 'center')) . ';' . $hdrBg . $bgStyle . $hPad . $vPad . $contur . $fontStyle . 'color:' . self::esc((string) ($block['text_color'] ?? '#ffffff')) . ';font-size:' . $desktopSize . 'px;font-weight:700;">'
                 . $contentHtml
                 . '</div>'
-                . '<div class="nl-text-mobile" style="display:none;text-align:' . self::esc((string) ($block['align'] ?? 'center')) . ';' . $hdrBg . $bgStyle . $hPad . $vPad . $fontStyle . 'color:' . self::esc((string) ($block['text_color'] ?? '#ffffff')) . ';font-size:' . $mobileSize . 'px;font-weight:700;">'
+                . '<div class="nl-text-mobile" style="display:none;text-align:' . self::esc((string) ($block['align'] ?? 'center')) . ';' . $hdrBg . $bgStyle . $hPad . $vPad . $contur . $fontStyle . 'color:' . self::esc((string) ($block['text_color'] ?? '#ffffff')) . ';font-size:' . $mobileSize . 'px;font-weight:700;">'
                 . $contentHtml
                 . '</div>';
         }
@@ -2684,10 +2701,10 @@ final class NewsletterService
             $mobileSize = self::normalizeFontSize((int) ($block['font_size_mobile'] ?? $desktopSize), $desktopSize);
             $contentHtml = self::renderTextWithLinks((string) ($block['content'] ?? ''));
             $txtBg = self::fundal($block);
-            return '<div class="nl-text-desktop" style="display:block;text-align:' . self::esc((string) ($block['align'] ?? 'left')) . ';' . $txtBg . $bgStyle . $hPad . $vPad . $fontStyle . 'color:' . self::esc((string) ($block['text_color'] ?? '#1f2937')) . ';font-size:' . $desktopSize . 'px;line-height:1.6;">'
+            return '<div class="nl-text-desktop" style="display:block;text-align:' . self::esc((string) ($block['align'] ?? 'left')) . ';' . $txtBg . $bgStyle . $hPad . $vPad . $contur . $fontStyle . 'color:' . self::esc((string) ($block['text_color'] ?? '#1f2937')) . ';font-size:' . $desktopSize . 'px;line-height:1.6;">'
                 . $contentHtml
                 . '</div>'
-                . '<div class="nl-text-mobile" style="display:none;text-align:' . self::esc((string) ($block['align'] ?? 'left')) . ';' . $txtBg . $bgStyle . $hPad . $vPad . $fontStyle . 'color:' . self::esc((string) ($block['text_color'] ?? '#1f2937')) . ';font-size:' . $mobileSize . 'px;line-height:1.6;">'
+                . '<div class="nl-text-mobile" style="display:none;text-align:' . self::esc((string) ($block['align'] ?? 'left')) . ';' . $txtBg . $bgStyle . $hPad . $vPad . $contur . $fontStyle . 'color:' . self::esc((string) ($block['text_color'] ?? '#1f2937')) . ';font-size:' . $mobileSize . 'px;line-height:1.6;">'
                 . $contentHtml
                 . '</div>';
         }
@@ -2706,7 +2723,7 @@ final class NewsletterService
             if ($imgLink !== '') {
                 $imgTag = '<a href="' . self::esc($imgLink) . '" target="_blank" style="text-decoration:none;border:none;">' . $imgTag . '</a>';
             }
-            return '<div style="' . $vPad . $hPad . 'text-align:' . $imgAlign . ';' . self::fundal($block) . $bgStyle . '">' . $imgTag . '</div>';
+            return '<div style="' . $vPad . $hPad . 'text-align:' . $imgAlign . ';' . self::fundal($block) . $bgStyle . $contur . '">' . $imgTag . '</div>';
         }
         if ($type === 'button') {
             $fontSize = self::normalizeFontSize((int) ($block['font_size'] ?? 0), 16);
@@ -2717,7 +2734,7 @@ final class NewsletterService
                 // link, deci culoarea și spațiul le dă celula (bgcolor, mso-padding-alt). Ceilalți clienți îl văd ca înainte.
                 $culoareButon = self::esc(self::culoareSigura((string) ($block['button_color'] ?? ''), '#2d7d5f'));
                 $raza = max(0, (int) ($block['border_radius'] ?? $block['radius'] ?? 6));
-                return '<div style="' . $vPad . $hPad . self::fundal($block) . $bgStyle . '">'
+                return '<div style="' . $vPad . $hPad . self::fundal($block) . $bgStyle . $contur . '">'
                     . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="' . self::esc(self::aliniere((string) ($block['align'] ?? 'center'))) . '">'
                     . '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr>'
                     . '<td bgcolor="' . $culoareButon . '" style="background:' . $culoareButon . ';border-radius:' . $raza . 'px;mso-padding-alt:' . $padV . 'px ' . $padH . 'px;">'
@@ -2726,10 +2743,10 @@ final class NewsletterService
                     . 'px;text-decoration:none;font-weight:700;font-size:' . $fontSize . 'px;' . $fontStyle . '">' . self::esc((string) ($block['label'] ?? 'Buton')) . '</a>'
                     . '</td></tr></table></td></tr></table></div>';
             }
-            return '<div style="text-align:' . self::esc((string) ($block['align'] ?? 'center')) . ';' . $vPad . $hPad . self::fundal($block) . $bgStyle . '"><a href="' . self::esc(self::linkButon((string) ($block['url'] ?? '#'))) . '" style="display:inline-block;background:' . self::esc((string) ($block['button_color'] ?? '#2d7d5f')) . ';color:' . self::esc((string) ($block['text_color'] ?? '#ffffff')) . ';padding:' . $padV . 'px ' . $padH . 'px;border-radius:' . max(0, (int) ($block['border_radius'] ?? $block['radius'] ?? 6)) . 'px;text-decoration:none;font-weight:700;font-size:' . $fontSize . 'px;">' . self::esc((string) ($block['label'] ?? 'Buton')) . '</a></div>';
+            return '<div style="text-align:' . self::esc((string) ($block['align'] ?? 'center')) . ';' . $vPad . $hPad . self::fundal($block) . $bgStyle . $contur . '"><a href="' . self::esc(self::linkButon((string) ($block['url'] ?? '#'))) . '" style="display:inline-block;background:' . self::esc((string) ($block['button_color'] ?? '#2d7d5f')) . ';color:' . self::esc((string) ($block['text_color'] ?? '#ffffff')) . ';padding:' . $padV . 'px ' . $padH . 'px;border-radius:' . max(0, (int) ($block['border_radius'] ?? $block['radius'] ?? 6)) . 'px;text-decoration:none;font-weight:700;font-size:' . $fontSize . 'px;">' . self::esc((string) ($block['label'] ?? 'Buton')) . '</a></div>';
         }
         if ($type === 'divider') {
-            return '<div style="' . self::fundal($block) . $bgStyle . $hPad . $vPad . '"><hr style="border:none;border-top:' . max(1,(int)($block['thickness']??1)) . 'px solid ' . self::esc((string) ($block['color'] ?? $block['line_color'] ?? '#dbe2ea')) . ';margin:0 auto;width:' . min(100,max(10,(int)($block['width']??80))) . '%;"></div>';
+            return '<div style="' . self::fundal($block) . $bgStyle . $hPad . $vPad . $contur . '"><hr style="border:none;border-top:' . max(1,(int)($block['thickness']??1)) . 'px solid ' . self::esc((string) ($block['color'] ?? $block['line_color'] ?? '#dbe2ea')) . ';margin:0 auto;width:' . min(100,max(10,(int)($block['width']??80))) . '%;"></div>';
         }
         if ($type === 'video') {
             // Niciun client de email nu redă video în mesaj: Gmail, Outlook și
@@ -2780,13 +2797,13 @@ final class NewsletterService
                     . self::esc($etichetaButon) . '</a></div>';
             }
 
-            return '<div style="text-align:' . $aliniere . ';' . $fundal . $bgStyle . $hPad . $vPad . '">'
+            return '<div style="text-align:' . $aliniere . ';' . $fundal . $bgStyle . $hPad . $vPad . $contur . '">'
                 . $interior . '</div>';
         }
         if ($type === 'quote') {
             $qColor = self::esc((string) ($block['text_color'] ?? '#166534'));
             $autor = trim((string) ($block['author'] ?? ''));
-            return '<div style="background:' . self::esc((string) ($block['background'] ?? '#f0fdf4')) . ';' . $bgStyle
+            return '<div style="background:' . self::esc((string) ($block['background'] ?? '#f0fdf4')) . ';' . $bgStyle . $contur
                 . 'border-left:4px solid ' . self::esc((string) ($block['border_color'] ?? '#2d7d5f')) . ';'
                 . $vPad . 'padding-left:' . ($pl > 0 ? $pl : 16) . 'px;padding-right:' . $pr . 'px;' . $fontStyle
                 . 'text-align:' . self::esc((string) ($block['align'] ?? 'left')) . ';">'
@@ -2824,7 +2841,7 @@ final class NewsletterService
                     . '<img src="' . self::esc($iconUrl) . '" alt="' . self::esc(ucfirst($known)) . '" width="' . $size . '" height="' . $size . '" style="display:block;width:' . $size . 'px;height:' . $size . 'px;border:0;border-radius:50%;">'
                     . '</a>';
             }
-            return '<div style="background:' . $bg . ';' . $bgStyle . $hPad . $vPad . 'text-align:' . $align . ';">' . ($icons ?: '') . '</div>';
+            return '<div style="background:' . $bg . ';' . $bgStyle . $hPad . $vPad . $contur . 'text-align:' . $align . ';">' . ($icons ?: '') . '</div>';
         }
         if ($type === 'logo') {
             // Logo-ul site-ului (tema, altfel setările emailurilor sau ale magazinului) pe fundalul blocului (alb implicit);
@@ -2847,7 +2864,7 @@ final class NewsletterService
             if ($link !== '') {
                 $interior = '<a href="' . self::esc($link) . '" target="_blank" style="text-decoration:none;border:none;">' . $interior . '</a>';
             }
-            return '<div style="' . self::fundal($block) . $bgStyle . $hPad . $vPad . 'text-align:' . self::esc(self::aliniere((string) ($block['align'] ?? 'center'))) . ';">'
+            return '<div style="' . self::fundal($block) . $bgStyle . $hPad . $vPad . $contur . 'text-align:' . self::esc(self::aliniere((string) ($block['align'] ?? 'center'))) . ';">'
                 . $interior . '</div>';
         }
         if ($type === 'menu') {
@@ -2868,7 +2885,7 @@ final class NewsletterService
             if ($linkuri === '') {
                 return '';
             }
-            return '<div style="' . self::fundal($block) . $bgStyle . $hPad . $vPad . 'text-align:' . self::esc(self::aliniere((string) ($block['align'] ?? 'center'))) . ';">'
+            return '<div style="' . self::fundal($block) . $bgStyle . $hPad . $vPad . $contur . 'text-align:' . self::esc(self::aliniere((string) ($block['align'] ?? 'center'))) . ';">'
                 . $linkuri . '</div>';
         }
         if ($type === 'coupon') {
@@ -2879,7 +2896,7 @@ final class NewsletterService
             $culoareText = self::esc(self::culoareSigura((string) ($block['text_color'] ?? ''), '#1f2937'));
             $text = trim((string) ($block['content'] ?? ''));
             $nota = trim((string) ($block['note'] ?? ''));
-            return '<div style="' . self::fundal($block) . $bgStyle . $hPad . $vPad . $fontStyle . 'text-align:' . self::esc(self::aliniere((string) ($block['align'] ?? 'center'))) . ';">'
+            return '<div style="' . self::fundal($block) . $bgStyle . $hPad . $vPad . $contur . $fontStyle . 'text-align:' . self::esc(self::aliniere((string) ($block['align'] ?? 'center'))) . ';">'
                 . ($text !== '' ? '<div style="color:' . $culoareText . ';font-size:15px;line-height:1.5;margin-bottom:10px;">' . self::allowRichTags(self::newlineToBr(self::esc($text))) . '</div>' : '')
                 . '<div style="display:inline-block;border:2px dashed ' . self::esc(self::culoareSigura((string) ($block['border_color'] ?? ''), '#2d7d5f')) . ';border-radius:8px;'
                 . 'padding:12px 22px;background:' . self::esc(self::culoareSigura((string) ($block['code_background'] ?? ''), '#f0fdf4')) . ';'
@@ -2930,10 +2947,29 @@ final class NewsletterService
                 return '';
             }
             $titlu = trim((string) ($block['title'] ?? ''));
-            return '<div style="' . self::fundal($block) . $bgStyle . $hPad . $vPad . 'text-align:center;">'
+            return '<div style="' . self::fundal($block) . $bgStyle . $hPad . $vPad . $contur . 'text-align:center;">'
                 . ($titlu !== '' ? '<div style="' . ($fontStack !== '' ? 'font-family:' . $fontStack . ';' : '') . 'font-size:20px;font-weight:700;line-height:1.3;color:'
                     . self::esc(self::culoareSigura((string) ($block['title_color'] ?? ''), '#1f2937')) . ';padding:4px 12px 10px;">' . self::esc($titlu) . '</div>' : '')
                 . '<div style="font-size:0;text-align:center;">' . $carduri . '</div>'
+                . '</div>';
+        }
+        if ($type === 'html') {
+            // Blocul „Cod HTML” (11 dec 2026): codul lipit, curățat (HtmlEmailSigur), cu stilurile puse pe elemente; ce nu se poate pune
+            // pe elemente intră în <head>, limitat la bloc (self::$cssHtml). Celula de tabel ține marginile codului în bloc.
+            $cod = (string) ($block['cod'] ?? '');
+            if (trim($cod) === '') {
+                return '';
+            }
+            $clasa = 'nl-html-' . substr(sha1($cod), 0, 10);
+            $email = HtmlEmailSigur::pentruEmail($cod, $clasa, self::appBaseUrl());
+            if ($email['html'] === '') {
+                return '';
+            }
+            if ($email['css'] !== '') {
+                self::$cssHtml[$clasa] = $email['css'];
+            }
+            return '<div style="' . self::fundal($block, '') . $bgStyle . $hPad . $vPad . $contur . '">'
+                . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td>' . $email['html'] . '</td></tr></table>'
                 . '</div>';
         }
         if (in_array($type, ['columns_2','columns_2_6040','columns_2_4060','columns_2_7030','columns_2_3070','columns_3'])) {
@@ -2952,6 +2988,10 @@ final class NewsletterService
             $reference = 600; // desktop content width the columns add up to
             $colBg = self::fundal($block);
             $colText = self::esc((string) ($block['text_color'] ?? '#1f2937'));
+            // Conturul și colțurile (11 dec 2026) stau pe fiecare coloană (caseta cu fundalul ei), cu 5 px în jur, ca să nu se lipească.
+            $conturColoana = $contur;
+            $grosimeContur = min(10, max(0, (int) ($block['contur_latime'] ?? 0)));
+            $pastreaza = !empty($block['pastreaza_mobil']);
             $cells = [];
             for ($index = 0; $index < $columns; $index++) {
                 $defaultText = 'Coloana ' . ($index + 1);
@@ -2959,9 +2999,9 @@ final class NewsletterService
                 $w = $widths2[$index];
                 $maxW = max(120, (int) round($reference * $w / 100));
                 $childHtml = '';
-                // Pozele „outlook” din coloană: lățimea coloanei fără cei 10 px de jur împrejur.
+                // Pozele „outlook” din coloană: lățimea coloanei fără cei 10 px de jur împrejur (și fără contur și spațiul lui).
                 $cadruInainte = self::$latimeCadru;
-                self::$latimeCadru = $maxW - 20;
+                self::$latimeCadru = $maxW - 20 - ($conturColoana !== '' ? 10 + 2 * $grosimeContur : 0);
                 try {
                     foreach ($columnBlocks as $columnBlock) {
                         $childHtml .= self::wrapDeviceHide($columnBlock, self::renderBlock($columnBlock));
@@ -2969,14 +3009,28 @@ final class NewsletterService
                 } finally {
                     self::$latimeCadru = $cadruInainte;
                 }
-                $inner = '<div style="' . $colBg . 'color:' . $colText . ';padding:10px;line-height:1.55;">'
+                $inner = '<div style="' . $colBg . 'color:' . $colText . ';padding:10px;line-height:1.55;' . $conturColoana . '">'
                     . $childHtml
                     . '</div>';
+                if ($pastreaza) {
+                    // „Păstrează coloanele și pe telefon” (11 dec 2026): un rând de tabel adevărat, care nu se rupe pe ecranele înguste
+                    // (Gmail, Apple Mail, Outlook, și pe telefon).
+                    $cells[] = '<td width="' . $w . '%" valign="top" style="width:' . $w . '%;vertical-align:top;font-size:14px;text-align:left;'
+                        . ($conturColoana !== '' ? 'padding:5px;' : '') . '">' . $inner . '</td>';
+                    continue;
+                }
                 $cells[] = '<!--[if mso]><td width="' . $w . '%" valign="top"><![endif]-->'
-                    . '<div class="nl-col-div" style="display:inline-block;vertical-align:top;width:100%;max-width:' . $maxW . 'px;font-size:14px;text-align:left;">'
+                    . '<div class="nl-col-div" style="display:inline-block;vertical-align:top;width:100%;max-width:' . $maxW . 'px;font-size:14px;text-align:left;'
+                    . ($conturColoana !== '' ? 'box-sizing:border-box;padding:5px;' : '') . '">'
                     . $inner
                     . '</div>'
                     . '<!--[if mso]></td><![endif]-->';
+            }
+            if ($pastreaza) {
+                return '<div style="' . $vPad . $hPad . 'background:' . self::esc((string) ($block['background'] ?? $block['block_background'] ?? '#ffffff')) . ';' . $bgStyle . '">'
+                    . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed;"><tr>'
+                    . implode('', $cells)
+                    . '</tr></table></div>';
             }
             return '<div style="' . $vPad . $hPad . 'background:' . self::esc((string) ($block['background'] ?? $block['block_background'] ?? '#ffffff')) . ';' . $bgStyle . 'font-size:0;text-align:center;">'
                 . '<!--[if mso]><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed;"><tr><![endif]-->'
@@ -2985,7 +3039,7 @@ final class NewsletterService
                 . '</div>';
         }
 
-        return '<div style="height:' . max(4, (int) ($block['height'] ?? 24)) . 'px;' . $hPad . self::fundal($block) . $bgStyle . '"></div>';
+        return '<div style="height:' . max(4, (int) ($block['height'] ?? 24)) . 'px;' . $hPad . self::fundal($block) . $bgStyle . $contur . '"></div>';
     }
 
     /**
@@ -3006,7 +3060,7 @@ final class NewsletterService
         $vPad = 'padding-top:' . max(0, (int) ($block['padding_top'] ?? 0)) . 'px;padding-bottom:' . max(0, (int) ($block['padding_bottom'] ?? 0)) . 'px;';
         $fontStack = self::fontStack((string) ($block['font_family'] ?? ''));
         $titlu = trim((string) ($block['title'] ?? ''));
-        return '<div style="' . self::fundal($block) . $hPad . $vPad . 'text-align:center;">'
+        return '<div style="' . self::fundal($block) . $hPad . $vPad . self::stilContur($block) . 'text-align:center;">'
             . ($titlu !== '' ? '<div style="' . ($fontStack !== '' ? 'font-family:' . $fontStack . ';' : '') . 'font-size:18px;font-weight:700;line-height:1.3;color:'
                 . self::esc(self::culoareSigura((string) ($block['title_color'] ?? ''), '#1f2937')) . ';padding:4px 12px 6px;">' . self::esc($titlu) . '</div>' : '')
             . '<div style="font-size:0;text-align:center;">' . $carduri . '</div>'
@@ -3056,6 +3110,49 @@ final class NewsletterService
     {
         $valoare = trim($valoare);
         return preg_match('/^#[0-9a-fA-F]{3,8}$/', $valoare) === 1 ? $valoare : $implicit;
+    }
+
+    /**
+     * Cheile conturului și ale colțurilor unui bloc (11 dec 2026), scrise doar când sunt folosite: grosimea 1–10 px (cu culoarea și
+     * linia, solid implicit), colțurile 1–40 px. Un bloc fără ele rămâne exact cum era (aceleași chei, același JSON).
+     *
+     * @return array<string, int|string>
+     */
+    private static function cheiContur(array $block): array
+    {
+        $chei = [];
+        $grosime = (int) ($block['contur_latime'] ?? 0);
+        if ($grosime > 0) {
+            $chei['contur_latime'] = min(10, $grosime);
+            $chei['contur_culoare'] = self::culoareSigura((string) ($block['contur_culoare'] ?? ''), '#d1d5db');
+            if (in_array($block['contur_stil'] ?? '', ['dashed', 'dotted'], true)) {
+                $chei['contur_stil'] = (string) $block['contur_stil'];
+            }
+        }
+        $colturi = (int) ($block['colturi'] ?? 0);
+        if ($colturi > 0) {
+            $chei['colturi'] = min(40, $colturi);
+        }
+        return $chei;
+    }
+
+    /**
+     * Conturul și colțurile, gata de pus în `style` (gol fără ele). Colțurile cu `overflow:hidden`: fundalul și ce e lipit de margine
+     * se rotunjesc și ele. Outlook pe calculator (Word) nu știe border-radius: acolo colțurile rămân drepte, conturul se vede.
+     */
+    private static function stilContur(array $block): string
+    {
+        $stil = '';
+        $grosime = min(10, (int) ($block['contur_latime'] ?? 0));
+        if ($grosime > 0) {
+            $linie = in_array($block['contur_stil'] ?? '', ['dashed', 'dotted'], true) ? (string) $block['contur_stil'] : 'solid';
+            $stil .= 'border:' . $grosime . 'px ' . $linie . ' ' . self::esc(self::culoareSigura((string) ($block['contur_culoare'] ?? ''), '#d1d5db')) . ';';
+        }
+        $colturi = min(40, (int) ($block['colturi'] ?? 0));
+        if ($colturi > 0) {
+            $stil .= 'border-radius:' . $colturi . 'px;overflow:hidden;';
+        }
+        return $stil;
     }
 
     private static function aliniere(string $valoare): string
@@ -3138,6 +3235,15 @@ final class NewsletterService
             'bg_image' => (string) ($block['bg_image'] ?? ''),
             'bg_size'  => in_array($block['bg_size'] ?? '', ['cover','contain','auto']) ? $block['bg_size'] : 'cover',
         ];
+        // Conturul și colțurile (11 dec 2026): doar când blocul le are, deci blocurile de dinainte rămân aceleași.
+        $row += self::cheiContur($block);
+        if ($type === 'html') {
+            // Blocul „Cod HTML” (11 dec 2026): codul lipit, fără ce poate rula sau nu merge în email (HtmlEmailSigur::curata); fără
+            // fundal implicit (se vede emailul de dedesubt, ca în codul lipit).
+            $row['cod'] = HtmlEmailSigur::curata((string) ($block['cod'] ?? ''));
+            $row['background'] = (string) ($block['background'] ?? '');
+            return $row;
+        }
         if ($type === 'header') {
             $row['content'] = (string) ($block['content'] ?? 'Titlu');
             $row['align'] = (string) ($block['align'] ?? 'center');
@@ -3356,6 +3462,10 @@ final class NewsletterService
             $row['columns'] = $normalizedColumns; // JS reads this as array-of-arrays
             $row['columns_content'] = $normalizedColumns; // PHP renderBlock reads this
             $row['col_widths'] = $widths;
+            // „Păstrează coloanele și pe telefon” (11 dec 2026): doar bifat (1); altfel cheia lipsește, ca înainte.
+            if (!empty($block['pastreaza_mobil'])) {
+                $row['pastreaza_mobil'] = 1;
+            }
             return $row;
         }
 

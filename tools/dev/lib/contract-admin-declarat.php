@@ -603,6 +603,15 @@ return [
             'rand' => '^data data\\-k \\= fara_comanda ?$',
             'motiv' => 'câmpul „Dacă nu are comenzi” (ascunde blocul / cele mai vândute) al sursei „Produsele din ultima comandă”'],
     ],
+    // Builderul din 11 dec 2026 (docs/PLUGINURI.md, „Newsletter”): blocul „Cod HTML” din paletă (și căutarea lui), câmpul codului și
+    // cadrul lui de pe pânză, butonul „Tăiat” (S) din bara de text, celula unei coloane păstrate pe telefon (un rând de tabel) din
+    // șablonul JavaScript al pânzei. Pagina trimite aceleași cereri; ce pun verifică test-newsletter.php (Q, G7b, G8b, G24).
+    'newsletter-cod-html' => [
+        'cod-html-paleta' => ['ce' => 'adaugat', 'cale' => '^/admin/emails/builder', 'rol' => ['adm', 'emailuri'],
+            'rand' => '^(data (data\\-block\\-type \\= html|data\\-cauta \\= cod html html cod sursa lipit email ai asistent|data\\-cod\\-html \\= '
+            . '|data\\-html\\-cheie \\= \\$\\{attr\\(cheie\\)\\}|data\\-cmd \\= strikeThrough|data\\-col\\-ci \\= \\$\\{ci\\})|celula \\$\\{interior\\}) ?$',
+            'motiv' => 'blocul „Cod HTML” (paleta, câmpul codului, cadrul de pe pânză), butonul „Tăiat” și celula `<td>` a coloanelor păstrate pe telefon'],
+    ],
     // Pagina „Pluginuri” (30 nov 2026; docs/PLUGINURI.md, „Pagina Pluginuri”): un link nou în bara de jos a meniului, deasupra lui
     // „Vezi site-ul”, doar pentru administratorul general (pe celelalte roluri nu apare). Pagina însăși e nouă (nu există la
     // etichetă, deci nu e în contract): o parcurge plimbarea cu tastatura, iar ce trimite verifică tools/dev/test-pluginuri-pagina.php.

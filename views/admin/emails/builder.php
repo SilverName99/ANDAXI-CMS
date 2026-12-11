@@ -5,7 +5,9 @@
  * din stânga (Magazin, Conținut, Așezare, cu căutare), emailul în mijloc exact cum pleacă (blocurile lipite, fără spații
  * gri între ele; blocul ales are chenar, eticheta lui și ↑ ↓ Duplică Șterge), panoul din dreapta cu Conținut / Aspect /
  * Afișare. Desktop / Mobil arată emailul randat de server (aceeași cale ca trimiterea), într-un cadru izolat nou la
- * fiecare clic, la 680 / 375 px (680 = lățimea emailului; sub 641 px emailul trece singur pe mărimile de telefon). Textele și titlurile se scriu direct pe pânză (bara mică B / I / U / link / culoare).
+ * fiecare clic, la 680 / 375 px (680 = lățimea emailului; sub 641 px emailul trece singur pe mărimile de telefon). Textele și titlurile se scriu direct pe pânză (bara mică B / I / U / S / link / culoare).
+ * Din 11 dec 2026: blocul „Cod HTML” (codul lipit, pe pânză într-un cadru izolat fără scripturi; curățat de HtmlEmailSigur), „Contur
+ * și colțuri” pe orice bloc (la secțiunile cu coloane, pe fiecare coloană) și „Păstrează coloanele și pe telefon”.
  * Formatul blocurilor (blocks_json) e același: NewsletterService::normalizeBlocks / renderHtmlFromBlocks.
  *
  * @var array $builder
@@ -82,6 +84,7 @@ $ebIcon = static function (string $cheie): string {
         'columns_2_3070' => '<rect x="3" y="5" width="4" height="14" rx="2"></rect><rect x="9" y="5" width="12" height="14" rx="2"></rect>',
         'social' => '<circle cx="6" cy="12" r="2.5"></circle><circle cx="18" cy="6" r="2.5"></circle><circle cx="18" cy="18" r="2.5"></circle><path d="M8.3 10.8l7.4-3.6"></path><path d="M8.3 13.2l7.4 3.6"></path>',
         'numaratoare' => '<circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2.5 2.5"></path><path d="M10 2.5h4"></path><path d="M12 2.5V5"></path>',
+        'html' => '<path d="M8 8l-4 4 4 4"></path><path d="M16 8l4 4-4 4"></path><path d="M13.5 5.5l-3 13"></path>',
         'articole' => '<rect x="3" y="4" width="18" height="16" rx="3"></rect><rect x="6" y="7.5" width="5" height="4" rx="1"></rect><path d="M13.5 8h4.5"></path><path d="M13.5 11h3"></path><path d="M6 15h12"></path><path d="M6 17.5h8"></path>',
     ][$cheie] ?? '<rect x="4" y="4" width="16" height="16" rx="3"></rect>';
     return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . $desen . '</svg>';
@@ -103,6 +106,8 @@ $ebGrupuri = [
         ['button', 'Buton', 'link apasa'],
         ['video', 'Video', 'tiktok youtube vimeo'],
         ['quote', 'Citat', 'parere client'],
+        // Codul lipit (de obicei un email făcut de un asistent AI), curățat pentru email; și într-o coloană.
+        ['html', 'Cod HTML', 'html cod sursa lipit email ai asistent'],
         ...($bNumaratoare ? [['numaratoare', 'Countdown', 'numaratoare inversa timp ramas oferta cronometru ceas']] : []),
         ...($bCuBlog ? [['articole', 'Articole blog', 'blog postari ultimele automat']] : []),
     ]],
@@ -254,6 +259,7 @@ $ebMaiMult = [
 .eb-camp > span{font-size:13px;color:#4b5563;}
 .eb-camp input[type=text],.eb-camp input[type=url],.eb-camp input[type=number],.eb-camp input[type=search],.eb-camp select,.eb-camp textarea{height:44px;border:1px solid #d1d5db;border-radius:8px;padding:0 12px;font-size:14px;color:#111827;background:#fff;box-sizing:border-box;width:100%;}
 .eb-camp textarea{height:auto;min-height:96px;padding:10px 12px;line-height:1.5;resize:vertical;}
+.eb-camp textarea.eb-cod{min-height:300px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;font-size:12.5px;line-height:1.45;white-space:pre;overflow:auto;tab-size:2;}
 .eb-camp input[type=range]{width:100%;accent-color:var(--eb-albastru);}
 .eb-camp small,.eb-nota{font-size:12px;color:#6b7280;line-height:1.45;}
 .eb-rand{display:flex;gap:8px;align-items:center;}
@@ -515,6 +521,7 @@ $ebMaiMult = [
           <button type="button" data-cmd="bold" aria-label="Îngroșat (Ctrl+B)" title="Îngroșat"><b>B</b></button>
           <button type="button" data-cmd="italic" aria-label="Cursiv (Ctrl+I)" title="Cursiv"><i>I</i></button>
           <button type="button" data-cmd="underline" aria-label="Subliniat (Ctrl+U)" title="Subliniat"><u>U</u></button>
+          <button type="button" data-cmd="strikeThrough" aria-label="Tăiat (Ctrl+Shift+X)" title="Tăiat (Ctrl+Shift+X)"><s>S</s></button>
           <button type="button" data-cmd="link" aria-label="Pune un link" title="Link">🔗</button>
           <label title="Culoarea textului" aria-label="Culoarea textului">A<input type="color" id="eb-bara-culoare" value="#1d4ed8" aria-label="Culoarea textului"></label>
           <button type="button" data-cmd="removeFormat" aria-label="Scoate formatarea" title="Scoate formatarea">⌫</button>
@@ -814,6 +821,8 @@ $ebDate = [
     'subsol' => (string) ($builder['subsol_html'] ?? ''),
     'firma' => $bDateSubsol,
     'poateSetari' => \App\Support\Auth::canAccessPath('/admin/settings/store'),
+    // Blocul „Cod HTML”: doar administratorul general poate salva cod care poate rula (App\Http\GardaCodActiv); ceilalți văd nota.
+    'adminGeneral' => \App\Support\Auth::isGeneralAdmin(),
     'etichetaButonProdus' => $bCuCatalog ? 'Vezi produsul' : '',
     'sabloane' => array_map(fn($x) => $x['blocks'] ?? [], $bSabloane),
     'arataStart' => ($bShowStarter || !empty($builder['nou'])) && $bPoateModifica,
