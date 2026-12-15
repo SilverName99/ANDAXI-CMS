@@ -810,7 +810,12 @@ dispar, iar linkurile spre el se scot din pagini.
     cu `catalog_sortare_implicita` (`alpha_asc`) și `?sort=catalog` dă alfabetica. `catalog_sortare_vizibila` = `0`
     ascunde butonul sortării (grafoanaytis);
   - `products.hidden_in_catalog` („Ascuns din lista magazinului”): lipsește din `{{shop_catalog}}`, din
-    `/api/shop/catalog` și din numărătoarea categoriilor, dar are pagina lui, e în harta site-ului și se poate cumpăra;
+    `/api/shop/catalog` și din numărătoarea categoriilor, dar are pagina lui, e în harta site-ului și se poate cumpăra.
+    Din 15 decembrie 2026 lipsește și din căutarea de pe site (`/api/search/products`), din produsele similare puse
+    automat pe pagina altui produs (`produseSimilareDinCategorie`) și din cele recomandate fără magazin; rămâne în
+    secțiunile „după șablon” și în cele cu produse alese de mână (și la similarele alese în admin). Produsul „doar cu
+    link” (Bioscem): bifa aceasta plus, în panoul SEO al produsului, robots „Scoasă din Google” (noindex), care îl scoate
+    și din harta site-ului. Pe o bază fără coloană (migrarea `catalog/0026` nerulată) căutarea merge ca înainte;
   - `catalog_pagina` (`magazin`): pagina din constructor care ține catalogul; alta (grafoanaytis: `produse`) se afișează
     exact ca `/magazin` (filtrul categoriei, căutarea cu noindex), `/magazin` face 301 acolo cu parametrii păstrați, iar
     harta site-ului și linkurile de rezervă („Vezi toate produsele”, pagina 404, coșul gol, mulțumirea, linkul de plată)

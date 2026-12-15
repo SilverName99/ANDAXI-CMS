@@ -16,8 +16,8 @@ declare(strict_types=1);
  *    API și în numărătoarea categoriei, iar pagina lui dă 404; cu cheia lui (?draft=) se vede, cu bara de ciornă,
  *    `Cache-Control: no-store, private` și `X-Robots-Tag: noindex, nofollow`, și nu intră niciodată în cache-ul paginilor
  *    (o pagină obișnuită da, ca martor); o cheie greșită sau goală nu merge; cu 0, ca înainte (în liste, fără bară).
- * C. Ascuns din catalog (C14c): lipsește din {{shop_catalog}}, din API și din numărătoare, dar are pagina lui, e în
- *    harta site-ului și se poate pune în coș.
+ * C. Ascuns din catalog (C14c): lipsește din {{shop_catalog}}, din API și din numărătoare, din căutarea de pe site și
+ *    din produsele similare puse automat, dar are pagina lui, e în harta site-ului și se poate pune în coș.
  * D. Ordinea (C14b, GR-08): cu catalog_sortare_implicita = catalog catalogul și API-ul urmează pozițiile (cele fără
  *    poziție la urmă, alfabetic), opțiunea „Ordinea din catalog” apare prima; fără setare, ?sort=catalog dă alfabetica
  *    și opțiunea lipsește; poziția 1 aduce produsul primul pe prima pagină (ProductOrder::aseaza în loadProducts).
@@ -393,7 +393,15 @@ $verifica('… are pagina lui (200)', $cerere('GET', '/produs/ceai-de-tei')['cod
 $verifica('… e în harta site-ului', str_contains($sitemapPlat(), '/produs/ceai-de-tei<'));
 $verifica('… se poate pune în coș', $cerere('POST', '/cos/adauga/' . $idAscuns, $jarViz, ['quantity' => '1'])['cod'] === 302
     && str_contains($cerere('GET', '/api/cart/summary', $jarViz)['corp'], 'Ceai de tei'));
+// Din 15 decembrie 2026 (Bioscem: produsul pe care îl vede doar cine primește linkul): nici căutarea de pe site, nici
+// produsele similare puse automat pe pagina altui produs din aceeași categorie nu-l mai arată.
+$cautareTei = static fn () => (string) $cerere('GET', '/api/search/products?q=tei')['corp'];
+$alt = (string) $unu("SELECT slug FROM products WHERE deleted_at IS NULL AND is_active = 1 AND slug <> 'ceai-de-tei' AND category = (SELECT category FROM products WHERE slug = 'ceai-de-tei') ORDER BY id LIMIT 1");
+$verifica('… nu iese la căutarea de pe site (/api/search/products)', !str_contains($cautareTei(), 'ceai-de-tei'), $cautareTei());
+$verifica('… nu apare la produsele similare de pe ' . $alt, $alt !== '' && !str_contains($cerere('GET', '/produs/' . $alt)['corp'], '/produs/ceai-de-tei"'));
 $db->prepare('UPDATE products SET hidden_in_catalog = 0 WHERE id = :id')->execute(['id' => $idAscuns]);
+$verifica('martor: neascuns, iese la căutare', str_contains($cautareTei(), 'ceai-de-tei'));
+$verifica('martor: neascuns, apare la produsele similare de pe ' . $alt, str_contains($cerere('GET', '/produs/' . $alt)['corp'], '/produs/ceai-de-tei"'));
 
 // =====================================================================
 // WP-19 D. Ordinea (C14b, GR-08)

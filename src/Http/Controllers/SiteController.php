@@ -3073,6 +3073,7 @@ final class SiteController
     private function produseRecomandateFaraMagazin(int $limit): array
     {
         [$produse] = $this->loadProducts();
+        $produse = self::faraAscunseDinCatalog($produse);
         $produse = array_slice($this->applyShopCatalogSort($this->enrichShopCatalogProducts($this->db(), $produse), 'featured'), 0, $limit);
         return array_map(static function (array $produs): array {
             $slug = trim((string) ($produs['slug'] ?? ''));
@@ -3124,11 +3125,15 @@ final class SiteController
         $items = [];
 
         try {
+            // Produsul bifat „Ascuns din lista magazinului” nu iese nici la căutare (Bioscem, 15 decembrie 2026: un produs
+            // pe care îl văd doar clienții cărora li se dă linkul). Pe o bază încă fără coloană (migrarea catalog/0026
+            // nerulată), căutarea merge ca înainte.
+            $faraAscunse = self::areColoanaProduse($db, 'hidden_in_catalog') ? ' AND COALESCE(hidden_in_catalog, 0) = 0' : '';
             $stmt = $db->prepare(
                 'SELECT id, name, slug, short_description, description, image_url
                  FROM products
                  WHERE deleted_at IS NULL
-                   AND is_active = 1
+                   AND is_active = 1' . $faraAscunse . '
                    AND (
                         LOWER(COALESCE(name, "")) LIKE :like
                         OR LOWER(COALESCE(short_description, "")) LIKE :like
@@ -6296,7 +6301,10 @@ final class SiteController
 
     /**
      * WP-19 (C14c): produsele fără cele bifate „ascuns din catalog” (products.hidden_in_catalog), pentru lista
-     * {{shop_catalog}} și API-ul ei. Restul listelor (prima pagină, similare, căutarea, harta site-ului) le păstrează.
+     * {{shop_catalog}} și API-ul ei. Din 15 decembrie 2026 nici căutarea de pe site (`productSearchApi`), nici
+     * produsele similare puse automat (`produseSimilareDinCategorie`) și cele recomandate fără magazin nu le mai arată:
+     * produsul ascuns e al celor cărora li se dă linkul. Pagina lui, cele similare alese de mână în admin și harta
+     * site-ului (fără „noindex” în panoul SEO) rămân.
      *
      * @param list<array<string, mixed>> $produse
      * @return list<array<string, mixed>>
@@ -6304,6 +6312,25 @@ final class SiteController
     private static function faraAscunseDinCatalog(array $produse): array
     {
         return array_values(array_filter($produse, static fn (array $p): bool => (int) ($p['hidden_in_catalog'] ?? 0) !== 1));
+    }
+
+    /**
+     * Are tabela products coloana aceasta? (O bază încă nemigrată n-are `hidden_in_catalog`.) Ținut minte pe cerere.
+     */
+    private static function areColoanaProduse(PDO $db, string $coloana): bool
+    {
+        static $vazute = [];
+        $cheie = spl_object_id($db) . ':' . $coloana;
+        if (!array_key_exists($cheie, $vazute)) {
+            try {
+                $stmt = $db->prepare('SHOW COLUMNS FROM products LIKE ?');
+                $stmt->execute([$coloana]);
+                $vazute[$cheie] = $stmt->fetch() !== false;
+            } catch (Throwable) {
+                $vazute[$cheie] = false;
+            }
+        }
+        return $vazute[$cheie];
     }
 
     /**
@@ -14355,6 +14382,10 @@ CSS;
         $elemente = [];
         foreach ($products as $candidate) {
             if (!is_array($candidate)) {
+                continue;
+            }
+            // Ascuns din lista magazinului: nu se oferă singur pe pagina altui produs.
+            if ((int) ($candidate['hidden_in_catalog'] ?? 0) === 1) {
                 continue;
             }
             if (!isset($candidate['base_price'])) {
