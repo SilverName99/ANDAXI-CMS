@@ -12806,6 +12806,8 @@ final class AdminController
             'shipping_fixed_extra_km' => $this->sumaPozitiva($_POST['shipping_fixed_extra_km'] ?? null),
             'shipping_fixed_fanbox' => $this->sumaPozitiva($_POST['shipping_fixed_fanbox'] ?? null),
             'shipping_fixed_fanbox_enabled' => isset($_POST['shipping_fixed_fanbox_enabled']) ? '1' : '0',
+            // FANbox doar cu plata online cu cardul (ShippingPricing::fanboxDoarCard).
+            'fanbox_doar_card' => isset($_POST['fanbox_doar_card']) ? '1' : '0',
             // Ridicare personală de la sediu (portul 807058e): bifa, adresa (gol = opțiunea nu apare) și programul.
             'shipping_pickup_enabled' => isset($_POST['shipping_pickup_enabled']) ? '1' : '0',
             'shipping_pickup_address' => mb_substr(trim((string) ($_POST['shipping_pickup_address'] ?? '')), 0, 255),

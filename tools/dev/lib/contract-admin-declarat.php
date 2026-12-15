@@ -671,4 +671,12 @@ return [
         'stare' => ['ce' => 'adaugat', 'rand' => '^data data-adresa-google-(stare|propusa) = ?$', 'cale' => '^/admin/settings/store$', 'rol' => 'adm',
             'motiv' => 'rândul „Google primește acum …” și nota adresei propuse din Setări livrare (expeditorul FAN)'],
     ],
+    // FANbox doar cu plata online cu cardul (15 dec 2026, cerută de Bioscem; docs/PLUGINURI.md, „Livrare FAN Courier”,
+    // ShippingPricing::fanboxDoarCard): în Setări livrare, sub „Oferă livrare la FANbox”, o bifă nouă, oprită implicit, în același
+    // formular. Ce face în checkout și la plasarea comenzii verifică tools/dev/test-fanbox-card.php.
+    'fanbox-doar-card' => [
+        'bifa' => ['ce' => 'adaugat', 'rand' => '^camp POST /admin/settings/shipping input:checkbox fanbox_doar_card = 1$',
+            'cale' => '^/admin/settings/shipping$',
+            'motiv' => 'bifa „FANbox doar cu plata online cu cardul” (setarea fanbox_doar_card; oprită = checkout-ul de până acum)'],
+    ],
 ];

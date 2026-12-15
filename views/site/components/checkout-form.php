@@ -95,6 +95,21 @@ $ridicareProgram = trim((string) ($ridicareProgram ?? ''));
 if ($ridicareAleasa) {
     $fanboxAles = 0;
 }
+// FANbox doar cu plata online cu cardul (Setări livrare, ShippingPricing::fanboxDoarCard): eticheta FANbox o spune, iar cu
+// FANbox bifat rambursul și ordinul de plată nu se pot alege (gri, cu motivul), plata trecând pe primul card. Fără nicio
+// plată cu cardul activă FANbox nu se oferă deloc (ca în SiteController::fanboxDisponibil). Cu setarea oprită, formularul,
+// stilurile și scriptul ies exact ca înainte.
+$fanboxDoarCard = (bool) ($fanboxDoarCard ?? false);
+if ($fanboxDoarCard && $cardMethods === []) {
+    $fanboxDisponibil = false;
+    $fanboxAles = 0;
+}
+$fanboxDoarCard = $fanboxDoarCard && $fanboxDisponibil;
+// FANbox ales deja (din sesiune): rambursul și OP-ul sunt blocate de la prima afișare, deci plata trece pe primul card.
+$fanboxBlocheazaPlata = $fanboxDoarCard && !empty($fanboxAles);
+if ($fanboxBlocheazaPlata && !in_array($paymentMethod, $cardMethods, true)) {
+    $paymentMethod = $cardMethods[0];
+}
 $antiBot = is_array($antiBot ?? null) ? $antiBot : [];
 $antiBotToken = trim((string) ($antiBot['token'] ?? ''));
 $antiBotRenderedAt = (int) ($antiBot['rendered_at'] ?? 0);
@@ -158,6 +173,13 @@ $avertismente = is_array($avertismente ?? null) ? $avertismente : [];
         .bv-checkout-v3__method-label strong{font:600 14px/1.2 "DM Sans",Arial,sans-serif;color:#143221;}
         .bv-checkout-v3__method-label span{font:400 12px/1.2 "DM Sans",Arial,sans-serif;color:#6a7d71;}
         .bv-checkout-v3__method input:checked + .bv-checkout-v3__method-label{border-color:#2f9a64;background:#f1fbf5;box-shadow:0 0 0 3px rgba(42,140,89,.12);}
+<?php if ($fanboxDoarCard): ?>
+        .bv-checkout-v3__fanbox-card{font-weight:500;color:#5d6e65;}
+        .bv-checkout-v3__method input:disabled + .bv-checkout-v3__method-label{cursor:not-allowed;background:#f3f5f4;border-color:#e3e9e5;box-shadow:none;}
+        .bv-checkout-v3__method input:disabled + .bv-checkout-v3__method-label strong,.bv-checkout-v3__method input:disabled + .bv-checkout-v3__method-label svg{color:#9aa8a0;}
+        .bv-checkout-v3__method-label .bv-checkout-v3__method-motiv{display:block;margin-top:4px;font-weight:600;color:#a14a12;}
+        .bv-checkout-v3__method-label .bv-checkout-v3__method-motiv[hidden]{display:none;}
+<?php endif; ?>
         .bv-checkout-v3__summary{padding:18px;position:sticky;top:18px;}
         .bv-checkout-v3__summary h3{margin:0 0 12px;font:700 22px/1.1 "Playfair Display",Georgia,serif;color:#163422;}
         .bv-checkout-v3__items{display:grid;gap:8px;margin:0 0 12px;padding:0;list-style:none;max-height:220px;overflow:auto;}
@@ -360,7 +382,13 @@ $avertismente = is_array($avertismente ?? null) ? $avertismente : [];
                         <div class="bv-checkout-v3__field bv-checkout-v3__field--full bv-checkout-v3__fanbox<?= $ridicareAleasa ? ' bv-checkout-v3__is-hidden' : '' ?>" data-fanbox-block>
                             <label class="bv-checkout-v3__checkbox">
                                 <input type="checkbox" name="livrare_fanbox" value="1" data-fanbox-toggle <?= !empty($fanboxAles) ? 'checked' : '' ?>>
+<?php if ($fanboxDoarCard): ?>
+                                <span>
+<?php endif; ?>
                                 <span data-fanbox-eticheta data-fanbox-pret="<?= $fanboxPret !== null ? htmlspecialchars(number_format((float) $fanboxPret, 2), ENT_QUOTES) : '' ?>">Livrare la FANbox<?php if (($fanboxPret ?? null) !== null): ?> — <?= $fanboxGratuit ? 'gratuit' : number_format((float) $fanboxPret, 2) . ' lei' ?><?php endif; ?></span>
+<?php if ($fanboxDoarCard): ?>
+                                <span class="bv-checkout-v3__fanbox-card" data-fanbox-doar-card>(doar cu plata online cu cardul)</span></span>
+<?php endif; ?>
                             </label>
                             <div class="bv-checkout-v3__fanbox-pick<?= !empty($fanboxAles) ? ' is-visible' : '' ?>" data-fanbox-pick>
                                 <label for="<?= htmlspecialchars($instanceId, ENT_QUOTES) ?>-fanbox">Alege punctul de ridicare *</label>
@@ -480,18 +508,18 @@ $avertismente = is_array($avertismente ?? null) ? $avertismente : [];
 <?php endif; ?>
                                 <?php endforeach; ?>
                                 <label class="bv-checkout-v3__method">
-                                    <input type="radio" name="payment_method" value="cod" <?= $paymentMethod === 'cod' ? 'checked' : '' ?>>
+                                    <input type="radio" name="payment_method" value="cod" <?= $paymentMethod === 'cod' ? 'checked' : '' ?><?= $fanboxDoarCard ? ' data-fanbox-fara-card' . ($fanboxBlocheazaPlata ? ' disabled' : '') : '' ?>>
                                     <span class="bv-checkout-v3__method-label">
                                         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 7.5h18M3 12h18M3 16.5h18" stroke="currentColor" stroke-width="1.7"/><rect x="2.5" y="5" width="19" height="14" rx="2.3" stroke="currentColor" stroke-width="1.7"/></svg>
-                                        <span><strong<?= $ridicareSchelet ? ' data-ramburs-titlu' : '' ?>><?= $ridicareAleasa ? 'Plată la ridicare' : 'Ramburs' ?></strong><br><span data-ramburs-sub><?= $ridicareAleasa ? '(numerar sau card)' : (!empty($fanboxAles) ? 'Plata la ridicarea din FANbox' : 'Plata la livrare') ?></span></span>
+                                        <span><strong<?= $ridicareSchelet ? ' data-ramburs-titlu' : '' ?>><?= $ridicareAleasa ? 'Plată la ridicare' : 'Ramburs' ?></strong><br><span data-ramburs-sub><?= $ridicareAleasa ? '(numerar sau card)' : (!empty($fanboxAles) ? 'Plata la ridicarea din FANbox' : 'Plata la livrare') ?></span><?= $fanboxDoarCard ? '<span class="bv-checkout-v3__method-motiv" data-fanbox-motiv' . ($fanboxBlocheazaPlata ? '' : ' hidden') . '>Nu se poate cu livrarea la FANbox</span>' : '' ?></span>
                                     </span>
                                 </label>
                                 <?php if (($opActiv ?? false) === true): ?>
                                     <label class="bv-checkout-v3__method">
-                                        <input type="radio" name="payment_method" value="bank_transfer" <?= $paymentMethod === 'bank_transfer' ? 'checked' : '' ?>>
+                                        <input type="radio" name="payment_method" value="bank_transfer" <?= $paymentMethod === 'bank_transfer' ? 'checked' : '' ?><?= $fanboxDoarCard ? ' data-fanbox-fara-card' . ($fanboxBlocheazaPlata ? ' disabled' : '') : '' ?>>
                                         <span class="bv-checkout-v3__method-label">
                                             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 10h16M6 10v6m4-6v6m4-6v6m4-6v6M3 19h18M12 4 3 8.5h18L12 4Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
-                                            <span><strong>Ordin de plată</strong><br><span>Transfer bancar — datele de plată le primiți după comandă</span></span>
+                                            <span><strong>Ordin de plată</strong><br><span>Transfer bancar — datele de plată le primiți după comandă</span><?= $fanboxDoarCard ? '<span class="bv-checkout-v3__method-motiv" data-fanbox-motiv' . ($fanboxBlocheazaPlata ? '' : ' hidden') . '>Nu se poate cu livrarea la FANbox</span>' : '' ?></span>
                                         </span>
                                     </label>
                                 <?php endif; ?>
@@ -1078,12 +1106,40 @@ $avertismente = is_array($avertismente ?? null) ? $avertismente : [];
 <?php if ($ridicareSchelet): ?>
         const rambursTitlu = form.querySelector('[data-ramburs-titlu]');
 <?php endif; ?>
+<?php if ($fanboxDoarCard): ?>
+        // FANbox doar cu plata online cu cardul (Setări livrare): cu FANbox bifat, rambursul și ordinul de plată sunt gri, cu
+        // motivul sub ele, iar o plată aleasă dintre ele trece pe primul card. Cu FANbox debifat (și la ridicarea de la sediu,
+        // care îl debifează), revin.
+        const plataFaraCard = paymentInputs.filter((input) => input instanceof HTMLInputElement && input.hasAttribute('data-fanbox-fara-card'));
+        const sincronizeazaPlataFanbox = (laFanbox) => {
+            let schimbata = false;
+            plataFaraCard.forEach((input) => {
+                input.disabled = laFanbox;
+                const motiv = input.closest('.bv-checkout-v3__method')?.querySelector('[data-fanbox-motiv]');
+                if (motiv instanceof HTMLElement) motiv.hidden = !laFanbox;
+                if (laFanbox && input.checked) {
+                    input.checked = false;
+                    schimbata = true;
+                }
+            });
+            if (schimbata) {
+                const primulCard = paymentInputs.find((input) => input instanceof HTMLInputElement && !plataFaraCard.includes(input));
+                if (primulCard instanceof HTMLInputElement) {
+                    primulCard.checked = true;
+                    primulCard.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+            }
+        };
+<?php endif; ?>
 
         const sincronizeazaFanbox = () => {
             const activ = fanboxToggle instanceof HTMLInputElement && fanboxToggle.checked;
             if (fanboxPick instanceof HTMLElement) {
                 fanboxPick.classList.toggle('is-visible', activ);
             }
+<?php if ($fanboxDoarCard): ?>
+            sincronizeazaPlataFanbox(activ);
+<?php endif; ?>
 <?php if ($ridicareSchelet): ?>
             if (rambursTitlu instanceof HTMLElement) {
                 rambursTitlu.textContent = ridicareActiva() ? 'Plată la ridicare' : 'Ramburs';

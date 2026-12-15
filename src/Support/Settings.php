@@ -21,6 +21,9 @@ final class Settings
         'shipping_fixed_extra_km' => '0',
         'shipping_fixed_fanbox' => '0',
         'shipping_fixed_fanbox_enabled' => '0',
+        // FANbox doar cu plata online cu cardul (cerută de Bioscem): cu bifa pusă, rambursul și ordinul de plată nu se pot
+        // alege la o comandă livrată la FANbox (ShippingPricing::fanboxDoarCard). Oprită implicit: checkout-ul de până acum.
+        'fanbox_doar_card' => '0',
         // Ridicare personală de la sediu (portul 807058e; App\Support\RidicarePersonala): oprită implicit, fără adresă
         // (codul comun n-are sediul vreunui client; fără adresă opțiunea nu apare), fără program.
         'shipping_pickup_enabled' => '0',

@@ -640,6 +640,11 @@ if (\App\Support\RidicarePersonala::bifata($setariRidicare)) {
 if (\App\Support\RidicarePersonala::anuntAutomat($setariRidicare)) {
     $campuriRidicare[] = 'shipping_pickup_auto_ready=1';
 }
+// Bifa „FANbox doar cu plata online cu cardul” (15 dec 2026; contract-admin-declarat.php → fanbox-doar-card): ca orice bifă, trimisă
+// doar pusă (oprită implicit, deci pe datele demo cererea e cea de dinainte).
+if (\App\Support\ShippingPricing::fanboxDoarCard($setariRidicare)) {
+    $campuriRidicare[] = 'fanbox_doar_card=1';
+}
 foreach ($nouD['cazuri'] as $numeCaz => $cerereNoua) {
     $asteptat = $perechi((array) ($vechiD['cazuri'][$numeCaz] ?? []));
     if (str_starts_with($numeCaz, 'livrare: contul FAN')) {

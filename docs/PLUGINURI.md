@@ -1016,6 +1016,17 @@ dispar, iar linkurile spre el se scot din pagini.
   „Trimite automat emailul…” din Setări livrare (`shipping_pickup_auto_ready`, implicit `1`; bifa apare și se salvează doar cu
   pluginul `erp` vizibil); mesajul aprobării spune dacă a plecat. Adresa trimisă la BT în `orderBundle` (`postAddress`, livrare
   și facturare) e tăiată la ultimul cuvânt întreg din 50 de caractere (Bioscem `c47f270`: producția BT refuză mai lung, cod 8).
+- **FANbox doar cu plata online cu cardul** (15 dec 2026, cerută de Bioscem; `ShippingPricing::fanboxDoarCard`): în Setări
+  livrare, sub „Oferă livrare la FANbox”, bifa „FANbox doar cu plata online cu cardul” (`fanbox_doar_card`, implicit `0`). Cât
+  e oprită, checkout-ul, stilurile și scriptul ies exact ca înainte. Pornită: eticheta FANbox spune „(doar cu plata online cu
+  cardul)”; cu FANbox bifat (și la prima afișare, când e ales din sesiune) rambursul și ordinul de plată sunt gri, cu „Nu se
+  poate cu livrarea la FANbox”, iar o plată aleasă dintre ele trece pe primul card; debifat (sau la ridicarea de la sediu, care
+  îl debifează), revin. Fără nicio plată cu cardul pornită, FANbox nu se oferă deloc, iar o alegere FANbox rămasă în sesiune
+  se uită la afișarea checkout-ului (sumarul arată transportul la adresă, cel plătit). La plasare, o comandă la FANbox cu altă
+  metodă decât cardul (după normalizarea metodei) e refuzată, înapoi în checkout cu mesajul „Livrarea la FANbox se poate doar
+  cu plata online cu cardul. Alege plata cu cardul sau livrarea la adresă.” Prețurile nu se schimbă. Comenzile deja plasate și
+  schimbarea destinației din Admin → Comenzi (`/admin/orders/{id}/fanbox`) nu sunt atinse. Testele:
+  `tools/dev/test-fanbox-card.php` (poarta G-livrare).
 - **Restul unei comenzi plătite doar în parte, ramburs pe AWB** (9 dec 2026, după o comandă Bioscem: plătită cu cardul,
   apoi un produs adăugat din admin, de plătit la livrare). Banca nu poate lua în plus (la BT se încasează cel mult suma
   blocată pe card, iar eliberarea ei face comanda din nou neplătită), deci restul îl încasează curierul. În fereastra

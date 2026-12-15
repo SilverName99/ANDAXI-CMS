@@ -56,6 +56,17 @@ final class ShippingPricing
         return self::ofertaFanbox($settings) && Plugins::permiteInceput('livrare_fan');
     }
 
+    /**
+     * Livrarea la FANbox se poate doar cu plata online cu cardul? Bifa din Setări livrare („FANbox doar cu plata online cu
+     * cardul”, cerută de Bioscem; oprită implicit). Cu ea pusă: în checkout, cu FANbox bifat, rambursul și ordinul de plată
+     * nu se pot alege, fără nicio plată cu cardul activă FANbox nu se oferă deloc, iar la plasare o comandă la FANbox fără
+     * card e refuzată (SiteController::checkoutSubmit).
+     */
+    public static function fanboxDoarCard(array $settings): bool
+    {
+        return (string) ($settings['fanbox_doar_card'] ?? '0') === '1';
+    }
+
     /** Denumirea veche, păstrată pentru apelurile existente. */
     public static function livrareLaFanbox(array $settings): bool
     {

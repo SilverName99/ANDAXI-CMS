@@ -275,6 +275,16 @@ admin_componenta('tab-uri-cu-numar', [
                 puncte are date — vezi tab-ul „Puncte FANbox". Bifele din
                 „Opțiuni FAN" nu schimbă prețul.
             </p>
+            <label style="display:flex;align-items:center;gap:8px;margin-top:6px;">
+                <input type="checkbox" name="fanbox_doar_card" value="1"
+                       <?= \App\Support\ShippingPricing::fanboxDoarCard($settings) ? 'checked' : '' ?>>
+                FANbox doar cu plata online cu cardul
+            </label>
+            <p style="margin:4px 0 0;color:var(--ax-text-3);font-size:12px;">
+                Cu bifa pusă, la livrarea în FANbox clientul nu poate alege
+                rambursul sau ordinul de plată, doar plata cu cardul. Fără nicio
+                plată cu cardul pornită în Setări plăți, FANbox nu mai apare în checkout.
+            </p>
         </div>
         <?php /* Ridicare personală de la sediu (portul 807058e; App\Support\RidicarePersonala). */ ?>
         <div style="grid-column:1/-1;border-top:1px solid var(--ax-linie);padding-top:12px;margin-top:4px;">

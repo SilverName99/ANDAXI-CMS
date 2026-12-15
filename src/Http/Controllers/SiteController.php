@@ -1849,6 +1849,19 @@ final class SiteController
             return;
         }
 
+        // FANbox doar cu plata online cu cardul (Setări livrare, ShippingPricing::fanboxDoarCard): în pagină rambursul și OP-ul
+        // nu se pot alege cu FANbox bifat, dar o cerere trimisă de mână ar trece. Se verifică metoda de după validateCheckout
+        // (una necunoscută devine acolo prima permisă), deci și fără nicio plată cu cardul activă FANbox e refuzat.
+        if (
+            $laFanbox
+            && \App\Support\ShippingPricing::fanboxDoarCard(Settings::all($db))
+            && !PaymentMethods::esteCard((string) $billing['payment_method'])
+        ) {
+            Flash::set('error', 'Livrarea la FANbox se poate doar cu plata online cu cardul. Alege plata cu cardul sau livrarea la adresă.');
+            header('Location: /checkout');
+            return;
+        }
+
         Cart::setCounty($billing['billing_county']);
         CheckoutCalculator::setLocalitate((string) ($billing['billing_city'] ?? ''));
         $settings = Settings::all($db);
@@ -7383,12 +7396,18 @@ HTML;
 
     /**
      * Magazinul oferă FANbox ȘI are puncte în nomenclator? Fără puncte,
-     * opțiunea ar fi o promisiune goală în checkout.
+     * opțiunea ar fi o promisiune goală în checkout. La fel cu „FANbox doar
+     * cu plata online cu cardul” pornită și nicio plată cu cardul activă:
+     * FANbox n-ar avea cu ce se plăti.
      */
     private function fanboxDisponibil(): bool
     {
         $db = $this->db();
-        if (!\App\Support\ShippingPricing::fanboxPentruComenziNoi($this->cachedSettings($db))) {
+        $settings = $this->cachedSettings($db);
+        if (!\App\Support\ShippingPricing::fanboxPentruComenziNoi($settings)) {
+            return false;
+        }
+        if (\App\Support\ShippingPricing::fanboxDoarCard($settings) && $this->metodeCardActive($settings) === []) {
             return false;
         }
         return \App\Support\FanLockers::numar($db) > 0;
@@ -7438,6 +7457,9 @@ HTML;
             'fanboxAles' => \App\Support\CheckoutCalculator::fanboxAles(),
             'fanboxPret' => $this->fanboxPret(),
             'fanboxGratuit' => $this->fanboxGratuit($summary),
+            // FANbox doar cu plata online cu cardul (Setări livrare): cu FANbox bifat, rambursul și OP-ul nu se pot alege.
+            // Oprită, formularul e exact cel de dinainte.
+            'fanboxDoarCard' => \App\Support\ShippingPricing::fanboxDoarCard($this->cachedSettings($this->db())),
             // Ridicarea personală de la sediu (Setări livrare, portul 807058e): bifa, adresa și programul. Cu opțiunea
             // oprită, formularul e exact cel de dinainte.
             'ridicareDisponibila' => \App\Support\RidicarePersonala::activa($this->cachedSettings($this->db())),
@@ -7508,6 +7530,12 @@ HTML;
         // arătată), deci se uită.
         if (!\App\Support\RidicarePersonala::activa($settings)) {
             \App\Support\RidicarePersonala::alege(false);
+        }
+        // FANbox doar cu plata online cu cardul, fără nicio plată cu cardul activă: FANbox nu se oferă (fanboxDisponibil), deci
+        // o alegere FANbox rămasă în sesiune (de dinainte sau dintr-o cerere refuzată la plasare) se uită, altfel sumarul ar
+        // arăta prețul FANbox-ului, iar comanda ar plăti transportul la adresă.
+        if (\App\Support\ShippingPricing::fanboxDoarCard($settings) && $this->metodeCardActive($settings) === []) {
+            CheckoutCalculator::alegeFanbox(0, false);
         }
         $summary = CheckoutCalculator::buildSummary($db, $settings);
         if ($summary['coupon_error'] !== null && Cart::coupon() !== null) {
