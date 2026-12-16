@@ -1206,6 +1206,17 @@ dispar, iar linkurile spre el se scot din pagini.
   comenzi trimise merg ca înainte (`ErpSync::push`). Cheia goală: fără prag, ca înainte; cheia lipsă (pasul de activare n-a rulat,
   de exemplu baza nu e la zi cu migrările) sau o valoare care nu e o dată: nicio comandă nu pleacă
   automat până la scrierea pragului.
+- **Refuzurile ERP-ului în română** (decembrie 2026): un refuz de validare (400 cu o listă de mesaje
+  class-validator, ca „firmaRegCom must be shorter than or equal to 40 characters”) se scrie în
+  `erp_last_error` tradus, cu numele câmpului din comandă („Reg. Comerțului (J): prea lung, cel mult
+  40 de caractere”), iar la trimiterea comenzii (`/api/comenzi-site/ingest`) cu ce e de făcut
+  („Corectează datele în comandă (✏️) și apasă 🔄.”). `ErpMesajeValidare` (`ErpClient::errorMessage`):
+  o formă necunoscută pe un câmp cunoscut își ia eticheta, un mesaj al ERP-ului scris în română trece
+  neschimbat (pe o linie, cu „Produsul N: ”), orice altceva rămâne cum a venit; un refuz cu un singur
+  text, 401, 404 și 5xx rămân ca înainte. Comenzile neintrate în ERP se găsesc în Admin → Comenzi, în
+  bara de filtre: **ERP → Eșuate** (tab-ul „Eșuate” de sus e starea comenzii: plata eșuată). Din ERP-ul
+  din 16 decembrie 2026, CUI-ul și Reg. Comerțului nu mai refuză comanda (ERP-ul păstrează doar codul).
+  Test: `tools/dev/test-erp-mesaje.php`.
 - **Stocul din ERP** (WP-12, C3, din Biovitality): pe paginile magazinului ERP-ul e întrebat cu un
   timeout de 3 secunde (`ErpClient::fromDbRapid`; trimiterile și restul operațiilor folosesc
   `erp_timeout`); un eșec se ține minte 60 de secunde (`cache/erp-stock-esec`: între timp nu se mai

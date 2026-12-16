@@ -352,7 +352,7 @@ final class ErpClient
             if ($refuzModul !== null) {
                 throw $refuzModul;
             }
-            throw new RuntimeException($this->errorMessage($status, $decoded, (string) $raw));
+            throw new RuntimeException($this->errorMessage($status, $decoded, (string) $raw, $path));
         }
 
         return is_array($decoded) ? $decoded : [];
@@ -376,14 +376,24 @@ final class ErpClient
         return new ErpModulOpritException($motiv === 'se_opreste' ? ErpModul::SE_OPRESTE : ErpModul::OPRIT);
     }
 
-    /** Traduce răspunsurile de eroare ale ERP-ului în mesaje pentru operator. */
-    private function errorMessage(int $status, mixed $decoded, string $raw): string
+    /**
+     * Traduce răspunsurile de eroare ale ERP-ului în mesaje pentru operator.
+     *
+     * Refuzul de validare (400 cu o listă de mesaje) se spune în română, cu numele câmpului din comandă
+     * (ErpMesajeValidare); la trimiterea unei comenzi se adaugă și ce e de făcut: corectarea în comandă și 🔄.
+     */
+    private function errorMessage(int $status, mixed $decoded, string $raw, string $path = ''): string
     {
         $detail = '';
         if (is_array($decoded)) {
             $message = $decoded['message'] ?? null;
             if (is_array($message)) {
-                $detail = implode(' ', array_map('strval', $message));
+                $detail = $status === 400
+                    ? ErpMesajeValidare::traduceToate(array_values($message))
+                    : implode(' ', array_map('strval', $message));
+                if ($status === 400 && $detail !== '' && $path === '/api/comenzi-site/ingest') {
+                    $detail = rtrim($detail, '.') . '. Corectează datele în comandă (✏️) și apasă 🔄.';
+                }
             } elseif (is_string($message)) {
                 $detail = $message;
             }

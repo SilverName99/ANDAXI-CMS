@@ -9,7 +9,8 @@ declare(strict_types=1);
  *   ERP_FALS_DOSAR=<dosar> php -S 127.0.0.1:<port> tools/dev/lib/erp-fals.php
  *
  * În <dosar> (citite la fiecare cerere, deci testul schimbă comportamentul fără să repornească serverul):
- *  - `mod`: `normal` (implicit), `500` (orice cerere primește o eroare 500) sau `incet` (așteaptă `pauza`
+ *  - `mod`: `normal` (implicit), `500` (orice cerere primește o eroare 500), `400` (orice cerere primește un
+ *    refuz 400 cu corpul din `corp-400.json`, ca refuzul de validare al ERP-ului) sau `incet` (așteaptă `pauza`
  *    secunde, apoi răspunde normal; un client cu timeout mai scurt renunță înainte);
  *  - `pauza`: secundele modului `incet` (implicit 10; se acceptă și zecimale);
  *  - `cunoscute.json`: SKU => disponibil, SKU-urile pe care ERP-ul le cunoaște; celelalte sunt „necunoscute”;
@@ -62,6 +63,11 @@ header('Content-Type: application/json');
 if ($mod === '500') {
     http_response_code(500);
     echo json_encode(['error' => 'Eroare de test a ERP-ului fals.']);
+    return true;
+}
+if ($mod === '400') {
+    http_response_code(400);
+    echo $citeste('corp-400.json', '{"message":["numarSite must be a string"],"error":"Bad Request","statusCode":400}');
     return true;
 }
 
