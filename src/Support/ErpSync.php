@@ -56,7 +56,7 @@ final class ErpSync
      * Trimite comanda dacă e cazul.
      *
      * @param bool $force Ignoră fereastra de retry (folosit de butonul manual).
-     * @return array{ok: bool, message: string, tinuta?: bool}
+     * @return array{ok: bool, message: string, tinuta?: bool, dupa_facturare?: bool}
      */
     public static function push(PDO $db, int $orderId, bool $force = false): array
     {
@@ -184,10 +184,13 @@ final class ErpSync
         // primește „aprobata”, fără nicio problemă — iar ERP-ul nu mai trimite
         // aprobarea a doua oară. Nota de pe comandă se ștergea la „trimisă”, deci
         // nu mai rămânea nimic care să spună că lipsește AWB-ul.
+        // Ridicarea de la sediu n-are AWB niciodată: acolo lipsa lui nu spune nimic (o comandă facturată și ridicată, corectată
+        // apoi din admin, primea nota la fiecare trimitere).
         $facturaErp = trim((string) ($order['erp_factura_numar'] ?? ''));
         if ((string) ($response['status'] ?? '') === 'aprobata'
             && $facturaErp !== ''
             && trim((string) ($order['fan_awb'] ?? '')) === ''
+            && !RidicarePersonala::esteComanda($order)
         ) {
             $probleme[] = 'Comanda e aprobată în ERP (factura ' . $facturaErp . '), dar aici n-are încă AWB. '
                 . 'Dacă aprobarea a sosit cât comanda era închisă pe site, n-a trecut-o în procesare și n-a generat AWB-ul: '
@@ -216,6 +219,22 @@ final class ErpSync
 
         $duplicat = (bool) ($response['duplicat'] ?? false);
         $actualizat = (bool) ($response['actualizat'] ?? false);
+        // Comanda era deja facturată în ERP (decembrie 2026): ERP-ul și-a pus la zi comanda din „Comenzi site” (produse,
+        // reducere, transport, total), dar factura lui NU se schimbă singură. Omul care a corectat comanda aici trebuie să
+        // afle chiar acum că factura se corectează separat, din Facturare. Un ERP mai vechi refuză în locul ăsta
+        // (`motivRespins`, mai sus), ca înainte.
+        if ($actualizat && (bool) ($response['actualizatDupaFacturare'] ?? false)) {
+            $nrFactura = trim((string) ($response['facturaNumar'] ?? ''));
+            if ($nrFactura === '') {
+                $nrFactura = $facturaErp;
+            }
+            return [
+                'ok' => true,
+                'dupa_facturare' => true,
+                'message' => 'Comanda din ERP a fost actualizată. Factura' . ($nrFactura !== '' ? ' ' . $nrFactura : '')
+                    . ' din ERP NU se schimbă singură: corecteaz-o din Facturare.',
+            ];
+        }
         return [
             'ok' => true,
             'message' => $actualizat
@@ -1050,6 +1069,17 @@ final class ErpSync
         $din = Plugins::seOpresteDin('erp');
         $plasata = strtotime((string) ($order['created_at'] ?? ''));
         return $din === null || $plasata === false || $plasata >= $din;
+    }
+
+    /**
+     * A plecat vreodată în ERP comanda cu id-ul dat (`aAjunsInErp`, citind rândul)? Corectura unei comenzi procesate
+     * (AdminController: produse, reducere, transport) pleacă în ERP doar atunci: o comandă procesată pe care ERP-ul n-a
+     * văzut-o niciodată (de pildă una veche, de dinainte de legare) ar intra acolo ca o comandă nouă, cu stoc rezervat.
+     */
+    public static function aAjunsInErpId(PDO $db, int $orderId): bool
+    {
+        $order = self::loadOrder($db, $orderId);
+        return $order !== null && self::aAjunsInErp($order);
     }
 
     private static function aAjunsInErp(array $order): bool

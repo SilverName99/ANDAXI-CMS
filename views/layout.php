@@ -187,9 +187,9 @@ $floatingCartConfig = [
         && ((string) ($designSettings['store_quantity_control_style'] ?? 'default') === 'stepper')
     ) ? 1 : 0,
 ];
-// Pluginul „Cupoane”: câmpul de cupon din coșul flotant doar cât pluginul e pornit.
-// Cu cupoanele pe site cheia nu se pune deloc (configurația rămâne cea de dinainte).
-if (!\App\Support\Plugins::permiteInceput('cupoane')) {
+// Pluginul „Cupoane”: câmpul de cupon din coșul flotant doar cât pluginul e pornit și bifa „Arată câmpul de cupon pe site”
+// e pusă (App\Support\Cupoane). Cu câmpul pe site cheia nu se pune deloc (configurația rămâne cea de dinainte).
+if (!\App\Support\Cupoane::campVizibil($designSettings)) {
     $floatingCartConfig['faraCupon'] = 1;
 }
 // Sertarul lateral „Oferte” se poate dezactiva din Admin -> Setări magazin.

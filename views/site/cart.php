@@ -43,8 +43,9 @@ $pointsSliderValue = max($pointsSliderMin, min($pointsSliderMax, $pointsRequeste
 $loginUrl = '/login';
 $couponCode = trim((string) (($summary['coupon']['code'] ?? '')));
 $couponAppliesOnlySelectedProducts = ((int) (($summary['coupon']['applies_only_selected_products'] ?? 0))) === 1;
-// Câmpul de cupon doar cât pluginul „Cupoane” e pornit (punctele le oprește deja sumarul coșului).
-$poateCupon = \App\Support\Plugins::permiteInceput('cupoane');
+// Câmpul de cupon doar cât pluginul „Cupoane” e pornit și bifa „Arată câmpul de cupon pe site” e pusă (App\Support\Cupoane;
+// punctele le oprește deja sumarul coșului).
+$poateCupon = \App\Support\Cupoane::campVizibil();
 // Pluginul campanii: oferta campaniei din sumar (CheckoutCalculator; doar cu o ofertă activă și produse ale ei în coș).
 $ofertaCampanie = is_array($summary['campanie_oferta'] ?? null) ? $summary['campanie_oferta'] : null;
 // Pluginul cadouri_checkout (CadouriCheckout::stare): doar cu cel puțin un cadou de arătat. Atunci cuponul trece în

@@ -1639,7 +1639,7 @@ window.orderProducts = <?= json_encode(array_map(static function (array $p): arr
                         : `${deblocataPtCorectie ? `<div style="margin:8px 0 0;padding:8px 10px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:6px;color:#065f46;font-size:13px;">
                         <p style="margin:0;">🔓 Comandă deblocată pentru corecție${order.edit_unlocked_by ? ' de ' + esc(order.edit_unlocked_by) : ''}${order.edit_unlocked_at ? ' (' + esc(String(order.edit_unlocked_at)) + ')' : ''}.</p>
                         ${order.edit_unlock_reason ? `<p style="margin:4px 0 0;">Motiv: ${esc(order.edit_unlock_reason)}</p>` : ''}
-                        <p style="margin:4px 0 0;"><?= $cuErp('Modificările NU se propagă în ERP — factura se corectează acolo separat. ', '') ?><?= $areFan ? 'Dacă se schimbă totalul, emite alt AWB (🚚) și anulează-l pe cel vechi în SelfAWB.' : '' ?></p>
+                        <p style="margin:4px 0 0;"><?= $cuErp('Produsele, reducerea și transportul schimbate aici ajung și în ERP: comanda de acolo se pune la zi singură, dar factura NU — corecteaz-o din Facturare, în ERP. ', '') ?><?= $areFan ? 'Dacă se schimbă totalul, emite alt AWB (🚚) și anulează-l pe cel vechi în SelfAWB.' : '' ?></p>
                         <button type="button" onclick="blocheazaComanda(${order.id})" style="margin-top:8px;padding:6px 12px;background:#fff;border:1px solid #059669;border-radius:5px;cursor:pointer;font-size:13px;color:#065f46;">🔒 Blochează la loc</button>
                         <span id="order-unlock-status-${order.id}" style="font-size:13px;margin-left:8px;"></span>
                     </div>` : ''}
@@ -1898,6 +1898,10 @@ async function salveazaTransport(orderId) {
         if (rezultat.erp_note) {
             mesaje.push(rezultat.erp_note);
         }
+        // ERP-ul n-a primit acum schimbarea: o reia singur, dar omul trebuie să știe.
+        if (rezultat.erp_sync && rezultat.erp_sync.ok === false) {
+            mesaje.push('ERP: ' + (rezultat.erp_sync.message || 'nu s-a propagat acum; se reîncearcă automat.'));
+        }
         if (mesaje.length) {
             window.alert(mesaje.join('\n\n'));
         }
@@ -2052,14 +2056,20 @@ function saveOrderItems(orderId){
             }
             if (erp && erp.ok) {
                 mesaj += ' ' + (erp.message || 'Propagat în ERP.');
+                // Comanda era facturată în ERP: acolo s-a pus la zi comanda, nu și factura.
+                if (erp.dupa_facturare) {
+                    culoare = '#b45309';
+                    intarziere = 5000;
+                }
             } else if (erp && !erp.ok) {
                 culoare = '#b45309';
                 mesaj += ' ⚠ ERP: ' + (erp.message || 'nu s-a propagat acum; se reîncearcă automat.');
                 intarziere = 4000;
-            } else if (data.erp_note) {
+            }
+            if (data.erp_note) {
                 culoare = '#b45309';
                 mesaj += ' ' + data.erp_note;
-                intarziere = 5000;
+                intarziere = Math.max(intarziere, 5000);
             }
             // Corectura pe o comandă facturată lasă AWB-ul cu rambursul vechi;
             // avertismentul trebuie citit, nu clipit — de aceea îl arătăm
@@ -2116,15 +2126,23 @@ async function trimiteReducere(orderId, mode, value, reason){
       if (status) { status.textContent = data.error || 'Nu am putut salva reducerea.'; status.style.color = '#b91c1c'; }
       return;
     }
+    // Comanda facturată în ERP: acolo s-a pus la zi comanda, nu și factura (`erp_note`). Mesajul ERP-ului e cel adevărat
+    // (refuzul unui ERP vechi nu se mai reia singur).
+    const erp = data.erp_sync && data.erp_sync.ok === false
+      ? ' Atenție, ERP: ' + (data.erp_sync.message || 'nu a ajuns încă în ERP, se reia automat.')
+      : '';
+    const nota = data.erp_note ? ' ' + data.erp_note : '';
     if (status) {
-      const erp = data.erp_sync && data.erp_sync.ok === false
-        ? ' Atenție: nu a ajuns încă în ERP, se reia automat.'
-        : '';
-      status.textContent = 'Salvat. Total: ' + Number(data.total).toFixed(2) + ' lei.' + erp;
-      status.style.color = erp ? '#b45309' : '#166534';
+      status.textContent = 'Salvat. Total: ' + Number(data.total).toFixed(2) + ' lei.' + erp + nota;
+      status.style.color = erp || nota ? '#b45309' : '#166534';
+    }
+    // Rambursul de pe AWB nu se schimbă singur: se citește într-o alertă, nu pe un rând care dispare la reîncărcare.
+    const atentionari = Array.isArray(data.warnings) ? data.warnings : [];
+    if (atentionari.length > 0) {
+      window.alert('⚠ ' + atentionari.join('\n\n'));
     }
     // Reîncărcăm lista, ca totalul și eticheta de plată să se vadă corect.
-    setTimeout(() => window.location.reload(), 900);
+    setTimeout(() => window.location.reload(), erp || nota ? 5000 : 900);
   } catch (e) {
     if (status) { status.textContent = 'Eroare de rețea.'; status.style.color = '#b91c1c'; }
   }

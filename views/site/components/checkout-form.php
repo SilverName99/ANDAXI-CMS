@@ -23,8 +23,9 @@ $couponCode = trim((string) ($coupon['code'] ?? ''));
 $couponAppliesOnlySelectedProducts = ((int) (($coupon['applies_only_selected_products'] ?? 0))) === 1;
 // Pluginul campanii: oferta campaniei din sumar (doar cu o ofertă activă și produse ale ei în coș).
 $ofertaCampanie = is_array($summary['campanie_oferta'] ?? null) ? $summary['campanie_oferta'] : null;
-// Câmpul de cupon doar cât pluginul „Cupoane” e pornit (punctele le oprește deja sumarul coșului).
-$poateCupon = \App\Support\Plugins::permiteInceput('cupoane');
+// Câmpul de cupon doar cât pluginul „Cupoane” e pornit și bifa „Arată câmpul de cupon pe site” e pusă (App\Support\Cupoane;
+// punctele le oprește deja sumarul coșului).
+$poateCupon = \App\Support\Cupoane::campVizibil();
 // Pluginul cadouri_checkout: alegerea cadoului, compactă, sub produsele din rezumat (doar cu cel puțin un cadou de arătat).
 $cadouri = is_array($stareCadouri ?? null) && ($stareCadouri['cadouri'] ?? []) !== [] && !$previewMode ? $stareCadouri : null;
 // Produsele de precomanda se platesc acum, dar pleaca abia cand vine marfa.

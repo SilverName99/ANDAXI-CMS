@@ -313,8 +313,10 @@ final class CheckoutCalculator
         $pointsDiscount = 0.0;
 
         // Coșul e o comandă nouă: cuponul se aplică doar cu pluginul „Cupoane”
-        // pornit (comenzile deja plasate își păstrează reducerea).
-        if ($couponCode !== null && $couponCode !== '' && Plugins::permiteInceput('cupoane')) {
+        // pornit (comenzile deja plasate își păstrează reducerea) și cu câmpul de
+        // cupon arătat pe site (Cupoane::campVizibil, bifa din Cupoane): cu el
+        // ascuns, un cod rămas în sesiunea clientului nu intră în totaluri.
+        if ($couponCode !== null && $couponCode !== '' && Cupoane::campVizibil($settings)) {
             $coupon = self::validateCoupon($db, $couponCode, $lines);
             // Pluginul campanii: un cupon care, fără produsele ofertei campaniei, nu mai are pe ce să se aplice e refuzat (nu se
             // atașează comenzii, deci nici un cupon unic sau cu număr limitat de folosiri nu se consumă degeaba).

@@ -34,6 +34,24 @@ admin_componenta('tab-uri-cu-numar', ['eticheta' => 'Felurile de cupoane', 'tabu
     ['eticheta' => 'Cupoane', 'href' => '/admin/coupons', 'activ' => true],
     ['eticheta' => 'Coduri unice', 'href' => '/admin/coupons/unique', 'activ' => false],
 ]]);
+// Bifa „Arată câmpul de cupon pe site” (decembrie 2026; App\Support\Cupoane): bifată = ca până acum. Debifată, câmpul dispare
+// din coș, coșul plutitor și checkout, iar codurile nu se mai aplică; cupoanele de aici rămân.
+ob_start();
+?>
+<form method="post" action="/admin/coupons" id="cupon-camp-form">
+    <?= \App\Support\AdminCsrf::camp() ?>
+    <input type="hidden" name="action" value="camp_cupon">
+    <label style="display:flex;gap:8px;align-items:flex-start;font-weight:500;"><input type="checkbox" name="<?= adm_e(\App\Support\Cupoane::CHEIE) ?>" value="1"<?= !isset($campCuponBifat) || !empty($campCuponBifat) ? ' checked' : '' ?> style="margin-top:3px;">
+        <span>Arată câmpul de cupon pe site</span></label>
+    <p class="muted" style="margin:6px 0 0 26px;">Debifat: câmpul „Cod cupon” nu mai apare în coș, în coșul plutitor și la finalizarea comenzii, iar niciun cod nu mai poate fi folosit (nici unul pus deja în coș de un client). E util când nu ai cupoane active și clienții tot întreabă de un cod. Cupoanele de aici rămân salvate; bifează la loc când ai din nou cupoane.</p>
+    <p class="muted" style="margin:6px 0 0 26px;"><strong>Atenție:</strong> cât timp câmpul e ascuns, nici codurile trimise de automatizări sau în newslettere nu se pot folosi.</p>
+<?php if (!\App\Support\Plugins::permiteInceput('cupoane')): ?>
+    <p class="muted" style="margin:6px 0 0 26px;">Pluginul Cupoane se oprește, deci câmpul e ascuns pe site oricum ar fi bifa.</p>
+<?php endif; ?>
+    <div style="margin:12px 0 0;"><button class="btn" type="submit">Salvează</button></div>
+</form>
+<?php
+admin_componenta('sectiune-formular', ['id' => 'cupon-camp', 'titlu' => 'Câmpul de cupon pe site', 'continut' => (string) ob_get_clean()]);
 ?>
 <section class="panel">
 

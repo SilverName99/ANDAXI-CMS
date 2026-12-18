@@ -14,8 +14,12 @@ declare(strict_types=1);
  *    secunde, apoi răspunde normal; un client cu timeout mai scurt renunță înainte);
  *  - `pauza`: secundele modului `incet` (implicit 10; se acceptă și zecimale);
  *  - `cunoscute.json`: SKU => disponibil, SKU-urile pe care ERP-ul le cunoaște; celelalte sunt „necunoscute”;
+ *  - `raspuns-ingest.json` (opțional): cheile puse peste răspunsul la trimiterea unei comenzi, de exemplu
+ *    `{"duplicat": true, "actualizat": true, "status": "aprobata", "actualizatDupaFacturare": true}` (comanda facturată
+ *    în ERP, pusă la zi doar ca informație) sau `{"motivRespins": "…"}` (un ERP care refuză schimbarea);
  *  - `cereri.jsonl`: scris de aici, un rând pe cerere: metoda, calea, SKU-urile cerute (la stoc), numărul
- *    comenzii (la trimiterea unei comenzi) și numărul comenzii cu AWB-ul (la raportarea AWB-ului, /api/site/comenzi/awb).
+ *    comenzii (la trimiterea unei comenzi, cu totalul, transportul, reducerea comercială și cantitatea pe SKU) și
+ *    numărul comenzii cu AWB-ul (la raportarea AWB-ului, /api/site/comenzi/awb).
  *
  * Răspunsuri: POST /api/site/stoc (stocul, ca ERP-ul: `sku`, `cunoscut`, `disponibil`, `existent`),
  * POST /api/comenzi-site/ingest (comanda primită, `comandaId` = FALS-<numărul comenzii>), GET /api/site/ping,
@@ -48,6 +52,15 @@ if ($cale === '/api/site/stoc') {
 }
 if ($cale === '/api/comenzi-site/ingest') {
     $rand['numar'] = (string) ($corp['numarSite'] ?? '');
+    $rand['total'] = (float) ($corp['total'] ?? 0);
+    $rand['transport'] = (float) ($corp['transport'] ?? 0);
+    $rand['discountManual'] = (float) ($corp['discountManual'] ?? 0);
+    $rand['linii'] = [];
+    foreach ((array) ($corp['linii'] ?? []) as $linie) {
+        if (is_array($linie)) {
+            $rand['linii'][(string) ($linie['sku'] ?? '')] = (float) ($linie['cantitate'] ?? 0);
+        }
+    }
 }
 if ($cale === '/api/site/comenzi/awb') {
     $rand['numar'] = (string) ($corp['numarSite'] ?? '');
@@ -82,7 +95,8 @@ if ($cale === '/api/site/stoc') {
     }
     echo json_encode($raspuns);
 } elseif ($cale === '/api/comenzi-site/ingest') {
-    echo json_encode(['comandaId' => 'FALS-' . $rand['numar'], 'status' => 'noua']);
+    $peste = json_decode($citeste('raspuns-ingest.json', '{}'), true);
+    echo json_encode(array_merge(['comandaId' => 'FALS-' . $rand['numar'], 'status' => 'noua'], is_array($peste) ? $peste : []));
 } elseif ($cale === '/api/site/ping') {
     echo json_encode(['ok' => true]);
 } elseif ($metoda === 'GET') {

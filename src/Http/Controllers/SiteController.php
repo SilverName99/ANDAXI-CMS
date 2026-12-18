@@ -3342,6 +3342,14 @@ final class SiteController
             ], 409);
             return;
         }
+        // Câmpul de cupon ascuns din Cupoane (bifa „Arată câmpul de cupon pe site”): niciun cod nu se aplică.
+        if (!\App\Support\Cupoane::campVizibil()) {
+            $this->jsonResponse([
+                'ok' => false,
+                'message' => \App\Support\Cupoane::MESAJ_ASCUNS,
+            ], 409);
+            return;
+        }
         if ($code === '') {
             $this->jsonResponse([
                 'ok' => false,
@@ -3499,6 +3507,12 @@ final class SiteController
         // Pluginul „Cupoane” se oprește: cupoanele nu se mai aplică la comenzi noi.
         if (!\App\Support\Plugins::permiteInceput('cupoane')) {
             Flash::set('error', 'Cupoanele nu mai pot fi folosite.');
+            header('Location: ' . $redirectTo);
+            return;
+        }
+        // Câmpul de cupon ascuns din Cupoane (bifa „Arată câmpul de cupon pe site”): niciun cod nu se aplică.
+        if (!\App\Support\Cupoane::campVizibil()) {
+            Flash::set('error', \App\Support\Cupoane::MESAJ_ASCUNS);
             header('Location: ' . $redirectTo);
             return;
         }

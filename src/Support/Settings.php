@@ -10,6 +10,9 @@ final class Settings
 {
     private const DEFAULTS = [
         'shipping_include_coupons' => '1',
+        // Câmpul de cupon pe site (bifa „Arată câmpul de cupon pe site” din Cupoane; App\Support\Cupoane): pornit implicit,
+        // deci coșul, coșul plutitor și checkout-ul au câmpul ca până acum. '0' = câmpul ascuns, iar codurile nu se aplică.
+        'cupon_camp_vizibil' => '1',
         'shipping_free_bucharest' => '200',
         'shipping_free_province' => '200',
         'shipping_cost_bucharest' => '15',

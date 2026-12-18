@@ -679,4 +679,18 @@ return [
             'cale' => '^/admin/settings/shipping$',
             'motiv' => 'bifa „FANbox doar cu plata online cu cardul” (setarea fanbox_doar_card; oprită = checkout-ul de până acum)'],
     ],
+    // Câmpul de cupon pe site (decembrie 2026, cerut de un magazin fără cupoane active; docs/PLUGINURI.md, „Cupoane”, App\Support\Cupoane):
+    // pe pagina Cupoane (și la editarea unui cupon), secțiunea „Câmpul de cupon pe site”, un formular nou spre aceeași adresă ca
+    // formularul cuponului (action=camp_cupon, cu jetonul formularului) cu bifa „Arată câmpul de cupon pe site”, pusă implicit. Ce face
+    // pe site verifică tools/dev/test-cupon-camp.php.
+    'cupon-camp' => [
+        'formular' => ['ce' => 'adaugat', 'rand' => '^form POST /admin/coupons$', 'cale' => '^/admin/coupons(\\?coupon=\\d+)?$',
+            'motiv' => 'formularul „Câmpul de cupon pe site” (bifa „Arată câmpul de cupon pe site”), lângă cel al cuponului'],
+        'actiune' => ['ce' => 'adaugat', 'rand' => '^camp POST /admin/coupons input:hidden action = camp_cupon$', 'cale' => '^/admin/coupons(\\?coupon=\\d+)?$',
+            'motiv' => 'acțiunea formularului (salvarea bifei, nu a unui cupon)'],
+        'jeton' => ['ce' => 'adaugat', 'rand' => '^camp POST /admin/coupons input:hidden _csrf = <TOKEN>$', 'cale' => '^/admin/coupons(\\?coupon=\\d+)?$',
+            'motiv' => 'jetonul formularului (AdminCsrf), cerut la salvarea bifei'],
+        'bifa' => ['ce' => 'adaugat', 'rand' => '^camp POST /admin/coupons input:checkbox cupon_camp_vizibil = 1$', 'cale' => '^/admin/coupons(\\?coupon=\\d+)?$',
+            'motiv' => 'bifa „Arată câmpul de cupon pe site” (setarea cupon_camp_vizibil; pusă = câmpul de cupon ca până acum)'],
+    ],
 ];

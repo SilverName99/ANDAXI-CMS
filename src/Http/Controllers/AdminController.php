@@ -7244,7 +7244,8 @@ final class AdminController
 
         $stmt = $db->prepare(
             'SELECT id, order_number, status, subtotal, discount_total, loyalty_points_discount,
-                    manual_discount, shipping_cost, shipping_manual, billing_county, edit_unlocked_at
+                    manual_discount, shipping_cost, shipping_manual, billing_county, edit_unlocked_at,
+                    total, fan_awb
              FROM orders WHERE id = :id AND deleted_at IS NULL LIMIT 1'
         );
         $stmt->execute(['id' => $orderId]);
@@ -7345,13 +7346,19 @@ final class AdminController
             'motiv' => $motiv,
         ]);
 
-        $erpSync = null;
-        if ((string) ($settings['erp_enabled'] ?? '0') === '1') {
-            try {
-                $erpSync = \App\Support\ErpSync::push($db, $orderId, true);
-            } catch (Throwable $e) {
-                $erpSync = ['ok' => false, 'message' => $e->getMessage()];
-            }
+        // Și pe comanda deja facturată, deblocată pentru corecție: ERP-ul își pune la zi comanda din „Comenzi site”, doar ca
+        // informație (din decembrie 2026; înainte refuza). Factura de acolo NU se schimbă singură — nota o spune.
+        ['sync' => $erpSync, 'nota' => $erpNota] = self::corecturaInErp($db, $orderId, $settings,
+            in_array(strtolower((string) ($order['status'] ?? '')), ['processing', 'completed'], true));
+
+        // Ca la produse și la transport: AWB-ul emis cere rambursul vechi, iar curierul nu-l schimbă singur.
+        $avertismente = [];
+        $totalVechi = round((float) ($order['total'] ?? 0), 2);
+        $awbEmis = trim((string) ($order['fan_awb'] ?? ''));
+        if ($awbEmis !== '' && abs($total - $totalVechi) > 0.009) {
+            $avertismente[] = 'AWB-ul ' . $awbEmis . ' a fost generat cu totalul vechi ('
+                . number_format($totalVechi, 2) . ' lei). Emite alt AWB de pe comandă (butonul 🚚) ca'
+                . ' rambursul să fie ' . number_format($total, 2) . ' lei — și anulează-l pe cel vechi în SelfAWB.';
         }
 
         echo json_encode([
@@ -7362,6 +7369,8 @@ final class AdminController
             'shipping' => $shipping,
             'total' => $total,
             'erp_sync' => $erpSync,
+            'erp_note' => $erpNota,
+            'warnings' => $avertismente,
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 
@@ -7432,21 +7441,10 @@ final class AdminController
             'total_nou' => number_format($total, 2, '.', ''),
         ]);
 
-        // Comanda aprobată în ERP are deja factură: ERP-ul refuză modificarea,
-        // așa că nici nu o mai încercăm — dar spunem limpede ce a rămas de făcut.
-        $erpSync = null;
-        $erpNota = '';
-        if ((string) ($settings['erp_enabled'] ?? '0') === '1') {
-            if (in_array($status, ['processing', 'completed'], true)) {
-                $erpNota = 'Comanda e deja procesată în ERP: acolo corectează separat, pe factură.';
-            } else {
-                try {
-                    $erpSync = \App\Support\ErpSync::push($db, $orderId, true);
-                } catch (Throwable $e) {
-                    $erpSync = ['ok' => false, 'message' => $e->getMessage()];
-                }
-            }
-        }
+        // Transportul nou pleacă în ERP și pe comanda deja procesată (facturată acolo): din decembrie 2026 ERP-ul își pune la
+        // zi comanda din „Comenzi site”, doar ca informație. Factura de acolo NU se schimbă singură — nota o spune.
+        ['sync' => $erpSync, 'nota' => $erpNota] = self::corecturaInErp($db, $orderId, $settings,
+            in_array($status, ['processing', 'completed'], true));
 
         // AWB-ul deja emis păstrează rambursul vechi: curierul ar încasa suma
         // dinainte de corecție, deci diferența trebuie rezolvată la FAN.
@@ -7670,6 +7668,55 @@ final class AdminController
         echo json_encode(['ok' => true, 'message' => 'Comandă blocată la loc.'], JSON_UNESCAPED_UNICODE);
     }
 
+    /**
+     * Nota pentru comanda deja facturată în ERP, corectată aici (produse, reducere, transport), când ERP-ul n-a spus el
+     * însuși ce se întâmplă cu factura: ERP vechi (refuză schimbarea), ERP căzut (se reia singur) ori comanda redeschisă
+     * acolo (factura readusă în ciornă).
+     */
+    public const NOTA_FACTURA_ERP = 'Comanda e facturată în ERP: factura de acolo NU se schimbă singură — corecteaz-o din Facturare, în ERP.';
+
+    /**
+     * Ce i se spune omului despre factura din ERP după ce a corectat aici o comandă facturată acolo. ERP-ul care și-a pus
+     * la zi comanda (`dupa_facturare`, ErpSync::push) o spune el, cu numărul facturii; altfel nota de mai sus.
+     *
+     * @param array<string, mixed>|null $erpSync
+     */
+    private static function notaFacturaErp(?array $erpSync): string
+    {
+        if (is_array($erpSync) && ($erpSync['ok'] ?? false) === true && ($erpSync['dupa_facturare'] ?? false) === true) {
+            return (string) ($erpSync['message'] ?? self::NOTA_FACTURA_ERP);
+        }
+        return self::NOTA_FACTURA_ERP;
+    }
+
+    /**
+     * Trimite în ERP corectura unei comenzi făcută aici (produse, reducere comercială, transport) și spune ce rămâne de făcut
+     * cu factura de acolo. Pe comanda procesată (facturată în ERP) pleacă doar dacă ERP-ul a văzut-o vreodată
+     * (ErpSync::aAjunsInErpId): una procesată pe care n-a primit-o niciodată (de dinainte de legare) ar intra acolo ca o
+     * comandă nouă, cu stoc rezervat — atunci nu pleacă nimic și nu e nicio notă. Nota vine și pe comanda neprocesată aici
+     * pe care ERP-ul spune că a pus-o la zi după facturare (aprobarea lui n-a ajuns aici, de pildă cât comanda era închisă):
+     * altfel la reducere și la transport mesajul lui nu s-ar vedea nicăieri.
+     *
+     * @param array<string, string> $settings
+     * @return array{sync: array<string, mixed>|null, nota: string}
+     */
+    private static function corecturaInErp(PDO $db, int $orderId, array $settings, bool $procesata): array
+    {
+        if ((string) ($settings['erp_enabled'] ?? '0') !== '1') {
+            return ['sync' => null, 'nota' => ''];
+        }
+        if ($procesata && !\App\Support\ErpSync::aAjunsInErpId($db, $orderId)) {
+            return ['sync' => null, 'nota' => ''];
+        }
+        try {
+            $sync = \App\Support\ErpSync::push($db, $orderId, true);
+        } catch (Throwable $e) {
+            $sync = ['ok' => false, 'message' => $e->getMessage()];
+        }
+        $dupaFacturare = is_array($sync) && ($sync['dupa_facturare'] ?? false) === true;
+        return ['sync' => $sync, 'nota' => $procesata || $dupaFacturare ? self::notaFacturaErp($sync) : ''];
+    }
+
     /** Refuzul editării produselor unei comenzi cu oferta campaniei (orderItemsSave). */
     public const MESAJ_OFERTA_PRODUSE = 'Comanda are oferta campaniei: produsele nu se pot modifica aici. Anulează comanda și '
         . 'plaseaz-o din nou, sau modific-o în ERP.';
@@ -7716,9 +7763,10 @@ final class AdminController
             echo json_encode(['ok' => false, 'error' => 'Comanda nu există.']);
             return;
         }
-        // După aprobare/facturare legătura cu ERP-ul se rupe: comanda nu se mai
-        // modifică nici pe site (ERP-ul ar refuza oricum propagarea) — decât
-        // dacă a fost deblocată anume pentru corecție, cu motiv scris.
+        // După aprobare/facturare comanda nu se mai modifică pe site — decât
+        // dacă a fost deblocată anume pentru corecție, cu motiv scris. Atunci
+        // schimbarea ajunge și în ERP, care își pune la zi comanda doar ca
+        // informație (factura de acolo se corectează separat, din Facturare).
         $statusComanda = strtolower(trim((string) ($order['status'] ?? '')));
         $deblocata = self::comandaDeblocata($order);
         if (in_array($statusComanda, ['processing', 'completed', 'cancelled', 'refunded'], true) && !$deblocata) {
@@ -7855,21 +7903,15 @@ final class AdminController
 
         // Modificarea se propagă imediat în ERP; dacă ERP-ul nu răspunde acum,
         // comanda rămâne marcată pentru reîncercare și o preia cronul.
-        // Pe o comandă deja facturată ERP-ul refuză propagarea (comanda e
-        // închisă acolo), deci nici n-o mai încercăm — corectura se face pe
-        // factură, separat.
-        $erpSync = null;
-        $erpNota = '';
-        if ((string) ($settings['erp_enabled'] ?? '0') === '1') {
-            if ($deblocata) {
-                $erpNota = 'Comanda e deja facturată în ERP: modificarea NU s-a propagat acolo. Corectează factura separat, în ERP.';
-            } else {
-                try {
-                    $erpSync = \App\Support\ErpSync::push($db, $orderId, true);
-                } catch (Throwable $e) {
-                    $erpSync = ['ok' => false, 'message' => $e->getMessage()];
-                }
-            }
+        // Și pe comanda deja facturată, deblocată pentru corecție: din decembrie
+        // 2026 ERP-ul își pune la zi comanda din „Comenzi site”, doar ca
+        // informație; factura de acolo NU se schimbă singură. Când ERP-ul o
+        // spune el, mesajul lui ajunge în `erp_sync`; altfel o spune nota.
+        ['sync' => $erpSync, 'nota' => $erpNota] = self::corecturaInErp($db, $orderId, $settings, $deblocata);
+        // Fereastra arată mesajul ERP-ului (`erp_sync`) și nota una după alta: când ERP-ul a spus el de factură, nota ar fi
+        // același lucru a doua oară.
+        if (is_array($erpSync) && ($erpSync['dupa_facturare'] ?? false) === true) {
+            $erpNota = '';
         }
 
         // Corectura pe o comandă facturată lasă în urmă un AWB cu suma veche.
@@ -10746,6 +10788,11 @@ final class AdminController
      *
      * Prețurile vin în două variante, cu și fără TVA. Le folosim pe cele cu
      * TVA: aici prețul afișat clientului e cel plătit, nu baza de impozitare.
+     *
+     * Nu trimite nimic înapoi în ERP (niciun ErpSync::push, nici `erp_status`
+     * schimbat): schimbarea vine chiar de acolo. Trimisă înapoi, s-ar întoarce
+     * ca o modificare de pe site — iar pe comanda facturată ERP-ul ar nota-o
+     * „modificată pe site după facturare” (tools/dev/test-erp-dupa-facturare.php).
      */
     private function applyErpOrderChange(PDO $db, int $orderId, array $event): array
     {
@@ -18744,6 +18791,8 @@ final class AdminController
             'categories' => is_array($categories) ? $categories : [],
             'users' => is_array($users) ? $users : [],
             'editingCoupon' => is_array($editingCoupon) ? $editingCoupon : null,
+            // Bifa „Arată câmpul de cupon pe site” (App\Support\Cupoane), din setări; fără bază, pusă (ca până acum).
+            'campCuponBifat' => \App\Support\Cupoane::bifaPusa(Settings::all($db instanceof PDO ? $db : null)),
         ], 'admin/layout');
     }
 
@@ -18764,6 +18813,27 @@ final class AdminController
 
         $action = trim((string) ($_POST['action'] ?? 'save'));
         $id = (int) ($_POST['id'] ?? 0);
+
+        if ($action === 'camp_cupon') {
+            // Bifa „Arată câmpul de cupon pe site” (App\Support\Cupoane): debifată, câmpul dispare din coș, coșul plutitor și
+            // checkout, iar codurile nu se mai aplică. Cupoanele rămân salvate.
+            if (!\App\Support\AdminCsrf::valid()) {
+                Flash::set('error', 'Sesiunea formularului a expirat. Reîncarcă pagina și încearcă din nou.');
+                header('Location: /admin/coupons#cupon-camp');
+                return;
+            }
+            $arata = isset($_POST[\App\Support\Cupoane::CHEIE]);
+            Settings::save($db, [\App\Support\Cupoane::CHEIE => $arata ? '1' : '0']);
+            \App\Support\Cupoane::uita();
+            // Coșul plutitor (faraCupon) e în fiecare pagină ținută în cache.
+            ResponseCache::purgePageCache();
+            \App\Support\AdminActivityLog::log($db, 'cupon_camp_vizibil_salvat', ['vizibil' => $arata ? 1 : 0]);
+            Flash::set('success', $arata
+                ? 'Câmpul de cupon se arată din nou pe site (coș, coșul plutitor, finalizarea comenzii).'
+                : 'Câmpul de cupon e ascuns pe site. Cupoanele rămân salvate; bifează la loc când ai din nou cupoane.');
+            header('Location: /admin/coupons#cupon-camp');
+            return;
+        }
 
         if ($action === 'delete') {
             if ($id <= 0) {
@@ -23605,7 +23675,8 @@ HTML;
                 ],
             ],
             'subtotal' => 168.00,
-            'discount' => \App\Support\Plugins::vizibil('cupoane') ? 15.00 : 0.00,
+            // Fără reducere cu cupon și cu câmpul de cupon ascuns din Cupoane (App\Support\Cupoane).
+            'discount' => \App\Support\Plugins::vizibil('cupoane') && \App\Support\Cupoane::bifaPusa(Settings::all($db)) ? 15.00 : 0.00,
             'points_discount' => 0.00,
             'shipping' => 15.00,
             'total' => 168.00,
@@ -23641,8 +23712,9 @@ HTML;
 
     private function cartFormPreviewHtml(?PDO $db): string
     {
-        // Cuponul și punctele de fidelitate apar doar cu pluginurile lor pe site.
-        $cuCupoane = \App\Support\Plugins::permiteInceput('cupoane');
+        // Cuponul și punctele de fidelitate apar doar cu pluginurile lor pe site (cuponul și doar cu câmpul arătat pe site:
+        // bifa din Cupoane, App\Support\Cupoane).
+        $cuCupoane = \App\Support\Cupoane::campVizibil(Settings::all($db));
         $summary = [
             'lines' => [
                 [

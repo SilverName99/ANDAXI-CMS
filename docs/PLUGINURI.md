@@ -1217,6 +1217,23 @@ dispar, iar linkurile spre el se scot din pagini.
   bara de filtre: **ERP → Eșuate** (tab-ul „Eșuate” de sus e starea comenzii: plata eșuată). Din ERP-ul
   din 16 decembrie 2026, CUI-ul și Reg. Comerțului nu mai refuză comanda (ERP-ul păstrează doar codul).
   Test: `tools/dev/test-erp-mesaje.php`.
+- **Comanda corectată după facturare** (decembrie 2026): pe o comandă procesată (facturată în ERP), deblocată cu „🔓 Deblochează
+  pentru corecție”, produsele (`orderItemsSave`), reducerea comercială (`orderDiscountSave`) și transportul
+  (`seteazaTransportComanda`, din fereastra comenzii și din acțiunea în masă; transportul nu cere deblocarea) pleacă acum în ERP
+  (`ErpSync::push`, prin `AdminController::corecturaInErp`), dar numai dacă ERP-ul a primit-o vreodată (`ErpSync::aAjunsInErpId`):
+  o comandă procesată pe care n-a văzut-o niciodată (de dinainte de legare) ar intra acolo ca o comandă nouă, cu stoc rezervat, deci
+  ea nu pleacă (fără notă). ERP-ul își pune la zi comanda din „Comenzi site” doar ca informație (produse,
+  reduceri, transport, total, livrarea) și răspunde `actualizatDupaFacturare: true` cu `facturaNumar`; factura, stocul și
+  încasările de acolo nu se schimbă. `push` întoarce atunci `dupa_facturare: true` și mesajul „Comanda din ERP a fost actualizată.
+  Factura … din ERP NU se schimbă singură: corecteaz-o din Facturare.”, pe care fereastra comenzii îl arată fără eroare (la
+  produse în rândul de stare, la reducere și transport în `erp_note`; la fel pe o comandă neprocesată aici, dacă ERP-ul spune că
+  a pus-o la zi după facturare — aprobarea lui n-a ajuns pe site). Altfel — un ERP mai vechi, care refuză (`motivRespins`,
+  arătat ca eroare, ca înainte), un ERP căzut (comanda „eșuată”, reluată de cron) ori comanda redeschisă acolo —
+  `erp_note` e `AdminController::NOTA_FACTURA_ERP`. Avertismentele AWB-ului rămân (rambursul nu se schimbă singur: alt AWB din 🚚,
+  cel vechi anulat în SelfAWB); reducerea are acum și ea avertismentul, când totalul se schimbă pe o comandă cu AWB. Vestea
+  `comanda_modificata` din ERP (`applyErpOrderChange`) rescrie comanda aici și nu trimite nimic înapoi. Nota „aprobată în ERP,
+  dar aici n-are încă AWB” din răspunsul „aprobata” nu mai apare la ridicarea de la sediu (n-are AWB niciodată). Test:
+  `tools/dev/test-erp-dupa-facturare.php` (ERP-ul fals primește în `raspuns-ingest.json` răspunsul de dat la trimitere).
 - **Stocul din ERP** (WP-12, C3, din Biovitality): pe paginile magazinului ERP-ul e întrebat cu un
   timeout de 3 secunde (`ErpClient::fromDbRapid`; trimiterile și restul operațiilor folosesc
   `erp_timeout`); un eșec se ține minte 60 de secunde (`cache/erp-stock-esec`: între timp nu se mai
@@ -1260,6 +1277,19 @@ dispar, iar linkurile spre el se scot din pagini.
   comenzii, rândul cuponului se blochează (`SELECT … FOR UPDATE`) și cuponul se verifică din nou
   (unicul nefolosit, `max_uses_total` sub limită; marcarea unicului trebuie să schimbe exact un rând):
   altfel comanda nu se creează și clientul e trimis în coș cu „Cuponul a fost deja folosit.”.
+- **Câmpul de cupon pe site** (decembrie 2026, cerut de un magazin fără cupoane active: câmpul „Cod cupon” din coș îi făcea pe
+  clienți să sune după un cod; `App\Support\Cupoane`): pe pagina Cupoane, secțiunea „Câmpul de cupon pe site” cu bifa **„Arată
+  câmpul de cupon pe site”** (setarea `cupon_camp_vizibil`, implicit `1`, în `Settings::DEFAULTS`; formularul trimite
+  `action=camp_cupon` la `POST /admin/coupons`, cu jetonul formularului; salvarea golește cache-ul de pagini și se notează în
+  Jurnal activitate, `cupon_camp_vizibil_salvat`). Pusă (implicit), totul e ca înainte, octet cu octet. Scoasă, ca la pluginul
+  care „se oprește”: câmpul lipsește din coș (și din „Sumar comandă”, în varianta cu cadouri), din coșul plutitor (`faraCupon`) și
+  din checkout; `POST /cos/cupon` și `POST /api/cart/coupon/apply` sunt refuzate cu „Momentan nu se pot folosi coduri de cupon pe
+  site.” (409 la API); un cod rămas în sesiunea unui client nu mai intră în calcul (`CheckoutCalculator`: nici reducere, nici
+  eroare; codul rămâne în sesiune și se verifică din nou dacă bifa e pusă la loc). Nota de lângă bifă spune că, cât câmpul e
+  ascuns, nici codurile trimise de automatizări sau în newslettere nu se pot folosi (pasul „Cod unic de reducere” le face în
+  continuare). Cupoanele, comenzile deja plasate și reducerea lor nu se schimbă. O singură întrebare în cod:
+  `Cupoane::campVizibil()` = pluginul pornit (`Plugins::permiteInceput('cupoane')`) și bifa pusă. Testul:
+  `tools/dev/test-cupon-camp.php` (fără bază; partea cu baza prin `tools/dev/php.sh`).
 - **Are nevoie de**: magazin.
 - **Se oprește**: câmpul de cupon dispare, un cupon nu se mai aplică unei comenzi
   noi (cererea directă e refuzată, cu mesaj); comenzile existente își păstrează
@@ -1975,7 +2005,8 @@ plugin e oprit e „Nu”, iar fluxul cu ea nu pornește), **Trimite email**
   **Cod unic de reducere** (pluginul `cupoane`: un cupon unic, de o singură folosire, procent sau lei, valabil N zile, implicit
   14, în lotul `automatizare-<id>` din Cupoane → Coduri unice; codul e făcut din semnătura rulării, deci o rulare reluată primește
   același cod; până pe 2 dec 2026 pasul se numea „Cod de reducere”: s-a schimbat doar numele arătat, cheia `cod_reducere`, datele
-  salvate și migrările au rămas; lângă titlul panoului, un „?” explică pasul, mai jos),
+  salvate și migrările au rămas; lângă titlul panoului, un „?” explică pasul, mai jos; cu bifa „Arată câmpul de cupon pe site”
+  scoasă din Cupoane, codul se face și pleacă, dar pe site nu se poate folosi, la „Cupoane”),
   **Adaugă etichetă** / **Scoate eticheta**, **Mută în listă** (din toate celelalte liste sau dintr-una anume; lista implicită
   rămâne) și **Adaugă în listă**. Nu există, voit: acțiune proprie, schimbarea rolului, schimbarea statusului comenzii.
 - **Condiția „A folosit codul de reducere”** (cheia `a_folosit_codul`, 3 dec 2026, cerută de proprietar): „Da” dacă codul unic
