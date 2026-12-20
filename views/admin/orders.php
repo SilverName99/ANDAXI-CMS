@@ -489,11 +489,15 @@ admin_componenta('bara-actiuni-masa', [
                                     <?php endif; ?>
                                 <?php endif; ?>
                                 <span class="status-pill status-pill--<?= htmlspecialchars($paymentMethodPillClass, ENT_QUOTES) ?>"><?= htmlspecialchars($eRidicare && $paymentMethodKey === 'cod' ? 'Plată la ridicare' : (string) ($paymentMethodLabels[$paymentMethodKey] ?? $paymentMethodRaw), ENT_QUOTES) ?></span>
-<?php if ($areBt && is_array($order['bt'] ?? null)): ?>
+<?php // O încercare BT fără bani pe o comandă trecută pe altă metodă (`istoric`) nu e o problemă de acum: fără etichetă pe rând. ?>
+<?php if ($areBt && is_array($order['bt'] ?? null) && empty($order['bt']['istoric'])): ?>
 <?php
     $btRand = $order['bt'];
     if (!empty($btRand['necesita_rambursare'])) {
         $btEticheta = 'BT: plată încasată — necesită rambursare';
+    } elseif (!empty($btRand['metoda_schimbata'])) {
+        // Suma blocată pe card, comanda trecută pe altă metodă: nu se încasează automat (clientul ar plăti de două ori).
+        $btEticheta = 'BT: suma blocată pe card — comanda e acum ' . (string) ($btRand['metoda_acum'] ?? '') . ', nu se încasează automat';
     } elseif (!empty($btRand['eliberata_comanda_activa'])) {
         $btEticheta = 'BT: suma eliberată — comanda NU e plătită' . (!empty($btRand['comanda_platita_partial']) ? ' integral' : '');
     } elseif (!empty($btRand['aprobare_refuzata'])) {
@@ -1238,7 +1242,7 @@ window.orderProducts = <?= json_encode(array_map(static function (array $p): arr
                 const btRand = (eticheta, valoare) => `<tr><td style="color:#64748b;padding:3px 12px 3px 0;white-space:nowrap;vertical-align:top;">${eticheta}</td><td style="padding:3px 0;">${valoare}</td></tr>`;
                 const btClasa = ['ok', 'warn', 'off', 'muted', 'info'].includes(String(p.clasa)) ? String(p.clasa) : 'info';
                 const btTx = Number(p.tx_id || 0);
-                const alarma = !!(p.necesita_rambursare || p.eliberata_comanda_activa || p.aprobare_refuzata);
+                const alarma = !!(p.necesita_rambursare || p.eliberata_comanda_activa || p.aprobare_refuzata || p.metoda_schimbata);
                 const banner = (text) => `<p style="margin:0 0 8px;padding:8px 10px;border-radius:6px;background:#dc2626;color:#fff;font-weight:700;">${text}</p>`;
                 return `<div id="order-bt-${btTx}" data-bt-panou style="margin:0 0 10px;padding:12px;border:1px solid ${alarma ? '#fca5a5' : '#c7d2fe'};border-radius:8px;background:${alarma ? '#fef2f2' : '#f5f7ff'};">
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
@@ -1250,6 +1254,7 @@ window.orderProducts = <?= json_encode(array_map(static function (array $p): arr
                     ${p.eliberata_comanda_activa && p.comanda_platita_partial ? banner(`Suma blocată a fost eliberată, dar comanda e încă activă: comanda NU mai e plătită integral (rest de încasat ${formatRon(p.rest_comanda)}). <?= $cuErp('Aprobarea din ERP e refuzată (fără AWB) până o anulezi sau încasezi restul', 'Anuleaz-o sau încasează restul') ?>: „Trimite link de plată pentru diferență” sau, dacă banii au venit altfel, „Înregistrează încasarea”.`) : ''}
                     ${p.aprobare_refuzata && !p.eliberata_comanda_activa ? banner('Aprobarea din ERP a fost refuzată: plata nu acoperă comanda. Comanda NU a trecut în procesare și nu are AWB.') : ''}
                     ${p.plata_test ? banner('Plată făcută pe platforma de TEST: nu se socotește pe comandă.') : ''}
+                    ${p.metoda_schimbata ? banner(`Suma de ${formatRon(p.autorizat)} e blocată pe cardul clientului, dar comanda e acum ${esc(p.metoda_acum || '')}: site-ul NU o încasează automat (clientul ar plăti de două ori). Dacă rămâne așa, eliberează suma: „Anulează autorizarea”${p.cere_confirmare_eliberare ? ' → „Doar eliberează suma”' : ''}. Dacă clientul plătește totuși cu cardul, pune la loc metoda „btipay” din ✎ de lângă „Plată” și apasă „Verifică la bancă”.`) : ''}
                     <table style="border-collapse:collapse;font-size:13px;margin:0 0 8px;">
                         ${btRand('Nr. plată la bancă', `<code>${esc(p.numar_bt)}</code>${Number(p.incercari || 1) > 1 ? ` <small style="color:#64748b;">(${Number(p.incercari)} încercări)</small>` : ''}`)}
                         ${p.link_referinta ? btRand('Link de plată', `<code>${esc(p.link_referinta)}</code> <small style="color:#64748b;">(${esc(p.link_status === 'paid' ? 'plătit' : (p.link_status === 'cancelled' ? 'anulat' : 'în așteptare'))})</small>`) : ''}
@@ -1295,7 +1300,10 @@ window.orderProducts = <?= json_encode(array_map(static function (array $p): arr
                 </div>`;
             };
             let btPanelHtml = '';
-            if (bt) {
+            if (bt && bt.istoric) {
+                // Încercarea fără bani a unei comenzi trecute pe altă metodă (ramburs, OP…): doar istoric, fără butoane.
+                btPanelHtml += `<p data-bt-istoric title="${esc(bt.istoric_detaliu || '')}" style="margin:0 0 10px;color:#64748b;font-size:13px;">${esc(bt.istoric_text || '')}</p>`;
+            } else if (bt) {
                 btPanelHtml += btPanou(bt, 'Plată Banca Transilvania');
             }
             btLinkuri.forEach((p) => {
@@ -1532,7 +1540,7 @@ window.orderProducts = <?= json_encode(array_map(static function (array $p): arr
                     </div>
                     <label style="font-size:12px;color:#374151;">Plată<br>
                       <select name="payment_method" style="width:100%;padding:5px 8px;border:1px solid #d1d5db;border-radius:5px;font-size:13px;box-sizing:border-box;" class="addr-input-${order.id}">
-                        ${['cod','euplatesc','stripe','btipay','card','bank_transfer'].filter((m) => m !== 'btipay' || String(order.payment_method||'') === 'btipay').map((m) => `<option value="${m}"${String(order.payment_method||'') === m ? ' selected' : ''}>${m === 'cod' ? 'Ramburs (cod)' : m}</option>`).join('')}
+                        ${['cod','euplatesc','stripe','btipay','card','bank_transfer'].filter((m) => m !== 'btipay' || String(order.payment_method||'') === 'btipay' || !!(order.bt && order.bt.metoda_schimbata)).map((m) => `<option value="${m}"${String(order.payment_method||'') === m ? ' selected' : ''}>${m === 'cod' ? 'Ramburs (cod)' : m}</option>`).join('')}
                       </select>
                       <span style="display:block;margin-top:3px;font-size:11px;color:#6b7280;">Schimbă doar metoda trecută pe comandă; nu marchează comanda ca plătită.</span>
                     </label>
@@ -1947,16 +1955,28 @@ function saveOrderAddress(orderId) {
             const payEl = document.getElementById('order-payment-method-' + orderId);
             if (payEl) payEl.textContent = a.payment_method || '';
             // Actualizează și comanda memorată în buton, ca la redeschidere să apară corect.
+            let butonComanda = null;
             document.querySelectorAll('.view-order-btn').forEach((b) => {
                 try {
                     const o = JSON.parse(b.dataset.order || '{}');
                     if (Number(o.id) === Number(orderId)) {
                         Object.assign(o, a);
+                        // Altă metodă de plată: starea plății, motivul și plata BT, cum le arată de acum lista.
+                        if (data.metoda_schimbata) {
+                            Object.assign(o, data.plata || {});
+                            if (data.bt) { o.bt = data.bt; } else { delete o.bt; }
+                            o.bt_linkuri = Array.isArray(data.bt_linkuri) ? data.bt_linkuri : [];
+                        }
                         b.dataset.order = JSON.stringify(o);
+                        butonComanda = butonComanda || b;
                     }
                 } catch (e) {}
             });
             form.style.display = 'none';
+            // Fereastra se reface din datele noi (de exemplu plata BT refuzată devine un rând estompat la ramburs).
+            if (data.metoda_schimbata && butonComanda) {
+                butonComanda.click();
+            }
         })
         .catch(() => alert('Eroare la comunicarea cu serverul.'));
 }

@@ -1104,6 +1104,43 @@ dispar, iar linkurile spre el se scot din pagini.
   pe cel al părții cu puncte STAR), iar la o plată refuzată codul brut al băncii (`actionCode`, descrierea, statusul).
 - **Are nevoie de**: EuPlătesc și BT de magazin; Stripe de nimic (îl folosesc și
   donațiile, și membrii).
+- **Plata cu cardul refuzată, comanda trecută pe altă metodă** (decembrie 2026, raportat de Bioscem): o plată BT a comenzii
+  care n-a luat niciun ban (`BtIpayPayments::faraBani`: refuzată, expirată, eroare, înregistrată sau în 3-D Secure și
+  neterminată, eliberată fără nimic încasat, fără puncte STAR blocate), pe o comandă a cărei metodă nu mai e `btipay` (✎ de
+  lângă „Plată”: ramburs, OP, alt procesator), e doar istoric (`incercareRamasaInUrma`, cheia `istoric` din
+  `rezumatPentruAdmin`). Nu și plata BT pornită din linkul de plată întreagă al unei comenzi tot cu cardul (alt procesator):
+  aceea e plata ei de acum. Lista comenzilor nu mai arată eticheta „BT: …” și nici „Motiv: …” (motivul scris de plata BT,
+  `esteMotivEsec`, iese din datele rândului, deci și din „Motiv eșec plată”); fereastra comenzii arată, în locul panoului
+  „Plată Banca Transilvania”, un rând estompat, fără butoane: „Încercare de plată cu cardul (Banca Transilvania) refuzată de
+  bancă pe 03.12.2026 — comanda e acum ramburs.” (numărul plății la bancă și răspunsul băncii la trecerea mouse-ului). Regula
+  se aplică la afișare, deci și comenzilor schimbate înainte, fără migrare. O plată BT care a luat bani (autorizată, încasată,
+  rambursată parțial sau integral, „necesită rambursare”) rămâne la vedere ca înainte, oricare ar fi metoda. Starea plății
+  „eșuată” (`payment_status = failed`) a unei comenzi ramburs sau OP se arată „neplătită” (`PaymentMethods::stareAfisata`):
+  lista și fereastra, filtrul `payment_status` al listei și al exportului, exportul, coșul comenzilor, contul clientului.
+  La schimbarea metodei din ✎ (`updateOrderAddress`), plecând de pe o plată online cu cardul: motivul eșecului ei (plata BT
+  refuzată, expirată sau nepornită, plata EuPlătesc sau Stripe eșuată) se șterge de pe comandă, iar „eșuată” devine
+  „neplătită” la ramburs / OP; nimic din toate astea dacă vreo plată BT a comenzii ține bani, dacă e plătită, ori dacă
+  nota e „Plătită de două ori” (`PaymentLink::platitaDeDouaOri` o citește mai departe) sau „Suma încasată … diferă”. Plățile
+  BT rămân în `bt_ipay_transactions`; schimbarea, cu textul șters, intră în jurnalul adminilor (`order_metoda_plata_schimbata`),
+  iar fereastra deschisă se reface singură. O plată BT neterminată a unei comenzi trecute pe ramburs / OP, refuzată sau
+  expirată apoi la bancă (callback, cron), nu mai face comanda „eșuată” și nu-i mai scrie motivul. În ERP nu pleacă nici
+  motivul, nici plata BT (doar `metodaPlata` și `platit`). Emailurile comenzii nu poartă starea plății.
+  **Fără plată de două ori**: ✎ refuză altă metodă decât `btipay` (cu ce e de făcut întâi; nimic din formular nu se salvează)
+  cât o plată BT live a comenzii sau a unui link al ei ține bani — suma blocată pe card (și doar punctele STAR, pe o plată
+  refuzată pe card), ori încasată și nerambursată integral (și încasată parțial, rambursată parțial) — sau, fiind plata ei de
+  acum, e începută la bancă de mai puțin decât expirarea plăților (`BtIpayPayments::motivFaraSchimbareMetoda`). Altfel cronul
+  ar încasa singur suma blocată, iar clientul ar plăti încă o dată, de exemplu curierului. Întâi se eliberează suma („Anulează
+  autorizarea”; pe o comandă activă, „Doar eliberează suma”) sau se rambursează („Rambursează”). Merge după o rambursare
+  integrală, o eliberare, cu o plată de pe platforma de test, și înapoi pe `btipay` oricând. Plasa de siguranță, pentru
+  comenzile schimbate înainte de reparație și pentru plata autorizată după schimbare (pagina băncii încă deschisă): plata BT a
+  unei comenzi care nu mai e `btipay` (`altaMetodaDecatBt`; nu și cea din linkul de plată întreagă al unei comenzi tot cu
+  cardul, nici diferențele) nu se încasează automat — nici la aprobarea din ERP, nici în cron (reîncercarea și ziua 4), nici
+  în emailul de reamintire —, iar una doar autorizată după schimbare nu se socotește pe comandă (rămâne neplătită, fără ERP;
+  banii încasați deja din portalul BT se socotesc ca înainte). Magazinul primește o dată emailul `[BT iPay] Suma blocată pe
+  card … NU se încasează automat` (alerta `metoda_schimbata`), lista arată eticheta roșie „BT: suma blocată pe card — comanda
+  e acum ramburs, nu se încasează automat”, iar fereastra o bandă roșie cu ce e de făcut (eliberarea sumei, ori metoda pusă la
+  loc pe `btipay` din ✎, care o oferă atunci, apoi „Verifică la bancă”), fără termen de încasare automată. Testul:
+  `tools/dev/test-plata-schimbata.php`.
 - **Se oprește**: procesatorul nu mai apare în checkout și nu se mai trimit linkuri
   de plată noi prin el; plățile începute se confirmă, capturile și rambursările
   din comandă merg, linkurile deja trimise se pot plăti; setările lui se văd. BT:

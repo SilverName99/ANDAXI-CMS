@@ -4432,8 +4432,10 @@ if (!$fataDeCommit && $siteBaza === 'bioscem') {
                     'bt_ipay_autodeposit_hours' => '96'] as $cheie => $valoare) {
                     $pune->execute([$cheie, $valoare]);
                 }
+                // Pe o comandă cu plata BT (btipay): pe una trecută pe ramburs / OP, suma blocată nu se mai încasează singură și nu
+                // intră în reamintire (BtIpayPayments::lasataOmului, decembrie 2026), deci n-ar mai fi cazul de comparat.
                 $comanda = $db->query("SELECT id, total FROM orders WHERE deleted_at IS NULL AND status NOT IN ('cancelled', 'refunded', 'returned', 'failed')
-                    ORDER BY id LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+                    AND payment_method = 'btipay' ORDER BY id LIMIT 1")->fetch(PDO::FETCH_ASSOC);
                 $db->prepare('ALTER TABLE bt_ipay_transactions AUTO_INCREMENT = 1')->execute();
                 $db->prepare("INSERT INTO bt_ipay_transactions (order_id, kind, mode, bt_order_number, bt_order_id, amount_minor, approved_minor, state,
                     bt_status, in_comanda, authorized_at, created_at, updated_at) VALUES (?, 'order', 'live', 'CMP-BT-0001', 'bt-cmp-0001', ?, ?,

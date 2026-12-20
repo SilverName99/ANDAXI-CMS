@@ -5974,7 +5974,8 @@ final class AdminController
                 }
             }
             if ($filters['payment_status'] !== '') {
-                $where[] = 'LOWER(payment_status) = :payment_status';
+                // Starea arătată pe rând: „eșuată" a unei plăți cu cardul de dinainte, pe o comandă trecută pe ramburs/OP, e „neplătită".
+                $where[] = \App\Support\PaymentMethods::stareAfisataSql() . ' = :payment_status';
                 $params['payment_status'] = strtolower($filters['payment_status']);
             }
             if (!empty($filters['rest_incasat'])) {
@@ -6242,6 +6243,13 @@ final class AdminController
                     }
                     if ($btComanda['bt'] !== null) {
                         $order['bt'] = $btComanda['bt'];
+                        // Plata BT fără bani a unei comenzi trecute pe ramburs/OP (`istoric`): motivul refuzului ei nu mai
+                        // e o problemă de acum (nici „Motiv: …” în listă, nici „Motiv eșec plată” în fereastră). Și pe
+                        // comenzile schimbate înainte ca ✎ să-l șteargă (updateOrderAddress).
+                        if (!empty($order['bt']['istoric'])
+                            && \App\Support\BtIpayPayments::esteMotivEsec((string) ($order['payment_error'] ?? ''))) {
+                            $order['payment_error'] = null;
+                        }
                     }
                     if ($btComanda['linkuri'] !== []) {
                         $order['bt_linkuri'] = $btComanda['linkuri'];
@@ -6249,6 +6257,15 @@ final class AdminController
                 }
                 unset($order);
             }
+            // „Eșuată" e a plății cu cardul de dinainte, pe o comandă trecută pe ramburs/OP: pe rând și în fereastră, „neplătită".
+            foreach ($orders as &$order) {
+                $starePlata = (string) ($order['payment_status'] ?? '');
+                $starePlataAfisata = \App\Support\PaymentMethods::stareAfisata((string) ($order['payment_method'] ?? ''), $starePlata);
+                if ($starePlataAfisata !== $starePlata) {
+                    $order['payment_status'] = $starePlataAfisata;
+                }
+            }
+            unset($order);
 
             // Restul unei comenzi plătite doar în parte, pus ramburs pe AWB-ul de acum: fereastra comenzii arată
             // „Rest pe ramburs, AWB …”, ca încasarea să nu se înregistreze înainte să vireze FAN banii. Doar pe
@@ -6526,8 +6543,33 @@ final class AdminController
             return;
         }
 
+        // Altă metodă de plată, cât o plată Banca Transilvania a comenzii ține bani (suma blocată pe card, ori încasată și
+        // nerambursată) sau e chiar acum în curs la bancă: refuzat, cu ce e de făcut întâi. Altfel cronul ar încasa singur
+        // suma blocată, iar clientul ar plăti încă o dată (de exemplu curierului, la ramburs). Nimic din formular nu se salvează.
+        if (isset($binds['payment_method'])
+            && strtolower(trim((string) ($this->orderColumn($db, $orderId, 'payment_method') ?? ''))) !== strtolower((string) $binds['payment_method'])) {
+            $motivBt = \App\Support\BtIpayPayments::motivFaraSchimbareMetoda($db, $orderId, (string) $binds['payment_method'],
+                \App\Support\BtIpayPayments::setari(Settings::all($db))['minute_expirare']);
+            if ($motivBt !== '') {
+                echo json_encode(['ok' => false, 'error' => 'Metoda de plată nu se poate schimba acum. ' . $motivBt
+                    . ' Celelalte modificări din formular nu s-au salvat: pune la loc metoda de plată ca să le salvezi.',
+                    'metoda_refuzata' => true], JSON_UNESCAPED_UNICODE);
+                return;
+            }
+        }
+
+        // Metoda de plată schimbată de pe plata online cu cardul (de exemplu plata BT refuzată, comanda trecută pe ramburs):
+        // motivul eșecului acelei plăți se șterge de pe comandă, iar „eșuată" devine „neplătită" la ramburs / OP.
+        $schimbarePlata = isset($binds['payment_method'])
+            ? $this->dupaSchimbareaMetodeiDePlata($db, $orderId, (string) $binds['payment_method'])
+            : ['sets' => [], 'jurnal' => []];
+        array_push($sets, ...$schimbarePlata['sets']);
+
         $db->prepare('UPDATE orders SET ' . implode(', ', $sets) . ' WHERE id = :id AND deleted_at IS NULL')
            ->execute($binds);
+        if ($schimbarePlata['jurnal'] !== []) {
+            \App\Support\AdminActivityLog::log($db, 'order_metoda_plata_schimbata', $schimbarePlata['jurnal']);
+        }
 
         // Adresa nouă pleacă și spre ERP, cât timp comanda mai e deschisă acolo.
         $erpSync = null;
@@ -6553,8 +6595,106 @@ final class AdminController
         $stmt->execute(['id' => $orderId]);
         $row = $stmt->fetch() ?: [];
 
+        $raspuns = ['ok' => true, 'address' => $row, 'erp_sync' => $erpSync];
+        if ($schimbarePlata['jurnal'] !== []) {
+            // Altă metodă de plată: fereastra comenzii se reface cu starea plății, motivul și plata BT de acum (ca la lista).
+            $raspuns['metoda_schimbata'] = true;
+            $raspuns += $this->platiComenziiPentruFereastra($db, $orderId);
+        }
+
         header('Content-Type: application/json');
-        echo json_encode(['ok' => true, 'address' => $row, 'erp_sync' => $erpSync]);
+        echo json_encode($raspuns);
+    }
+
+    /**
+     * Ce se schimbă în plus pe comandă când omul îi schimbă metoda de plată (✎ de lângă „Plată”), plecând de pe plata
+     * online cu cardul: motivul eșecului acelei plăți (orders.payment_error: plata BT refuzată / expirată / nepornită,
+     * plata EuPlătesc sau Stripe eșuată) se șterge, iar „eșuată" devine „neplătită" pe ramburs sau OP. Nimic din toate
+     * astea dacă vreo plată BT a comenzii a luat bani, dacă e plătită, ori dacă nota e „Plătită de două ori”
+     * (PaymentLink::platitaDeDouaOri) sau suma încasată de EuPlătesc care diferă (bani de lămurit). Plățile BT rămân în
+     * istoric (bt_ipay_transactions); textul șters rămâne în jurnalul adminilor (`order_metoda_plata_schimbata`).
+     *
+     * @return array{sets: list<string>, jurnal: array<string, mixed>}
+     */
+    private function dupaSchimbareaMetodeiDePlata(PDO $db, int $orderId, string $metodaNoua): array
+    {
+        $nimic = ['sets' => [], 'jurnal' => []];
+        try {
+            $cuMotiv = $this->tableHasColumn($db, 'orders', 'payment_error');
+            $stmt = $db->prepare('SELECT payment_method, payment_status' . ($cuMotiv ? ', payment_error' : '')
+                . ' FROM orders WHERE id = :id AND deleted_at IS NULL LIMIT 1');
+            $stmt->execute(['id' => $orderId]);
+            $inainte = $stmt->fetch();
+        } catch (Throwable) {
+            return $nimic;
+        }
+        if (!is_array($inainte)) {
+            return $nimic;
+        }
+        $vechi = strtolower(trim((string) ($inainte['payment_method'] ?? '')));
+        $noua = strtolower(trim($metodaNoua));
+        if ($vechi === $noua) {
+            return $nimic;
+        }
+        $jurnal = ['order_id' => $orderId, 'de_la' => $vechi, 'la' => $noua];
+        $sets = [];
+        $stare = strtolower(trim((string) ($inainte['payment_status'] ?? '')));
+        $motiv = trim((string) ($inainte['payment_error'] ?? ''));
+        if (\App\Support\PaymentMethods::esteCard($vechi) && $stare !== 'paid'
+            && !\App\Support\BtIpayPayments::comandaAreBaniBt($db, $orderId)) {
+            $motivDeEsec = $motiv !== '' && !\App\Support\PaymentLink::platitaDeDouaOri($inainte)
+                && !str_starts_with($motiv, 'Suma încasată')
+                && ($stare === 'failed' || \App\Support\BtIpayPayments::esteMotivEsec($motiv));
+            if ($motivDeEsec && $cuMotiv) {
+                $sets[] = 'payment_error = NULL';
+                $jurnal['motiv_sters'] = mb_substr($motiv, 0, 1000);
+            }
+            if ($stare === 'failed' && in_array($noua, \App\Support\PaymentMethods::FARA_PLATA_ONLINE, true)) {
+                $sets[] = "payment_status = 'unpaid'";
+                $jurnal['stare_plata'] = 'failed → unpaid';
+            }
+        }
+        return ['sets' => $sets, 'jurnal' => $jurnal];
+    }
+
+    /**
+     * Starea plății, motivul și plățile BT ale comenzii, cum le pune lista de comenzi în datele ferestrei (`stareAfisata`,
+     * motivul unei încercări BT rămase în urmă scos, `bt` / `bt_linkuri`).
+     *
+     * @return array{plata: array{payment_status: string, payment_error: ?string}, bt: ?array<string, mixed>, bt_linkuri: list<array<string, mixed>>}
+     */
+    private function platiComenziiPentruFereastra(PDO $db, int $orderId): array
+    {
+        try {
+            $coloane = ['id', 'total', 'status', 'payment_method', 'payment_status', 'deleted_at'];
+            foreach (['payment_error', 'paid_amount', 'pickup_in_person'] as $coloana) {
+                if ($this->tableHasColumn($db, 'orders', $coloana)) {
+                    $coloane[] = $coloana;
+                }
+            }
+            $stmt = $db->prepare('SELECT ' . implode(', ', $coloane) . ' FROM orders WHERE id = :id LIMIT 1');
+            $stmt->execute(['id' => $orderId]);
+            $comanda = $stmt->fetch() ?: [];
+        } catch (Throwable) {
+            $comanda = [];
+        }
+        $rezumat = $comanda !== []
+            ? (\App\Support\BtIpayPayments::rezumatPentruAdmin($db, [$orderId], [$orderId => $comanda], Settings::all($db))[$orderId] ?? [])
+            : [];
+        $bt = $rezumat['bt'] ?? null;
+        $motiv = $comanda['payment_error'] ?? null;
+        if (is_array($bt) && !empty($bt['istoric']) && \App\Support\BtIpayPayments::esteMotivEsec((string) $motiv)) {
+            $motiv = null;
+        }
+        return [
+            'plata' => [
+                'payment_status' => \App\Support\PaymentMethods::stareAfisata((string) ($comanda['payment_method'] ?? ''),
+                    (string) ($comanda['payment_status'] ?? '')),
+                'payment_error' => $motiv,
+            ],
+            'bt' => $bt,
+            'bt_linkuri' => $rezumat['linkuri'] ?? [],
+        ];
     }
 
     /** Creează idempotent tabelele pentru produsele promoționale (nomenclator + per comandă). */
@@ -9151,8 +9291,9 @@ final class AdminController
             $where[] = "payment_method = 'bank_transfer'";
         }
         if ($filters['payment_status'] !== '') {
-            $where[] = 'payment_status = :payment_status';
-            $params['payment_status'] = $filters['payment_status'];
+            // Ca în listă: „eșuată" a unei plăți cu cardul de dinainte, pe o comandă trecută pe ramburs/OP, e „neplătită".
+            $where[] = \App\Support\PaymentMethods::stareAfisataSql() . ' = :payment_status';
+            $params['payment_status'] = strtolower($filters['payment_status']);
         }
         if ($filters['from_date'] !== '') {
             $where[] = 'created_at >= :from_date';
@@ -9244,7 +9385,7 @@ final class AdminController
         foreach ($orders as $o) {
             $oid = (int) ($o['id'] ?? 0);
             $method = strtolower((string) ($o['payment_method'] ?? ''));
-            $pstatus = strtolower((string) ($o['payment_status'] ?? ''));
+            $pstatus = strtolower(\App\Support\PaymentMethods::stareAfisata($method, (string) ($o['payment_status'] ?? '')));
             $adSource = trim((string) ($o['ad_source'] ?? '')) !== '' ? 'Google Ads' : '';
             $address = trim((string) ($o['billing_address_line1'] ?? '') . ' ' . (string) ($o['billing_address_line2'] ?? ''));
             fputcsv($out, $faraColoane([

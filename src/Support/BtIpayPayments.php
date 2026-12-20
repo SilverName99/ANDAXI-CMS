@@ -17,7 +17,9 @@ use Throwable;
  *  - autorizarea marchează comanda „plătită" (ca la EuPlătesc): pleacă emailul
  *    de comandă nouă și comanda intră în ERP;
  *  - încasarea se face singură când comanda e aprobată (facturată) în ERP,
- *    din butonul „Încasează" din comandă, sau de cron în ziua 4;
+ *    din butonul „Încasează" din comandă, sau de cron în ziua 4 — dar nu pe o
+ *    comandă trecută între timp pe altă metodă de plată (lasataOmului: suma
+ *    rămâne omului, altfel clientul ar plăti de două ori);
  *  - comanda anulată înainte de încasare își eliberează automat suma blocată;
  *    după încasare, rambursarea se face doar din butonul „Rambursează".
  *
@@ -65,6 +67,13 @@ final class BtIpayPayments
     public const TIP_COMANDA = 'order';
     public const TIP_LINK = 'link';
     public const TIP_TEST = 'test';
+
+    /**
+     * Începutul motivului scris pe comandă (orders.payment_error) când plata BT a comenzii a fost refuzată sau a expirat;
+     * la o plată care nici n-a pornit la bancă, checkout-ul scrie `PREFIX_ESEC_PORNIRE` . eroarea.
+     */
+    public const PREFIX_ESEC = 'Plata cu cardul (Banca Transilvania)';
+    public const PREFIX_ESEC_PORNIRE = 'Banca Transilvania: ';
 
     /** Stările în care banii au fost (sau sunt) luați de la client. */
     private const STARI_CU_BANI = [
@@ -1565,6 +1574,13 @@ final class BtIpayPayments
                     $dinLinkIntegral = (int) ($tx['link_id'] ?? 0) > 0 || PaymentLink::integralPlatit($db, $orderId) !== null;
                     $efecte['elibereaza'] = $nou === self::STARE_AUTORIZATA && ($altaPlata || $dinLinkIntegral);
                     $efecte['alerte'][] = 'plata_in_plus';
+                } elseif ($nou === self::STARE_AUTORIZATA && self::altaMetodaDecatBt($tx, $comanda ?? [])) {
+                    // Comanda a trecut între timp pe altă metodă (✎ de lângă „Plată”: ramburs, OP, alt procesator), iar
+                    // clientul a plătit totuși aici (pagina băncii încă deschisă): suma doar blocată nu se socotește pe
+                    // comandă (nici „plătită”, nici în ERP) și nu se încasează singură, altfel clientul ar plăti de două ori.
+                    // Rămâne blocată până o lămurește omul: o eliberează, ori pune la loc metoda `btipay` și apasă „Verifică
+                    // la bancă”. Banii încasați deja (din portalul BT) se socotesc ca înainte: luați, nu se mai cer o dată.
+                    $efecte['alerte'][] = 'metoda_schimbata';
                 } elseif ($netDupa <= 0) {
                     // Nu se poate întâmpla cu un răspuns corect al băncii; dacă
                     // totuși, nu marcăm comanda plătită cu 0 lei.
@@ -1583,12 +1599,15 @@ final class BtIpayPayments
                 }
             }
 
+            // Doar cât comanda e tot cu plata cu cardul: una trecută între timp pe ramburs sau OP (✎ de lângă „Plată”) nu
+            // devine „eșuată” și nu primește motivul, când banca refuză sau cronul expiră plata ei neterminată de dinainte.
             if (!$inComanda && $modLive && !$platita && $vechi !== $nou && self::esteUltima($db, $tx)
-                && in_array($nou, [self::STARE_REFUZATA, self::STARE_EXPIRATA], true)) {
+                && in_array($nou, [self::STARE_REFUZATA, self::STARE_EXPIRATA], true)
+                && PaymentMethods::esteCard((string) ($comanda['payment_method'] ?? ''))) {
                 $efecte['esuata'] = $nou === self::STARE_REFUZATA
-                    ? 'Plata cu cardul (Banca Transilvania) a fost refuzată: ' . BtIpayGateway::mesajRefuz((int) $codActiune)
+                    ? self::PREFIX_ESEC . ' a fost refuzată: ' . BtIpayGateway::mesajRefuz((int) $codActiune)
                         . ($codActiune !== null ? ' [cod ' . $codActiune . ']' : '')
-                    : 'Plata cu cardul (Banca Transilvania) nu a fost finalizată la timp; comanda a expirat.';
+                    : self::PREFIX_ESEC . ' nu a fost finalizată la timp; comanda a expirat.';
             }
             // Doar o sumă care nu se potrivește e „sumă diferită"; nota despre
             // partea în puncte încă neautorizată rămâne doar pe plată și comandă.
@@ -2201,7 +2220,7 @@ final class BtIpayPayments
                 break;
             }
         }
-        if ($tx === null) {
+        if ($tx === null || self::lasataOmului($db, $tx)) {
             return ['ok' => true, 'mesaj' => '', 'facut' => false];
         }
 
@@ -2709,6 +2728,225 @@ final class BtIpayPayments
     }
 
     /**
+     * Plata n-a luat niciodată bani de la client — refuzată, expirată, eroare, începută și neterminată (înregistrată, în
+     * 3-D Secure) sau eliberată fără nimic încasat — și nici acum nu ține nimic blocat (nici punctele STAR).
+     *
+     * @param array<string, mixed> $tx rândul din bt_ipay_transactions
+     */
+    public static function faraBani(array $tx): bool
+    {
+        $stare = (string) ($tx['state'] ?? '');
+        if (!in_array($stare, self::STARI_FARA_BANI, true) && $stare !== self::STARE_ANULATA) {
+            return false;
+        }
+        return self::netTx($tx) === 0
+            && (int) ($tx['deposited_minor'] ?? 0) + (int) ($tx['loy_deposited_minor'] ?? 0) === 0
+            && (int) ($tx['refunded_minor'] ?? 0) + (int) ($tx['loy_refunded_minor'] ?? 0) === 0;
+    }
+
+    /**
+     * Plata BT a comenzii e doar istoric: comanda a trecut între timp pe altă metodă (✎ de lângă „Plată”: ramburs, OP, alt
+     * procesator), iar plata asta n-a luat niciun ban. Nu și plata pornită din linkul de plată întreagă al unei comenzi tot
+     * cu cardul (alt procesator): aceea e plata ei de acum. O plată care a luat bani rămâne la vedere oricare ar fi metoda.
+     *
+     * @param array<string, mixed> $tx rândul din bt_ipay_transactions
+     * @param array<string, mixed> $comanda rândul comenzii (payment_method)
+     */
+    public static function incercareRamasaInUrma(array $tx, array $comanda): bool
+    {
+        return self::altaMetodaDecatBt($tx, $comanda) && self::faraBani($tx);
+    }
+
+    /**
+     * Plata BT a comenzii nu (mai) e plata metodei ei de acum: comanda a trecut pe altă metodă (✎ de lângă „Plată”:
+     * ramburs, OP, alt procesator). Nu și plata pornită din linkul de plată întreagă al unei comenzi tot cu cardul (alt
+     * procesator): aceea e plata ei de acum. Plățile diferențelor (linkurile) nu țin de metoda comenzii. O asemenea plată
+     * nu se încasează automat și nu se socotește pe comandă când vine după schimbare (clientul ar plăti de două ori); o
+     * lămurește omul (eliberarea sumei, ori metoda pusă la loc pe `btipay`).
+     *
+     * @param array<string, mixed> $tx rândul din bt_ipay_transactions
+     * @param array<string, mixed> $comanda rândul comenzii (payment_method)
+     */
+    public static function altaMetodaDecatBt(array $tx, array $comanda): bool
+    {
+        if ((string) ($tx['kind'] ?? '') !== self::TIP_COMANDA) {
+            return false;
+        }
+        $metoda = strtolower(trim((string) ($comanda['payment_method'] ?? '')));
+        if ($metoda === '' || $metoda === PaymentMethods::BT_IPAY) {
+            return false;
+        }
+        return !(PaymentMethods::esteCard($metoda) && (int) ($tx['link_id'] ?? 0) > 0);
+    }
+
+    /**
+     * Încasarea automată (aprobarea din ERP, reîncercarea și ziua 4 din cron) sare peste plata unei comenzi trecute pe altă
+     * metodă (altaMetodaDecatBt): suma rămâne blocată pentru om, iar magazinul primește o dată alerta `metoda_schimbata`
+     * (și marcajul roșu din listă și din fereastra comenzii, `metoda_schimbata` din rezumatTx). `$tx` poate purta metoda
+     * comenzii în `metoda_comanda` (cererile cronului); altfel se citește comanda.
+     *
+     * @param array<string, mixed> $tx
+     */
+    private static function lasataOmului(PDO $db, array $tx): bool
+    {
+        if ((string) ($tx['kind'] ?? '') !== self::TIP_COMANDA) {
+            return false;
+        }
+        $comanda = array_key_exists('metoda_comanda', $tx)
+            ? ['payment_method' => (string) ($tx['metoda_comanda'] ?? '')]
+            : (self::comanda($db, (int) ($tx['order_id'] ?? 0)) ?? []);
+        if (!self::altaMetodaDecatBt($tx, $comanda)) {
+            return false;
+        }
+        self::alerteaza($db, $tx, 'metoda_schimbata', '');
+        return true;
+    }
+
+    /**
+     * Banii pe care plata îi ține acum de la client, în bani: suma blocată cât e autorizată (și doar punctele STAR, pe o
+     * plată refuzată pe card), încasat minus rambursat după încasare. 0 = nimic (neplătită, refuzată, eliberată, rambursată
+     * integral). Fără starea băncii pe rând (`bt_status`), după starea salvată.
+     *
+     * @param array<string, mixed> $tx rândul din bt_ipay_transactions
+     */
+    private static function baniTinuti(array $tx): int
+    {
+        $net = self::netTx($tx);
+        if ($net > 0) {
+            return $net;
+        }
+        $areLoy = trim((string) ($tx['loy_order_id'] ?? '')) !== '';
+        return match ((string) ($tx['state'] ?? '')) {
+            self::STARE_AUTORIZATA => max(1, (int) ($tx['approved_minor'] ?? 0) + ($areLoy ? (int) ($tx['loy_minor'] ?? 0) : 0)),
+            self::STARE_INCASATA, self::STARE_RAMBURSATA_PARTIAL => max(0, (int) ($tx['deposited_minor'] ?? 0) - (int) ($tx['refunded_minor'] ?? 0)
+                + ($areLoy ? (int) ($tx['loy_deposited_minor'] ?? 0) - (int) ($tx['loy_refunded_minor'] ?? 0) : 0)),
+            default => 0,
+        };
+    }
+
+    /** O parte a plății (cardul sau punctele STAR) e doar blocată, încă neîncasată? @param array<string, mixed> $tx */
+    private static function areParteBlocata(array $tx): bool
+    {
+        return (string) ($tx['state'] ?? '') === self::STARE_AUTORIZATA
+            || (isset($tx['bt_status']) && (int) $tx['bt_status'] === BtIpayGateway::STATUS_AUTORIZATA)
+            || (trim((string) ($tx['loy_order_id'] ?? '')) !== '' && isset($tx['loy_status'])
+                && (int) $tx['loy_status'] === BtIpayGateway::STATUS_AUTORIZATA);
+    }
+
+    /**
+     * De ce nu se poate schimba acum metoda de plată a comenzii (✎ de lângă „Plată”, AdminController::updateOrderAddress)
+     * pe `$metodaNoua`, din partea plăților BT; gol = se poate. Nu cât o plată BT a comenzii sau a unui link al ei ține bani
+     * (suma blocată pe card, și doar punctele STAR, ori încasată și nerambursată integral): cronul ar încasa singur suma
+     * blocată, iar clientul ar plăti încă o dată pe metoda nouă (de exemplu curierului, la ramburs). Nici cât o plată e
+     * începută la bancă de mai puțin decât expirarea plăților (clientul poate fi chiar acum pe pagina băncii). Înapoi pe
+     * `btipay` se poate oricând. Plățile de pe platforma de test nu se socotesc niciodată, deci nu opresc nimic.
+     */
+    public static function motivFaraSchimbareMetoda(PDO $db, int $orderId, string $metodaNoua, int $minuteExpirare): string
+    {
+        if ($orderId <= 0 || strtolower(trim($metodaNoua)) === PaymentMethods::BT_IPAY || !self::areTabele($db)) {
+            return '';
+        }
+        $comanda = self::comanda($db, $orderId) ?? [];
+        $activa = !self::comandaAnulata($comanda !== [] ? $comanda : null)
+            && !in_array((string) ($comanda['status'] ?? ''), self::COMENZI_INCHISE, true);
+        $limita = time() - max(1, $minuteExpirare) * 60;
+        $inCurs = false;
+        foreach (array_merge(self::tranzactiiComanda($db, $orderId), self::tranzactiiLinkuri($db, $orderId)) as $tx) {
+            if (BtIpayGateway::modValid((string) ($tx['mode'] ?? '')) !== BtIpayGateway::MOD_LIVE) {
+                continue;
+            }
+            $panou = (string) $tx['kind'] === self::TIP_LINK ? '„Plată diferență (link) — Banca Transilvania”' : '„Plată Banca Transilvania”';
+            $bani = self::baniTinuti($tx);
+            if ($bani > 0 && self::areParteBlocata($tx)) {
+                $alegere = (string) $tx['kind'] === self::TIP_COMANDA && (int) ($tx['in_comanda'] ?? 0) === 1 && $activa
+                    ? ' → „Doar eliberează suma (comanda rămâne neplătită)”' : '';
+                return 'Comanda are o plată Banca Transilvania autorizată (' . (string) $tx['bt_order_number'] . '): ' . self::lei($bani)
+                    . ' sunt blocați pe cardul clientului și s-ar încasa singuri (la aprobarea din ERP sau, cel târziu, de cron). '
+                    . 'Pe altă metodă de plată, clientul ar plăti de două ori (cu cardul și încă o dată, de exemplu curierului, la ramburs). '
+                    . 'Întâi eliberează suma din fereastra comenzii: „Anulează autorizarea”' . $alegere . ' în panoul ' . $panou
+                    . ', apoi schimbă metoda de plată.';
+            }
+            if ($bani > 0) {
+                return 'Comanda are o plată Banca Transilvania încasată (' . (string) $tx['bt_order_number'] . '): ' . self::lei($bani)
+                    . ' luați de pe cardul clientului și nerambursați. Pe altă metodă de plată, clientul ar plăti de două ori. '
+                    . 'Întâi rambursează suma din fereastra comenzii („Rambursează” în panoul ' . $panou . '), apoi schimbă metoda de plată.';
+            }
+            // Doar plata de acum a comenzii (sau a unui link): una a comenzii trecute deja pe altă metodă nu se mai socotește
+            // pe ea dacă se autorizează totuși (aplicaStare), deci nu are ce opri.
+            if (in_array((string) $tx['state'], [self::STARE_INREGISTRATA, self::STARE_3DS], true) && !self::altaMetodaDecatBt($tx, $comanda)) {
+                $creata = strtotime((string) ($tx['created_at'] ?? ''));
+                $inCurs = $inCurs || ($creata !== false && $creata > $limita);
+            }
+        }
+        if ($inCurs) {
+            return 'O plată Banca Transilvania a comenzii e încă în curs la bancă (pornită de mai puțin de ' . $minuteExpirare
+                . ' de minute): clientul poate fi chiar acum pe pagina băncii. Schimbă metoda de plată după ce plata se termină sau expiră '
+                . '(„Verifică la bancă” în fereastra comenzii arată starea de acum).';
+        }
+        return '';
+    }
+
+    /** Vreo plată BT a comenzii (a ei sau a unui link de diferență) a luat sau ține bani? */
+    public static function comandaAreBaniBt(PDO $db, int $orderId): bool
+    {
+        if ($orderId <= 0 || !self::areTabele($db)) {
+            return false;
+        }
+        foreach (array_merge(self::tranzactiiComanda($db, $orderId), self::tranzactiiLinkuri($db, $orderId)) as $tx) {
+            if (!self::faraBani($tx)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Motivul de pe comandă (orders.payment_error) e cel scris când plata BT a comenzii a eșuat? */
+    public static function esteMotivEsec(string $text): bool
+    {
+        $text = trim($text);
+        return str_starts_with($text, self::PREFIX_ESEC) || str_starts_with($text, self::PREFIX_ESEC_PORNIRE);
+    }
+
+    /**
+     * Rândul estompat din fereastra comenzii pentru o încercare rămasă în urmă (incercareRamasaInUrma), de exemplu
+     * „Încercare de plată cu cardul (Banca Transilvania) refuzată de bancă pe 03.12.2026 — comanda e acum ramburs.”
+     *
+     * @param array<string, mixed> $tx
+     * @param array<string, mixed> $comanda
+     */
+    private static function textIncercareVeche(array $tx, array $comanda, int $numar): string
+    {
+        $cum = match ((string) $tx['state']) {
+            self::STARE_REFUZATA => 'refuzată de bancă',
+            self::STARE_EXPIRATA => 'neterminată (a expirat)',
+            self::STARE_EROARE => 'nepornită (eroare la bancă)',
+            self::STARE_ANULATA => 'anulată (suma blocată a fost eliberată)',
+            default => 'neterminată',
+        };
+        $ts = strtotime((string) ($tx['created_at'] ?? ''));
+        return 'Încercare de plată cu cardul (Banca Transilvania)' . ($numar > 1 ? ', ultima din ' . $numar . ',' : '') . ' ' . $cum
+            . ($ts !== false ? ' pe ' . date('d.m.Y', $ts) : '') . ' — comanda e acum ' . self::metodaAcum($comanda) . '.';
+    }
+
+    /**
+     * Metoda de acum a comenzii, de pus după „comanda e acum …”: „ramburs”, „cu plata la ridicare”, „cu plata prin OP”…
+     *
+     * @param array<string, mixed> $comanda
+     */
+    private static function metodaAcum(array $comanda): string
+    {
+        $metoda = strtolower(trim((string) ($comanda['payment_method'] ?? '')));
+        return match ($metoda) {
+            'cod' => (int) ($comanda['pickup_in_person'] ?? 0) === 1 ? 'cu plata la ridicare' : 'ramburs',
+            'bank_transfer' => 'cu plata prin OP',
+            'euplatesc' => 'cu plata cu cardul prin EuPlătesc',
+            'stripe' => 'cu plata cu cardul prin Stripe',
+            'card' => 'cu plata cu cardul',
+            default => 'cu plata „' . $metoda . '”',
+        };
+    }
+
+    /**
      * @param array<string, mixed> $link rândul linkului, pentru plățile de diferență
      * @return array<string, mixed>
      */
@@ -2759,6 +2997,20 @@ final class BtIpayPayments
         $aprobareRefuzata = isset($alerte['aprobare_refuzata']) && !$inchisa && !$platitaIntegral;
         $poateIncasa = $stare === self::STARE_AUTORIZATA && !$inchisa
             && ($tip === self::TIP_TEST || ($modLive && ($tip === self::TIP_LINK || $inComanda)));
+        // Încercarea fără bani a unei comenzi trecute pe altă metodă (ramburs, OP…): doar istoric. Lista nu o mai arată,
+        // fereastra comenzii o arată pe un rând estompat, fără butoane; marcajele roșii nu mai au obiect.
+        $istoric = self::incercareRamasaInUrma($tx, $comanda);
+        if ($istoric) {
+            $clasa = 'muted';
+            $eliberataActiva = false;
+            $aprobareRefuzata = false;
+        }
+        // Suma blocată pe card a unei comenzi trecute pe altă metodă: nu se încasează automat (lasataOmului, aplicaStare),
+        // așa că nu are termen de încasare automată; marcajul roșu spune ce e de făcut.
+        $metodaSchimbata = !$istoric && $stare === self::STARE_AUTORIZATA && $modLive && !$inchisa && self::altaMetodaDecatBt($tx, $comanda);
+        if ($metodaSchimbata) {
+            $termen = '';
+        }
 
         return [
             'tx_id' => (int) $tx['id'],
@@ -2769,7 +3021,7 @@ final class BtIpayPayments
             'mod' => (string) $tx['mode'],
             'stare' => $stare,
             'eticheta' => self::etichetaStare($stare),
-            'clasa' => ($necesitaRambursare || $eliberataActiva || $aprobareRefuzata) ? 'off' : $clasa,
+            'clasa' => ($necesitaRambursare || $eliberataActiva || $aprobareRefuzata || $metodaSchimbata) ? 'off' : $clasa,
             'suma' => self::bani((int) $tx['amount_minor']),
             'autorizat' => self::bani((int) $tx['approved_minor'] + ($areLoy ? (int) $tx['loy_minor'] : 0)),
             'puncte' => self::bani((int) $tx['loy_minor']),
@@ -2810,6 +3062,15 @@ final class BtIpayPayments
             'link_referinta' => (string) ($link['referinta'] ?? ''),
             'link_status' => (string) ($link['status'] ?? ''),
             'incercari' => $numar,
+            'metoda_schimbata' => $metodaSchimbata,
+            // „ramburs”, „cu plata prin OP”… (metoda de acum a comenzii), pentru eticheta și banda roșie.
+            'metoda_acum' => $metodaSchimbata ? self::metodaAcum($comanda) : '',
+            'istoric' => $istoric,
+            'istoric_text' => $istoric ? self::textIncercareVeche($tx, $comanda, $numar) : '',
+            'istoric_detaliu' => $istoric
+                ? 'Nr. plată la bancă: ' . (string) $tx['bt_order_number']
+                    . ($stare === self::STARE_REFUZATA ? '. Răspunsul băncii: ' . BtIpayGateway::mesajRefuz((int) ($tx['action_code'] ?? 0)) : '')
+                : '',
         ];
     }
 
@@ -2984,13 +3245,16 @@ final class BtIpayPayments
             //    n-au mers: reîncercăm, cu suma cerută atunci.
             $autoInEmail = [];
             $stmt = $db->query(
-                'SELECT t.* FROM bt_ipay_transactions t JOIN orders o ON o.id = t.order_id
+                'SELECT t.*, o.payment_method AS metoda_comanda FROM bt_ipay_transactions t JOIN orders o ON o.id = t.order_id
                  WHERE t.state = "authorized" AND t.mode = "live" AND t.deposit_requested_at IS NOT NULL
                    AND ((t.kind = "order" AND t.in_comanda = 1) OR (t.kind = "link" AND t.in_comanda = 0))
                    AND o.deleted_at IS NULL AND o.status NOT IN ("cancelled", "refunded", "returned", "failed")
                  ORDER BY t.id ASC LIMIT 25'
             );
             foreach (($stmt->fetchAll() ?: []) as $tx) {
+                if (self::lasataOmului($db, $tx)) {
+                    continue;
+                }
                 if (!$poate((int) $tx['id'])) {
                     continue;
                 }
@@ -3013,7 +3277,8 @@ final class BtIpayPayments
             $limitaReamintire = date('Y-m-d H:i:s', $acum - $s['ore_reamintire'] * 3600);
             Precomanda::ensureSchema($db);
             $stmt = $db->prepare(
-                'SELECT t.*, o.order_number, o.total, o.billing_first_name, o.billing_last_name, o.preorder_status
+                'SELECT t.*, o.order_number, o.total, o.billing_first_name, o.billing_last_name, o.preorder_status,
+                        o.payment_method AS metoda_comanda
                  FROM bt_ipay_transactions t JOIN orders o ON o.id = t.order_id
                  WHERE t.state = "authorized" AND t.mode = "live"
                    AND ((t.kind = "order" AND t.in_comanda = 1) OR (t.kind = "link" AND t.in_comanda = 0))
@@ -3022,7 +3287,9 @@ final class BtIpayPayments
                  ORDER BY t.authorized_at ASC LIMIT 100'
             );
             $stmt->execute(['limita' => $limitaReamintire]);
-            $deReamintit = array_values(array_filter($stmt->fetchAll() ?: [], 'is_array'));
+            // Fără plata comenzii trecute pe altă metodă: ea nu se încasează singură (lasataOmului, cu alerta ei).
+            $deReamintit = array_values(array_filter($stmt->fetchAll() ?: [], static fn ($tx): bool => is_array($tx)
+                && !self::lasataOmului($db, $tx)));
             if ($deReamintit !== []) {
                 self::emailReamintire($db, $settings, $s, $deReamintit);
                 $marcheaza = $db->prepare('UPDATE bt_ipay_transactions SET reminder_sent_at = :acum WHERE id = :id');
@@ -3037,7 +3304,7 @@ final class BtIpayPayments
             //    încasare reușită, sau PRIMUL eșec al unei plăți (nu la fiecare rulare).
             $limitaAutomat = date('Y-m-d H:i:s', $acum - $s['ore_incasare_automata'] * 3600);
             $stmt = $db->prepare(
-                'SELECT t.*, o.order_number, o.total, o.billing_first_name, o.billing_last_name
+                'SELECT t.*, o.order_number, o.total, o.billing_first_name, o.billing_last_name, o.payment_method AS metoda_comanda
                  FROM bt_ipay_transactions t JOIN orders o ON o.id = t.order_id
                  WHERE t.state = "authorized" AND t.mode = "live"
                    AND ((t.kind = "order" AND t.in_comanda = 1) OR (t.kind = "link" AND t.in_comanda = 0))
@@ -3047,6 +3314,11 @@ final class BtIpayPayments
             );
             $stmt->execute(['limita' => $limitaAutomat]);
             foreach (($stmt->fetchAll() ?: []) as $tx) {
+                // Comanda trecută între timp pe ramburs / OP / alt procesator: suma blocată NU se încasează singură
+                // (clientul ar plăti de două ori); rămâne omului, cu alerta și marcajul roșu din fereastra comenzii.
+                if (self::lasataOmului($db, $tx)) {
+                    continue;
+                }
                 if (!$poate((int) $tx['id'])) {
                     continue;
                 }
@@ -3072,14 +3344,18 @@ final class BtIpayPayments
 
             // Plăți autorizate care n-au putut fi legate de comandă (venite pentru
             // o comandă deja plătită altfel): nu le încasăm singuri, dar le semnalăm.
+            // Cele venite după ce comanda a trecut pe altă metodă au alerta lor (metoda_schimbata, din aplicaStare).
             $stmt = $db->prepare(
-                'SELECT t.* FROM bt_ipay_transactions t
+                'SELECT t.*, o.payment_method AS metoda_comanda FROM bt_ipay_transactions t
+                 LEFT JOIN orders o ON o.id = t.order_id
                  WHERE t.state = "authorized" AND t.kind = "order" AND t.in_comanda = 0 AND t.mode = "live" AND t.authorized_at <= :limita
                  ORDER BY t.id ASC LIMIT 25'
             );
             $stmt->execute(['limita' => $limitaReamintire]);
             foreach (($stmt->fetchAll() ?: []) as $tx) {
-                self::alerteaza($db, $tx, 'plata_in_plus', '');
+                if (!self::lasataOmului($db, $tx)) {
+                    self::alerteaza($db, $tx, 'plata_in_plus', '');
+                }
             }
 
             // f) Curățenia jurnalului.
@@ -3183,6 +3459,7 @@ final class BtIpayPayments
             'incasare_esuata_repetat' => 'Încasarea plății BT eșuează repetat — comanda ' . $numar,
             'necesita_rambursare' => 'Comanda ' . $numar . ' a fost închisă, dar plata BT e încasată — rambursează',
             'eliberata_incasata_altfel' => 'Plata BT a comenzii ' . $numar . ' nu s-a încasat: comanda era deja încasată integral',
+            'metoda_schimbata' => 'Suma blocată pe card pentru comanda ' . $numar . ' NU se încasează automat: comanda nu mai e cu plata prin Banca Transilvania',
         ];
         $explicatii = [
             'plata_comanda_inchisa' => 'Clientul a plătit cu cardul după ce comanda fusese anulată pe site. '
@@ -3212,6 +3489,12 @@ final class BtIpayPayments
             'eliberata_incasata_altfel' => 'La încasarea automată (aprobarea din ERP sau cronul), comanda era deja încasată integral pe alt drum — '
                 . 'o diferență plătită prin link sau o încasare înregistrată în comandă — (sau totalul ei era 0). Ca clientul să nu plătească '
                 . 'de două ori, site-ul NU a încasat nimic de pe card și a eliberat suma blocată. Verifică în comandă că suma încasată e cea corectă.',
+            'metoda_schimbata' => 'Pe cardul clientului e blocată o sumă pentru această comandă (plata cu cardul prin Banca Transilvania), dar comanda '
+                . 'are acum altă metodă de plată (schimbată din ✎ de lângă „Plată”: ramburs, OP, alt procesator). Ca clientul să nu plătească '
+                . 'de două ori, site-ul NU încasează suma singur (nici la aprobarea din ERP, nici cronul) și nu socotește pe comandă o plată '
+                . 'autorizată după schimbare. Deschide comanda: dacă rămâne pe metoda nouă, eliberează suma („Anulează autorizarea” în panoul '
+                . '„Plată Banca Transilvania”); dacă clientul plătește totuși cu cardul, pune la loc metoda „btipay” din ✎ și apasă „Verifică '
+                . 'la bancă”, iar plata se încasează apoi ca de obicei. Fără nimic din toate astea, suma se deblochează când expiră autorizarea la bancă.',
         ];
 
         $html = '<p><strong>' . $e($titluri[$tip] ?? ('Plată BT — ' . $numar)) . '</strong></p>'

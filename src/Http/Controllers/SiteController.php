@@ -2299,7 +2299,7 @@ final class SiteController
                 header('Location: ' . $start['url']);
                 return;
             }
-            $this->markOrderPaymentFailed($db, $orderId, 'Banca Transilvania: ' . $start['eroare']);
+            $this->markOrderPaymentFailed($db, $orderId, BtIpayPayments::PREFIX_ESEC_PORNIRE . $start['eroare']);
             Flash::set('error', 'Nu am putut porni plata cu cardul. Încearcă din nou sau alege altă metodă de plată.');
             header('Location: /checkout');
             return;
@@ -3635,7 +3635,7 @@ final class SiteController
                 [$comenziAle, $parametriComenzi] = \App\Support\ConfirmareEmail::conditieComenzi($db, (int) ($user['id'] ?? 0),
                     (string) ($user['email'] ?? ''));
                 $stmt = $db->prepare(
-                    'SELECT id, order_number, status, payment_status, total, created_at,
+                    'SELECT id, order_number, status, payment_status, payment_method, total, created_at,
                             billing_first_name, billing_last_name, billing_phone, billing_email,
                             billing_address_line1, billing_address_line2, billing_city, billing_county, billing_postcode
                      FROM orders
@@ -3646,6 +3646,11 @@ final class SiteController
                 );
                 $stmt->execute($parametriComenzi);
                 $orders = $stmt->fetchAll();
+                // „Eșuată" e a plății cu cardul de dinainte, pe o comandă trecută apoi pe ramburs/OP: clientul vede „neplătită".
+                foreach (is_array($orders) ? $orders : [] as $i => $comandaCont) {
+                    $orders[$i]['payment_status'] = PaymentMethods::stareAfisata((string) ($comandaCont['payment_method'] ?? ''),
+                        (string) ($comandaCont['payment_status'] ?? ''));
+                }
                 // Pluginul cadouri_checkout: numele cadoului ales, doar pe comenzile cu cadou.
                 $orders = is_array($orders) ? \App\Support\CadouriCheckout::cuNumeCadou($db, $orders) : $orders;
                 $comenziAscunse = \App\Support\ConfirmareEmail::comenziAscunse($db, (int) ($user['id'] ?? 0), (string) ($user['email'] ?? ''));

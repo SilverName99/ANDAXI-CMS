@@ -25,7 +25,9 @@ admin_componenta('antet-pagina', [
         <div class="trash-list">
             <?php foreach ($orders as $order): ?>
                 <?php
-                    $paymentStatus = (string) ($order['payment_status'] ?? 'unpaid');
+                    // „Eșuată" a plății cu cardul de dinainte, pe o comandă trecută pe ramburs/OP: „neplătită", ca în listă.
+                    $paymentStatus = \App\Support\PaymentMethods::stareAfisata((string) ($order['payment_method'] ?? ''),
+                        (string) ($order['payment_status'] ?? 'unpaid'));
                     $paymentClass = $paymentStatus === 'paid' ? 'ok' : ($paymentStatus === 'failed' ? 'off' : '');
                     $deletedAt = trim((string) ($order['deleted_at'] ?? ''));
                     $client = trim((string) ($order['billing_first_name'] ?? '') . ' ' . (string) ($order['billing_last_name'] ?? ''));

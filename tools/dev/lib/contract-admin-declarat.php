@@ -693,4 +693,11 @@ return [
         'bifa' => ['ce' => 'adaugat', 'rand' => '^camp POST /admin/coupons input:checkbox cupon_camp_vizibil = 1$', 'cale' => '^/admin/coupons(\\?coupon=\\d+)?$',
             'motiv' => 'bifa „Arată câmpul de cupon pe site” (setarea cupon_camp_vizibil; pusă = câmpul de cupon ca până acum)'],
     ],
+    // Plata cu cardul refuzată, comanda trecută pe altă metodă (decembrie 2026; docs/PLUGINURI.md, „Plata cu cardul refuzată, comanda
+    // trecută pe altă metodă”): în scriptul ferestrei comenzii, rândul estompat al unei încercări BT fără bani, în locul panoului
+    // „Plată Banca Transilvania”. Ce arată verifică tools/dev/test-plata-schimbata.php.
+    'plata-schimbata' => [
+        'rand-istoric' => ['ce' => 'adaugat', 'rand' => '^data data-bt-istoric = $', 'cale' => '^/admin/orders(\\?|$)',
+            'motiv' => 'rândul „Încercare de plată cu cardul (Banca Transilvania) … — comanda e acum ramburs.” din fereastra comenzii (marcajul lui)'],
+    ],
 ];
