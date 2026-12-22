@@ -10843,6 +10843,10 @@ final class AdminController
         \App\Support\ErpSync::ensureSchema($db);
 
         $eveniment = trim((string) ($event['eveniment'] ?? ''));
+        // Linkul de plată al unei facturi din ERP (anulat, restul de acum): nu ține de o comandă a site-ului.
+        if ($eveniment === 'link_plata_factura') {
+            return \App\Support\LinkPlataFactura::aplicaVesteErp($db, $event);
+        }
         $numarSite = trim((string) ($event['numarSite'] ?? ''));
         if ($eveniment === '' || $numarSite === '') {
             return ['ok' => false, 'message' => 'Evenimentul nu are „eveniment" sau „numarSite".'];

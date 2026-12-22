@@ -67,6 +67,12 @@ final class BtIpayPayments
     public const TIP_COMANDA = 'order';
     public const TIP_LINK = 'link';
     public const TIP_TEST = 'test';
+    /**
+     * Plata unui link de plată pentru o factură emisă în ERP (LinkPlataFactura): fără comandă (`order_id` NULL), cu
+     * `link_id` = rândul din `link_plata_facturi`. Ca o diferență: autorizată, apoi încasată imediat, după ce se
+     * verifică din nou că linkul e încă de plătit; un link anulat între timp nu se încasează (suma se eliberează).
+     */
+    public const TIP_FACTURA = 'factura';
 
     /**
      * Începutul motivului scris pe comandă (orders.payment_error) când plata BT a comenzii a fost refuzată sau a expirat;
@@ -468,7 +474,8 @@ final class BtIpayPayments
 
     /**
      * Textul plății trimis băncii (îl vede cumpărătorul pe extras și în pagina băncii; WP-17, DB-16): „Comanda <nr>
-     * <magazin>”, „Diferenta comanda <nr> <magazin>” (linkul de plată al unei diferențe), „Plata de test <magazin>”.
+     * <magazin>”, „Diferenta comanda <nr> <magazin>” (linkul de plată al unei diferențe), „Factura <nr> <referința
+     * linkului> <magazin>” (linkul de plată al unei facturi din ERP), „Plata de test <magazin>”.
      * <magazin> = Setări → `bt_ipay_descriere_magazin`, altfel gazda site-ului fără „www.” (Brand::gazda). Un site existent
      * își păstrează textul prin înghețare (nu prin APP_URL: copia de verificare are altă gazdă). Fără diacritice, ca
      * textele de dinainte (banca le cere așa).
@@ -484,6 +491,7 @@ final class BtIpayPayments
         $text = match ($tip) {
             self::TIP_COMANDA => 'Comanda ' . $numar,
             self::TIP_LINK => 'Diferenta comanda ' . $numar,
+            self::TIP_FACTURA => 'Factura ' . $numar,
             // Suma plății de test se alege (1–99 lei, portul 5afe196), deci textul nu mai spune „1 leu”.
             default => 'Plata de test',
         };
@@ -591,6 +599,89 @@ final class BtIpayPayments
         } finally {
             self::elibereazaLacat($db, $lacat);
         }
+    }
+
+    /**
+     * Pornește plata cu cardul a unui link de factură (LinkPlataFactura): o plată separată la bancă, pe referința linkului
+     * („F-{factura}-{n}”), încasată imediat după autorizare. Aceleași gărzi ca la o diferență: cererile deodată pe rând
+     * (lacăt), aceeași pagină a băncii refolosită 10 minute, nimic nou cât o plată a linkului e autorizată, cel mult
+     * MAX_PORNIRI_LINK_PE_ORA porniri pe oră. Verificarea cu ERP-ul (mai e ceva de încasat?) o face cine cheamă.
+     *
+     * @param array<string, mixed> $link
+     * @return array{ok: bool, url: string, eroare: string, tx_id: int, numar: string}
+     */
+    public static function pornestePlataFactura(PDO $db, array $link, string $returnUrlBaza, string $userAgent = ''): array
+    {
+        self::ensureSchema($db);
+        $linkId = (int) ($link['id'] ?? 0);
+        $nu = static fn (string $eroare): array => ['ok' => false, 'url' => '', 'eroare' => $eroare, 'tx_id' => 0, 'numar' => ''];
+        if (BtIpayGateway::mod() !== BtIpayGateway::MOD_LIVE) {
+            return $nu('Plata prin Banca Transilvania nu este disponibilă acum.');
+        }
+        if ($linkId <= 0 || (string) ($link['status'] ?? '') !== LinkPlataFactura::STATUS_ASTEPTARE) {
+            return $nu('Linkul de plată nu mai este valabil.');
+        }
+        $suma = (int) round((float) ($link['suma'] ?? 0) * 100);
+        if ($suma <= 0) {
+            return $nu('Suma linkului este invalidă.');
+        }
+        $lacat = 'factura-start:' . $linkId;
+        if (!self::iaLacat($db, $lacat, 5)) {
+            return $nu('Plata acestui link se pornește chiar acum; reîncearcă în câteva secunde.');
+        }
+        try {
+            $recenta = self::plataLinkDeRefolosit($db, $linkId, $suma, self::TIP_FACTURA);
+            if ($recenta !== null) {
+                return ['ok' => true, 'url' => (string) $recenta['form_url'], 'eroare' => '', 'tx_id' => (int) $recenta['id'], 'numar' => (string) $recenta['bt_order_number']];
+            }
+            $linkAcum = LinkPlataFactura::dupaId($db, $linkId);
+            if ($linkAcum === null || (string) ($linkAcum['status'] ?? '') !== LinkPlataFactura::STATUS_ASTEPTARE) {
+                return $nu($linkAcum !== null && (string) ($linkAcum['status'] ?? '') === LinkPlataFactura::STATUS_PLATIT
+                    ? 'Factura a fost deja plătită prin acest link; nu e nevoie să plătești din nou.'
+                    : 'Linkul de plată nu mai este valabil.');
+            }
+            if (self::plataFacturaInCurs($db, $linkId) !== null) {
+                return $nu('Plata acestui link a fost deja autorizată și se încasează acum; nu e nevoie să plătești din nou.');
+            }
+            if (self::porniriLinkInUltimaOra($db, $linkId, self::TIP_FACTURA) >= self::MAX_PORNIRI_LINK_PE_ORA) {
+                return $nu('Plata acestui link a fost pornită de prea multe ori în ultima oră. Din motive de siguranță, '
+                    . 'poți încerca din nou puțin mai târziu; dacă te grăbești, scrie-ne și te ajutăm imediat.');
+            }
+            $date = [
+                'email' => (string) ($linkAcum['client_email'] ?? ''),
+                'telefon' => (string) ($linkAcum['client_telefon'] ?? ''),
+                'nume' => (string) ($linkAcum['client_nume'] ?? ''),
+                'oras_facturare' => '',
+                'adresa_facturare' => '',
+                'oras_livrare' => '',
+                'adresa_livrare' => '',
+                'suma' => $suma,
+                // „Factura <nr> F-<nr>-<n> <magazin>”: referința linkului ajunge astfel și pe rândul extrasului contului POS,
+                // după care ERP-ul potrivește rândul cu încasarea plății (ca „Comanda N” la comenzi), fără s-o scrie de două ori.
+                'descriere' => self::descriere(self::TIP_FACTURA, trim((string) ($linkAcum['factura_numar'] ?? '') . ' '
+                    . (string) ($linkAcum['referinta'] ?? '')), Settings::all($db)),
+                'user_agent' => $userAgent,
+            ];
+            return self::inregistreaza($db, self::TIP_FACTURA, 0, (string) ($linkAcum['referinta'] ?? ''), $date, $returnUrlBaza, $linkId);
+        } finally {
+            self::elibereazaLacat($db, $lacat);
+        }
+    }
+
+    /** Plata BT autorizată sau încasată a unui link de factură, încă nesocotită pe link. @return array<string, mixed>|null */
+    public static function plataFacturaInCurs(PDO $db, int $linkId): ?array
+    {
+        if ($linkId <= 0) {
+            return null;
+        }
+        $stmt = $db->prepare(
+            'SELECT * FROM bt_ipay_transactions
+             WHERE kind = :k AND link_id = :l AND in_comanda = 0 AND state IN ("authorized", "deposited")
+             ORDER BY id DESC LIMIT 1'
+        );
+        $stmt->execute(['k' => self::TIP_FACTURA, 'l' => $linkId]);
+        $rand = $stmt->fetch();
+        return is_array($rand) ? $rand : null;
     }
 
     /**
@@ -923,7 +1014,7 @@ final class BtIpayPayments
             $rez = BtIpayGateway::apel($mod, 'registerPreAuth', $cerere, $db, [
                 'tx_id' => $txId,
                 'order_id' => $orderId,
-                'sursa' => $tip === self::TIP_TEST ? 'test' : ($tip === self::TIP_LINK ? 'link' : 'checkout'),
+                'sursa' => $tip === self::TIP_TEST ? 'test' : (in_array($tip, [self::TIP_LINK, self::TIP_FACTURA], true) ? 'link' : 'checkout'),
             ]);
 
             $btId = trim((string) ($rez['date']['orderId'] ?? ''));
@@ -966,9 +1057,9 @@ final class BtIpayPayments
             $stmt = $db->prepare('SELECT COUNT(*) FROM bt_ipay_transactions WHERE order_id = :o AND kind = :k');
             $stmt->execute(['o' => $orderId, 'k' => self::TIP_COMANDA]);
             $existente = (int) $stmt->fetchColumn();
-        } elseif ($tip === self::TIP_LINK) {
+        } elseif ($tip === self::TIP_LINK || $tip === self::TIP_FACTURA) {
             $stmt = $db->prepare('SELECT COUNT(*) FROM bt_ipay_transactions WHERE link_id = :l AND kind = :k');
-            $stmt->execute(['l' => $linkId, 'k' => self::TIP_LINK]);
+            $stmt->execute(['l' => $linkId, 'k' => $tip]);
             $existente = (int) $stmt->fetchColumn();
         }
         $verifica = $db->prepare('SELECT 1 FROM bt_ipay_transactions WHERE bt_order_number = :n LIMIT 1');
@@ -1539,6 +1630,7 @@ final class BtIpayPayments
             'prima_plata' => false,     // comanda devine plătită: email + ERP
             'esuata' => '',             // comanda devine eșuată
             'confirma_link' => false,   // diferența (linkul) devine plătită
+            'confirma_factura' => false, // linkul facturii din ERP devine plătit
             'elibereaza' => false,      // banii blocați se eliberează (operație la bancă)
             'incaseaza' => false,       // diferența se încasează imediat (operație la bancă)
             'alerte' => [],
@@ -1648,6 +1740,32 @@ final class BtIpayPayments
             if ($nota !== '' && !$sumeCorecte) {
                 $efecte['alerte'][] = 'sume_diferite';
             }
+        } elseif ($tip === self::TIP_FACTURA) {
+            // Linkul unei facturi din ERP: fără comandă. Autorizată pe un link încă de plătit: se încasează imediat (după o
+            // nouă verificare a linkului, în incaseazaEfectiv). Pe un link anulat / expirat / plătit altfel: nu se încasează,
+            // suma se eliberează. Încasată (de site sau din portalul BT): linkul devine plătit; pe unul care nu mai era de
+            // plătit, tot plătit, dar cu semnul „plătit în plus” (de rambursat), ca banii să nu se piardă în tăcere.
+            $link = LinkPlataFactura::dupaId($db, (int) ($tx['link_id'] ?? 0));
+            $linkValabil = $link !== null && (string) ($link['status'] ?? '') === LinkPlataFactura::STATUS_ASTEPTARE;
+            if ($intraBani && $nou === self::STARE_AUTORIZATA) {
+                if (!$modLive || !$linkValabil) {
+                    $efecte['elibereaza'] = true;
+                    $efecte['alerte'][] = !$modLive ? 'plata_test_pe_comanda' : 'plata_factura_nevalida';
+                } else {
+                    $cereIncasare = self::netTx($txNou);
+                    $efecte['incaseaza'] = $cereIncasare > 0;
+                }
+            } elseif ($intraBani && $link !== null && $modLive) {
+                $efecte['confirma_factura'] = true;
+                if (!$linkValabil) {
+                    $efecte['alerte'][] = 'necesita_rambursare_factura';
+                }
+            } elseif ($intraBani) {
+                $efecte['alerte'][] = 'necesita_rambursare_factura';
+            }
+            if ($nota !== '' && !$sumeCorecte) {
+                $efecte['alerte'][] = 'sume_diferite';
+            }
         }
 
         // Părți rămase blocate pe o plată care a picat (ex. cardul refuzat, dar
@@ -1668,6 +1786,7 @@ final class BtIpayPayments
 
         $inTranzactie = false;
         $linkConfirmat = false;
+        $confirmareFactura = null;
         try {
             if (!$db->inTransaction()) {
                 $db->beginTransaction();
@@ -1789,6 +1908,14 @@ final class BtIpayPayments
                 }
             }
 
+            if ($efecte['confirma_factura'] && $link !== null) {
+                // Linkul facturii: plătit (în aceeași tranzacție); ERP-ul află după, în afara ei.
+                $confirmareFactura = LinkPlataFactura::confirmaPlata($db, $link, self::bani(self::netTx($txNou)), PaymentLink::PROCESATOR_BT,
+                    (string) ($tx['bt_order_id'] ?? ''), $aprobare !== '' ? $aprobare : (string) ($tx['approval_code'] ?? ''));
+                $db->prepare('UPDATE bt_ipay_transactions SET in_comanda = 1, deposit_requested_at = NULL, deposit_requested_minor = NULL WHERE id = :id')
+                    ->execute(['id' => $txId]);
+            }
+
             if ($efecte['esuata'] !== '') {
                 $stmt = $db->prepare(
                     "UPDATE orders
@@ -1820,6 +1947,9 @@ final class BtIpayPayments
         }
 
         // Efectele care pleacă în afară, după ce baza e la zi.
+        if ($confirmareFactura !== null && $link !== null) {
+            LinkPlataFactura::dupaConfirmare($db, (int) $link['id'], $confirmareFactura);
+        }
         if ($linkIntegralPlatit) {
             AdminActivityLog::log($db, 'order_platita_link_integral', ['order_id' => $orderId, 'plata_bt' => (string) ($tx['bt_order_number'] ?? '')]);
         }
@@ -1867,12 +1997,16 @@ final class BtIpayPayments
             } elseif ($efecte['incaseaza']) {
                 $incasare = self::incaseazaFaraLacat($db, self::tx($db, $txId) ?? $txActual, null, $sursa, true);
                 $dupaIncasare = self::tx($db, $txId) ?? $txActual;
-                $linkAcum = PaymentLink::dupaId($db, (int) ($dupaIncasare['link_id'] ?? 0));
+                $deFactura = $tip === self::TIP_FACTURA;
+                $linkAcum = $deFactura
+                    ? LinkPlataFactura::dupaId($db, (int) ($dupaIncasare['link_id'] ?? 0))
+                    : PaymentLink::dupaId($db, (int) ($dupaIncasare['link_id'] ?? 0));
+                $asteptare = $deFactura ? LinkPlataFactura::STATUS_ASTEPTARE : PaymentLink::STATUS_ASTEPTARE;
                 if (!$incasare['ok'] && (string) $dupaIncasare['state'] === self::STARE_AUTORIZATA
                     && (int) ($dupaIncasare['in_comanda'] ?? 0) === 0
-                    && ($linkAcum === null || (string) ($linkAcum['status'] ?? '') !== PaymentLink::STATUS_ASTEPTARE)) {
-                    // Linkul a fost plătit între timp de altă plată (altă filă): asta nu se mai încasează.
-                    self::alerteaza($db, $dupaIncasare, 'plata_link_nevalida', '');
+                    && ($linkAcum === null || (string) ($linkAcum['status'] ?? '') !== $asteptare)) {
+                    // Linkul a fost plătit între timp de altă plată (altă filă), anulat sau expirat: asta nu se mai încasează.
+                    self::alerteaza($db, $dupaIncasare, $deFactura ? 'plata_factura_nevalida' : 'plata_link_nevalida', '');
                     self::elibereazaParti($db, $txId, $sursa);
                 }
             }
@@ -2043,7 +2177,11 @@ final class BtIpayPayments
         }
         // Două plăți ale aceluiași link (două file), confirmate deodată: se încasează
         // pe rând, ca a doua să găsească linkul deja plătit și să nu mai fie încasată.
-        $lacatLink = (string) $tx['kind'] === self::TIP_LINK ? 'link:' . (int) ($tx['link_id'] ?? 0) : '';
+        $lacatLink = match ((string) $tx['kind']) {
+            self::TIP_LINK => 'link:' . (int) ($tx['link_id'] ?? 0),
+            self::TIP_FACTURA => 'factura:' . (int) ($tx['link_id'] ?? 0),
+            default => '',
+        };
         if ($lacatLink !== '' && !self::iaLacat($db, $lacatLink, 15)) {
             return ['ok' => false, 'mesaj' => 'Altă plată a aceluiași link se încasează chiar acum; reîncearcă peste câteva secunde.'];
         }
@@ -2082,7 +2220,21 @@ final class BtIpayPayments
             if (BtIpayGateway::modValid((string) $tx['mode']) !== BtIpayGateway::MOD_LIVE) {
                 return ['ok' => false, 'mesaj' => 'Plata a fost făcută în modul test; nu se încasează pe o comandă reală — eliberează suma.'];
             }
-            if (self::comandaAnulata(self::comanda($db, (int) ($tx['order_id'] ?? 0)))) {
+            if ($tip === self::TIP_FACTURA) {
+                // Linkul facturii, din nou, chiar înainte de încasare: anulat (factura plătită altfel, stornată, alt link)
+                // ori expirat = nu se încasează nimic.
+                $linkF = LinkPlataFactura::dupaId($db, (int) ($tx['link_id'] ?? 0));
+                if ($linkF === null || (string) ($linkF['status'] ?? '') !== LinkPlataFactura::STATUS_ASTEPTARE) {
+                    return ['ok' => false, 'mesaj' => 'Linkul facturii nu mai e de plătit (anulat, expirat sau plătit): nu încasăm. Eliberează suma.'];
+                }
+                // Și ERP-ul, chiar acum: factura plătită altfel între pornirea plății și autorizare = linkul se anulează
+                // aici, iar suma doar autorizată se eliberează (aplicaStare). ERP-ul care nu răspunde: ultimul rest știut;
+                // dacă nici el nu ajunge, încasarea așteaptă (cronul o reia), suma rămâne doar blocată.
+                $motivF = LinkPlataFactura::motivNeplatibil($db, $linkF);
+                if ($motivF !== '') {
+                    return ['ok' => false, 'mesaj' => 'Linkul facturii nu se încasează acum: ' . $motivF];
+                }
+            } elseif (self::comandaAnulata(self::comanda($db, (int) ($tx['order_id'] ?? 0)))) {
                 return ['ok' => false, 'mesaj' => 'Comanda e anulată sau ștearsă: nu încasăm. Eliberează suma cu „Anulează autorizarea".'];
             }
             if ($tip === self::TIP_COMANDA && (int) ($tx['in_comanda'] ?? 0) !== 1) {
@@ -2106,7 +2258,7 @@ final class BtIpayPayments
         $maxim = $cardBlocat + $loyBlocat + $loyDejaIncasat + $cardDejaIncasat;
 
         $suma = $sumaMinor ?? $maxim;
-        if ($tip === self::TIP_LINK && $suma !== $maxim) {
+        if (in_array($tip, [self::TIP_LINK, self::TIP_FACTURA], true) && $suma !== $maxim) {
             // Linkul se trece pe comandă cu toată suma lui (PaymentLink::confirmaPlata):
             // o încasare parțială ar socoti pe comandă bani pe care nu i-a luat nimeni.
             return ['ok' => false, 'mesaj' => 'Diferența plătită prin link se încasează doar întreagă (' . self::lei($maxim)
@@ -2325,7 +2477,7 @@ final class BtIpayPayments
     private static function sumaDeIncasat(PDO $db, array $tx): int
     {
         $blocat = self::netTx($tx);
-        if ((string) $tx['kind'] === self::TIP_LINK) {
+        if (in_array((string) $tx['kind'], [self::TIP_LINK, self::TIP_FACTURA], true)) {
             // Diferența se încasează întreagă: suma ei e chiar suma linkului.
             return $blocat;
         }
@@ -2369,7 +2521,7 @@ final class BtIpayPayments
     private static function sumaPentruReincercare(PDO $db, array $tx): int
     {
         $automat = self::sumaDeIncasat($db, $tx);
-        if ((string) $tx['kind'] === self::TIP_LINK) {
+        if (in_array((string) $tx['kind'], [self::TIP_LINK, self::TIP_FACTURA], true)) {
             return $automat;
         }
         $ceruta = (int) ($tx['deposit_requested_minor'] ?? 0);
@@ -3241,6 +3393,34 @@ final class BtIpayPayments
                 $r['ok'] ? $rez['eliberate']++ : $eroare($r['mesaj']);
             }
 
+            // b2) Linkurile facturilor din ERP: suma autorizată pe un link care nu mai e de plătit (anulat, expirat, plătit
+            //     altfel) se eliberează; una încă de plătit, cu încasarea cerută și nereușită, se încasează din nou (tot cu
+            //     verificarea linkului chiar înainte, în incaseazaEfectiv).
+            if (LinkPlataFactura::areTabel($db)) {
+                $stmt = $db->query(
+                    'SELECT t.id, t.deposit_requested_at, l.status AS stare_link FROM bt_ipay_transactions t
+                     LEFT JOIN link_plata_facturi l ON l.id = t.link_id
+                     WHERE t.kind = "factura" AND t.state = "authorized" AND t.in_comanda = 0
+                     ORDER BY t.id ASC LIMIT 50'
+                );
+                foreach (($stmt->fetchAll() ?: []) as $rand) {
+                    $deIncasat = (string) ($rand['stare_link'] ?? '') === LinkPlataFactura::STATUS_ASTEPTARE;
+                    if ($deIncasat && $rand['deposit_requested_at'] === null) {
+                        continue;
+                    }
+                    if (!$poate((int) $rand['id'])) {
+                        continue;
+                    }
+                    if ($deIncasat) {
+                        $r = self::incaseaza($db, (int) $rand['id'], null, 'cron', 0);
+                        $r['ok'] ? $rez['reincercate']++ : $eroare($r['mesaj']);
+                    } else {
+                        $r = self::anuleaza($db, (int) $rand['id'], 'cron', 0);
+                        $r['ok'] ? $rez['eliberate']++ : $eroare($r['mesaj']);
+                    }
+                }
+            }
+
             // c) Încasări cerute (aprobare ERP, buton, diferențe prin link) care
             //    n-au mers: reîncercăm, cu suma cerută atunci.
             $autoInEmail = [];
@@ -3451,6 +3631,8 @@ final class BtIpayPayments
             'plata_in_plus' => 'Plată în plus pe comanda ' . $numar,
             'plata_test_pe_comanda' => 'Plată din modul TEST pe comanda reală ' . $numar,
             'plata_link_nevalida' => 'Plată pe un link de diferență care nu mai era valabil — comanda ' . $numar,
+            'plata_factura_nevalida' => 'Plată pe un link de factură care nu mai era de plătit — ' . $numar,
+            'necesita_rambursare_factura' => 'Plată încasată pe un link de factură care nu mai era de plătit — ' . $numar . ' — de rambursat',
             'eliberata_la_banca' => 'Suma blocată a fost eliberată la bancă — comanda ' . $numar . ' e încă activă',
             'eliberata_comanda_restaurata' => 'Comanda ' . $numar . ' a fost scoasă din coș, dar plata ei BT fusese eliberată',
             'aprobare_refuzata' => 'Aprobarea din ERP a fost refuzată: comanda ' . $numar . ' nu e plătită',
@@ -3471,6 +3653,10 @@ final class BtIpayPayments
                 . '(comanda nu devine plătită și nu pleacă în ERP ca plătită); suma de test a fost eliberată.',
             'plata_link_nevalida' => 'Clientul a plătit un link de diferență după ce linkul fusese anulat (înlocuit de altul) sau plătit pe alt drum. '
                 . 'Site-ul NU a încasat suma: a eliberat-o. Verifică ce mai are clientul de plătit.',
+            'plata_factura_nevalida' => 'Clientul a autorizat plata unui link de factură după ce linkul fusese anulat (factura plătită altfel, '
+                . 'stornată, înlocuit de alt link) sau expirase. Site-ul NU a încasat suma: a eliberat-o.',
+            'necesita_rambursare_factura' => 'Banii au fost încasați pe un link de factură care nu mai era de plătit. Plata a fost trimisă în ERP '
+                . 'ca „plătită în plus — de rambursat”. Rambursarea NU se face automat: verifică factura în ERP și rambursează din portalul BT.',
             'eliberata_la_banca' => 'Banca raportează că suma blocată pentru această comandă a fost eliberată (din portalul BT sau la expirarea '
                 . 'autorizării), dar comanda e încă activă pe site. Comanda a devenit NEPLĂTITĂ (sau, dacă avea și o diferență încasată, '
                 . 'plătită doar parțial): aprobarea din ERP va fi refuzată '

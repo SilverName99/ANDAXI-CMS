@@ -118,7 +118,9 @@ return [
     // din coș și conținutul lor (ale magazinului: numele, pragul, produsele), copiate; pe comenzi cadoul ales (id-ul, numele și
     // mărimea, ale magazinului), pe liniile comenzii cadoul și conținutul înghețat al unui pachet (produse și coduri ERP), pe
     // produse bifa „Stoc din produsele componente” și „arată și ascuns” al campaniei: niciuna nu e o dată a clientului, păstrate.
-    'versiune' => 30,
+    // 31 (link_plata/0090, 22 dec 2026): linkurile de plată pentru facturile din ERP (clientul: nume, email, telefon; cheile
+    // paginilor de plată), doar structura.
+    'versiune' => 31,
     'schema' => 'Nou-site-bioscem@c47f270 (tools/dev/migrari/vechi/bs.sql) + database/migrari/asteptat.json',
     // Pachetul de pluginuri pus pe copie (config/plugins.php → licente_dev) și pachetul site-ului (site-uri/<pachet>/).
     'licenta' => 'bioscem',
@@ -209,6 +211,8 @@ return [
         'newsletter_abonati_etichete' => ['mod' => 'doar_structura', 'motiv' => 'ce etichete are fiecare abonat'],
         'newsletter_cereri_confirmare' => ['mod' => 'doar_structura', 'motiv' => 'cererile de abonare și de link de dezabonare: amprenta adresei și IP-ul (2 zile)'],
         // WP-38 (nucleu/0047): adresele negăsite ale site-ului live (fără IP, dar o cale poate avea orice a scris cineva).
+        // link_plata/0090: linkurile de plată pentru facturile din ERP (clientul: nume, email, telefon; cheile paginilor de plată).
+        'link_plata_facturi' => ['mod' => 'doar_structura', 'motiv' => 'linkurile de plată pe facturile din ERP: datele clientului și cheile paginilor de plată'],
         'seo_404_log' => ['mod' => 'doar_structura', 'motiv' => 'adresele cerute pe site-ul live care au dat 404 (texte scrise de vizitatori)'],
         // 22 (pluginul fisiere_cloud, fisiere_cloud/0059; din regulile Biovitality, aceleași): o copie nu le folosește.
         'admin_app_tokens' => ['mod' => 'doar_structura', 'motiv' => 'jetoanele aplicației Windows a adminilor: hash-ul jetonului, IP-ul ultimei folosiri'],

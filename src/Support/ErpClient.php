@@ -148,13 +148,14 @@ final class ErpClient
      * trebuie trimis la FIECARE apel: ERP-ul ține minte cererea și, de cum îl
      * vede, lasă pentru cron vestea pe care n-a putut-o livra direct; un apel
      * fără el îi spune că site-ul nu mai o culege și o închide. Un ERP mai
-     * vechi ignoră parametrul.
+     * vechi ignoră parametrul. `link_plata_factura` = veștile despre linkurile
+     * de plată pe facturi (anulat, restul de acum; LinkPlataFactura).
      *
      * @return array<int, array<string, mixed>>
      */
     public function pendingNotifications(): array
     {
-        $rows = $this->request('GET', '/api/site/notificari?evenimente=client_agresiv');
+        $rows = $this->request('GET', '/api/site/notificari?evenimente=client_agresiv,link_plata_factura');
         $out = [];
         foreach ($rows as $row) {
             if (is_array($row)) {
@@ -175,6 +176,29 @@ final class ErpClient
             return;
         }
         $this->request('POST', '/api/site/notificari/confirma', ['ids' => array_values($ids)]);
+    }
+
+    /**
+     * Ce mai e de încasat pe factura unui link de plată, întrebat înainte de pornirea unei plăți
+     * (LinkPlataFactura::motivNeplatibil): `activ`, `deIncasat` (lei), `motiv`.
+     *
+     * @param array<string, mixed> $date
+     * @return array<mixed>
+     */
+    public function linkPlataFacturaStare(array $date): array
+    {
+        return $this->request('POST', '/api/site/facturi/link-plata/stare', $date);
+    }
+
+    /**
+     * Plata unui link de factură, confirmată de procesator: ERP-ul trece încasarea pe factură (LinkPlataFactura::anuntaErp).
+     *
+     * @param array<string, mixed> $date
+     * @return array<mixed>
+     */
+    public function linkPlataFacturaPlatit(array $date): array
+    {
+        return $this->request('POST', '/api/site/facturi/link-plata/platit', $date);
     }
 
     /** Raportează în ERP AWB-ul generat pe site. */

@@ -4826,6 +4826,252 @@
             },
             "motor": "InnoDB"
         },
+        "link_plata_facturi": {
+            "colatie": "utf8mb4_unicode_ci",
+            "coloane": {
+                "approval": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "varchar(64)"
+                },
+                "cancelled_at": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "datetime"
+                },
+                "client_email": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "varchar(190)"
+                },
+                "client_nume": {
+                    "extra": "",
+                    "implicit": "''",
+                    "null": false,
+                    "tip": "varchar(190)"
+                },
+                "client_telefon": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "varchar(40)"
+                },
+                "created_at": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "datetime"
+                },
+                "descriere": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "varchar(190)"
+                },
+                "email_trimis_la": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "datetime"
+                },
+                "emailuri": {
+                    "extra": "",
+                    "implicit": "0",
+                    "null": false,
+                    "tip": "int unsigned"
+                },
+                "ep_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "varchar(64)"
+                },
+                "erp_anuntat_la": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "datetime"
+                },
+                "erp_eroare": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "varchar(500)"
+                },
+                "erp_incercari": {
+                    "extra": "",
+                    "implicit": "0",
+                    "null": false,
+                    "tip": "int unsigned"
+                },
+                "erp_link_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "int unsigned"
+                },
+                "erp_urmatoarea": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "datetime"
+                },
+                "expires_at": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "datetime"
+                },
+                "factura_id": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "int unsigned"
+                },
+                "factura_numar": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "varchar(40)"
+                },
+                "id": {
+                    "extra": "auto_increment",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "int unsigned"
+                },
+                "motiv_anulare": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "varchar(255)"
+                },
+                "nota": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "varchar(1000)"
+                },
+                "paid_at": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "datetime"
+                },
+                "platit_in_plus": {
+                    "extra": "",
+                    "implicit": "0",
+                    "null": false,
+                    "tip": "tinyint(1)"
+                },
+                "procesator": {
+                    "extra": "",
+                    "implicit": "'euplatesc'",
+                    "null": false,
+                    "tip": "varchar(20)"
+                },
+                "procesator_plata": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "varchar(20)"
+                },
+                "referinta": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "varchar(60)"
+                },
+                "rest_cunoscut": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "decimal(10,2)"
+                },
+                "rest_cunoscut_la": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "datetime"
+                },
+                "status": {
+                    "extra": "",
+                    "implicit": "'pending'",
+                    "null": false,
+                    "tip": "varchar(20)"
+                },
+                "suma": {
+                    "extra": "",
+                    "implicit": "0.00",
+                    "null": false,
+                    "tip": "decimal(10,2)"
+                },
+                "suma_in_plus": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "decimal(10,2)"
+                },
+                "suma_platita": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": true,
+                    "tip": "decimal(10,2)"
+                },
+                "token": {
+                    "extra": "",
+                    "implicit": null,
+                    "null": false,
+                    "tip": "varchar(64)"
+                }
+            },
+            "fk": [],
+            "indecsi": {
+                "PRIMARY": {
+                    "coloane": [
+                        "id"
+                    ],
+                    "unic": true
+                },
+                "idx_link_plata_facturi_erp": {
+                    "coloane": [
+                        "status",
+                        "erp_anuntat_la",
+                        "erp_urmatoarea"
+                    ],
+                    "unic": false
+                },
+                "idx_link_plata_facturi_factura": {
+                    "coloane": [
+                        "factura_id",
+                        "status"
+                    ],
+                    "unic": false
+                },
+                "uq_link_plata_facturi_erp": {
+                    "coloane": [
+                        "erp_link_id"
+                    ],
+                    "unic": true
+                },
+                "uq_link_plata_facturi_referinta": {
+                    "coloane": [
+                        "referinta"
+                    ],
+                    "unic": true
+                },
+                "uq_link_plata_facturi_token": {
+                    "coloane": [
+                        "token"
+                    ],
+                    "unic": true
+                }
+            },
+            "motor": "InnoDB"
+        },
         "loyalty_points_rules": {
             "colatie": "utf8mb4_unicode_ci",
             "coloane": {

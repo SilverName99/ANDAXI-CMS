@@ -2594,8 +2594,9 @@ final class SiteController
         BtIpayPayments::ensureSchema($db);
 
         $tx = BtIpayPayments::dupaNumar($db, $ref);
-        if ($tx === null || (int) ($tx['order_id'] ?? 0) <= 0
-            || !in_array((string) $tx['kind'], [BtIpayPayments::TIP_COMANDA, BtIpayPayments::TIP_LINK], true)) {
+        $deFactura = $tx !== null && (string) $tx['kind'] === BtIpayPayments::TIP_FACTURA && (int) ($tx['link_id'] ?? 0) > 0;
+        if ($tx === null || ((int) ($tx['order_id'] ?? 0) <= 0 && !$deFactura)
+            || !in_array((string) $tx['kind'], [BtIpayPayments::TIP_COMANDA, BtIpayPayments::TIP_LINK, BtIpayPayments::TIP_FACTURA], true)) {
             $this->randeazaVerificarePlataBt('', '');
             return;
         }
@@ -2614,6 +2615,26 @@ final class SiteController
             || (!empty($verificare['amanat']) && in_array($stare, [BtIpayPayments::STARE_INREGISTRATA, BtIpayPayments::STARE_3DS], true))
             || $stare === BtIpayPayments::STARE_3DS;
 
+        // Linkul unei facturi din ERP: înapoi pe pagina lui.
+        if ($deFactura) {
+            $link = \App\Support\LinkPlataFactura::dupaId($db, (int) $tx['link_id']);
+            if ($link === null) {
+                $this->randeazaVerificarePlataBt('', '');
+                return;
+            }
+            $pagina = '/plata/factura/' . rawurlencode((string) $link['token']);
+            if ((string) $link['status'] === \App\Support\LinkPlataFactura::STATUS_PLATIT) {
+                header('Location: ' . $pagina . '?platit=1');
+            } elseif ($neclar || in_array($stare, [BtIpayPayments::STARE_AUTORIZATA, BtIpayPayments::STARE_INCASATA], true)) {
+                header('Location: ' . $pagina . '?verificare=' . rawurlencode($ref));
+            } else {
+                if ($stare === BtIpayPayments::STARE_REFUZATA) {
+                    Flash::set('error', 'Plata cu cardul nu a fost aprobată: ' . BtIpayGateway::mesajRefuz((int) ($tx['action_code'] ?? 0)));
+                }
+                header('Location: ' . $pagina . '?esuat=1');
+            }
+            return;
+        }
         // O diferență, sau plata comenzii pornită dintr-un link de plată întreagă: înapoi pe pagina linkului.
         if ((string) $tx['kind'] === BtIpayPayments::TIP_LINK || (int) ($tx['link_id'] ?? 0) > 0) {
             $this->btIpayReturLink($db, $tx, $ref, $neclar);
@@ -9800,6 +9821,10 @@ CSS;
 
         $this->ensureStripeSchema($db);
         $settings = Settings::all($db);
+        // Linkul de plată al unei facturi din ERP („F-ABC100-1”): nu e o comandă a site-ului (LinkPlataFactura).
+        if (\App\Support\LinkPlataFactura::pareReferinta($orderNumber)) {
+            return \App\Support\LinkPlataFactura::aplicaEuPlatesc($db, $response, $settings);
+        }
         // Plata unei diferențe („204026-P1") merge pe alt drum: adaugă suma la
         // ce s-a încasat deja, fără să atingă starea comenzii.
         if (\App\Support\PaymentLink::pareReferintaDeLink($orderNumber)) {
@@ -10119,6 +10144,13 @@ CSS;
             }
             return;
         }
+        // Linkul de plată al unei facturi din ERP (LinkPlataFactura): fără comandă pe site.
+        if (trim((string) ($session['metadata']['factura_link_token'] ?? '')) !== '') {
+            if ($paid) {
+                \App\Support\LinkPlataFactura::aplicaStripe($db, $session);
+            }
+            return;
+        }
         $orderNumber = trim((string) ($session['metadata']['order_number'] ?? $session['client_reference_id'] ?? ''));
         $orderId = (int) ($session['metadata']['order_id'] ?? 0);
         $sessionId = trim((string) ($session['id'] ?? ''));
@@ -10195,8 +10227,10 @@ CSS;
 
     private function applyStripePaymentIntentResult(PDO $db, array $paymentIntent, bool $paid): void
     {
-        // WP-20 (X5): plata unui link de diferență se confirmă pe sesiune (checkout.session.completed), nu aici.
-        if (trim((string) ($paymentIntent['metadata']['payment_link_token'] ?? '')) !== '') {
+        // WP-20 (X5): plata unui link de diferență (și a unui link de factură din ERP) se confirmă pe sesiune
+        // (checkout.session.completed), nu aici.
+        if (trim((string) ($paymentIntent['metadata']['payment_link_token'] ?? '')) !== ''
+            || trim((string) ($paymentIntent['metadata']['factura_link_token'] ?? '')) !== '') {
             return;
         }
         $orderNumber = trim((string) ($paymentIntent['metadata']['order_number'] ?? ''));

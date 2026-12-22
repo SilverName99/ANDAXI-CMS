@@ -114,6 +114,9 @@ return static function (Router $router): void {
     // Plata diferenței rămase pe o comandă, din linkul trimis clientului pe email.
     $router->get('/plata/{token}', [SiteController::class, 'paymentLinkPage']);
     $router->post('/plata/{token}', [SiteController::class, 'paymentLinkStart']);
+    // Plata cu cardul a unei facturi emise în ERP, din linkul cerut de ERP (App\Support\LinkPlataFactura).
+    $router->get('/plata/factura/{token}', [\App\Http\Controllers\LinkPlataFacturaController::class, 'pagina']);
+    $router->post('/plata/factura/{token}', [\App\Http\Controllers\LinkPlataFacturaController::class, 'porneste']);
     $router->get('/checkout/succes/{orderNumber}', [SiteController::class, 'checkoutSuccess']);
     $router->post('/checkout/succes/{orderNumber}', [SiteController::class, 'checkoutSuccess']);
     // Banca Transilvania iPay: întoarcerea clientului și notificarea (JWT) de la bancă.
@@ -125,6 +128,12 @@ return static function (Router $router): void {
     $router->post('/api/erp/notificare', [AdminController::class, 'erpNotification']);
     // Adresele curente ale unor comenzi, cerute de ERP ca să completeze fișele de client.
     $router->post('/api/erp/adrese', [AdminController::class, 'erpOrderAddresses']);
+    // Linkurile de plată pe facturile din ERP, cerute de ERP (aceeași cheie de integrare).
+    $router->post('/api/erp/link-plata-factura', [\App\Http\Controllers\LinkPlataFacturaController::class, 'apiCreeaza']);
+    $router->post('/api/erp/link-plata-factura/disponibil', [\App\Http\Controllers\LinkPlataFacturaController::class, 'apiDisponibil']);
+    $router->post('/api/erp/link-plata-factura/email', [\App\Http\Controllers\LinkPlataFacturaController::class, 'apiEmail']);
+    $router->post('/api/erp/link-plata-factura/anuleaza', [\App\Http\Controllers\LinkPlataFacturaController::class, 'apiAnuleaza']);
+    $router->post('/api/erp/link-plata-factura/stare', [\App\Http\Controllers\LinkPlataFacturaController::class, 'apiStare']);
     $router->post('/newsletter/optin/{slug}', [SiteController::class, 'optInSubmit']);
     $router->get('/newsletter/unsubscribe/{token}', [SiteController::class, 'newsletterUnsubscribe']);
     // Dezabonarea „cu un clic” (RFC 8058, antetul List-Unsubscribe-Post) și butonul „Confirm dezabonarea”; dubla

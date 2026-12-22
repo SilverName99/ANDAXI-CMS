@@ -1213,6 +1213,37 @@ dispar, iar linkurile spre el se scot din pagini.
   nou pentru diferență se refuză (POST `/admin/orders/{id}/payment-link`), iar pagina linkului anulat spune că diferența se
   plătește curierului; o diferență plătită totuși lasă nota „Plătită de două ori” (mai sus). „Înregistrează încasarea” se face
   doar după ce FAN a virat banii.
+- **Link de plată pentru o factură din ERP** (22 dec 2026; `App\Support\LinkPlataFactura`, `LinkPlataFacturaController`):
+  firma face factura de mână în ERP și îi trimite clientului un link de plată cu cardul. Nu e o comandă a site-ului: plata e a
+  facturii din ERP.
+  - **ERP → site**, cu cheia de integrare (antetul `X-Andaxi-Site-Key` = `erp_api_key`, ca `/api/erp/notificare`; fără ea 401):
+    `POST /api/erp/link-plata-factura/disponibil` (pluginul pornit și un procesator pentru linkuri: ERP-ul arată butonul doar
+    atunci), `POST /api/erp/link-plata-factura` (crearea: `erpLinkId`, factura, clientul, `suma` ≤ `rest`, `zile`; același
+    `erpLinkId` din nou = același link), `…/email` (emailul „Plata facturii …”, cu `BrandedEmail`, tipul `payment_link_factura`),
+    `…/anuleaza`, `…/stare`; și vestea `link_plata_factura` (`actiune` = `anuleaza` / `rest`) pe `/api/erp/notificare` sau din
+    coada cron-ului (`ErpClient::pendingNotifications` o cere în `?evenimente=`).
+  - **Tabelul** `link_plata_facturi` (migrarea `link_plata/0090`): un rând pe link, cheia paginii (48 de caractere hex), referința
+    `F-{factura}-{n}` (unică; procesatorul o primește ca număr al plății), starea `pending` / `paid` / `cancelled` / `expired`,
+    ultimul rest trimis de ERP, plata (id-ul ei, suma, `platit_in_plus` cu nota), emailul trimis, anunțul către ERP.
+  - **Un singur link activ** pe factură: unul nou îl anulează pe cel neplătit. Valabil 7 zile (cât cere ERP-ul, cel mult 30).
+  - **Pagina** `/plata/factura/{token}`: doar factura, suma și numele site-ului (fără numele, emailul sau telefonul clientului),
+    `noindex`; 40 de vizite / 15 minute pe vizitator și 10 porniri (LimitaCereri), plus cele 5 porniri pe oră pe link ale BT.
+  - **Înainte de orice plată** site-ul întreabă ERP-ul (`POST /api/site/facturi/link-plata/stare`, 6 secunde): linkul inactiv
+    în ERP ori un rest mai mic decât suma = linkul se anulează și plata nu pornește. ERP-ul nu răspunde: ultimul rest trimis
+    de el; mai mic decât suma = plata nu pornește.
+  - **Procesatorul**, ca la linkurile comenzilor (`PaymentLink::procesorPentruLinkNou`). EuPlătesc: `invoice_id` = referința,
+    notificarea semnată (`LinkPlataFactura::aplicaEuPlatesc`). Stripe: o sesiune Checkout cu `metadata[factura_link_token]`
+    (proprietarul `link_plata` în `StripeEvenimente`). Banca Transilvania: o tranzacție `kind` = `factura`, fără comandă,
+    `link_id` = rândul linkului (`BtIpayPayments::pornestePlataFactura`), cu textul plății „Factura <nr> F-<nr>-<n> <magazin>”
+    (referința ajunge pe rândul extrasului contului POS, după care ERP-ul potrivește rândul cu încasarea, fără dublură),
+    întoarcerea pe `/checkout/bt/retur` duce pe pagina linkului. **Autorizată, se încasează imediat**, ca o diferență: factura e deja emisă, nu e o aprobare de așteptat; chiar
+    înainte de încasare linkul se verifică din nou, iar unul anulat sau expirat între timp nu se încasează (suma se eliberează,
+    și din cronul BT, pasul b2); o încasare care n-a mers se reia din cron.
+  - **Plătit**: linkul `paid`, apoi ERP-ul anunțat (`POST /api/site/facturi/link-plata/platit`: suma, procesatorul, referința
+    procesatorului, `platitInPlus`); ERP-ul căzut: `scripts/erp-sync.php` reia anunțul, cu pauze de la 1 minut la 12 ore.
+    Bani veniți pe un link anulat, expirat sau deja plătit (același link plătit de două ori): linkul tot `paid`, cu
+    `platit_in_plus` = 1 și nota „de rambursat” (ca „Plătită de două ori” la comenzi), iar ERP-ul arată pe factură „plătită în
+    plus — de rambursat”. Nimic nu se pierde în tăcere.
 - **Are nevoie de**: magazin și cel puțin o plată cu cardul.
 - **Se oprește**: nu se mai trimit linkuri noi; cele trimise se pot plăti.
 - **Oprit**: butonul dispare, `/plata/…` dă 404.

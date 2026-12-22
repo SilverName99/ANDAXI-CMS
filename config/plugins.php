@@ -362,11 +362,13 @@ return [
             'necesita' => ['magazin', ['plata_euplatesc', 'plata_bt', 'plata_stripe']],
             'bani' => true,
             'rute_admin' => ['/admin/orders/{id}/payment-link'],
-            'rute_publice' => ['/plata/*'],
+            // `/plata/*` cuprinde și pagina linkului unei facturi din ERP (/plata/factura/{token}); ERP-ul îi cere linkurile
+            // pe /api/erp/link-plata-factura (App\Support\LinkPlataFactura). Oprit, ERP-ul nu mai arată butonul.
+            'rute_publice' => ['/plata/*', '/api/erp/link-plata-factura', '/api/erp/link-plata-factura/*'],
             // WP-25: plata unui link prin Stripe se confirmă pe sesiunea lui de checkout (StripeEvenimente, proprietarul
             // „link_plata” după metadata.payment_link_token).
             'stripe_evenimente' => ['checkout.session.completed', 'checkout.session.async_payment_succeeded'],
-            'tabele' => ['order_payment_links'],
+            'tabele' => ['order_payment_links', 'link_plata_facturi'],
         ],
 
         'erp' => [

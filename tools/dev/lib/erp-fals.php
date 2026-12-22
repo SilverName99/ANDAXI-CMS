@@ -17,9 +17,13 @@ declare(strict_types=1);
  *  - `raspuns-ingest.json` (opțional): cheile puse peste răspunsul la trimiterea unei comenzi, de exemplu
  *    `{"duplicat": true, "actualizat": true, "status": "aprobata", "actualizatDupaFacturare": true}` (comanda facturată
  *    în ERP, pusă la zi doar ca informație) sau `{"motivRespins": "…"}` (un ERP care refuză schimbarea);
+ *  - `link-plata-stare.json` (opțional): răspunsul la întrebarea site-ului dinaintea plății unui link de factură
+ *    (POST /api/site/facturi/link-plata/stare), de exemplu `{"activ": false, "deIncasat": 0}`; implicit
+ *    `{"activ": true, "deIncasat": 9999}`;
  *  - `cereri.jsonl`: scris de aici, un rând pe cerere: metoda, calea, SKU-urile cerute (la stoc), numărul
- *    comenzii (la trimiterea unei comenzi, cu totalul, transportul, reducerea comercială și cantitatea pe SKU) și
- *    numărul comenzii cu AWB-ul (la raportarea AWB-ului, /api/site/comenzi/awb).
+ *    comenzii (la trimiterea unei comenzi, cu totalul, transportul, reducerea comercială și cantitatea pe SKU),
+ *    numărul comenzii cu AWB-ul (la raportarea AWB-ului, /api/site/comenzi/awb) și corpul cererilor pentru linkurile
+ *    de plată pe facturi (/api/site/facturi/link-plata/...).
  *
  * Răspunsuri: POST /api/site/stoc (stocul, ca ERP-ul: `sku`, `cunoscut`, `disponibil`, `existent`),
  * POST /api/comenzi-site/ingest (comanda primită, `comandaId` = FALS-<numărul comenzii>), GET /api/site/ping,
@@ -62,6 +66,10 @@ if ($cale === '/api/comenzi-site/ingest') {
         }
     }
 }
+if (str_starts_with($cale, '/api/site/facturi/link-plata/')) {
+    $rand['corp'] = $corp;
+    $rand['cheie'] = (string) ($_SERVER['HTTP_X_ANDAXI_SITE_KEY'] ?? '');
+}
 if ($cale === '/api/site/comenzi/awb') {
     $rand['numar'] = (string) ($corp['numarSite'] ?? '');
     $rand['awb'] = (string) ($corp['awb'] ?? '');
@@ -97,6 +105,9 @@ if ($cale === '/api/site/stoc') {
 } elseif ($cale === '/api/comenzi-site/ingest') {
     $peste = json_decode($citeste('raspuns-ingest.json', '{}'), true);
     echo json_encode(array_merge(['comandaId' => 'FALS-' . $rand['numar'], 'status' => 'noua'], is_array($peste) ? $peste : []));
+} elseif ($cale === '/api/site/facturi/link-plata/stare') {
+    $stare = json_decode($citeste('link-plata-stare.json', '{"activ": true, "deIncasat": 9999}'), true);
+    echo json_encode(is_array($stare) ? $stare : ['activ' => true, 'deIncasat' => 9999]);
 } elseif ($cale === '/api/site/ping') {
     echo json_encode(['ok' => true]);
 } elseif ($metoda === 'GET') {

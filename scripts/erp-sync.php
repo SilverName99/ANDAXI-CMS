@@ -89,6 +89,12 @@ if ($rezultat['prag'] === 'data') {
         ": nicio comandă nu se trimite automat până nu-l scrie pasul de activare al ERP-ului (docs/MIGRARI.md).\n";
 }
 
+// 1b) Plățile linkurilor de plată pe facturi pe care ERP-ul nu le-a primit încă (ERP oprit atunci): reluate pe rând.
+$facturi = \App\Support\LinkPlataFactura::reiaAnunturile($db, $limit);
+if ($facturi['incercate'] > 0) {
+    printf("[%s] Plăți de facturi anunțate ERP-ului: %d din %d\n", date('Y-m-d H:i:s'), $facturi['reusite'], $facturi['incercate']);
+}
+
 // 2) Anulările și retururile care n-au apucat să ajungă în ERP (ERP oprit în
 //    acel moment). Fiecare pe ruta ei.
 $anulari = ErpSync::retryCancels($db, $limit);

@@ -167,7 +167,7 @@ final class StripeEvenimente
         if ($tipMetadata === 'donation' || self::alDonatiilor($db, $obiect)) {
             return 'donatii';
         }
-        if (trim((string) ($metadata['payment_link_token'] ?? '')) !== '') {
+        if (trim((string) ($metadata['payment_link_token'] ?? '')) !== '' || trim((string) ($metadata['factura_link_token'] ?? '')) !== '') {
             return 'link_plata';
         }
         if (trim((string) ($metadata['order_number'] ?? '')) !== '' || (int) ($metadata['order_id'] ?? 0) > 0
