@@ -24,7 +24,10 @@ $numar = $link !== null ? (string) ($link['factura_numar'] ?? '') : '';
 $firma = (string) ($firma ?? '');
 $procesator = (string) ($procesator ?? '');
 ?>
-<section class="panel" style="max-width:560px;margin-left:auto;margin-right:auto;padding:32px 26px;text-align:center;">
+<?php /* Cadrul centrează caseta: temele care pun `.panel { margin: 0 !important }` (bioscem) anulau marginile automate,
+   iar caseta stătea la stânga paginii. */ ?>
+<div class="plata-link-cadru" style="display:flex;justify-content:center;width:100%;box-sizing:border-box;padding:32px 16px;">
+<section class="panel" style="width:100%;max-width:560px;margin-left:auto;margin-right:auto;padding:32px 26px;text-align:center;box-sizing:border-box;">
     <?php if ($link === null): ?>
         <h1 style="margin:0 0 12px;font-size:24px;color:#0f172a;">Link de plată</h1>
         <p style="margin:0 auto;max-width:420px;color:#475569;font-size:15px;line-height:1.6;"><?= $e($mesaj) ?></p>
@@ -78,3 +81,4 @@ $procesator = (string) ($procesator ?? '');
         </p>
     <?php endif; ?>
 </section>
+</div>
